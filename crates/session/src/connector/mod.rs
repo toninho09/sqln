@@ -348,6 +348,13 @@ pub trait Session: Send {
             ))
         }
     }
+    /// Takes the items of the last statement that the server refused one by one, as the
+    /// documents of an Elasticsearch `_bulk`: the place of each item in the batch, and
+    /// the reason. The other items of that statement are saved. A source without batch
+    /// items keeps this default.
+    fn take_rejected(&mut self) -> Vec<(usize, String)> {
+        Vec::new()
+    }
     async fn transaction_state(&mut self) -> TransactionState;
     async fn control(&mut self, command: TransactionCommand) -> Result<(), ExecError>;
     async fn reset(&mut self) -> ResetOutcome;

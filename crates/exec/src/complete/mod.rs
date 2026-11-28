@@ -2,6 +2,7 @@
 //! This module reads only the cache, so it never queries the database.
 
 mod context;
+pub(crate) mod elasticsearch;
 mod grammar;
 pub(crate) mod kafka;
 pub mod keywords;
@@ -87,6 +88,18 @@ pub fn suggest_in(
     if dialect.is_command_line() {
         return suggest_command(sql, cursor, dialect, catalog);
     }
+    suggest_sql(sql, statements, cursor, dialect, catalog)
+}
+
+/// Completes SQL text. A command-line dialect with SQL statements, such as
+/// Elasticsearch, calls it for those statements.
+fn suggest_sql(
+    sql: &str,
+    statements: &[Statement],
+    cursor: usize,
+    dialect: Dialect,
+    catalog: Option<&Catalog>,
+) -> Completion {
     let Some(analysis) = analyze(sql, statements, cursor, dialect) else {
         return Completion {
             replace: cursor..cursor,

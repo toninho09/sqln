@@ -44,6 +44,8 @@ pub enum Engine {
     /// libSQL and Turso: SQLite over the Hrana protocol.
     Libsql,
     Mongodb,
+    /// Elasticsearch and OpenSearch, over their REST API.
+    Elasticsearch,
 }
 
 impl Engine {
@@ -58,6 +60,7 @@ impl Engine {
             Engine::ClickHouse => Dialect::ClickHouse,
             Engine::Libsql => Dialect::Sqlite,
             Engine::Mongodb => Dialect::Mongodb,
+            Engine::Elasticsearch => Dialect::Elasticsearch,
         }
     }
 
@@ -72,6 +75,7 @@ impl Engine {
             Engine::ClickHouse => text::VALUE_CLICKHOUSE,
             Engine::Libsql => text::VALUE_LIBSQL,
             Engine::Mongodb => text::VALUE_MONGODB,
+            Engine::Elasticsearch => text::VALUE_ELASTICSEARCH,
         }
     }
 
@@ -84,15 +88,22 @@ impl Engine {
             Engine::Databricks | Engine::Libsql => 443,
             Engine::ClickHouse => 8123,
             Engine::Mongodb => 27017,
+            Engine::Elasticsearch => 9200,
         }
     }
 
     /// Returns false for a source that works without a user name. Databricks and libSQL
     /// read only the token, in the password. A MongoDB server can run without accounts.
+    /// An Elasticsearch server can run without security, or take an API key.
     pub fn needs_user(self) -> bool {
         !matches!(
             self,
-            Engine::Redis | Engine::Kafka | Engine::Databricks | Engine::Libsql | Engine::Mongodb
+            Engine::Redis
+                | Engine::Kafka
+                | Engine::Databricks
+                | Engine::Libsql
+                | Engine::Mongodb
+                | Engine::Elasticsearch
         )
     }
 
@@ -105,7 +116,7 @@ impl Engine {
     pub fn uses_http(self) -> bool {
         matches!(
             self,
-            Engine::Databricks | Engine::ClickHouse | Engine::Libsql
+            Engine::Databricks | Engine::ClickHouse | Engine::Libsql | Engine::Elasticsearch
         )
     }
 
@@ -120,7 +131,7 @@ impl Engine {
     pub fn accepts_database(self, name: &str) -> bool {
         match self {
             Engine::Redis => name.parse::<u32>().is_ok(),
-            Engine::Kafka | Engine::Libsql => false,
+            Engine::Kafka | Engine::Libsql | Engine::Elasticsearch => false,
             Engine::Mongodb => mongodb_database(name),
             Engine::Postgres | Engine::MySql | Engine::Databricks | Engine::ClickHouse => true,
         }
@@ -131,6 +142,7 @@ impl Engine {
         match self {
             Engine::Kafka => "A Kafka connection has no database.",
             Engine::Libsql => text::LIBSQL_NO_DATABASE,
+            Engine::Elasticsearch => text::ELASTIC_NO_DATABASE,
             Engine::Redis => "The Redis database must be a number.",
             Engine::Mongodb => text::MONGODB_BAD_DATABASE,
             Engine::Postgres | Engine::MySql | Engine::Databricks | Engine::ClickHouse => {
@@ -180,6 +192,53 @@ impl MongoOptions {
             .find(|(key, _)| key == name)
             .map(|(_, value)| value.as_str())
     }
+}
+
+/// The settings that only an Elasticsearch connection uses. Other engines keep the
+/// default.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ElasticOptions {
+    /// The password holds an API key, which goes in the `Authorization: ApiKey` header.
+    pub api_key: bool,
+    /// The Cloud ID of an Elastic Cloud deployment. It gives the host and the port, and
+    /// the connection always uses TLS.
+    pub cloud_id: Option<String>,
+}
+
+/// Reads the host and the port of an Elastic Cloud ID: `name:base64`, where the Base64
+/// text holds `domain[:port]$elasticsearch-id$kibana-id`.
+pub fn cloud_id_address(cloud_id: &str) -> Result<(String, u16), String> {
+    use base64::Engine as _;
+    let encoded = cloud_id
+        .split_once(':')
+        .map_or(cloud_id, |(_, encoded)| encoded)
+        .trim();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| text::ELASTIC_BAD_CLOUD_ID.to_owned())?;
+    let decoded = String::from_utf8(bytes).map_err(|_| text::ELASTIC_BAD_CLOUD_ID.to_owned())?;
+    let mut parts = decoded.split('$');
+    let (Some(domain), Some(id)) = (parts.next(), parts.next()) else {
+        return Err(text::ELASTIC_BAD_CLOUD_ID.to_owned());
+    };
+    let (domain, port) = match domain.rsplit_once(':') {
+        Some((domain, port)) => (
+            domain,
+            port.parse()
+                .map_err(|_| text::ELASTIC_BAD_CLOUD_ID.to_owned())?,
+        ),
+        None => (domain, 443),
+    };
+    let valid = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.'))
+    };
+    if !valid(domain) || !valid(id) {
+        return Err(text::ELASTIC_BAD_CLOUD_ID.to_owned());
+    }
+    Ok((format!("{id}.{domain}"), port))
 }
 
 /// Checks the MongoDB parameters of a connection. A name must be in `MONGODB_PARAMS`,
@@ -421,6 +480,7 @@ pub struct NetworkTarget {
     pub kafka: KafkaOptions,
     pub databricks: DatabricksOptions,
     pub mongodb: MongoOptions,
+    pub elastic: ElasticOptions,
 }
 
 /// What the command line opens.
@@ -727,6 +787,9 @@ struct Parameters {
     mongodb: Vec<(String, String)>,
     /// The `tls` parameter of a MongoDB text.
     mongodb_tls: Option<bool>,
+    /// The `auth=apikey` parameter of an Elasticsearch text.
+    api_key: bool,
+    cloud_id: Option<String>,
     options: ConnectionOptions,
 }
 
@@ -754,6 +817,14 @@ impl Parameters {
                 "group" => parameters.group = consumer_group(&value)?,
                 "topics" => parameters.topics = topic_filter(&value)?,
                 "warehouse" => parameters.warehouse = Some(warehouse_id(&value)?),
+                "auth" => {
+                    parameters.api_key = match value.to_ascii_lowercase().as_str() {
+                        "apikey" => true,
+                        "basic" => false,
+                        _ => return Err("auth must be basic or apikey.".to_owned()),
+                    };
+                }
+                "cloud_id" if !value.is_empty() => parameters.cloud_id = Some(value),
                 "tls" | "ssl" => {
                     parameters.mongodb_tls = Some(match value.as_str() {
                         "true" => true,
@@ -881,10 +952,11 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         "clickhouse" => Engine::ClickHouse,
         "libsql" => Engine::Libsql,
         "mongodb" | "mongodb+srv" => Engine::Mongodb,
+        "elasticsearch" | "opensearch" => Engine::Elasticsearch,
         _ => {
             return Err(
                 "The scheme must be postgres, mysql, redis, kafka, databricks, \
-                 clickhouse, libsql, mongodb, or mongodb+srv."
+                 clickhouse, libsql, mongodb, mongodb+srv, elasticsearch, or opensearch."
                     .to_owned(),
             );
         }
@@ -941,6 +1013,8 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         ));
     }
     let mongodb = mongodb_options(engine, srv, place, &mut parameters)?;
+    let (elastic, place) = elastic_options(engine, place, &mut parameters)?;
+    let place = place.as_str();
     let kafka = KafkaOptions {
         sasl: parameters.sasl.take().unwrap_or_default(),
         registry: parameters.registry.take().map(|url| {
@@ -983,8 +1057,54 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         kafka,
         databricks,
         mongodb,
+        elastic,
     };
     Ok((target, options))
+}
+
+/// Reads the Elasticsearch part of a connection text. A Cloud ID gives the host, so the
+/// text has no host, and the connection always uses TLS. It returns the place of the
+/// host.
+fn elastic_options(
+    engine: Engine,
+    place: &str,
+    parameters: &mut Parameters,
+) -> Result<(ElasticOptions, String), String> {
+    if engine != Engine::Elasticsearch {
+        if parameters.api_key || parameters.cloud_id.is_some() {
+            return Err("auth and cloud_id are valid only for elasticsearch.".to_owned());
+        }
+        return Ok((ElasticOptions::default(), place.to_owned()));
+    }
+    let Some(cloud_id) = parameters.cloud_id.take() else {
+        return Ok((
+            ElasticOptions {
+                api_key: parameters.api_key,
+                cloud_id: None,
+            },
+            place.to_owned(),
+        ));
+    };
+    if !place.is_empty() {
+        return Err(text::ELASTIC_CLOUD_ID_AND_HOST.to_owned());
+    }
+    if parameters.tls_mode.as_deref() == Some("disable") {
+        return Err("A Cloud ID always uses TLS, so sslmode=disable is not valid.".to_owned());
+    }
+    let (host, port) = cloud_id_address(&cloud_id)?;
+    parameters.tls_mode = Some("verify-full".to_owned());
+    let place = if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    Ok((
+        ElasticOptions {
+            api_key: parameters.api_key,
+            cloud_id: Some(cloud_id),
+        },
+        place,
+    ))
 }
 
 /// Reads the MongoDB part of a connection text. A text of another engine with MongoDB

@@ -137,6 +137,17 @@ pub fn structure_sql(
     dialect.sql().structure_sql(scope, relation, section)
 }
 
+/// Returns true for a source with a structure tab. Redis, Kafka, and MongoDB have none.
+pub fn has_structure(dialect: Dialect) -> bool {
+    structure_sql(
+        dialect,
+        Scope::Connection,
+        &RelationRef::default(),
+        Section::Columns,
+    )
+    .is_some()
+}
+
 /// Returns true for a source with a list of sessions.
 pub fn has_sessions(dialect: Dialect) -> bool {
     structure_sql(

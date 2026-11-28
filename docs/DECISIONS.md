@@ -31,6 +31,7 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-11-28 | [Elasticsearch and OpenSearch connector](decisions/connectors.md#elasticsearch-and-opensearch-connector--2026-11-28) | Connectors and sessions |
 | 2026-11-27 | [MongoDB connector](decisions/connectors.md#mongodb-connector--2026-11-27) | Connectors and sessions |
 | 2026-11-27 | [ClickHouse and libSQL connectors](decisions/connectors.md#clickhouse-and-libsql-connectors--2026-11-27) | Connectors and sessions |
 | 2026-11-27 | [Compatible servers](decisions/connectors.md#compatible-servers--2026-11-27) | Connectors and sessions |

@@ -2,7 +2,7 @@
 # Run the database tests with the Docker databases, one group at a time.
 # Usage: scripts/test-integration.sh [group ...]
 #
-# Groups: sql, redis, kafka, http, mongodb. Without a group, all groups run.
+# Groups: sql, redis, kafka, http, mongodb, search. Without a group, all groups run.
 # The script builds the tests before it starts a database. Each group starts
 # only its services, runs only the tests that use them, and stops the services.
 # The variables of the other groups are not set, so their tests skip.
@@ -10,7 +10,7 @@
 # When you add a database test, add its target or module to plan().
 
 compose="docker compose -f compose.test.yaml"
-all_groups="sql redis kafka http mongodb"
+all_groups="sql redis kafka http mongodb search"
 
 services() {
   case "$1" in
@@ -19,6 +19,7 @@ services() {
     kafka) echo "kafka schema-registry" ;;
     http) echo "clickhouse libsql" ;;
     mongodb) echo "mongodb" ;;
+    search) echo "elasticsearch opensearch" ;;
   esac
 }
 
@@ -30,6 +31,7 @@ vars() {
     kafka) echo "SQLN_TEST_KAFKA SQLN_TEST_KAFKA_SASL SQLN_TEST_SCHEMA_REGISTRY" ;;
     http) echo "SQLN_TEST_CLICKHOUSE SQLN_TEST_LIBSQL" ;;
     mongodb) echo "SQLN_TEST_MONGODB" ;;
+    search) echo "SQLN_TEST_ELASTICSEARCH SQLN_TEST_OPENSEARCH" ;;
   esac
 }
 
@@ -46,6 +48,7 @@ plan() {
     kafka) printf '%s\n' "sqln kafka:: ai_explain::" ;;
     http) printf '%s\n' "sqln data_edit_exec::" "sqln_clickhouse" "sqln_libsql" ;;
     mongodb) printf '%s\n' "sqln_mongodb" ;;
+    search) printf '%s\n' "sqln_elasticsearch" ;;
   esac
 }
 

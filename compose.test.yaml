@@ -113,6 +113,42 @@ services:
       timeout: 5s
       retries: 120
 
+  elasticsearch:
+    # Security is on, so the tests sign in as elastic. HTTP has no TLS here; the tls
+    # profile has elasticsearch-tls. A small heap keeps the memory of the stack low.
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.5
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      xpack.security.transport.ssl.enabled: "false"
+      xpack.ml.enabled: "false"
+      ELASTIC_PASSWORD: spike
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:19200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf -u elastic:spike 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=1s'"]
+      interval: 2s
+      timeout: 5s
+      retries: 120
+
+  # OpenSearch without its security plugin.
+  opensearch:
+    image: opensearchproject/opensearch:3.3.0
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:19201:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=1s'"]
+      interval: 2s
+      timeout: 5s
+      retries: 120
+
   redis:
     image: redis:8
     command: ["redis-server", "--requirepass", "spike", "--save", "", "--appendonly", "no"]
@@ -223,6 +259,31 @@ services:
       interval: 1s
       timeout: 3s
       retries: 90
+
+  # Elasticsearch with TLS on HTTP. The certificates must be in the config folder.
+  elasticsearch-tls:
+    profiles: [tls]
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.5
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "true"
+      xpack.security.http.ssl.certificate: certs/server.crt
+      xpack.security.http.ssl.key: certs/server.key
+      xpack.security.http.ssl.certificate_authorities: certs/ca.crt
+      xpack.security.transport.ssl.enabled: "false"
+      xpack.ml.enabled: "false"
+      ELASTIC_PASSWORD: spike
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:19202:9200"
+    volumes:
+      - ./.test-certs:/usr/share/elasticsearch/config/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf --cacert config/certs/ca.crt -u elastic:spike 'https://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=1s'"]
+      interval: 2s
+      timeout: 5s
+      retries: 120
 
   # MongoDB reads the server certificate and its key from one PEM file.
   mongodb-tls:

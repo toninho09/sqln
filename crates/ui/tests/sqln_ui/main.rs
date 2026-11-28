@@ -13,6 +13,7 @@ mod editor_search;
 mod editor_suggestions;
 mod editor_undo;
 mod editor_vim;
+mod elasticsearch;
 mod export;
 mod format;
 mod grid;

@@ -318,7 +318,7 @@ struct Session {
     requested: Instant,
     level: Level,
     /// The Kafka guide and the MongoDB guide went to the agent in this session.
-    guides_sent: [bool; 2],
+    guides_sent: [bool; 3],
 }
 
 /// What an authorized session can do. Each level includes the previous levels.

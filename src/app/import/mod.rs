@@ -98,8 +98,9 @@ impl App {
     }
 
     fn connection_can_import(&self, id: ConnectionId) -> bool {
-        self.connection(id)
-            .is_some_and(|item| !item.dialect.is_command_line() && !self.is_read_only(id))
+        self.connection(id).is_some_and(|item| {
+            crate::dialect::features(item.dialect).import().is_some() && !self.is_read_only(id)
+        })
     }
 
     /// Opens the table of a row, and then its dialog. The first page uses the tab, so
@@ -281,11 +282,22 @@ impl App {
 
     fn import_table_of(&self, tab: &TableTab, rows: &[GridRow]) -> Option<ImportTable> {
         let dialect = self.connection(tab.connection)?.dialect;
+        let documents = crate::dialect::features(dialect).import()
+            == Some(crate::dialect::ImportStyle::Documents);
+        let mut columns = rules::table_columns(rows);
+        // A document import names the index without quotes, and its `_id` column gives
+        // the id of each document.
+        let table = if documents {
+            columns.insert(0, rules::id_column());
+            tab.relation.relation.clone()
+        } else {
+            from_clause(&tab.relation, dialect)
+        };
         Some(ImportTable {
             name: tab.relation.relation.clone(),
-            table: from_clause(&tab.relation, dialect),
+            table,
             dialect,
-            columns: rules::table_columns(rows),
+            columns,
         })
     }
 

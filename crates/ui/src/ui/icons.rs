@@ -55,6 +55,7 @@ pub struct Icons {
     pub databricks: &'static str,
     pub clickhouse: &'static str,
     pub mongodb: &'static str,
+    pub elasticsearch: &'static str,
     /// The marks of a key column in a diagram box. A column in both keys shows the first.
     pub primary_key: &'static str,
     pub foreign_key: &'static str,
@@ -129,6 +130,7 @@ impl Icons {
             databricks: "dx",
             clickhouse: "ch",
             mongodb: "mg",
+            elasticsearch: "es",
             primary_key: "PK",
             foreign_key: "FK",
             arrow_left: "<",
@@ -179,6 +181,7 @@ impl Icons {
             databricks: "dx",
             clickhouse: "ch",
             mongodb: "mg",
+            elasticsearch: "es",
             primary_key: "◆",
             foreign_key: "◇",
             arrow_left: "◀",
@@ -232,6 +235,9 @@ impl Icons {
             // Nerd Fonts has no ClickHouse logo in the dev set, so the database symbol stands in.
             clickhouse: "\u{f1c0}",
             mongodb: "\u{e7a4}",
+            // The dev set of Nerd Fonts has no Elasticsearch logo, so the database symbol
+            // stands in.
+            elasticsearch: "\u{f1c0}",
             primary_key: "\u{f084}",
             foreign_key: "\u{f0c1}",
             arrow_left: "◀",
@@ -266,11 +272,12 @@ impl Icons {
             Engine::Databricks => self.databricks,
             Engine::ClickHouse => self.clickhouse,
             Engine::Mongodb => self.mongodb,
+            Engine::Elasticsearch => self.elasticsearch,
         }
     }
 
     /// Returns each symbol of the set, for the checks of the column width.
-    pub fn all(&self) -> [&'static str; 46] {
+    pub fn all(&self) -> [&'static str; 47] {
         [
             self.run,
             self.script,
@@ -314,6 +321,7 @@ impl Icons {
             self.databricks,
             self.clickhouse,
             self.mongodb,
+            self.elasticsearch,
             self.primary_key,
             self.foreign_key,
             self.arrow_left,

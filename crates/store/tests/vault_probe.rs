@@ -53,6 +53,7 @@ fn identity() -> Identity {
             kafka: Default::default(),
             databricks: Default::default(),
             mongodb: Default::default(),
+            elastic: Default::default(),
         }),
     );
     Identity::of(&key, &definition).expect("A network definition has an identity.")

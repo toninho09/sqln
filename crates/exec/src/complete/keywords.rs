@@ -468,6 +468,12 @@ pub const KAFKA_CLAUSES: &[&str] = &[
     "WHERE",
 ];
 
+/// The words that start a statement of an Elasticsearch console: the HTTP methods and
+/// the SQL reads.
+pub const ELASTIC_STARTERS: &[&str] = &[
+    "DELETE", "DESCRIBE", "GET", "HEAD", "PATCH", "POST", "PUT", "SELECT", "SHOW",
+];
+
 /// The words that start a MongoDB statement. `use` is refused, so it is not offered.
 pub const MONGODB_STARTERS: &[&str] = &["db", "show"];
 

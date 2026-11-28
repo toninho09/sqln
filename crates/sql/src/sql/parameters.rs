@@ -48,12 +48,47 @@ pub struct Occurrence {
     pub range: Range<usize>,
 }
 
+/// Returns true for a dialect whose text can hold `:name` parameters: a SQL dialect, and
+/// Elasticsearch, whose SQL statements take them.
+pub fn accepts(dialect: Dialect) -> bool {
+    !dialect.is_command_line() || dialect == Dialect::Elasticsearch
+}
+
 /// Accepts ASCII names with a letter or underscore first. Quotes and comments are opaque.
 pub fn occurrences(sql: &str, dialect: Dialect) -> Vec<Occurrence> {
-    if dialect.is_command_line() {
+    if dialect == Dialect::Elasticsearch {
+        return sql_statement_occurrences(sql);
+    }
+    if !accepts(dialect) {
         return Vec::new();
     }
+    token_occurrences(sql, &tokenize(sql, dialect))
+}
+
+/// Finds the parameters of the SQL statements of an Elasticsearch console. A REST
+/// request has none, so a `:` in its JSON body stays text.
+fn sql_statement_occurrences(sql: &str) -> Vec<Occurrence> {
+    let dialect = Dialect::Elasticsearch;
     let tokens = tokenize(sql, dialect);
+    super::split_tokens(sql, dialect, &tokens)
+        .into_iter()
+        .filter(|statement| {
+            let text = statement.text(sql);
+            let line = text.lines().next().unwrap_or("");
+            super::elasticsearch::request_line(line).is_none()
+        })
+        .flat_map(|statement| {
+            let inside: Vec<_> = tokens
+                .iter()
+                .copied()
+                .filter(|token| token.start() >= statement.start && token.end() <= statement.end)
+                .collect();
+            token_occurrences(sql, &inside)
+        })
+        .collect()
+}
+
+fn token_occurrences(sql: &str, tokens: &[super::Token]) -> Vec<Occurrence> {
     let bytes = sql.as_bytes();
     tokens.windows(2).filter_map(|pair| {
         let (colon, name) = (pair[0], pair[1]);

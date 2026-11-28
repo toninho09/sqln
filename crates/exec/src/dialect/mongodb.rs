@@ -1,7 +1,7 @@
 //! The MongoDB shell subset. `complete::mongodb` adds the words that depend on the
 //! position.
 
-use super::{Engine, Family, Features, Vocabulary};
+use super::{Engine, Family, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{MONGODB_STARTERS, MONGODB_WORDS};
@@ -88,5 +88,9 @@ impl Features for Mongodb {
 
     fn agent_name(&self) -> &'static str {
         "MongoDB"
+    }
+
+    fn import(&self) -> Option<ImportStyle> {
+        None
     }
 }

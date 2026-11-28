@@ -1,7 +1,7 @@
 //! Kafka line commands and the SELECT subset. `complete::kafka` adds the words that
 //! depend on the position.
 
-use super::{Engine, Family, Features, Vocabulary};
+use super::{Engine, Family, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{KAFKA_CLAUSES, KAFKA_COMMANDS, KAFKA_SELECT_WORDS};
@@ -100,5 +100,9 @@ impl Features for Kafka {
 
     fn agent_name(&self) -> &'static str {
         "Kafka"
+    }
+
+    fn import(&self) -> Option<ImportStyle> {
+        None
     }
 }

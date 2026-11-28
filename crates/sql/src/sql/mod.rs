@@ -3,6 +3,7 @@
 mod classify;
 pub mod diagnostics;
 pub mod dialect;
+pub mod elasticsearch;
 mod format;
 mod lexer;
 pub mod literal;
@@ -38,10 +39,12 @@ pub enum Dialect {
     ClickHouse,
     /// The MongoDB shell subset of SQLN. This text is not SQL.
     Mongodb,
+    /// Elasticsearch and OpenSearch: REST requests of the Kibana console, and SQL.
+    Elasticsearch,
 }
 
 impl Dialect {
-    pub const ALL: [Dialect; 9] = [
+    pub const ALL: [Dialect; 10] = [
         Dialect::Postgres,
         Dialect::MySql,
         Dialect::Sqlite,
@@ -51,6 +54,7 @@ impl Dialect {
         Dialect::Databricks,
         Dialect::ClickHouse,
         Dialect::Mongodb,
+        Dialect::Elasticsearch,
     ];
 
     /// Returns the name of the dialect on the command line.
@@ -65,6 +69,7 @@ impl Dialect {
             Dialect::Databricks => "databricks",
             Dialect::ClickHouse => "clickhouse",
             Dialect::Mongodb => "mongodb",
+            Dialect::Elasticsearch => "elasticsearch",
         }
     }
 
@@ -75,9 +80,13 @@ impl Dialect {
 
     /// Returns true for a source with native commands instead of SQL. Redis and Kafka
     /// use `#` line comments, and Kafka also accepts SELECT, without the relational SQL
-    /// features. MongoDB uses its shell subset.
+    /// features. MongoDB uses its shell subset. Elasticsearch takes REST requests, and its
+    /// SQL statements have their own rules in `sql::elasticsearch`.
     pub fn is_command_line(self) -> bool {
-        matches!(self, Dialect::Redis | Dialect::Kafka | Dialect::Mongodb)
+        matches!(
+            self,
+            Dialect::Redis | Dialect::Kafka | Dialect::Mongodb | Dialect::Elasticsearch
+        )
     }
 }
 

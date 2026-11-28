@@ -6,6 +6,7 @@
 mod clickhouse;
 mod databricks;
 mod duckdb;
+mod elasticsearch;
 mod kafka;
 mod mongodb;
 mod mysql;
@@ -115,6 +116,17 @@ pub enum Engine {
     Databricks,
     ClickHouse,
     Mongodb,
+    Elasticsearch,
+}
+
+/// How a dialect loads the rows of a file into a table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImportStyle {
+    /// SQL `INSERT` statements, which a transaction can undo.
+    Rows,
+    /// The documents of one `_bulk` request for each batch, without a transaction. The
+    /// `_id` column gives the id of a document.
+    Documents,
 }
 
 /// The words that completion offers for a dialect. A slice of lists keeps shared lists
@@ -193,6 +205,8 @@ pub trait Features: Sync {
     /// The name of the dialect in the MCP replies, such as `dialect` of `get_context` and
     /// the key of `syntax`. Agents rely on it, so it never changes with a Rust rename.
     fn agent_name(&self) -> &'static str;
+    /// How the import loads a file, or `None` for a source without an import.
+    fn import(&self) -> Option<ImportStyle>;
 }
 
 /// Returns the features of a dialect.
@@ -207,5 +221,6 @@ pub fn features(dialect: Dialect) -> &'static dyn Features {
         Dialect::Databricks => &databricks::Databricks,
         Dialect::ClickHouse => &clickhouse::ClickHouse,
         Dialect::Mongodb => &mongodb::Mongodb,
+        Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
     }
 }

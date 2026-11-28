@@ -67,6 +67,9 @@ impl<'a> Lexer<'a> {
         if self.dialect == Dialect::Mongodb {
             return self.read_mongodb_token(start);
         }
+        if self.dialect == Dialect::Elasticsearch {
+            return self.read_elasticsearch_token(start);
+        }
         if self.dialect.is_command_line() {
             return self.read_command_token(start);
         }
@@ -183,6 +186,63 @@ impl<'a> Lexer<'a> {
             }
             _ => read_plain(bytes, start),
         }
+    }
+
+    /// Reads a token of an Elasticsearch console: the path of a request line as one
+    /// string, `"""` texts, JSON strings that end at the line end, SQL strings, and the
+    /// comments `#`, `//`, `--`, and `/* */`.
+    fn read_elasticsearch_token(&self, start: usize) -> (TokenKind, usize, bool) {
+        let bytes = self.sql.as_bytes();
+        if let Some(end) = self.request_path_end(start) {
+            return (TokenKind::String, end, true);
+        }
+        let line_end = skip_line(bytes, start);
+        if bytes[start..].starts_with(b"\"\"\"") {
+            return match self.sql[start + 3..].find("\"\"\"") {
+                Some(offset) => (TokenKind::String, start + 3 + offset + 3, true),
+                None => (TokenKind::String, bytes.len(), false),
+            };
+        }
+        if bytes[start] == b'#'
+            || bytes[start..].starts_with(b"//")
+            || bytes[start..].starts_with(b"--")
+        {
+            return (TokenKind::Comment, line_end, false);
+        }
+        if bytes[start..].starts_with(b"/*") {
+            let (end, closed) = skip_block_comment(bytes, start, false);
+            return (TokenKind::Comment, end, closed);
+        }
+        match bytes[start] {
+            b'"' => {
+                let (end, closed) = skip_quoted(&bytes[..line_end], start, b'"', true);
+                (TokenKind::String, end, closed)
+            }
+            b'\'' => {
+                let (end, closed) = skip_quoted(bytes, start, b'\'', false);
+                (TokenKind::String, end, closed)
+            }
+            _ => read_plain(bytes, start),
+        }
+    }
+
+    /// Returns the end of the path when `start` is the path of a request line: the
+    /// token before it is a method at the start of its line, and the line holds only
+    /// the method and the path.
+    fn request_path_end(&self, start: usize) -> Option<usize> {
+        let previous = self
+            .previous
+            .filter(|token| token.kind == TokenKind::Word)?;
+        let between = &self.sql[previous.end()..start];
+        if between.contains('\n') || !self.starts_line(previous.start()) {
+            return None;
+        }
+        let line_end = skip_line(self.sql.as_bytes(), start);
+        super::elasticsearch::request_line(&self.sql[previous.start()..line_end])?;
+        let end = self.sql[start..line_end]
+            .find(|c: char| c.is_ascii_whitespace())
+            .map_or(line_end, |offset| start + offset);
+        Some(end)
     }
 
     fn starts_line(&self, start: usize) -> bool {

@@ -22,9 +22,9 @@ use super::{Root, Scope, Store};
 use crate::connector::duckdb::DuckdbTarget;
 use crate::connector::sqlite::{SqliteTarget, file_source};
 use crate::connector::target::{
-    Address, ClientCertificate, DatabricksOptions, Engine, KafkaOptions, MongoOptions,
-    NetworkTarget, Registry, Sasl, Tls, TlsFiles, consumer_group, mongodb_params, topic_filter,
-    warehouse_id,
+    Address, ClientCertificate, DatabricksOptions, ElasticOptions, Engine, KafkaOptions,
+    MongoOptions, NetworkTarget, Registry, Sasl, Tls, TlsFiles, cloud_id_address, consumer_group,
+    mongodb_params, topic_filter, warehouse_id,
 };
 use crate::input::{KeyboardMode, Keymap, SuggestionKeys};
 
@@ -345,6 +345,18 @@ pub enum KindName {
     Clickhouse,
     Libsql,
     Mongodb,
+    Elasticsearch,
+}
+
+/// How an Elasticsearch connection sends its secret.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ElasticAuth {
+    /// The user and the password, in HTTP Basic.
+    #[default]
+    Basic,
+    /// The password field holds an API key.
+    ApiKey,
 }
 
 impl KindName {
@@ -359,6 +371,7 @@ impl KindName {
             KindName::Clickhouse => Some(Engine::ClickHouse),
             KindName::Libsql => Some(Engine::Libsql),
             KindName::Mongodb => Some(Engine::Mongodb),
+            KindName::Elasticsearch => Some(Engine::Elasticsearch),
             KindName::Sqlite | KindName::Duckdb => None,
         }
     }
@@ -497,6 +510,13 @@ pub struct ConnectionEntry {
     /// The driver parameters of a MongoDB connection, such as `authSource`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mongodb_options: BTreeMap<String, String>,
+    /// How an Elasticsearch connection sends its secret. Missing means `basic`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elastic_auth: Option<ElasticAuth>,
+    /// The Elastic Cloud ID of an Elasticsearch connection. It gives the host and the
+    /// port, so it wins over `host` and `port`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud_id: Option<String>,
 }
 
 /// The configuration of a scope that cannot load. The text names the file, and the
@@ -692,9 +712,9 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
             }
         }
         Some(engine) => {
-            if !non_empty(entry.host.as_ref())
-                || (engine.needs_user() && !non_empty(entry.username.as_ref()))
-            {
+            // A Cloud ID gives the host of an Elasticsearch connection.
+            let has_host = non_empty(entry.host.as_ref()) || non_empty(entry.cloud_id.as_ref());
+            if !has_host || (engine.needs_user() && !non_empty(entry.username.as_ref())) {
                 return Err("A network connection needs host and username.".to_owned());
             }
             if entry
@@ -731,6 +751,23 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect();
             mongodb_params(&mongodb).map_err(|message| format!("mongodbOptions: {message}"))?;
+            if engine != Engine::Elasticsearch
+                && (entry.elastic_auth.is_some() || entry.cloud_id.is_some())
+            {
+                return Err("elasticAuth and cloudId are valid only for elasticsearch.".to_owned());
+            }
+            if let Some(cloud_id) = &entry.cloud_id {
+                cloud_id_address(cloud_id).map_err(|message| format!("cloudId: {message}"))?;
+                if entry
+                    .tls
+                    .as_ref()
+                    .is_some_and(|tls| tls.mode == TlsMode::Disabled)
+                {
+                    return Err(
+                        "cloudId always uses TLS, so tls.mode cannot be disabled.".to_owned()
+                    );
+                }
+            }
             match (engine, entry.warehouse.as_deref()) {
                 (Engine::Databricks, warehouse) => {
                     warehouse_id(warehouse.unwrap_or_default())
@@ -824,8 +861,14 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
             Source::Sqlite(target)
         }
         Some(engine) => {
+            let cloud = entry
+                .cloud_id
+                .as_deref()
+                .and_then(|cloud_id| cloud_id_address(cloud_id).ok());
             let host = entry.host.clone().unwrap_or_default();
-            let address = if host.starts_with('/') {
+            let address = if let Some((host, port)) = cloud {
+                Address::Tcp { host, port }
+            } else if host.starts_with('/') {
                 Address::Socket(PathBuf::from(host))
             } else {
                 Address::Tcp {
@@ -844,6 +887,7 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
                         },
                     ),
                 }),
+                None if entry.cloud_id.is_some() => Tls::Verify(TlsFiles::default()),
                 None => Tls::Auto,
             };
             Source::Network(NetworkTarget {
@@ -877,6 +921,10 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
                         .iter()
                         .map(|(name, value)| (name.clone(), value.clone()))
                         .collect(),
+                },
+                elastic: ElasticOptions {
+                    api_key: entry.elastic_auth == Some(ElasticAuth::ApiKey),
+                    cloud_id: entry.cloud_id.clone(),
                 },
             })
         }
@@ -937,6 +985,8 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
         warehouse: None,
         srv: false,
         mongodb_options: BTreeMap::new(),
+        elastic_auth: None,
+        cloud_id: None,
     };
     match &definition.source {
         Source::Sqlite(target) => {
@@ -966,7 +1016,12 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
                 Engine::ClickHouse => KindName::Clickhouse,
                 Engine::Libsql => KindName::Libsql,
                 Engine::Mongodb => KindName::Mongodb,
+                Engine::Elasticsearch => KindName::Elasticsearch,
             };
+            if target.engine == Engine::Elasticsearch {
+                entry.elastic_auth = target.elastic.api_key.then_some(ElasticAuth::ApiKey);
+                entry.cloud_id.clone_from(&target.elastic.cloud_id);
+            }
             if target.engine == Engine::Mongodb {
                 entry.srv = target.mongodb.srv;
                 entry.mongodb_options = target.mongodb.params.iter().cloned().collect();

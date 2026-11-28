@@ -36,6 +36,7 @@ fn definition() -> Definition {
             kafka: Default::default(),
             databricks: Default::default(),
             mongodb: Default::default(),
+            elastic: Default::default(),
         }),
     )
 }

@@ -8,6 +8,7 @@
 - [UI reference](./docs/UI.md)
 - [Kafka guide](./docs/KAFKA.md)
 - [MongoDB guide](./docs/MONGODB.md)
+- [Elasticsearch guide](./docs/ELASTICSEARCH.md)
 - [AI completion](./docs/AI_COMPLETION.md)
 - [MCP assistant](./docs/MCP.md)
 

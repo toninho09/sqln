@@ -125,3 +125,45 @@ pub const MONGODB_CANCELED: &str = "MongoDB stopped the command.";
 pub const MONGODB_NO_SORT_CLICK: &str = "Write a sort document in Order, such as {age: -1}.";
 pub const MONGODB_NO_ROOTS: &str =
     "SQLN found no system root certificates for MongoDB. Give the CA file of the server.";
+
+pub const ELASTIC_NO_DATABASE: &str =
+    "An Elasticsearch connection has no database. Write the index in the console.";
+pub const ELASTIC_BAD_CLOUD_ID: &str =
+    "The Cloud ID is not valid. Copy it again from the Elastic Cloud console.";
+pub const ELASTIC_CLOUD_ID_AND_HOST: &str =
+    "Use a Cloud ID or a host, not both. The Cloud ID gives the host.";
+pub const ELASTIC_REFUSED: &str =
+    "The server refused the user, the password, or the API key. Check them and try again.";
+pub const ELASTIC_NO_TRANSACTIONS: &str =
+    "Elasticsearch connections do not support transactions. Run each statement alone.";
+pub const ELASTIC_READ_ONLY: &str = "This connection is read only, and this request can write. SQLN runs only the known reads here.";
+pub const ELASTIC_CANCELED: &str = "The server stopped the request.";
+pub const ELASTIC_CANCEL_CLOSED: &str = "The server did not let SQLN cancel the task, so SQLN closed the connection. A search stops on the server; other tasks can continue. Ask for the monitor and cancel_task privileges.";
+pub const ELASTIC_NO_SORT_CLICK: &str = "Write the order in Order, such as created:desc,_id.";
+pub const ELASTIC_BAD_ANSWER: &str = "The server sent an answer that SQLN cannot read.";
+pub const ELASTIC_PARAMETERS_REST: &str =
+    "Query parameters work only in SQL statements. Write the values in the JSON body.";
+pub const ELASTIC_STRUCTURE_ONE_PAGE: &str =
+    "This structure has one page. Use the console to read the whole answer.";
+pub const ELASTIC_ALL_OR_NOTHING: &str = "Elasticsearch has no transactions, so All or nothing is not available. Use By batch or Log errors.";
+pub const ELASTIC_WINDOW_FIX: &str =
+    "Use a filter or an order to reach the hits after the first 10,000.";
+pub fn elastic_status(status: u16) -> String {
+    format!("The server answered with HTTP status {status}.")
+}
+pub fn elastic_old_version(product: &str, version: &str) -> String {
+    format!(
+        "{product} {version} has no support in SQLN. Some features can fail. Use Elasticsearch 8 or newer, or OpenSearch 2 or newer."
+    )
+}
+pub fn elastic_hits_note(shown: usize, total: u64, at_least: bool) -> String {
+    let more = if at_least { "at least " } else { "" };
+    format!(
+        "The grid shows {shown} of {more}{total} hits. Use size and from in the body to read other hits."
+    )
+}
+pub fn elastic_bulk_rejected(rejected: usize, total: usize) -> String {
+    format!("The server refused {rejected} of {total} documents. See the response for the reasons.")
+}
+pub const ELASTIC_TOO_LARGE: &str = "The answer is larger than the memory limit of a result. Ask for fewer hits, such as a smaller size.";
+pub const ELASTIC_NO_VERSION: &str = "SQLN cannot read the version of the server, because the account cannot read GET /. SQL statements use the Elasticsearch endpoint.";

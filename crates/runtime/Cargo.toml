@@ -21,7 +21,7 @@ sqln-connector.workspace = true
 futures-util.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
-sqln-testkit = { workspace = true, features = ["mock"] }
+sqln-testkit = { workspace = true, features = ["mock", "http"] }
 rusqlite.workspace = true
 
 [lints]

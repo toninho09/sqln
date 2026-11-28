@@ -40,7 +40,7 @@ crates/core/       sqln-core: data models, grid, text, result sinks, and key map
 crates/sql/        sqln-sql: SQL analysis, formatting, and literals. ← core
 crates/session/    sqln-session: connector contract, targets, pools, traces, TLS. ← core, sql
 crates/vault/      sqln-vault: system vault. ← session
-crates/<driver>/   sqln-postgres, -mysql, -sqlite, -duckdb, -redis, -kafka, -databricks, -clickhouse, -libsql, -mongodb: one driver each. ← core, sql, session (kafka: vault)
+crates/<driver>/   sqln-postgres, -mysql, -sqlite, -duckdb, -redis, -kafka, -databricks, -clickhouse, -libsql, -mongodb, -elasticsearch: one driver each. ← core, sql, session (kafka: vault)
 crates/connector/  sqln-connector: facade of the contract and drivers, and the connector factory. ← drivers, store
 crates/store/      sqln-store: configuration, scripts, credentials, and persistence. ← core, session, vault
 crates/exec/       sqln-exec: jobs, completion, models, and execution event types. ← core, sql, session, store
@@ -67,7 +67,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the detailed module respons
 - Reject stale execution events. Preserve pool, cancellation, timeout, and memory-budget contracts.
 - Drop sessions whose state or cleanup is unknown.
 - Reuse shared SQL identifier and literal helpers per dialect.
-- Put per-dialect behavior in `sqln_sql::sql::dialect` and `sqln_exec::dialect`. Do not compare `Dialect` values outside them, except on the command-line paths of Redis, Kafka, and MongoDB. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#dialects).
+- Put per-dialect behavior in `sqln_sql::sql::dialect` and `sqln_exec::dialect`. Do not compare `Dialect` values outside them, except on the command-line paths of Redis, Kafka, MongoDB, and Elasticsearch. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#dialects).
 - Use connector `Capabilities` to control which features the interface offers.
 
 ## Security and persistence

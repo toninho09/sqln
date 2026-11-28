@@ -5,7 +5,7 @@ A terminal database client with several connections, SQL consoles, and table tab
 SQLN brings an editor, a database navigator, and a results grid into one terminal.
 Use familiar editor keys or Vim mode. Keep scripts with a project, or use global connections across projects.
 
-**Databases:** SQLite, DuckDB, PostgreSQL, MySQL, Redis, Valkey, Kafka with the Schema Registry, Databricks SQL warehouses, ClickHouse, libSQL (Turso and `sqld`), and MongoDB.
+**Databases:** SQLite, DuckDB, PostgreSQL, MySQL, Redis, Valkey, Kafka with the Schema Registry, Databricks SQL warehouses, ClickHouse, libSQL (Turso and `sqld`), MongoDB, and Elasticsearch or OpenSearch.
 
 **Compatible servers, best effort:** CockroachDB and YugabyteDB with the PostgreSQL type, and MariaDB and TiDB with the MySQL type. Use their `postgresql://` or `mysql://` connection text. Neon, Supabase, AlloyDB, and TimescaleDB run PostgreSQL, so they use the PostgreSQL type. See the [known limitations](#known-limitations).
 
@@ -203,6 +203,7 @@ For Databricks, type a personal access token in the **Token** field of the form.
 ClickHouse uses its HTTP interface. The default port is 8123; ClickHouse Cloud uses 8443, so write the port in the connection text. The path is the start database.
 For Turso, type the database token in the **Token** field of the form. A connection text has no database path, because each libSQL database has its own URL. A local `sqld` runs without a token, for example `libsql://127.0.0.1:8080`.
 MongoDB uses port 27017. The path is the start database of the consoles, `test` without a path, and also the authentication database without `authSource`. Write one host: for a replica set, add `replicaSet=<name>`, or use `mongodb+srv://`, which always uses TLS. The connection text also accepts `authSource`, `authMechanism`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, `directConnection`, and `tls=true|false`. The **SRV record** field of the form is the `+srv` form.
+Elasticsearch and OpenSearch use port 9200, with `elasticsearch://` or `opensearch://`. A user is optional. `auth=apikey` reads the password as an API key, and `cloud_id=<id>` gives the host of an Elastic Cloud deployment, always with TLS.
 
 A command-line connection lasts for the session only. It does not create a saved connection or saved consoles for that target.
 
@@ -287,6 +288,17 @@ db.orders.find({status: "FAILED", total: {$gt: 100}})
 ```
 
 Each document appears as relaxed Extended JSON in one `document` column. See the [MongoDB guide](docs/MONGODB.md).
+
+Elasticsearch and OpenSearch accept REST requests in the form of the Kibana console, and SQL. A line with a method and one path starts a request, and the JSON body follows:
+
+```text
+GET /orders/_search
+{"query": {"match": {"status": "FAILED"}}, "size": 20}
+
+SELECT status, COUNT(*) FROM orders GROUP BY status;
+```
+
+A search shows the columns `_index`, `_id`, and `_source`. See the [Elasticsearch guide](docs/ELASTICSEARCH.md).
 
 Kafka accepts a read-only SELECT subset. It does not need a SQL server or ksqlDB:
 
@@ -872,7 +884,7 @@ Execution streams all rows, without the grid cap or an added `LIMIT`. The connec
 On Unix, the statement deadline stays active through the final output flush, including blocked output after the query returns.
 Notices and affected-row messages on standard error also stop after cancellation or timeout.
 The default stops the script at the first failed instruction. `--continue-on-error` runs the rest and reports every failure with its number.
-`--single-transaction` opens one transaction, commits when every instruction succeeds, and rolls back on any failure or signal; Redis, Kafka, and MongoDB refuse the flag.
+`--single-transaction` opens one transaction, commits when every instruction succeeds, and rolls back on any failure or signal; Redis, Kafka, MongoDB, and Elasticsearch refuse the flag.
 SQLN finishes and flushes result output before the final `COMMIT`; a failure during that flush triggers rollback.
 Output can reach the consumer before `COMMIT`, even when `COMMIT` later fails. A successful flush does not guarantee consumer storage.
 A script that ends its own transaction makes the final `COMMIT` fail. On PostgreSQL, a failure inside the transaction can make later instructions fail with the server message.
@@ -930,6 +942,7 @@ A positional `.sql` path is not a script-opening argument; positional file targe
 - Databricks connections read and run SQL only: they have no transactions, grid editing, query parameters, `EXPLAIN`, ER diagram, or schema compare. They accept a personal access token only. The API keeps no session, so `SET` and `USE` in a console do not reach the next statement; choose the schema in the navigator. The navigator lists Unity Catalog schemas as `catalog.schema`, without `hive_metastore`.
 - ClickHouse connections read and run SQL only: they have no transactions, grid editing, query parameters, `EXPLAIN`, ER diagram, or schema compare. The structure tab shows only the columns. A session keeps `SET` and temporary tables between its statements, but ClickHouse ends an idle session after its `session_timeout` (60 seconds by default), and the pool cleanup starts a new one. A statement with its own `FORMAT` clause shows each line of the answer in one `result` column. A statement without a result shows no count of changed rows.
 - MongoDB connections run a subset of the `mongosh` syntax, without JavaScript. They have no transactions, grid editing, query parameters, ER diagram, schema compare, or import. A collection tab shows one `document` column; **Filter** takes a filter document and **Order** a sort document. `use` is refused: choose the database in the console selector. A connection has one host. See the [MongoDB guide](docs/MONGODB.md#limits).
+- Elasticsearch and OpenSearch connections take REST requests and SQL. They have no transactions, grid editing, plan, ER diagram, schema compare, or export of all rows. An import uses `_bulk` without **All or nothing**. A structure tab has one page, and a comment cannot stand on the line of a method. There is no AWS SigV4. See the [Elasticsearch guide](docs/ELASTICSEARCH.md#limits).
 - libSQL connections use the SQLite rules: transactions, grid editing, query parameters, `EXPLAIN QUERY PLAN`, ER diagram, and schema compare. The server cannot stop a statement: **Stop** ends the wait, and SQLN closes the session. A result arrives in one answer, inside the memory limit. The server closes an idle session after a short time; an open transaction then ends without a commit, and SQLN shows the reason. `sqld` refuses temporary tables and many `PRAGMA` statements. A read-only libSQL connection refuses a write in the connector, because the server has no read-only session.
 - Grid editing changes, inserts, and deletes rows of keyed table tabs. Use SQL for binary values or other grids.
 - A console linked to an external `.sql` file lives in the session only: closing SQLN closes it, and the file keeps its text. The file must be UTF-8, and the link has no autosave: `Ctrl+S` and the close questions write it.
@@ -944,7 +957,7 @@ A positional `.sql` path is not a script-opening argument; positional file targe
 - The lock waits of MySQL and MariaDB show InnoDB row locks from `sys.innodb_lock_waits`, without metadata locks. MariaDB needs version 10.6 or newer for that view. The age of a PostgreSQL wait is the age of the waiting query.
 - The DDL of a PostgreSQL table that SQLN writes leaves out partitions, inheritance, comments, grants, the owner, storage options, policies, and triggers. MySQL gives the DDL of a routine or a trigger only with the privilege to see it.
 - Key navigation acts only in a table tab. A console result does not tell the table of a column.
-- Query parameters support SQLite, DuckDB, PostgreSQL, and MySQL consoles with scalar values. Table filters, Redis, and Valkey have none.
+- Query parameters support SQLite, DuckDB, PostgreSQL, and MySQL consoles, and the SQL statements of Elasticsearch, with scalar values. Table filters, Redis, and Valkey have none.
 - Search in results covers loaded rows only. Exporting all rows can issue a new read.
 - Import cannot create a table, update rows, or read SQL files. A MyISAM table cannot undo an import.
 - Conventional undo uses `undoLimitBytes`, with 64 MiB per console by default. The newest undo and redo steps stay even above that limit.
@@ -999,11 +1012,11 @@ make test-integration DB="sql mongodb"
 ```
 
 The command builds the tests first. Then it runs one group of databases at a time: it starts the databases of the group, runs only the tests that use them, and stops the databases.
-The groups are `sql` (PostgreSQL, MySQL, CockroachDB, TiDB), `redis` (Redis, Valkey), `kafka` (Kafka, Schema Registry), `http` (ClickHouse, libSQL), and `mongodb`. `DB` selects groups; without it, all groups run.
+The groups are `sql` (PostgreSQL, MySQL, CockroachDB, TiDB), `redis` (Redis, Valkey), `kafka` (Kafka, Schema Registry), `http` (ClickHouse, libSQL), `mongodb`, and `search` (Elasticsearch, OpenSearch). `DB` selects groups; without it, all groups run.
 The command does not run the tests without a database. `make test` runs them.
 When you add a database test, add its target or module to the group plan in `scripts/test-integration.sh`.
 The stack includes CockroachDB and TiDB for the compatible servers. YugabyteDB has no service, because its image is large; check it manually.
-It also includes ClickHouse, a libSQL server (`sqld`), and MongoDB. Turso has no service; check it manually.
+It also includes ClickHouse, a libSQL server (`sqld`), MongoDB, Elasticsearch, and OpenSearch. Turso has no service; check it manually.
 
 For TLS coverage, use a Bash shell:
 
@@ -1020,14 +1033,14 @@ For TLS coverage, use a Bash shell:
 ```
 
 The certificate script replaces `.test-certs/` with disposable test certificates. Never use them outside the test stack.
-The TLS stack includes PostgreSQL, MySQL, Redis, and MongoDB endpoints.
+The TLS stack includes PostgreSQL, MySQL, Redis, MongoDB, and Elasticsearch endpoints.
 
 ### Continuous integration
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes to any branch, including `main`:
 
 - Formatting, Clippy, and the default test suite on Linux and macOS.
-- Database integration on Linux, with PostgreSQL, MySQL, Redis, Valkey, Kafka, the Schema Registry, ClickHouse, libSQL, MongoDB, and TLS endpoints.
+- Database integration on Linux, with PostgreSQL, MySQL, Redis, Valkey, Kafka, the Schema Registry, ClickHouse, libSQL, MongoDB, Elasticsearch, OpenSearch, and TLS endpoints.
 - Database logs on failure and stack cleanup after the integration job.
 - sccache on every job, which keeps the Rust and C compiler outputs in the GitHub Actions cache.
 
@@ -1099,6 +1112,7 @@ The rendered documentation site lives at <https://toninho09.github.io/sqln/>.
 - [UI reference](docs/UI.md): interface structure and layouts.
 - [Kafka guide](docs/KAFKA.md): Kafka reads, filters, and examples.
 - [MongoDB guide](docs/MONGODB.md): the shell subset, the grid, and the limits.
+- [Elasticsearch guide](docs/ELASTICSEARCH.md): REST requests, SQL, index tabs, the import, and the limits.
 - [AI completion](docs/AI_COMPLETION.md): setup, providers, limits, and consent.
 - [Local MCP assistant](docs/MCP.md): client setup, tools, and security.
 - [Consolidated plan](docs/INITIAL_PLAN.md): scope, implementation state, and pending release checks.

@@ -179,6 +179,9 @@ pub fn count_sql(dialect: Dialect, relation: &RelationRef, filter: &str) -> Opti
     if dialect == Dialect::Mongodb {
         return crate::sql::mongodb::collection_count(relation, filter);
     }
+    if dialect == Dialect::Elasticsearch {
+        return Some(crate::sql::elasticsearch::index_count(relation, filter));
+    }
     let sql = format!("SELECT COUNT(*){}", from_where(dialect, relation, filter));
     is_one_statement(&sql, dialect).then_some(sql)
 }
@@ -214,6 +217,12 @@ pub fn page_sql(
     if dialect == Dialect::Mongodb {
         let count = page_size.saturating_add(1);
         return crate::sql::mongodb::collection_page(relation, filter, order, offset, count);
+    }
+    if dialect == Dialect::Elasticsearch {
+        let count = page_size.saturating_add(1);
+        return Ok(crate::sql::elasticsearch::index_page(
+            relation, filter, order, offset, count,
+        ));
     }
     if dialect == Dialect::Kafka {
         // A Kafka tab has one page, so a later page reads nothing.
@@ -562,6 +571,14 @@ impl TableTab {
     /// Builds the query of one page of this tab.
     fn page_sql(&self, dialect: Dialect, offset: usize) -> Result<String, String> {
         match &self.structure {
+            // A request of a command-line source has no `LIMIT`, so its structure has
+            // one page.
+            Some(_) if dialect.is_command_line() && offset > 0 => {
+                Err(text::ELASTIC_STRUCTURE_ONE_PAGE.to_owned())
+            }
+            Some(_) if dialect.is_command_line() => self
+                .read_sql(dialect)
+                .ok_or_else(|| text::STRUCTURE_REFUSED.to_owned()),
             Some(_) => self
                 .read_sql(dialect)
                 .map(|sql| sql + &limit_clause(self.page_size, offset))
@@ -623,6 +640,11 @@ impl TableTab {
         // A MongoDB tab has one column of documents, so the order needs a sort document.
         if dialect == Dialect::Mongodb {
             self.message = Some(Message::info(text::MONGODB_NO_SORT_CLICK));
+            return None;
+        }
+        // An index tab shows `_source` as one column, so the order needs field names.
+        if dialect == Dialect::Elasticsearch {
+            self.message = Some(Message::info(text::ELASTIC_NO_SORT_CLICK));
             return None;
         }
         let name = self.result.table.columns.get(column)?.clone();

@@ -300,6 +300,7 @@ fn the_kind_field_names_each_source() {
         "libSQL/Turso",
         "Redis/Valkey",
         "MongoDB",
+        "Elasticsearch/OpenSearch",
         "DuckDB",
         "Kafka",
     ];
@@ -1562,9 +1563,9 @@ fn the_sidebar_shows_only_the_sections_with_fields() {
         shown.contains("Credentials") && shown.contains("Security"),
         "{shown}"
     );
-    // `Left` goes backwards through the kinds from PostgreSQL: Kafka, DuckDB, MongoDB,
-    // Redis, libSQL, SQLite.
-    for _ in 0..6 {
+    // `Left` goes backwards through the kinds from PostgreSQL: Kafka, DuckDB,
+    // Elasticsearch, MongoDB, Redis, libSQL, SQLite.
+    for _ in 0..7 {
         screen.code(KeyCode::Left);
     }
     assert_eq!(screen.app.form().unwrap().kind, sqln::form::Kind::Sqlite);
@@ -1685,6 +1686,38 @@ fn the_mongodb_form_shows_the_srv_flag_and_hides_the_port_with_it() {
     let shown = screen.screen(80, 24);
     assert!(screen.app.form().unwrap().srv);
     assert!(!shown.contains("Port"), "{shown}");
+}
+
+#[test]
+fn the_elasticsearch_form_shows_the_cloud_id_and_the_api_key_choice() {
+    let mut screen = form_screen("form-elasticsearch", Theme::plain());
+    // `Right` goes from PostgreSQL through MySQL, Databricks, ClickHouse, SQLite, libSQL,
+    // Redis, and MongoDB to Elasticsearch.
+    for _ in 0..8 {
+        screen.code(KeyCode::Right);
+    }
+    assert_eq!(
+        screen.app.form().unwrap().kind,
+        sqln::form::Kind::Elasticsearch
+    );
+    focus_field(&mut screen, Field::Host);
+    let shown = screen.screen(80, 24);
+    assert!(
+        shown.contains("Cloud ID") && shown.contains("Port"),
+        "{shown}"
+    );
+    assert!(!shown.contains("Database"), "{shown}");
+    focus_field(&mut screen, Field::ElasticAuth);
+    let shown = screen.screen(80, 24);
+    assert!(
+        shown.contains("User and password") && shown.contains("User"),
+        "{shown}"
+    );
+    screen.code(KeyCode::Right);
+    let shown = screen.screen(80, 24);
+    assert!(screen.app.form().unwrap().api_key);
+    assert!(shown.contains("< API key >"), "{shown}");
+    assert!(!shown.contains("Password"), "{shown}");
 }
 
 /// Opens the form of a new SQLite connection, with the focus on its file.
@@ -1966,9 +1999,9 @@ fn a_working_connection_gives_a_success_note_and_a_test_in_progress_does_not() {
         .unwrap();
     let theme = Theme::astrodark();
     let mut screen = form_screen("form-success-start", theme);
-    // `Left` goes backwards through the kinds from PostgreSQL: Kafka, DuckDB, MongoDB,
-    // Redis, libSQL, SQLite.
-    for _ in 0..6 {
+    // `Left` goes backwards through the kinds from PostgreSQL: Kafka, DuckDB,
+    // Elasticsearch, MongoDB, Redis, libSQL, SQLite.
+    for _ in 0..7 {
         screen.code(KeyCode::Left);
     }
     focus_field(&mut screen, Field::Name);

@@ -73,7 +73,7 @@ jobs:
         run: |
           cargo test -p sqln-connector --no-default-features --quiet
           cargo check -p sqln --lib --bin sqln --no-default-features --quiet
-          for feature in postgres mysql sqlite duckdb redis kafka databricks clickhouse libsql mongodb; do
+          for feature in postgres mysql sqlite duckdb redis kafka databricks clickhouse libsql mongodb elasticsearch; do
             cargo check -p sqln --lib --bin sqln --no-default-features --features "$feature" --quiet
           done
 
@@ -122,7 +122,7 @@ jobs:
           export SQLN_TEST_TLS=1
           cargo test --locked --test sqln -- servers:: auth:: refused:: redis:: data_edit_exec::libsql
           cargo test --locked -p sqln-postgres -p sqln-mysql --test sqln_postgres --test sqln_mysql
-          cargo test --locked -p sqln-clickhouse -p sqln-libsql -p sqln-mongodb --test sqln_clickhouse --test sqln_libsql --test sqln_mongodb
+          cargo test --locked -p sqln-clickhouse -p sqln-libsql -p sqln-mongodb -p sqln-elasticsearch --test sqln_clickhouse --test sqln_libsql --test sqln_mongodb --test sqln_elasticsearch
 
       - name: Show database logs on failure
         if: failure()

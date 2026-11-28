@@ -15,9 +15,9 @@ use crate::connector::Failure;
 use crate::connector::duckdb::DuckdbTarget;
 use crate::connector::sqlite::{SqliteTarget, validate_path};
 use crate::connector::target::{
-    Address, ClientCertificate, DatabricksOptions, Engine, KafkaOptions, MongoOptions,
-    NetworkTarget, Registry, Sasl, Secret, Tls, TlsFiles, consumer_group, parse_uri, topic_filter,
-    warehouse_id,
+    Address, ClientCertificate, DatabricksOptions, ElasticOptions, Engine, KafkaOptions,
+    MongoOptions, NetworkTarget, Registry, Sasl, Secret, Tls, TlsFiles, cloud_id_address,
+    consumer_group, parse_uri, topic_filter, warehouse_id,
 };
 use crate::exec::ConnectionId;
 use crate::mark_list::{MarkList, MarkRequest};
@@ -64,6 +64,12 @@ pub enum Field {
     MaxScan,
     /// The SQL warehouse id of a Databricks connection.
     Warehouse,
+    /// The Elastic Cloud ID of an Elasticsearch connection. It replaces the host and the
+    /// port.
+    CloudId,
+    /// How an Elasticsearch connection sends its secret: a user and a password, or an
+    /// API key.
+    ElasticAuth,
     File,
     ForeignKeys,
     BusyTimeout,
@@ -101,6 +107,7 @@ impl Field {
             | Field::Entry
             | Field::Credential
             | Field::Sasl
+            | Field::ElasticAuth
             | Field::Tls
             | Field::ForeignKeys
             | Field::Theme
@@ -124,8 +131,13 @@ impl Field {
             | Field::Port
             | Field::Database
             | Field::Warehouse
+            | Field::CloudId
             | Field::File => Group::Address,
-            Field::User | Field::Password | Field::Sasl | Field::Credential => Group::Credentials,
+            Field::User
+            | Field::Password
+            | Field::Sasl
+            | Field::ElasticAuth
+            | Field::Credential => Group::Credentials,
             Field::Tls | Field::CaFile | Field::ClientCertificate | Field::ClientKey => {
                 Group::Security
             }
@@ -186,6 +198,7 @@ pub enum Kind {
     ClickHouse,
     Libsql,
     Mongodb,
+    Elasticsearch,
 }
 
 impl Kind {
@@ -200,6 +213,7 @@ impl Kind {
             Kind::ClickHouse => Some(Engine::ClickHouse),
             Kind::Libsql => Some(Engine::Libsql),
             Kind::Mongodb => Some(Engine::Mongodb),
+            Kind::Elasticsearch => Some(Engine::Elasticsearch),
             Kind::Sqlite | Kind::Duckdb => None,
         }
     }
@@ -257,6 +271,8 @@ pub struct ConnectionForm {
     pub production: bool,
     /// The SRV form of a MongoDB host.
     pub srv: bool,
+    /// The password field of an Elasticsearch connection holds an API key.
+    pub api_key: bool,
     /// The MongoDB parameters of the saved connection, such as `authSource`. The form
     /// has no field for them, so they stay as the connection text or the file set them.
     mongodb_params: Vec<(String, String)>,
@@ -340,6 +356,7 @@ impl ConnectionForm {
             read_only: false,
             production: false,
             srv: false,
+            api_key: false,
             mongodb_params: Vec::new(),
             theme: None,
             themes: ThemeCatalog::default(),
@@ -428,8 +445,13 @@ impl ConnectionForm {
             Engine::ClickHouse => Kind::ClickHouse,
             Engine::Libsql => Kind::Libsql,
             Engine::Mongodb => Kind::Mongodb,
+            Engine::Elasticsearch => Kind::Elasticsearch,
         };
         self.srv = target.mongodb.srv;
+        self.api_key = target.elastic.api_key;
+        if let Some(cloud_id) = &target.elastic.cloud_id {
+            self.set(Field::CloudId, cloud_id.clone());
+        }
         self.mongodb_params.clone_from(&target.mongodb.params);
         self.set(Field::Warehouse, target.databricks.warehouse.clone());
         self.sasl = target.kafka.sasl;
@@ -448,6 +470,8 @@ impl ConnectionForm {
             self.set(Field::MaxScan, scan.to_string());
         }
         match &target.address {
+            // A Cloud ID gives the host, so the host field stays empty.
+            Address::Tcp { .. } if target.elastic.cloud_id.is_some() => {}
             Address::Tcp { host, port } => {
                 self.set(Field::Host, host.clone());
                 self.set(Field::Port, port.to_string());
@@ -526,21 +550,37 @@ impl ConnectionForm {
             Kind::Duckdb => fields.extend([Field::File, Field::Schemas]),
             _ if self.use_uri => fields.extend([Field::Entry, Field::Uri, Field::Credential]),
             _ => {
-                fields.extend([Field::Entry, Field::Host]);
+                fields.push(Field::Entry);
+                // A Cloud ID gives the host and the port.
+                let cloud =
+                    self.kind == Kind::Elasticsearch && !self.trimmed(Field::CloudId).is_empty();
+                if self.kind == Kind::Elasticsearch {
+                    fields.push(Field::CloudId);
+                }
+                if !cloud {
+                    fields.push(Field::Host);
+                }
                 if self.kind == Kind::Mongodb {
                     fields.push(Field::Srv);
                 }
                 // A SRV host has no port.
-                if !(self.kind == Kind::Mongodb && self.srv) {
+                if !(self.kind == Kind::Mongodb && self.srv) && !cloud {
                     fields.push(Field::Port);
                 }
-                if !matches!(self.kind, Kind::Kafka | Kind::Libsql) {
+                if !matches!(self.kind, Kind::Kafka | Kind::Libsql | Kind::Elasticsearch) {
                     fields.push(Field::Database);
                 }
-                // Databricks and libSQL read only the token, in the password field.
+                // Databricks and libSQL read only the token, in the password field. An
+                // API key of Elasticsearch needs no user.
                 match self.kind {
                     Kind::Databricks => fields.push(Field::Warehouse),
                     Kind::Libsql => {}
+                    Kind::Elasticsearch => {
+                        fields.push(Field::ElasticAuth);
+                        if !self.api_key {
+                            fields.push(Field::User);
+                        }
+                    }
                     _ => fields.push(Field::User),
                 }
                 fields.push(Field::Password);
@@ -590,10 +630,13 @@ impl ConnectionForm {
         fields
     }
 
-    /// Returns true when the explorer of the source can hide schemas. SQLite and libSQL
-    /// have one schema, and the catalog of Kafka holds two fixed lists.
+    /// Returns true when the explorer of the source can hide schemas. SQLite, libSQL,
+    /// and Elasticsearch have one schema, and the catalog of Kafka holds two fixed lists.
     fn has_schemas(&self) -> bool {
-        !matches!(self.kind, Kind::Sqlite | Kind::Libsql | Kind::Kafka)
+        !matches!(
+            self.kind,
+            Kind::Sqlite | Kind::Libsql | Kind::Kafka | Kind::Elasticsearch
+        )
     }
 
     /// Lists the sections that hold a field, in order.
@@ -689,6 +732,7 @@ impl ConnectionForm {
                     Kind::Libsql,
                     Kind::Redis,
                     Kind::Mongodb,
+                    Kind::Elasticsearch,
                     Kind::Duckdb,
                     Kind::Kafka,
                 ];
@@ -728,6 +772,7 @@ impl ConnectionForm {
             Field::ReadOnly => self.read_only = !self.read_only,
             Field::Production => self.production = !self.production,
             Field::Srv => self.srv = !self.srv,
+            Field::ElasticAuth => self.api_key = !self.api_key,
             Field::Theme => {
                 let mut choices: Vec<ThemeName> = ThemeName::ALL.to_vec();
                 choices.extend(self.themes.ids().map(|id| ThemeName::Custom(id.to_owned())));
@@ -967,17 +1012,54 @@ impl ConnectionForm {
         }
     }
 
+    /// Reads the Elasticsearch fields: the host and the port of a Cloud ID, and the
+    /// options. Other engines get the default.
+    fn elastic_options(
+        &self,
+        engine: Engine,
+    ) -> Result<(ElasticOptions, Option<(String, u16)>), Invalid> {
+        if engine != Engine::Elasticsearch {
+            return Ok((ElasticOptions::default(), None));
+        }
+        let cloud_id = Some(self.trimmed(Field::CloudId))
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned);
+        let place = cloud_id
+            .as_deref()
+            .map(cloud_id_address)
+            .transpose()
+            .map_err(|message| invalid(Field::CloudId, message))?;
+        if place.is_some() && self.tls == TlsChoice::Off {
+            return Err(invalid(Field::Tls, text::FORM_CLOUD_ID_TLS));
+        }
+        let options = ElasticOptions {
+            api_key: self.api_key,
+            cloud_id,
+        };
+        Ok((options, place))
+    }
+
     fn network_target(&self, engine: Engine) -> Result<NetworkTarget, Invalid> {
-        let host = self.trimmed(Field::Host);
+        let (elastic, cloud) = self.elastic_options(engine)?;
+        let host = match &cloud {
+            Some((host, _)) => host.as_str(),
+            None => self.trimmed(Field::Host),
+        };
         if host.is_empty() {
             return Err(invalid(Field::Host, text::FORM_NEEDS_HOST));
         }
-        let user = self.trimmed(Field::User);
+        let user = if engine == Engine::Elasticsearch && self.api_key {
+            ""
+        } else {
+            self.trimmed(Field::User)
+        };
         if user.is_empty() && engine.needs_user() {
             return Err(invalid(Field::User, text::FORM_NEEDS_USER));
         }
         let srv = engine == Engine::Mongodb && self.srv;
-        let address = if host.starts_with('/') {
+        let address = if let Some((host, port)) = cloud.clone() {
+            Address::Tcp { host, port }
+        } else if host.starts_with('/') {
             Address::Socket(PathBuf::from(host))
         } else {
             let port = match self.trimmed(Field::Port) {
@@ -992,8 +1074,13 @@ impl ConnectionForm {
                 port,
             }
         };
-        let tls = self.tls()?;
-        let database = Some(self.trimmed(Field::Database)).filter(|text| !text.is_empty());
+        let tls = match self.tls()? {
+            // A Cloud ID always uses TLS.
+            Tls::Auto if cloud.is_some() => Tls::Verify(TlsFiles::default()),
+            tls => tls,
+        };
+        let database = Some(self.trimmed(Field::Database))
+            .filter(|text| !text.is_empty() && engine != Engine::Elasticsearch);
         if database.is_some_and(|name| !engine.accepts_database(name)) {
             return Err(invalid(Field::Database, engine.database_error()));
         }
@@ -1029,6 +1116,7 @@ impl ConnectionForm {
             } else {
                 MongoOptions::default()
             },
+            elastic,
         })
     }
 

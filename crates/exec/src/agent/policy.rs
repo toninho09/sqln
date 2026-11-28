@@ -60,6 +60,22 @@ pub fn validate(statements: &[String], dialect: Dialect) -> Result<(), Error> {
             }
             continue;
         }
+        if dialect == Dialect::Elasticsearch {
+            // A statement that does not parse gets the reason, so the agent can correct it.
+            let statement = crate::sql::elasticsearch::parse(sql).map_err(|error| {
+                Error::new(
+                    "invalid_sql",
+                    &format!(
+                        "The Elasticsearch statement does not parse: {} Position: byte {} of the statement. Follow syntax.Elasticsearch of get_context.",
+                        error.message, error.offset
+                    ),
+                )
+            })?;
+            if !crate::sql::elasticsearch::is_read(&statement) {
+                return Err(refused());
+            }
+            continue;
+        }
         if dialect == Dialect::Redis {
             // The connector also checks the server's readonly flag at execution time.
             if !crate::sql::is_known_redis_read(sql) {

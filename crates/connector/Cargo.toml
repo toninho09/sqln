@@ -22,6 +22,7 @@ sqln-databricks = { workspace = true, optional = true }
 sqln-clickhouse = { workspace = true, optional = true }
 sqln-libsql = { workspace = true, optional = true }
 sqln-mongodb = { workspace = true, optional = true }
+sqln-elasticsearch = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio.workspace = true
@@ -40,6 +41,7 @@ default = [
     "clickhouse",
     "libsql",
     "mongodb",
+    "elasticsearch",
 ]
 postgres = ["dep:sqln-postgres"]
 mysql = ["dep:sqln-mysql"]
@@ -51,6 +53,7 @@ databricks = ["dep:sqln-databricks"]
 clickhouse = ["dep:sqln-clickhouse"]
 libsql = ["dep:sqln-libsql"]
 mongodb = ["dep:sqln-mongodb"]
+elasticsearch = ["dep:sqln-elasticsearch"]
 
 [lints]
 workspace = true

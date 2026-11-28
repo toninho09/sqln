@@ -158,6 +158,7 @@ mod tests {
             kafka: KafkaOptions::default(),
             databricks: DatabricksOptions::default(),
             mongodb: Default::default(),
+            elastic: Default::default(),
         }
     }
 

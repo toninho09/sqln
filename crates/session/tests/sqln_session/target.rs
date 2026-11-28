@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use sqln_session::connector::target::{
-    Address, ClientCertificate, Engine, Secret, Tls, TlsFiles, parse_uri,
+    Address, ClientCertificate, Engine, Secret, Tls, TlsFiles, cloud_id_address, parse_uri,
 };
 
 #[test]
@@ -496,4 +496,51 @@ fn mongodb_texts_that_sqln_cannot_use_give_a_reason() {
         let error = parse_uri(uri).unwrap_err();
         assert!(error.contains(reason), "{uri}: {error}");
     }
+}
+
+#[test]
+fn both_search_schemes_open_elasticsearch_without_a_user() {
+    for uri in [
+        "elasticsearch://127.0.0.1",
+        "opensearch://search.example.test",
+    ] {
+        let target = parse_uri(uri).unwrap();
+        assert_eq!(target.engine, Engine::Elasticsearch);
+        assert!(matches!(target.address, Address::Tcp { port: 9200, .. }));
+        assert!(!target.elastic.api_key);
+    }
+    let target = parse_uri("elasticsearch://:a2V5@h?auth=apikey").unwrap();
+    assert!(target.elastic.api_key);
+    assert_eq!(target.password, Some(Secret::new("a2V5")));
+    assert!(
+        parse_uri("elasticsearch://h/orders").is_err(),
+        "no database"
+    );
+    assert!(parse_uri("postgres://u@h?auth=apikey").is_err());
+    assert!(parse_uri("elasticsearch://h?auth=token").is_err());
+}
+
+#[test]
+fn a_cloud_id_gives_the_host_and_always_uses_tls() {
+    assert_eq!(
+        cloud_id_address("my-deployment:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2").unwrap(),
+        ("abc123.us-east-1.aws.found.io".to_owned(), 443)
+    );
+    assert_eq!(
+        cloud_id_address("x:ZXUuZXhhbXBsZS5jbG91ZDo5MjQzJGVzOSRrYjk=").unwrap(),
+        ("es9.eu.example.cloud".to_owned(), 9243)
+    );
+    assert!(cloud_id_address("x:not base64!").is_err());
+    let target = parse_uri("elasticsearch://elastic:pw@?cloud_id=my-deployment:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2").unwrap();
+    assert_eq!(
+        target.address,
+        Address::Tcp {
+            host: "abc123.us-east-1.aws.found.io".into(),
+            port: 443
+        }
+    );
+    assert_eq!(target.tls, Tls::Verify(TlsFiles::default()));
+    assert!(target.elastic.cloud_id.is_some());
+    assert!(parse_uri("elasticsearch://h?cloud_id=my-deployment:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2").is_err());
+    assert!(parse_uri("elasticsearch://?cloud_id=my-deployment:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2&sslmode=disable").is_err());
 }

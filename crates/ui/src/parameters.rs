@@ -105,7 +105,7 @@ impl Panel {
 
     pub fn scan_due(&self, revision: u64, dialect: Dialect) -> Option<Instant> {
         let current = Some((revision, dialect));
-        if dialect.is_command_line()
+        if !crate::sql::parameters::accepts(dialect)
             || self.scan.is_some()
             || self.observed != current
             || self.scanned == current
@@ -124,7 +124,7 @@ impl Panel {
         text: impl FnOnce() -> String,
         spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
     ) -> bool {
-        if dialect.is_command_line() {
+        if !crate::sql::parameters::accepts(dialect) {
             let changed = !self.fields.is_empty();
             self.update_names(Vec::new());
             self.scan = None;

@@ -9,5 +9,6 @@ mod complete;
 mod definition;
 mod diagram;
 mod dialect;
+mod elasticsearch;
 mod join_suggestions;
 mod mongodb;

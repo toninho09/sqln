@@ -18,6 +18,10 @@ export SQLN_TEST_LIBSQL='libsql://127.0.0.1:18080'
 # crates/mongodb/tests uses these connection texts.
 export SQLN_TEST_MONGODB='mongodb://sqln:spike@127.0.0.1:27018/sqln?authSource=admin'
 export SQLN_MONGODB_TLS_PORT=27019
+# crates/elasticsearch/tests uses these connection texts.
+export SQLN_TEST_ELASTICSEARCH='elasticsearch://elastic:spike@127.0.0.1:19200'
+export SQLN_TEST_OPENSEARCH='opensearch://127.0.0.1:19201'
+export SQLN_ELASTIC_TLS_PORT=19202
 # tests/redis.rs uses these connection texts.
 export SQLN_TEST_REDIS='redis://:spike@127.0.0.1:63799/0'
 export SQLN_TEST_REDIS_OPEN='redis://127.0.0.1:63801/0'

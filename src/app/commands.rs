@@ -110,7 +110,7 @@ impl App {
                 !on_console
                     && !on_kind(RowKind::Consoles)
                     && !on_object
-                    && item.is_some_and(|item| !item.dialect.is_command_line())
+                    && item.is_some_and(|item| crate::structure::has_structure(item.dialect))
             }
             NavigatorDiagram => self.can_open_diagram(),
             NavigatorCompare => self.can_compare_row(),

@@ -144,6 +144,14 @@ pub struct ImportForm {
     stamp: String,
 }
 
+/// The modes of a `_bulk` import, which has no transaction to undo the whole file.
+const DOCUMENT_MODES: [ImportMode; 2] = [ImportMode::ByBatch, ImportMode::LogErrors];
+
+/// Returns true when the import sends documents with `_bulk`.
+fn is_documents(dialect: Dialect) -> bool {
+    crate::dialect::features(dialect).import() == Some(crate::dialect::ImportStyle::Documents)
+}
+
 impl ImportForm {
     /// The focus starts on the path, because the dialog needs a file first.
     pub fn new(table: ImportTable, choices: &ImportChoices, stamp: &str) -> Self {
@@ -164,6 +172,7 @@ impl ImportForm {
             ..ReadOptions::default()
         };
         let mapping = vec![None; table.columns.len()];
+        let documents = is_documents(table.dialect);
         Self {
             focus: Field::File,
             section: Section::File,
@@ -172,8 +181,13 @@ impl ImportForm {
             header: options.header,
             delimiter: options.delimiter,
             null_text: options.null_text,
-            mode: ImportMode::default(),
-            note: None,
+            // A `_bulk` import has no transaction, so it starts by batch.
+            mode: if documents {
+                ImportMode::ByBatch
+            } else {
+                ImportMode::default()
+            },
+            note: documents.then(|| text::ELASTIC_ALL_OR_NOTHING.to_owned()),
             mapping,
             column: 0,
             preview: (0, 0),
@@ -338,7 +352,18 @@ impl ImportForm {
                     NullText::Word => NullText::Empty,
                 };
             }
-            Field::Mode => self.mode = next_choice(&ImportMode::ALL, self.mode, forward),
+            Field::Mode => {
+                let documents = is_documents(self.table.dialect);
+                let modes: &[ImportMode] = if documents {
+                    &DOCUMENT_MODES
+                } else {
+                    &ImportMode::ALL
+                };
+                self.mode = next_choice(modes, self.mode, forward);
+                if documents {
+                    self.note = Some(text::ELASTIC_ALL_OR_NOTHING.to_owned());
+                }
+            }
             Field::Columns => self.change_source(forward),
             Field::Preview => self.scroll_columns(forward),
             _ => {}

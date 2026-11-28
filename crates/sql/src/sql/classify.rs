@@ -442,6 +442,9 @@ pub fn changes_state(sql: &str, dialect: Dialect) -> bool {
     if dialect == Dialect::Mongodb {
         return !super::mongodb::is_known_read(sql);
     }
+    if dialect == Dialect::Elasticsearch {
+        return !super::elasticsearch::is_known_read(sql);
+    }
     let words = top_level_words(sql, dialect);
     !is_plain_read(sql, dialect)
         && !words
@@ -512,6 +515,9 @@ pub fn with_row_limit(sql: &str, dialect: Dialect, rows: usize) -> Option<String
 pub fn is_secret(sql: &str, dialect: Dialect) -> bool {
     if dialect == Dialect::Mongodb {
         return super::mongodb::is_secret(sql);
+    }
+    if dialect == Dialect::Elasticsearch {
+        return super::elasticsearch::is_secret(sql);
     }
     let tokens = tokenize(sql, dialect);
     let mut words = tokens

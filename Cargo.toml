@@ -31,6 +31,7 @@ sqln-databricks = { path = "crates/databricks" }
 sqln-clickhouse = { path = "crates/clickhouse" }
 sqln-libsql = { path = "crates/libsql" }
 sqln-mongodb = { path = "crates/mongodb" }
+sqln-elasticsearch = { path = "crates/elasticsearch" }
 sqln-connector = { path = "crates/connector" }
 sqln-store = { path = "crates/store" }
 sqln-exec = { path = "crates/exec" }
@@ -147,6 +148,7 @@ default = [
     "clickhouse",
     "libsql",
     "mongodb",
+    "elasticsearch",
 ]
 postgres = ["sqln-connector/postgres"]
 mysql = ["sqln-connector/mysql"]
@@ -158,6 +160,7 @@ databricks = ["sqln-connector/databricks"]
 clickhouse = ["sqln-connector/clickhouse"]
 libsql = ["sqln-connector/libsql"]
 mongodb = ["sqln-connector/mongodb"]
+elasticsearch = ["sqln-connector/elasticsearch"]
 
 [target.'cfg(unix)'.dependencies]
 signal-hook.workspace = true

@@ -95,6 +95,7 @@ fn network(engine: Engine) -> Definition {
         kafka: Default::default(),
         databricks: Default::default(),
         mongodb: Default::default(),
+        elastic: Default::default(),
     };
     Definition::new("remote", Source::Network(target))
 }

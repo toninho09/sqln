@@ -33,7 +33,7 @@ Each crate depends only on the crates below it in this graph. Cargo refuses a cy
 sqln-core ← sqln-sql ← sqln-session ─┬─ sqln-postgres, sqln-mysql, sqln-sqlite,
 sqln-vault                           │  sqln-duckdb, sqln-redis, sqln-kafka,
                                      │  sqln-databricks, sqln-clickhouse,
-                                     │  sqln-libsql, sqln-mongodb ────────────────┐
+                                     │  sqln-libsql, sqln-mongodb, sqln-elasticsearch ┐
                                      ├─ sqln-store ← sqln-exec ─┬─ sqln-ui ───────┤
                                      │                          └─ sqln-runtime ──┤
                                      └─ sqln-connector ────────────────────────────┴─ sqln
@@ -45,7 +45,7 @@ sqln-vault                           │  sqln-duckdb, sqln-redis, sqln-kafka,
 | `sqln-sql` | `crates/sql` | `sql`, `structure` |
 | `sqln-session` | `crates/session` | `connector` (the contract, connection targets, `tls`, `http` (the `reqwest` client of the HTTP connectors), `words`, the SQLite catalog queries that both SQLite drivers use, and the parts of the Kafka and Redis drivers that need no driver library), `pool`, `trace` |
 | `sqln-vault` | `crates/vault` | The system vault. `sqln-store` and `sqln-kafka` use it |
-| `sqln-postgres`, `sqln-mysql`, `sqln-sqlite`, `sqln-duckdb`, `sqln-redis`, `sqln-kafka`, `sqln-databricks`, `sqln-clickhouse`, `sqln-libsql`, `sqln-mongodb` | `crates/<driver>` | One connector each, with its driver library. `sqln-databricks` uses `reqwest` and the Arrow crates. `sqln-clickhouse` uses the HTTP interface of ClickHouse, and `sqln-libsql` uses the Hrana protocol over HTTP; both use `reqwest` only. `sqln-mongodb` uses the official `mongodb` driver, and `sqln_sql::sql::mongodb` reads its shell subset |
+| `sqln-postgres`, `sqln-mysql`, `sqln-sqlite`, `sqln-duckdb`, `sqln-redis`, `sqln-kafka`, `sqln-databricks`, `sqln-clickhouse`, `sqln-libsql`, `sqln-mongodb` | `crates/<driver>` | One connector each, with its driver library. `sqln-databricks` uses `reqwest` and the Arrow crates. `sqln-clickhouse` uses the HTTP interface of ClickHouse, and `sqln-libsql` uses the Hrana protocol over HTTP; both use `reqwest` only. `sqln-mongodb` uses the official `mongodb` driver, and `sqln_sql::sql::mongodb` reads its shell subset. `sqln-elasticsearch` uses the REST API with `reqwest` only, and `sqln_sql::sql::elasticsearch` reads the REST requests and the SQL statements of its console |
 | `sqln-connector` | `crates/connector` | Facade: `connector` joins the contract and the drivers at the old paths. `connector::open` opens the connector of a saved definition. Each driver is an optional feature; without one, `open` returns `connector::Unavailable`, which keeps the dialect and explains the missing feature on connect |
 | `sqln-store` | `crates/store` | `creds`, `script_file`, `store`, `trust` |
 | `sqln-exec` | `crates/exec` | `agent`, `ai`, `analysis`, `arrange`, `command_log`, `compare`, `complete`, `connection`, `data_edit`, `definition`, `diagram`, `dialect`, `exec` (types only), `export`, `import`, `plan` |
@@ -344,6 +344,8 @@ A MongoDB collection tab uses the shell subset:
 2. The count reads `countDocuments(<filter>)` per `sql::mongodb::collection_count`.
 3. The grid has one column, `document`, so a click on its header does not sort. The tab shows the reason.
 
+An Elasticsearch index tab reads `GET /<index>/_search?from=<offset>&size=<amount>&q=<filter>&sort=<order>` per `sql::elasticsearch::index_page`, and the count reads `_count`. **Filter** is a Lucene query string. The grid has the columns `_index`, `_id`, and `_source`, so a click on a header explains **Order**. Its structure is one request without a page.
+
 ### Grid editing
 
 `ResultTab::edits` keeps the original and current row snapshots for pending table changes.
@@ -579,7 +581,7 @@ A preview reads only the visible prefix. TSV encoding borrows selected values wi
 - `sqln_exec::dialect` has one file for each dialect too. Each file implements `Features`, and `dialect::features()` is the only `match` that chooses the file. `Vocabulary` holds the completion words: keywords, statement starters, types, functions, and the grammar choices (`ILIKE`, `ALTER TABLE` actions, column options, `NULLS FIRST`, the extra join). `Features` also gives the completion of command arguments, command lines, and SELECT statements of the command line, the plan (`PlanSyntax`: the `EXPLAIN` texts and the `PlanFormat` of the answer), the diagram queries, the AI language line and comment query, and the `Engine`, which names the mark of the icon set. Long per-dialect code, such as a plan reader or the Kafka line completion, can stay in its feature module as a function. The dialect file chooses it.
 - The schema compare, the DDL of an object (`definition`), and the data edit have many small differences, so the dialect file chooses a `dialect::Family` (`Postgres`, `MySql`, or `Sqlite`), and these modules match on the family. A dialect like MySQL takes an existing family. A new family needs a new arm in each `match` on `Family`, and the compiler shows each one. A source without a family (DuckDB, Redis, Kafka, Databricks, ClickHouse, MongoDB) has no compare queries, no DDL, and no data edit. libSQL uses the `Sqlite` dialect, so it takes the `Sqlite` family.
 - The traits have no default methods. The compiler shows each item that a new dialect must decide.
-- Code outside these modules reads the rules and does not compare `Dialect` values. The exception is the command-line paths of Redis, Kafka, and MongoDB, which use `Dialect::is_command_line`.
+- Code outside these modules reads the rules and does not compare `Dialect` values. The exception is the command-line paths of Redis, Kafka, MongoDB, and Elasticsearch, which use `Dialect::is_command_line`.
 
 #### Add a database
 
@@ -772,7 +774,9 @@ No scope receives `password`. The plain-text authorized password stays in `crede
 
 | Field | Values |
 |---|---|
-| `kind` | `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, or `mongodb` |
+| `kind` | `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, or `elasticsearch` |
+| `elasticAuth` | Optional, only for `elasticsearch`. `basic` (the default) or `apiKey`: the password field holds an API key |
+| `cloudId` | Optional, only for `elasticsearch`. The Elastic Cloud ID, which gives the host and the port, and always uses TLS |
 | `credential` | `vault`, `session`, `globalPlainText`, or `none` |
 | `tls.mode` | `verify` or `disabled` |
 | `theme` | Optional. A value of `theme` of `preferences`. Without the field, the connection uses the default theme |

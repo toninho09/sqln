@@ -1,6 +1,6 @@
 //! The completion words of Databricks SQL.
 
-use super::{Engine, Family, Features, Vocabulary};
+use super::{Engine, Family, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, STARTERS};
@@ -121,5 +121,9 @@ impl Features for Databricks {
 
     fn agent_name(&self) -> &'static str {
         "Databricks"
+    }
+
+    fn import(&self) -> Option<ImportStyle> {
+        Some(ImportStyle::Rows)
     }
 }

@@ -4663,6 +4663,7 @@ dependencies = [
  "sqln-clickhouse",
  "sqln-databricks",
  "sqln-duckdb",
+ "sqln-elasticsearch",
  "sqln-kafka",
  "sqln-libsql",
  "sqln-mongodb",
@@ -4722,6 +4723,24 @@ dependencies = [
  "sqln-session",
  "sqln-sql",
  "tokio",
+]
+
+[[package]]
+name = "sqln-elasticsearch"
+version = "0.6.0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqln-core",
+ "sqln-session",
+ "sqln-sql",
+ "sqln-testkit",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]

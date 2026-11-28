@@ -28,6 +28,8 @@ pub(super) fn statements_are_reads(statements: &[String], dialect: Dialect) -> b
             crate::sql::is_known_kafka_read(sql)
         } else if dialect == Dialect::Mongodb {
             crate::sql::mongodb::is_known_read(sql)
+        } else if dialect == Dialect::Elasticsearch {
+            crate::sql::elasticsearch::is_known_read(sql)
         } else {
             is_plain_read(sql, dialect)
         }

@@ -280,6 +280,9 @@ fn split_source(sql: &str, dialect: Dialect, source: &mut impl TokenSource) -> V
     if dialect == Dialect::Mongodb {
         return split_mongodb(sql, source);
     }
+    if dialect == Dialect::Elasticsearch {
+        return split_elasticsearch(sql, source);
+    }
     if dialect == Dialect::Kafka {
         return split_kafka(sql, source);
     }
@@ -350,6 +353,83 @@ fn split_source(sql: &str, dialect: Dialect, source: &mut impl TokenSource) -> V
             terminated: false,
         });
     }
+    statements
+}
+
+/// Returns the line of the text around a byte.
+fn line_at(sql: &str, at: usize) -> &str {
+    let start = sql[..at].rfind('\n').map_or(0, |offset| offset + 1);
+    let end = sql[at..].find('\n').map_or(sql.len(), |offset| at + offset);
+    &sql[start..end]
+}
+
+/// Splits the text of an Elasticsearch console. A line with a method and one path starts
+/// a request, and the lines after it are its body until the brackets close and a line
+/// starts with another token than `{` or `[`. Any other text is SQL, which ends at `;`
+/// or before the next request line.
+fn split_elasticsearch(sql: &str, source: &mut impl TokenSource) -> Vec<Statement> {
+    let mut statements = Vec::new();
+    let mut current: Option<Statement> = None;
+    let mut rest = false;
+    let mut depth = 0usize;
+    while let Some(token) = source.next_token() {
+        if token.kind == TokenKind::Comment {
+            continue;
+        }
+        let text = &sql[token.start()..token.end()];
+        let punctuation = token.kind == TokenKind::Punctuation;
+        let new_line = current
+            .as_ref()
+            .is_none_or(|last| sql[last.end..token.start()].contains('\n'));
+        if new_line
+            && token.kind == TokenKind::Word
+            && super::elasticsearch::request_line(line_at(sql, token.start())).is_some()
+        {
+            statements.extend(current.take());
+            rest = true;
+            depth = 0;
+        } else if new_line
+            && rest
+            && depth == 0
+            && current.is_some()
+            && !(punctuation && matches!(text, "{" | "["))
+        {
+            // The body ended, so this token starts a SQL statement.
+            statements.extend(current.take());
+            rest = false;
+        }
+        if punctuation && depth == 0 && text == ";" {
+            if let Some(mut statement) = current.take() {
+                statement.end_with_delimiter = token.end();
+                statement.terminated = true;
+                statements.push(statement);
+            }
+            rest = false;
+            continue;
+        }
+        if rest && punctuation {
+            match text {
+                "{" | "[" => depth += 1,
+                "}" | "]" => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        match &mut current {
+            Some(statement) => {
+                statement.end = token.end();
+                statement.end_with_delimiter = token.end();
+            }
+            None => {
+                current = Some(Statement {
+                    start: token.start(),
+                    end: token.end(),
+                    end_with_delimiter: token.end(),
+                    terminated: false,
+                });
+            }
+        }
+    }
+    statements.extend(current);
     statements
 }
 

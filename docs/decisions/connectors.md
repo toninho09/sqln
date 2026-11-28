@@ -2,6 +2,29 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Elasticsearch and OpenSearch connector — 2026-11-28
+
+**Defined:** the user asked for an Elasticsearch and OpenSearch connector and approved the points below in a review of the plan.
+
+| Point | Approved decision |
+|---|---|
+| Console input | REST requests of the Kibana console and SQL. A line with a method and exactly one path starts a request; other text is SQL. `DELETE FROM` is SQL |
+| Type | One type, Elasticsearch/OpenSearch, after MongoDB. `GET /` chooses the SQL endpoint (`_sql` or `_plugins/_sql`) |
+| Grid | A search shows `_index`, `_id`, and `_source`; aggregations take one more row. SQL, ES|QL, PPL, and flat lists are tables; other answers are one `response` row |
+| Sign in | User and password, API key (`auth=apikey`, `elasticAuth`), and Elastic Cloud ID (`cloud_id`, `cloudId`). No AWS SigV4 |
+| Explorer | One schema, `indices`: indices (tables), aliases and data streams (views). Names with a `.` first stay hidden |
+| Index tab | Lucene query string in **Filter**, `field:dir` list in **Order**, pages with `from` and `size` |
+| Reads | A fixed list of methods and endpoints. Read only, production, agents, and auto-refresh use it |
+| Stop | `X-Opaque-Id` finds the task, and `_tasks/<id>/_cancel` stops it. Without the privilege, SQLN closes the connection |
+| Import | `_bulk` without a transaction: only By batch and Log errors. The `_id` column gives the id. `Session::take_rejected` gives the refused documents, so the log mode does not send the batch again |
+| Versions | Elasticsearch 8 and newer, OpenSearch 2 and newer; an older version shows a note |
+
+### Known limitations of Elasticsearch
+
+- No transactions, grid edit, plan, diagram, compare, or export of all rows.
+- A structure tab has one page. A comment cannot stand on the line of a method.
+- A request body goes as written; values of an import go as text, and the mapping converts them.
+
 ## MongoDB connector — 2026-11-27
 
 **Defined:** the user asked for a MongoDB connector with the least effort that is still complete, and approved the points below.

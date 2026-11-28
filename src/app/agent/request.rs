@@ -37,7 +37,7 @@ impl App {
                         alive: request.alive.clone(),
                         requested: Instant::now(),
                         level: granted.unwrap_or(Level::Propose),
-                        guides_sent: [false; 2],
+                        guides_sent: [false; 3],
                     },
                 );
                 if let Some(level) = granted {
@@ -281,8 +281,8 @@ impl App {
             "tabs_total": tabs["total"],
             "pending_proposals": proposals,
         });
-        // A Kafka or MongoDB connection does not accept standard SQL, so the agent gets its
-        // guide: the first time, or when it asks again. Later replies only name the guide.
+        // A Kafka, MongoDB, or Elasticsearch connection does not accept standard SQL, so
+        // the agent gets its guide: the first time, or when it asks again. Later replies only name the guide.
         // Each page of connections looks at all connections, so the guide never depends on
         // the page.
         let guides = [
@@ -295,6 +295,11 @@ impl App {
                 crate::sql::Dialect::Mongodb,
                 crate::sql::mongodb::GUIDE,
                 crate::ui::text::AGENT_MONGODB_GUIDE_SENT,
+            ),
+            (
+                crate::sql::Dialect::Elasticsearch,
+                crate::sql::elasticsearch::GUIDE,
+                crate::ui::text::AGENT_ELASTIC_GUIDE_SENT,
             ),
         ];
         let mut syntax = serde_json::Map::new();

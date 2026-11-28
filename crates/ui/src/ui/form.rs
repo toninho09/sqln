@@ -88,6 +88,8 @@ fn label(kind: Kind, field: Field) -> &'static str {
         Field::Topics => text::FIELD_TOPICS,
         Field::MaxScan => text::FIELD_MAX_SCAN,
         Field::Warehouse => text::FIELD_WAREHOUSE,
+        Field::CloudId => text::FIELD_CLOUD_ID,
+        Field::ElasticAuth => text::FIELD_AUTH,
         Field::File => text::FIELD_FILE,
         Field::ForeignKeys => text::FIELD_FOREIGN_KEYS,
         Field::BusyTimeout => text::FIELD_BUSY,
@@ -120,7 +122,10 @@ fn choice(form: &ConnectionForm, field: Field) -> &'static str {
             Kind::ClickHouse => text::VALUE_CLICKHOUSE,
             Kind::Libsql => text::VALUE_LIBSQL,
             Kind::Mongodb => text::VALUE_MONGODB,
+            Kind::Elasticsearch => text::VALUE_ELASTICSEARCH,
         },
+        Field::ElasticAuth if form.api_key => text::VALUE_AUTH_API_KEY,
+        Field::ElasticAuth => text::VALUE_AUTH_PASSWORD,
         Field::Scope if form.scope == Scope::Project => text::VALUE_SCOPE_PROJECT,
         Field::Scope => text::VALUE_SCOPE_GLOBAL,
         Field::Entry if form.use_uri => text::VALUE_URI,
@@ -162,6 +167,9 @@ fn choice_text(form: &ConnectionForm, field: Field) -> String {
 
 /// Returns the label of a field, as the form shows it.
 pub fn field_label(form: &ConnectionForm, field: Field) -> &'static str {
+    if field == Field::Password && form.kind == Kind::Elasticsearch && form.api_key {
+        return text::FIELD_API_KEY;
+    }
     label(form.kind, field)
 }
 
@@ -249,7 +257,7 @@ fn draw_field_row(
     draw_row(
         frame,
         area,
-        (label(form.kind, field), LABEL_WIDTH),
+        (field_label(form, field), LABEL_WIDTH),
         focused,
         line,
         theme,
@@ -350,7 +358,7 @@ pub fn draw_form(frame: &mut Frame, form: &ConnectionForm, theme: &Theme) -> For
     let buttons = buttons::dialog_items(
         form.buttons()
             .into_iter()
-            .map(|field| (field, label(form.kind, field))),
+            .map(|field| (field, field_label(form, field))),
         form.focus,
         theme,
     );

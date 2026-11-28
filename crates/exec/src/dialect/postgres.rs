@@ -1,6 +1,6 @@
 //! The completion words of PostgreSQL. DuckDB shares most of them.
 
-use super::{Engine, Family, Features, Vocabulary};
+use super::{Engine, Family, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, STARTERS};
@@ -172,5 +172,9 @@ impl Features for Postgres {
 
     fn agent_name(&self) -> &'static str {
         "Postgres"
+    }
+
+    fn import(&self) -> Option<ImportStyle> {
+        Some(ImportStyle::Rows)
     }
 }

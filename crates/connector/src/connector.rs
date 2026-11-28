@@ -65,6 +65,11 @@ pub mod mongodb {
     pub use sqln_mongodb::*;
 }
 
+#[cfg(feature = "elasticsearch")]
+pub mod elasticsearch {
+    pub use sqln_elasticsearch::*;
+}
+
 /// The connector of a source whose driver is not in this build. It keeps the dialect of
 /// the source, so the connection stays visible and editable, and each connection
 /// attempt explains the missing feature.
@@ -150,6 +155,14 @@ pub fn network_connector(target: NetworkTarget) -> Arc<dyn Connector> {
         Engine::Mongodb => Arc::new(mongodb::MongoConnector::new(target)),
         #[cfg(not(feature = "mongodb"))]
         Engine::Mongodb => Arc::new(Unavailable::new(Dialect::Mongodb, "MongoDB", "mongodb")),
+        #[cfg(feature = "elasticsearch")]
+        Engine::Elasticsearch => Arc::new(elasticsearch::ElasticConnector::new(target)),
+        #[cfg(not(feature = "elasticsearch"))]
+        Engine::Elasticsearch => Arc::new(Unavailable::new(
+            Dialect::Elasticsearch,
+            "Elasticsearch",
+            "elasticsearch",
+        )),
     }
 }
 

@@ -5,6 +5,7 @@
 mod clickhouse;
 mod databricks;
 mod duckdb;
+mod elasticsearch;
 mod kafka;
 mod mongodb;
 mod mysql;
@@ -116,6 +117,7 @@ impl Dialect {
             Dialect::Databricks => &databricks::Databricks,
             Dialect::ClickHouse => &clickhouse::ClickHouse,
             Dialect::Mongodb => &mongodb::Mongodb,
+            Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
         }
     }
 

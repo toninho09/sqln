@@ -19,12 +19,15 @@ use crate::text;
 
 type SharedFeed = Arc<Mutex<Feed>>;
 
-/// The answer of the database to one `INSERT`.
+/// The answer of the database to one `INSERT` or one `_bulk`.
 enum Sent {
     /// The rows are in the table. `stop` holds a stop request that arrived meanwhile.
+    /// `rejected` holds the rows of a `_bulk` that the server refused one by one: their
+    /// place in the batch and the reason. The other rows are saved.
     Saved {
         rows: usize,
         stop: bool,
+        rejected: Vec<(usize, String)>,
     },
     Refused(String),
     Stopped,
@@ -114,9 +117,14 @@ impl ConsoleTask {
         match status {
             StatementStatus::Success => {
                 let saved = end.and_then(|end| end.changed).map(usize::try_from);
+                let rejected = lease
+                    .as_mut()
+                    .map(|active| active.session().take_rejected())
+                    .unwrap_or_default();
                 Sent::Saved {
                     rows: saved.and_then(Result::ok).unwrap_or(rows),
                     stop: reason.is_some(),
+                    rejected,
                 }
             }
             StatementStatus::Error(message) => Sent::Refused(message),
@@ -139,8 +147,23 @@ impl ConsoleTask {
         for row in rows {
             let sql = locked(feed).statement(std::slice::from_ref(&row));
             key.index += 1;
-            match self.send(lease, *key, &sql, 1, commands).await {
-                Sent::Saved { rows, stop } => {
+            let sent = match self.send(lease, *key, &sql, 1, commands).await {
+                Sent::Saved {
+                    rows,
+                    stop,
+                    mut rejected,
+                } if !rejected.is_empty() => {
+                    locked(feed).add_rows(rows);
+                    if stop {
+                        outcome = Some(Outcome::stopped());
+                        break;
+                    }
+                    Sent::Refused(rejected.remove(0).1)
+                }
+                other => other,
+            };
+            match sent {
+                Sent::Saved { rows, stop, .. } => {
                     locked(feed).add_rows(rows);
                     if stop {
                         outcome = Some(Outcome::stopped());
@@ -175,6 +198,43 @@ impl ConsoleTask {
         }
     }
 
+    /// Handles the rows of a `_bulk` that the server refused one by one. The log mode
+    /// writes them to the log, and the other modes stop with their lines. It returns the
+    /// end of the import, or `None` to go on.
+    async fn on_rejected(
+        feed: &SharedFeed,
+        mode: ImportMode,
+        rows: &[Pending],
+        rejected: Vec<(usize, String)>,
+    ) -> Option<Outcome> {
+        let bad: Vec<BadRow> = rejected
+            .into_iter()
+            .filter_map(|(place, reason)| {
+                rows.get(place).map(|row| BadRow {
+                    line: row.line,
+                    source: row.source.clone(),
+                    reason,
+                })
+            })
+            .collect();
+        if mode != ImportMode::LogErrors {
+            let first = bad.first()?;
+            let last = bad.last().map_or(first.line, |row| row.line);
+            return Some(Outcome::failed(text::import_bad_lot(
+                first.line,
+                last,
+                &first.reason,
+            )));
+        }
+        let count = bad.len();
+        match on_file(feed, move |feed| feed.log_rows(&bad)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(reason)) | Err(reason) => return Some(Outcome::failed(reason)),
+        }
+        let guard = locked(feed);
+        (count > 0 && guard.at_limit(0)).then(|| Outcome::failed(guard.limit_reason()))
+    }
+
     /// Sends the batches of the file. It returns the end of the import.
     async fn send_lots(
         &mut self,
@@ -205,8 +265,18 @@ impl ConsoleTask {
                 key.index += 1;
                 let count = lot.rows.len();
                 match self.send(lease, key, &sql, count, commands).await {
-                    Sent::Saved { rows, stop } => {
+                    Sent::Saved {
+                        rows,
+                        stop,
+                        rejected,
+                    } => {
                         locked(feed).add_rows(rows);
+                        if !rejected.is_empty()
+                            && let Some(outcome) =
+                                Self::on_rejected(feed, mode, &lot.rows, rejected).await
+                        {
+                            return outcome;
+                        }
                         if stop {
                             return Outcome::stopped();
                         }

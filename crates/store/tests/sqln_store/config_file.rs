@@ -51,3 +51,52 @@ fn the_max_scan_of_the_project_wins_over_the_global_value() {
     let error = config::load(&store).config.unwrap_err();
     assert!(error.message.contains("maxScan"), "{}", error.message);
 }
+
+#[test]
+fn an_elasticsearch_entry_keeps_its_cloud_id_and_api_key_choice() {
+    use sqln_session::connector::target::{Address, Tls};
+    use sqln_store::store::connection::Source;
+
+    let dir = temp_dir!("config-elastic");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    // `us-east-1.aws.found.io$abc123$kib456` in Base64.
+    let cloud = "dep:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2";
+    let text = format!(
+        r#"{{"version":1,"connections":[{{"id":"e","name":"search","kind":"elasticsearch","elasticAuth":"apiKey","cloudId":"{cloud}"}}]}}"#
+    );
+    fs::write(store.global.config_file(), text).unwrap();
+    let config = config::load(&store).config.unwrap();
+    let Source::Network(target) = &config.connections[0].definition.source else {
+        panic!("network")
+    };
+    assert!(target.elastic.api_key);
+    assert_eq!(target.elastic.cloud_id.as_deref(), Some(cloud));
+    assert_eq!(
+        target.address,
+        Address::Tcp {
+            host: "abc123.us-east-1.aws.found.io".into(),
+            port: 443
+        }
+    );
+    assert!(matches!(target.tls, Tls::Verify(_)));
+    let entry = config::to_entry("e", &config.connections[0].definition);
+    let saved = serde_json::to_string(&entry).unwrap();
+    assert!(saved.contains("\"kind\":\"elasticsearch\""), "{saved}");
+    assert!(saved.contains("\"elasticAuth\":\"apiKey\""), "{saved}");
+    assert!(
+        saved.contains(&format!("\"cloudId\":\"{cloud}\"")),
+        "{saved}"
+    );
+
+    fs::write(
+        store.global.config_file(),
+        r#"{"version":1,"connections":[{"id":"p","name":"pg","kind":"postgres","host":"h","username":"u","elasticAuth":"apiKey"}]}"#,
+    )
+    .unwrap();
+    let error = config::load(&store).config.unwrap_err();
+    assert!(error.message.contains("elasticAuth"), "{}", error.message);
+}

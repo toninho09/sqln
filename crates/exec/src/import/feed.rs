@@ -140,14 +140,15 @@ impl Feed {
             .map_err(|error| text::import_log_failed(&error.to_string()))
     }
 
-    /// Writes one `INSERT` for these rows.
+    /// Writes one statement for these rows: an `INSERT`, or a `_bulk` request.
     pub fn statement(&self, rows: &[Pending]) -> String {
+        let separator = self.target.separator();
         let size = rows.iter().map(|row| row.values.len() + 2).sum::<usize>();
         let mut sql = String::with_capacity(self.head.len() + size);
         sql.push_str(&self.head);
         for (index, row) in rows.iter().enumerate() {
             if index > 0 {
-                sql.push_str(", ");
+                sql.push_str(separator);
             }
             sql.push_str(&row.values);
         }

@@ -19,6 +19,14 @@ pub(super) fn table_columns(rows: &[GridRow]) -> Vec<TableColumn> {
         .collect()
 }
 
+/// The column of a document import that gives the id of each document.
+pub(super) fn id_column() -> TableColumn {
+    TableColumn {
+        name: crate::sql::elasticsearch::ID_COLUMN.to_owned(),
+        data_type: crate::sql::elasticsearch::ID_COLUMN.to_owned(),
+    }
+}
+
 /// Returns the message of a read of the columns that did not end, or `None` when the
 /// dialog can open.
 pub(super) fn columns_refusal(end: ExecutionEnd, failure: Option<String>) -> Option<String> {

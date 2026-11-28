@@ -12,6 +12,7 @@ docs/ARCHITECTURE.md
 docs/FEATURE-MAP.md
 docs/KAFKA.md
 docs/MONGODB.md
+docs/ELASTICSEARCH.md
 docs/KEYMAP.md
 docs/MCP.md
 docs/RESULTS.md

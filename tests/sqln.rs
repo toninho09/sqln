@@ -21,6 +21,7 @@ mod data_edit_exec;
 mod databricks;
 mod diagram_tab;
 mod duckdb;
+mod elasticsearch;
 mod follow_key;
 mod generate;
 mod guard;
