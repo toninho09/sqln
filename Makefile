@@ -9,14 +9,27 @@ fmt:
 	@cargo fmt --all
 
 # Run the linters. Use the test profile to reuse dependency builds.
+# P narrows Clippy to one package, for example P=sqln-ui. The format check and
+# the test-file check always cover the workspace.
 lint:
 	@cargo fmt --all --check
 	@scripts/check-test-files.sh
-	@cargo clippy --workspace --all-targets --profile test $(Q) -- -D warnings
+	@cargo clippy $(if $(P),-p $(P),--workspace) --all-targets --profile test $(Q) -- -D warnings
 
 # Run the tests of all workspace crates. The database tests skip without the Docker stack.
+# P narrows to one package, T to one test target (sqln for tests/, sqln_<crate>
+# for the tests of a crate), and F to the tests whose name contains F, for example
+# P=sqln T=sqln F=persist::. With one of them, cargo test runs the selection and
+# the target fails when no test matched. Without them, the complete default suite
+# runs through scripts/test-summary.sh, which prints one summary line.
 test:
-	@scripts/test-summary.sh --tests
+	@if [ -z "$(P)$(T)$(F)" ]; then exec scripts/test-summary.sh --tests; fi
+	@output="$$(cargo test $(if $(P),-p $(P),--workspace) $(if $(T),--test $(T)) $(F) 2>&1)"; status=$$?; \
+	printf '%s\n' "$$output"; \
+	if [ "$$status" -eq 0 ] && ! printf '%s\n' "$$output" | grep -Eq '^running [1-9][0-9]* tests?$$'; then \
+		echo "make test: no test matched P='$(P)' T='$(T)' F='$(F)'" >&2; exit 1; \
+	fi; \
+	exit "$$status"
 
 # Run the database tests, one group of Docker databases at a time. DB selects
 # groups, for example DB="sql mongodb". Slow; run only for integration changes.

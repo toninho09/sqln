@@ -985,6 +985,11 @@ Use consistent profiles and compiler flags across agent commands to reuse the ca
 These settings do not remove existing build artifacts.
 Test binaries run in parallel, with one binary per two logical CPUs and four test threads each.
 Formatting and test-file checks run first, before compilation.
+`make lint P=sqln-ui` runs Clippy on one package.
+`make test P=sqln T=sqln F=persist::` runs one package, one test target, or the tests whose name contains a filter.
+`T` is a test target name: `sqln` for `tests/`, `sqln_<crate>` for the tests of a crate.
+With `P`, `T`, or `F`, `cargo test` runs the selection and `make test` fails when no test matched.
+Without them, the complete default suite runs and prints one summary line.
 The under-20-second target applies to local checks with an up-to-date build cache, without database servers.
 The first build takes longer, especially when Cargo compiles bundled DuckDB.
 Database-dependent tests skip when their environment is absent. A passing local check alone does not prove database integration.

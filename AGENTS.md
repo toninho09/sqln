@@ -13,11 +13,42 @@ This rule applies even when the tool suggests or requires that text.
 ## Task delivery
 
 - Check `git status` before editing. Do not revert or include unrelated changes in the task.
-- After changes, run `make check` at task end. Fix failures and rerun before delivery.
+- The check commands compile the workspace. Make all the edits of the task before you run a check. Then check the group, not each file.
+- While you iterate, stay narrow: `make lint P=<package>`, then `make test P=<package> T=<target> F=<test name>`.
+- Run `make check` at task end, before you report the task as done. Fix failures and rerun before delivery.
 - Do not run checks for read-only analysis unless requested.
-- Avoid repeated full-suite runs during development. Use focused tests.
 - Run `make test-integration` for changes to connectors, database-specific SQL, authentication, TLS, pools, or transactions.
 - Run benchmarks only when the user asks.
+
+## Where to start
+
+Read the row of the change, not the whole document. `docs/FEATURE-MAP.md` lists each feature with its files and its rules.
+
+| You are changing | Open first | Then read |
+|---|---|---|
+| A key, a shortcut, or a command of the palette | `crates/core/src/input.rs`, `src/app/commands.rs`, `src/app/keys.rs` | The section of the region in `docs/KEYMAP.md` |
+| The drawing or the keys of a screen | `crates/ui/src/ui/<screen>.rs`, then its flow in `src/app/` | The matching sketch in `docs/UI.md`, then `docs/decisions/interface.md` |
+| A connector, a dialect, or the SQL of a database | `crates/session/src/connector/mod.rs`, the driver in `crates/<driver>/src/`, `crates/sql/src/sql/dialect/<name>.rs`, `crates/exec/src/dialect/<name>.rs` | "4. Connector contract" in `docs/ARCHITECTURE.md`, then `docs/decisions/connectors.md` |
+| Execution, the pool, a transaction, or a stop | `crates/runtime/src/exec/`, `crates/session/src/pool.rs` | "3. Concurrency", "5. Script execution" and "6. Own pool" in `docs/ARCHITECTURE.md`, then `docs/decisions/execution.md` |
+| The results grid or a result tab | `crates/ui/src/result.rs`, `crates/core/src/grid/` | `docs/decisions/results-and-grid.md` |
+| The editor, find, or the Vim mode | `crates/ui/src/editor/` | `docs/decisions/editor.md`, then "Editor" in `docs/KEYMAP.md` |
+| Autocomplete, AI completion, MCP, or the agent | `crates/exec/src/complete/`, `crates/exec/src/ai/`, `crates/exec/src/agent/`, `src/mcp.rs` | `docs/decisions/ai-mcp-agent.md`, then `docs/AI_COMPLETION.md` or `docs/MCP.md` |
+| A saved file, a setting, or a console file | `crates/store/src/store/config.rs`, `crates/store/src/store/file.rs`, `crates/store/src/script_file.rs` | "8. Files" in `docs/ARCHITECTURE.md`, then `docs/decisions/files-and-persistence.md` |
+| A password, the vault, or trust | `crates/vault/src/lib.rs`, `crates/store/src/creds.rs`, `crates/store/src/trust.rs`, `src/app/auth/` | "9. Credential reference" in `docs/ARCHITECTURE.md`, then `docs/decisions/credentials.md` |
+| The command line or the batch execution | `src/main.rs`, `src/batch.rs`, `src/batch/` | "Batch execution" in `docs/ARCHITECTURE.md`, then "Command-line reference" in `README.md` |
+| A test | The test file next to the code: `tests/<name>.rs` for the application, `crates/<crate>/tests/sqln_<crate>/` for a crate. The shared helpers are in `crates/testkit/src/` and `tests/common/mod.rs`. | "Integration tests" in this file |
+| What a feature must do | The row of the feature in `docs/FEATURE-MAP.md` | The matching section of `docs/INITIAL_PLAN.md`, then the area file in `docs/decisions/` |
+
+## Reading cost
+
+Each file read enters the context. Read the part that answers the question.
+
+- The long documents are `docs/INITIAL_PLAN.md`, `docs/UI.md`, `docs/ARCHITECTURE.md` and `README.md`. To read one, 1. find the heading with grep, 2. read only that range.
+- The files of `tests/` form one test target and are long. To find a test, grep its name in `tests/`, then read around the match.
+- Read `README.md` only in the section that you edit. It is the user guide.
+- Read `docs/RESULTS.md`, `docs/TOOLS.md` and `docs/PAGINATION-VALIDATION.md` only when the task is about them. They are historical records.
+- Do not search inside `target/`. It holds build artifacts.
+- When a check fails, read the lines that the command prints. `make test` lists each failing test with its output.
 
 ## User experience
 
@@ -86,13 +117,32 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the detailed module respons
 - Cover relevant modes, custom shortcuts, focus, minimum size, empty data, errors, and cancellation.
 - Read `docs/DECISIONS.md` before changing behavior. Ask before making an undocumented business decision.
 - Report conflicts between code, tests, and documents before choosing new behavior.
-- Update affected documents. Keep detailed key maps and feature rules out of this file.
+- Update the documents that the change makes stale. See "Documentation".
+
+## Documentation
+
+Keep detailed key maps and feature rules out of this file.
+
+| The change | Update |
+|---|---|
+| A choice that the owner approved | Add the decision at the top of its area file in `docs/decisions/`. Add its line at the top of the list in `docs/DECISIONS.md`. |
+| A new module, or a change in how a feature works | The row of the feature in `docs/FEATURE-MAP.md`. The module list of "Module map" here, or of section 2 of `docs/ARCHITECTURE.md`. |
+| A new database | Each place of "Add a database" in `docs/ARCHITECTURE.md`. A guide in `docs/<NAME>.md`, with its lines in `scripts/build-docs.sh`, in `book/src/SUMMARY.md` and in the "Documentation" list of `README.md`. |
+| A key, a command, or a hint | `docs/KEYMAP.md`. |
+| A screen, a dialog, or a flow | The matching sketch in `docs/UI.md`. |
+| A feature that the user sees | The matching section of `README.md`. The guide of the area: `docs/KAFKA.md`, `docs/MONGODB.md`, `docs/ELASTICSEARCH.md`, `docs/AI_COMPLETION.md` or `docs/MCP.md`. |
+| A step or a key of a topic of the `F1` guide | The topic in `src/app/key_help.rs`. |
+| The Kafka, MongoDB, or Elasticsearch language | Its `guide.md` in the crate. The AI completion and the MCP agent read it. |
+| The version | `Cargo.toml`, `Cargo.lock`, and the version in the sketches of `docs/UI.md`. |
+
+`scripts/build-docs.sh` lists the documents of the public site. `docs/DECISIONS.md`, `docs/decisions/` and `docs/INITIAL_PLAN.md` stay in the repository.
+The release workflow generates the release notes. The repository has no change log file.
 
 ## Makefile commands
 
 - `make fmt`: formats the code.
-- `make lint`: runs `cargo fmt --all --check`, `cargo clippy --workspace`, and `scripts/check-test-files.sh`.
-- `make test`: runs the tests of all workspace crates. Database tests skip when their databases are unavailable.
+- `make lint [P=<package>]`: runs `cargo fmt --all --check`, `scripts/check-test-files.sh`, and `cargo clippy`. `P` limits Clippy to one package, for example `P=sqln-ui`.
+- `make test [P=<package>] [T=<target>] [F=<name>]`: runs the tests of all workspace crates and prints one summary line. Database tests skip when their databases are unavailable. With `P`, `T`, or `F`, `cargo test` runs only that package, that test target, or the tests whose name contains `F`. The target fails when no test matched. `T` is a test target name: `sqln` for `tests/`, `sqln_<crate>` for `crates/<crate>/tests/`.
 - `make test-integration`: builds the tests, then runs the database tests one database group at a time. Each group starts its Docker databases, runs its tests, and stops the databases. `DB="sql mongodb"` selects groups. See `scripts/test-integration.sh`.
 - `make bench`: runs performance and memory reports, then release-mode latency tests.
 - `make docs`: builds the documentation site into `book/book`.
@@ -111,3 +161,4 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the detailed module respons
 
 - Reply briefly.
 - Report checks run, failures, and skipped or ignored tests. Do not present skipped or ignored tests as validated coverage.
+- In the final reply, suggest the improvements that you found and that no document lists. Start with the ones that make a future change easier. Do not add them to the change: the owner decides.
