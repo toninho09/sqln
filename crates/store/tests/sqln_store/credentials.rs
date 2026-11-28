@@ -35,6 +35,7 @@ fn definition() -> Definition {
             tls: Tls::Verify(TlsFiles::default()),
             kafka: Default::default(),
             databricks: Default::default(),
+            mongodb: Default::default(),
         }),
     )
 }

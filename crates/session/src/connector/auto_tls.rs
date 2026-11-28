@@ -157,6 +157,7 @@ mod tests {
             tls,
             kafka: KafkaOptions::default(),
             databricks: DatabricksOptions::default(),
+            mongodb: Default::default(),
         }
     }
 

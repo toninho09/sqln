@@ -40,6 +40,26 @@ pub fn validate(statements: &[String], dialect: Dialect) -> Result<(), Error> {
             })?;
             continue;
         }
+        if dialect == Dialect::Mongodb {
+            // Keep the read policy refusal for commands that do not end.
+            if crate::sql::mongodb::is_continuous(sql) {
+                return Err(refused());
+            }
+            // A statement that does not parse gets the reason, so the agent can correct it.
+            let command = crate::sql::mongodb::parse_command(sql).map_err(|error| {
+                Error::new(
+                    "invalid_sql",
+                    &format!(
+                        "The MongoDB statement does not parse: {} Position: byte {} of the statement. Follow syntax.MongoDB of get_context.",
+                        error.message, error.offset
+                    ),
+                )
+            })?;
+            if !crate::sql::mongodb::is_read(&command) {
+                return Err(refused());
+            }
+            continue;
+        }
         if dialect == Dialect::Redis {
             // The connector also checks the server's readonly flag at execution time.
             if !crate::sql::is_known_redis_read(sql) {

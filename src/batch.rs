@@ -236,7 +236,7 @@ pub fn run(options: Options) -> Result<(), Error> {
     }
     if options.single_transaction && dialect.is_command_line() {
         return Err(Error::usage(
-            "--single-transaction does not support Redis or Kafka.",
+            "--single-transaction does not support Redis, Kafka, or MongoDB.",
         ));
     }
     if !options.yes

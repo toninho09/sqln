@@ -5,8 +5,10 @@
 # Test binaries run in parallel, with one binary per two logical CPUs and
 # four test threads each. This overlaps waits without excessive CPU load.
 # A failure counts at once: there is no second run, so an unstable test shows.
-# Test filters and libtest arguments are not supported; run cargo test directly
-# for those.
+#
+# SQLN_TEST_PLAN selects the test targets: one line for each target, with the
+# target name and then its test filters. Without it, all test targets run.
+# Other libtest arguments are not supported; run cargo test directly for those.
 
 dir="$(mktemp -d)"
 status=0
@@ -23,20 +25,50 @@ fi
 # profile says "test":false. The flag does not depend on the build folder
 # layout, which changed in Cargo 1.100. The largest binaries hold the longest
 # waits, so they start first and their waits overlap with the rest.
+# Each line of bins has the target name, a tab, and the executable. Only the
+# integration test targets (kind "test") have a name; the plan selects by it.
 awk '/"profile":[{][^}]*"test":true[}]/ && match($0, /"executable":"[^"]+"/) {
-  print substr($0, RSTART + 14, RLENGTH - 15)
-}' "$dir/build.json" | sort -u | while IFS= read -r bin; do
-  printf '%s %s\n' "$(wc -c <"$bin")" "$bin"
-done | sort -rn | awk '{$1 = ""; sub(/^ /, ""); print}' >"$dir/bins"
+  bin = substr($0, RSTART + 14, RLENGTH - 15)
+  name = "-"
+  if (match($0, /"target":[{]"kind":\["test"\][^}]*/)) {
+    target = substr($0, RSTART, RLENGTH)
+    if (match(target, /"name":"[^"]+"/)) name = substr(target, RSTART + 8, RLENGTH - 9)
+  }
+  print name "\t" bin
+}' "$dir/build.json" | sort -u | while IFS="$(printf '\t')" read -r name bin; do
+  printf '%s\t%s\t%s\n' "$(wc -c <"$bin")" "$name" "$bin"
+done | sort -rn | cut -f 2- >"$dir/bins"
+
+# Each line of runs has the executable, a tab, and the test filters.
+if [ -n "$SQLN_TEST_PLAN" ]; then
+  if ! printf '%s\n' "$SQLN_TEST_PLAN" | while read -r target filters; do
+    [ -n "$target" ] || continue
+    bin="$(awk -F '\t' -v t="$target" '$1 == t { print $2; exit }' "$dir/bins")"
+    if [ -z "$bin" ]; then
+      echo "no integration test target named $target; check SQLN_TEST_PLAN" >&2
+      exit 1
+    fi
+    printf '%s\t%s\n' "$bin" "$filters"
+  done >"$dir/runs"; then
+    rm -rf "$dir"
+    exit 1
+  fi
+else
+  awk -F '\t' '{ print $2 "\t" }' "$dir/bins" >"$dir/runs"
+fi
 
 cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
 jobs="$(( (cpus + 1) / 2 ))"
 [ "$jobs" -lt 1 ] && jobs=1
 threads=4
-tr '\n' '\0' <"$dir/bins" | DIR="$dir" THREADS="$threads" xargs -0 -P "$jobs" -n 1 sh -c '
-  bin="$1"
+tr '\n' '\0' <"$dir/runs" | DIR="$dir" THREADS="$threads" xargs -0 -P "$jobs" -n 1 sh -c '
+  tab="$(printf "\t")"
+  bin="${1%%"$tab"*}"
+  filters="${1#*"$tab"}"
   name="$(basename "$bin")"
-  if "$bin" --quiet --test-threads="$THREADS" >"$DIR/log-$name" 2>&1; then
+  # The filters are words without spaces; each one is an argument.
+  # shellcheck disable=SC2086
+  if "$bin" --quiet --test-threads="$THREADS" $filters >"$DIR/log-$name" 2>&1; then
     :
   else
     printf "%s\n" "$bin" >>"$DIR/failed"

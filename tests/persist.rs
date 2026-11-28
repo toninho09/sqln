@@ -278,9 +278,9 @@ impl Session {
     fn fill_sqlite_form(&mut self, name: &str, file: &str) {
         self.prefix('h');
         self.code(KeyCode::Char('a'));
-        // `Left` goes backwards through the kinds from PostgreSQL: Kafka, DuckDB, Redis,
-        // libSQL, SQLite.
-        for _ in 0..5 {
+        // `Left` goes backwards through the kinds from PostgreSQL: Kafka, DuckDB, MongoDB,
+        // Redis, libSQL, SQLite.
+        for _ in 0..6 {
             self.code(KeyCode::Left);
         }
         self.focus_form(Field::Name);

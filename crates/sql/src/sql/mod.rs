@@ -6,6 +6,7 @@ pub mod dialect;
 mod format;
 mod lexer;
 pub mod literal;
+pub mod mongodb;
 pub mod parameters;
 mod risk;
 mod statement;
@@ -35,10 +36,12 @@ pub enum Dialect {
     /// Databricks SQL on a SQL warehouse.
     Databricks,
     ClickHouse,
+    /// The MongoDB shell subset of SQLN. This text is not SQL.
+    Mongodb,
 }
 
 impl Dialect {
-    pub const ALL: [Dialect; 8] = [
+    pub const ALL: [Dialect; 9] = [
         Dialect::Postgres,
         Dialect::MySql,
         Dialect::Sqlite,
@@ -47,6 +50,7 @@ impl Dialect {
         Dialect::Kafka,
         Dialect::Databricks,
         Dialect::ClickHouse,
+        Dialect::Mongodb,
     ];
 
     /// Returns the name of the dialect on the command line.
@@ -60,6 +64,7 @@ impl Dialect {
             Dialect::Kafka => "kafka",
             Dialect::Databricks => "databricks",
             Dialect::ClickHouse => "clickhouse",
+            Dialect::Mongodb => "mongodb",
         }
     }
 
@@ -68,10 +73,11 @@ impl Dialect {
         Self::ALL.into_iter().find(|dialect| dialect.name() == name)
     }
 
-    /// Returns true for a source with native commands and `#` line comments.
-    /// Kafka also accepts SELECT, without the relational SQL features.
+    /// Returns true for a source with native commands instead of SQL. Redis and Kafka
+    /// use `#` line comments, and Kafka also accepts SELECT, without the relational SQL
+    /// features. MongoDB uses its shell subset.
     pub fn is_command_line(self) -> bool {
-        matches!(self, Dialect::Redis | Dialect::Kafka)
+        matches!(self, Dialect::Redis | Dialect::Kafka | Dialect::Mongodb)
     }
 }
 

@@ -440,3 +440,60 @@ fn an_option_in_the_text_and_in_its_flag_is_refused() {
     assert_eq!(merged.read_only, Some(true));
     assert!(merged.sql_timeout.is_some());
 }
+
+#[test]
+fn a_mongodb_text_keeps_the_driver_parameters() {
+    let target = parse_uri(
+        "mongodb://app:p%40ss@db.example.test/shop?authSource=admin&replicaSet=rs0&appName=x",
+    )
+    .unwrap();
+    assert_eq!(target.engine, Engine::Mongodb);
+    assert_eq!(target.password, Some(Secret::new("p@ss")));
+    assert_eq!(target.database.as_deref(), Some("shop"));
+    assert_eq!(
+        target.address,
+        Address::Tcp {
+            host: "db.example.test".into(),
+            port: 27017
+        }
+    );
+    assert!(!target.mongodb.srv);
+    assert_eq!(target.mongodb.param("authSource"), Some("admin"));
+    assert_eq!(target.mongodb.param("replicaSet"), Some("rs0"));
+    assert_eq!(target.tls, Tls::Auto);
+    // A server without accounts needs no user.
+    assert_eq!(parse_uri("mongodb://localhost").unwrap().user, "");
+}
+
+#[test]
+fn a_mongodb_srv_text_uses_tls_and_has_no_port() {
+    let target =
+        parse_uri("mongodb+srv://u:p@cluster0.abc.mongodb.net/?retryWrites=true&w=majority")
+            .unwrap();
+    assert!(target.mongodb.srv);
+    assert_eq!(target.tls, Tls::Verify(TlsFiles::default()));
+    assert_eq!(target.mongodb.param("w"), Some("majority"));
+    let target = parse_uri("mongodb+srv://u:p@cluster0.example.net/?tls=false").unwrap();
+    assert_eq!(target.tls, Tls::Disabled);
+    let error = parse_uri("mongodb+srv://u:p@cluster0.example.net:27017/").unwrap_err();
+    assert!(error.contains("no port"), "{error}");
+}
+
+#[test]
+fn mongodb_texts_that_sqln_cannot_use_give_a_reason() {
+    for (uri, reason) in [
+        ("mongodb://h1:27017,h2:27017/db", "one host"),
+        ("mongodb://h/a.b", "database name"),
+        (
+            "mongodb://h/db?maxPoolSize=5",
+            "Unknown connection parameter",
+        ),
+        ("mongodb://h/db?tls=yes", "true or false"),
+        ("mongodb://h/db?tls=true&sslmode=disable", "not both"),
+        ("postgres://u@h/d?authSource=admin", "only for mongodb"),
+        ("mongodb://h/db?host=/tmp/mongodb.sock", "not a socket"),
+    ] {
+        let error = parse_uri(uri).unwrap_err();
+        assert!(error.contains(reason), "{uri}: {error}");
+    }
+}

@@ -299,6 +299,7 @@ fn the_kind_field_names_each_source() {
         "SQLite",
         "libSQL/Turso",
         "Redis/Valkey",
+        "MongoDB",
         "DuckDB",
         "Kafka",
     ];
@@ -1561,9 +1562,9 @@ fn the_sidebar_shows_only_the_sections_with_fields() {
         shown.contains("Credentials") && shown.contains("Security"),
         "{shown}"
     );
-    // `Left` goes backwards through the kinds from PostgreSQL: Kafka, DuckDB, Redis,
-    // libSQL, SQLite.
-    for _ in 0..5 {
+    // `Left` goes backwards through the kinds from PostgreSQL: Kafka, DuckDB, MongoDB,
+    // Redis, libSQL, SQLite.
+    for _ in 0..6 {
         screen.code(KeyCode::Left);
     }
     assert_eq!(screen.app.form().unwrap().kind, sqln::form::Kind::Sqlite);
@@ -1664,6 +1665,26 @@ fn a_click_selects_a_field_in_each_placement() {
             "{width} x {height}"
         );
     }
+}
+
+#[test]
+fn the_mongodb_form_shows_the_srv_flag_and_hides_the_port_with_it() {
+    let mut screen = form_screen("form-mongodb", Theme::plain());
+    // `Right` goes from PostgreSQL through MySQL, Databricks, ClickHouse, SQLite, libSQL,
+    // and Redis to MongoDB.
+    for _ in 0..7 {
+        screen.code(KeyCode::Right);
+    }
+    assert_eq!(screen.app.form().unwrap().kind, sqln::form::Kind::Mongodb);
+    focus_field(&mut screen, Field::Host);
+    let shown = screen.screen(80, 24);
+    assert!(shown.contains("SRV record"), "{shown}");
+    assert!(shown.contains("Port"), "{shown}");
+    focus_field(&mut screen, Field::Srv);
+    screen.code(KeyCode::Char(' '));
+    let shown = screen.screen(80, 24);
+    assert!(screen.app.form().unwrap().srv);
+    assert!(!shown.contains("Port"), "{shown}");
 }
 
 /// Opens the form of a new SQLite connection, with the focus on its file.
@@ -1945,9 +1966,9 @@ fn a_working_connection_gives_a_success_note_and_a_test_in_progress_does_not() {
         .unwrap();
     let theme = Theme::astrodark();
     let mut screen = form_screen("form-success-start", theme);
-    // `Left` goes backwards through the kinds from PostgreSQL: Kafka, DuckDB, Redis,
-    // libSQL, SQLite.
-    for _ in 0..5 {
+    // `Left` goes backwards through the kinds from PostgreSQL: Kafka, DuckDB, MongoDB,
+    // Redis, libSQL, SQLite.
+    for _ in 0..6 {
         screen.code(KeyCode::Left);
     }
     focus_field(&mut screen, Field::Name);

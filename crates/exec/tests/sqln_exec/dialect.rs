@@ -18,6 +18,7 @@ fn agent_dialect_names_stay_fixed() {
             "Databricks",
             "DuckDb",
             "Kafka",
+            "MongoDB",
             "MySql",
             "Postgres",
             "Redis",
@@ -25,4 +26,5 @@ fn agent_dialect_names_stay_fixed() {
         ]
     );
     assert_eq!(features(Dialect::Kafka).agent_name(), "Kafka");
+    assert_eq!(features(Dialect::Mongodb).agent_name(), "MongoDB");
 }

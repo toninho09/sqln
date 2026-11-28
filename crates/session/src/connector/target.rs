@@ -43,6 +43,7 @@ pub enum Engine {
     ClickHouse,
     /// libSQL and Turso: SQLite over the Hrana protocol.
     Libsql,
+    Mongodb,
 }
 
 impl Engine {
@@ -56,6 +57,7 @@ impl Engine {
             Engine::Databricks => Dialect::Databricks,
             Engine::ClickHouse => Dialect::ClickHouse,
             Engine::Libsql => Dialect::Sqlite,
+            Engine::Mongodb => Dialect::Mongodb,
         }
     }
 
@@ -69,6 +71,7 @@ impl Engine {
             Engine::Databricks => text::VALUE_DATABRICKS,
             Engine::ClickHouse => text::VALUE_CLICKHOUSE,
             Engine::Libsql => text::VALUE_LIBSQL,
+            Engine::Mongodb => text::VALUE_MONGODB,
         }
     }
 
@@ -80,15 +83,16 @@ impl Engine {
             Engine::Kafka => 9092,
             Engine::Databricks | Engine::Libsql => 443,
             Engine::ClickHouse => 8123,
+            Engine::Mongodb => 27017,
         }
     }
 
     /// Returns false for a source that works without a user name. Databricks and libSQL
-    /// read only the token, in the password.
+    /// read only the token, in the password. A MongoDB server can run without accounts.
     pub fn needs_user(self) -> bool {
         !matches!(
             self,
-            Engine::Redis | Engine::Kafka | Engine::Databricks | Engine::Libsql
+            Engine::Redis | Engine::Kafka | Engine::Databricks | Engine::Libsql | Engine::Mongodb
         )
     }
 
@@ -117,6 +121,7 @@ impl Engine {
         match self {
             Engine::Redis => name.parse::<u32>().is_ok(),
             Engine::Kafka | Engine::Libsql => false,
+            Engine::Mongodb => mongodb_database(name),
             Engine::Postgres | Engine::MySql | Engine::Databricks | Engine::ClickHouse => true,
         }
     }
@@ -126,9 +131,76 @@ impl Engine {
         match self {
             Engine::Kafka => "A Kafka connection has no database.",
             Engine::Libsql => text::LIBSQL_NO_DATABASE,
-            _ => "The Redis database must be a number.",
+            Engine::Redis => "The Redis database must be a number.",
+            Engine::Mongodb => text::MONGODB_BAD_DATABASE,
+            Engine::Postgres | Engine::MySql | Engine::Databricks | Engine::ClickHouse => {
+                "The database name is not valid."
+            }
         }
     }
+}
+
+/// Returns true for a valid MongoDB database name: 1 to 63 bytes, without a space and
+/// without `/\. "$*<>:|?`.
+fn mongodb_database(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() < 64
+        && !name
+            .chars()
+            .any(|c| c.is_control() || "/\\. \"$*<>:|?".contains(c))
+}
+
+/// The parameters of a MongoDB connection text that SQLN gives to the driver.
+pub const MONGODB_PARAMS: &[&str] = &[
+    "authSource",
+    "authMechanism",
+    "replicaSet",
+    "readPreference",
+    "retryWrites",
+    "retryReads",
+    "w",
+    "appName",
+    "directConnection",
+];
+
+/// The settings that only a MongoDB connection uses. Other engines keep the default.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MongoOptions {
+    /// `mongodb+srv`: the host is a DNS name with SRV records, and the text has no port.
+    pub srv: bool,
+    /// The parameters of `MONGODB_PARAMS` in the order of the text.
+    pub params: Vec<(String, String)>,
+}
+
+impl MongoOptions {
+    /// Returns the value of a parameter.
+    pub fn param(&self, name: &str) -> Option<&str> {
+        self.params
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+/// Checks the MongoDB parameters of a connection. A name must be in `MONGODB_PARAMS`,
+/// and a value must not be empty or hold a control character, `&`, or `=`.
+pub fn mongodb_params(params: &[(String, String)]) -> Result<(), String> {
+    for (name, value) in params {
+        if !MONGODB_PARAMS.contains(&name.as_str()) {
+            return Err(format!(
+                "{name} is not a supported MongoDB parameter. Use one of: {}.",
+                MONGODB_PARAMS.join(", ")
+            ));
+        }
+        if value.is_empty()
+            || value
+                .chars()
+                .any(|c| c.is_control() || c == '&' || c == '=')
+        {
+            return Err(format!("The value of {name} is not valid."));
+        }
+    }
+    Ok(())
 }
 
 /// The SASL mechanism of a Kafka connection with a user.
@@ -348,6 +420,7 @@ pub struct NetworkTarget {
     pub tls: Tls,
     pub kafka: KafkaOptions,
     pub databricks: DatabricksOptions,
+    pub mongodb: MongoOptions,
 }
 
 /// What the command line opens.
@@ -651,6 +724,9 @@ struct Parameters {
     group: Option<String>,
     topics: Vec<String>,
     warehouse: Option<String>,
+    mongodb: Vec<(String, String)>,
+    /// The `tls` parameter of a MongoDB text.
+    mongodb_tls: Option<bool>,
     options: ConnectionOptions,
 }
 
@@ -678,6 +754,16 @@ impl Parameters {
                 "group" => parameters.group = consumer_group(&value)?,
                 "topics" => parameters.topics = topic_filter(&value)?,
                 "warehouse" => parameters.warehouse = Some(warehouse_id(&value)?),
+                "tls" | "ssl" => {
+                    parameters.mongodb_tls = Some(match value.as_str() {
+                        "true" => true,
+                        "false" => false,
+                        _ => return Err(format!("{name} must be true or false.")),
+                    });
+                }
+                other if MONGODB_PARAMS.contains(&other) => {
+                    parameters.mongodb.push((other.to_owned(), value));
+                }
                 other => match OptionName::from_param(other) {
                     Some(option) => parameters.options.set(option, &value, other)?,
                     None => return Err(format!("Unknown connection parameter: {other}")),
@@ -794,14 +880,16 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         "databricks" => Engine::Databricks,
         "clickhouse" => Engine::ClickHouse,
         "libsql" => Engine::Libsql,
+        "mongodb" | "mongodb+srv" => Engine::Mongodb,
         _ => {
             return Err(
                 "The scheme must be postgres, mysql, redis, kafka, databricks, \
-                 clickhouse, or libsql."
+                 clickhouse, libsql, mongodb, or mongodb+srv."
                     .to_owned(),
             );
         }
     };
+    let srv = scheme == "mongodb+srv";
     let (location, query) = rest.split_once('?').unwrap_or((rest, ""));
     let (authority, path) = location.split_once('/').unwrap_or((location, ""));
     // A password can hold `@` only in percent form, so the last one ends the user part.
@@ -852,6 +940,7 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
             engine.label()
         ));
     }
+    let mongodb = mongodb_options(engine, srv, place, &mut parameters)?;
     let kafka = KafkaOptions {
         sasl: parameters.sasl.take().unwrap_or_default(),
         registry: parameters.registry.take().map(|url| {
@@ -893,6 +982,50 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         tls,
         kafka,
         databricks,
+        mongodb,
     };
     Ok((target, options))
+}
+
+/// Reads the MongoDB part of a connection text. A text of another engine with MongoDB
+/// parameters is refused.
+fn mongodb_options(
+    engine: Engine,
+    srv: bool,
+    place: &str,
+    parameters: &mut Parameters,
+) -> Result<MongoOptions, String> {
+    if engine != Engine::Mongodb {
+        if parameters.mongodb_tls.is_some() || !parameters.mongodb.is_empty() {
+            return Err(format!(
+                "tls and {} are valid only for mongodb.",
+                MONGODB_PARAMS.join(", ")
+            ));
+        }
+        return Ok(MongoOptions::default());
+    }
+    if place.contains(',') {
+        return Err(text::MONGODB_ONE_HOST.to_owned());
+    }
+    if parameters.socket.is_some() {
+        return Err("A MongoDB connection needs a host, not a socket.".to_owned());
+    }
+    if srv && split_port(place)?.1.is_some() {
+        return Err("A mongodb+srv text has no port.".to_owned());
+    }
+    match parameters.mongodb_tls {
+        Some(_) if parameters.tls_mode.is_some() => {
+            return Err("Use tls or sslmode, not both.".to_owned());
+        }
+        Some(true) => parameters.tls_mode = Some("verify-full".to_owned()),
+        Some(false) => parameters.tls_mode = Some("disable".to_owned()),
+        // The SRV form uses TLS without a choice, as in the MongoDB drivers.
+        None if srv && parameters.tls_mode.is_none() => {
+            parameters.tls_mode = Some("verify-full".to_owned());
+        }
+        None => {}
+    }
+    let params = std::mem::take(&mut parameters.mongodb);
+    mongodb_params(&params)?;
+    Ok(MongoOptions { srv, params })
 }

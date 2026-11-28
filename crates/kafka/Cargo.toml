@@ -13,7 +13,6 @@ sqln-session.workspace = true
 sqln-vault.workspace = true
 apache-avro.workspace = true
 async-trait.workspace = true
-base64.workspace = true
 chrono.workspace = true
 prost-reflect.workspace = true
 protox.workspace = true

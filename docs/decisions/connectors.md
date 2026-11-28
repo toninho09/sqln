@@ -2,6 +2,60 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## MongoDB connector — 2026-11-27
+
+**Defined:** the user asked for a MongoDB connector with the least effort that is still complete, and approved the points below.
+This request reopens the rule "MongoDB, Redis, and Kafka stay out of the first version" for MongoDB. This entry adds `sqln-mongodb` to the driver list of "Driver crates, connector contract, and runtime".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Console input | A subset of the `mongosh` syntax: `db.<collection>.<method>(...)`, `db.getCollection("name")`, `db.getSiblingDB("name")`, `db.runCommand`, `db.adminCommand`, `show dbs`, and `show collections` | Only the JSON of `runCommand` | The text of `mongosh` and Compass works without change |
+| Grid | One column, `document`, with each document as relaxed Extended JSON. A count or a list of values uses the column `value` | One column for each top-level field; flat paths such as `address.city` | User choice. Least effort; no field is lost |
+| JSON form | Relaxed Extended JSON 2.0, such as `{"$oid": "…"}` and `{"$date": "…"}`. The console reads it back | The `mongosh` form `ObjectId('…')` | User choice. Valid JSON for the export, `jq`, and JSON viewers |
+| Writes | The console runs the write methods. No grid edit and no transactions | Grid edit by `_id`; read only | User choice. A grid edit must keep the BSON type of each value |
+| Collection tab | **Filter** takes a filter document and **Order** takes a sort document. The count uses `countDocuments`. A click on a header does not sort and explains the sort document | Pages only | User choice. Reuses the fields of the table tab |
+| Client certificate | The certificate and the key must be one PEM file, given as both paths | SQLN writes the two files in a temporary file | User choice. The private key is never copied |
+| SRV | `mongodb+srv://` works, with the `dns-resolver` feature of the driver | One host with a port only | User choice. The connection text of Atlas works |
+| Read only | A fixed list of reads in the client: the read methods, an `aggregate` without `$out` or `$merge`, and the read commands of `runCommand`. The agents and the auto-refresh use the same list | Hide the option, as in Kafka | User choice. MongoDB does not mark its commands as reads |
+| AI and MCP | The AI completion and the MCP agents get a short guide (`syntax.MongoDB`). Without full access, an agent runs only the reads of the list. `watch()` and `$changeStream` are refused | MongoDB stays out, as Redis | User choice |
+| `use <db>` | Refused: "Use the database selector of the console." | Change the selector | User choice. The session goes back to the pool, as with `AUTH` in Redis |
+| Start database | `test`, as in `mongosh`, when the connection names none. `authSource` and `replicaSet` are parameters of the connection text and of `config.json` | `admin`, and a field in the form | User choice |
+| Destructive commands | Without confirmation | Ask for confirmation | Same rule as `DROP` and Redis |
+
+Implementation decisions:
+
+| Point | Decision | Reason |
+|---|---|---|
+| Driver | `mongodb` 3.10 with `compat-3-3-0`, `bson-3`, `rustls-tls`, and `dns-resolver`. The crate uses `mongodb::bson` (bson 3) and adds no `bson` dependency | bson 2 turns on the `preserve_order` feature of `serde_json`, and Cargo would give that feature to the whole build, so the `KEYS` of Kafka would lose its alphabetical order. rustls 0.23 and ring are already in the lock |
+| Reader | `sqln_sql::sql::mongodb` reads the statements into a value tree that keeps the order of the fields. No `serde_json::Value` and no json5 | MongoDB reads the command name from the first field and a sort from the field order. `serde_json` of the workspace sorts keys, and its `preserve_order` feature would change Kafka |
+| Statement end | A `;` outside brackets, or a line end outside brackets when the next line does not start with `.`. Comments are `//` and `/* */` | A method chain can continue on the next line |
+| Numbers | A whole number in the 32-bit range is an `Int32`, and other numbers are doubles. `NumberLong` gives an `Int64` | The rule of `mongosh` |
+| Client | One driver client for each connector, checked with `ping` at each connect. A session holds the database of a console and its read rule. The cleanup returns to the database of the connection and gives `Clean` | The driver keeps the connections. A session has no server state |
+| Direct connection | One host without `replicaSet`, without `+srv`, and without `directConnection` uses `directConnection=true` | The rule of `mongosh`. A member of a replica set in Docker works with its local address |
+| Host list | Refused: "Write one host. For a replica set, add replicaSet=<name>, or use mongodb+srv://." | `Address` holds one host. One seed finds the other members |
+| Parameters | `authSource`, `authMechanism`, `replicaSet`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, and `directConnection` go to the driver. `tls=true` or `tls=false` is the same as `sslmode=verify-full` or `sslmode=disable`. Other names are refused | The connection text of Atlas has `retryWrites`, `w`, and `appName` |
+| TLS roots | Without a CA file, the system roots verify the server. SQLN writes them to a new private folder while the client starts, then removes the folder | The driver reads roots only from a file, and it uses only its bundled roots without a file. Same roots as Kafka |
+| Automatic TLS | The first attempt only, as in Kafka and Databricks. `mongodb+srv` uses TLS without a choice | The driver gives no clear signal of a server without TLS |
+| Cancel | Each command gets the comment `sqln-<uuid>`. Stop finds the operation with `$currentOp` and runs `killOp`. A user can kill an own operation without a special role | The drop of a request leaves the operation on the server |
+| Error kinds | From the server code: 18 Auth, 13 Permission, 11601, 11600, 175, and 237 Canceled, 50 Timeout, 2, 9, 14, 59, and 40415 Syntax | The contract reads codes, never texts |
+| Writes | `insert` and `delete` show `n`; `update` shows `nModified` plus the upserted documents. A `writeErrors` or `writeConcernError` answer is an error | A write answers `ok: 1` also when a document fails |
+| Explorer | The databases of `listDatabases` with `authorizedDatabases`, then the collections and views of `listCollections` with `authorizedCollections`. The database of the session is always on the list. The `system.` collections stay hidden. The columns of a collection are `document` | An empty database is not on the server list. A command can still read the `system.` collections |
+| Dialect | `Dialect::Mongodb` is a command-line dialect. Formatting, parameters, subqueries, `INSERT` export, diagram, compare, and import are off | These features need SQL |
+| Form | The type **MongoDB** after Redis/Valkey, with the **SRV record** flag, which hides the port. The parameters of the connection text stay through an edit | One new field |
+| `config.json` | New kind `mongodb`, with the optional keys `srv` and `mongodbOptions`. `version` stays 1 | Same rule as Databricks and Kafka. Older SQLN binaries refuse the new keys |
+| Tests | `mongo:8.0` with authentication, and `mongodb-tls` in the `tls` profile, in `compose.test.yaml` and the CI | The driver runs against a real server |
+
+### Known limitations of MongoDB
+
+- No transactions, grid edit, parameters, plan, diagram, compare, or import.
+- A missing field and `null` differ only inside the JSON text.
+- `skip` reads the skipped documents, so a late page is slow, as `OFFSET` in SQL.
+- The AI completion gets the names of the collections, without their fields.
+- Without a CA file, only the system roots verify the server, without the bundled roots.
+- One host for each connection. Use `replicaSet=` or `mongodb+srv://` for a replica set.
+- A wrong password and an unknown user give the same error.
+- The JavaScript of `mongosh` (variables, functions, loops) does not run.
+
 ## ClickHouse and libSQL connectors — 2026-11-27
 
 The user asked for ClickHouse and libSQL (Turso) connectors, and approved the plan below. This entry adds `sqln-clickhouse` and `sqln-libsql` to the driver list of "Driver crates, connector contract, and runtime".

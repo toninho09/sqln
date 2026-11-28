@@ -532,6 +532,21 @@ fn the_rules_of_the_content_make_a_file_invalid() {
             "host":"/tmp/s","username":"u"}]}"#,
             "host name",
         ),
+        (
+            r#"{"version":1,"connections":[{"id":"a","name":"x","kind":"mongodb","host":"h",
+            "mongodbOptions":{"maxPoolSize":"5"}}]}"#,
+            "mongodbOptions",
+        ),
+        (
+            r#"{"version":1,"connections":[{"id":"a","name":"x","kind":"postgres","host":"h",
+            "username":"u","srv":true}]}"#,
+            "only for mongodb",
+        ),
+        (
+            r#"{"version":1,"connections":[{"id":"a","name":"x","kind":"mongodb","host":"h",
+            "database":"a.b"}]}"#,
+            "MongoDB database name",
+        ),
     ];
     for (index, (text, word)) in cases.into_iter().enumerate() {
         let (store, _) = store_in(&format!("rules-{index}"));
@@ -773,6 +788,7 @@ fn a_definition_round_trips_through_an_entry_without_the_password() {
         tls: Tls::Disabled,
         kafka: Default::default(),
         databricks: Default::default(),
+        mongodb: Default::default(),
     };
     let mut definition = Definition::new("remote", Source::Network(network));
     definition.sql_timeout = None;
@@ -821,6 +837,7 @@ fn automatic_tls_is_an_entry_without_a_tls_object() {
         tls: Tls::Auto,
         kafka: Default::default(),
         databricks: Default::default(),
+        mongodb: Default::default(),
     };
     let definition = Definition::new("auto", Source::Network(network));
     let entry = config::to_entry("id-auto", &definition);
@@ -883,6 +900,33 @@ fn clickhouse_and_libsql_definitions_keep_their_kind_in_the_entry() {
         };
         assert_eq!(back.engine, engine);
     }
+}
+
+#[test]
+fn a_mongodb_definition_keeps_the_srv_form_and_the_driver_parameters() {
+    use sqln_exec::connection::Definition;
+    use sqln_session::connector::target::parse_uri;
+
+    let target =
+        parse_uri("mongodb+srv://app:secret@cluster0.example.net/shop?authSource=admin").unwrap();
+    let entry = config::to_entry(
+        "id-m",
+        &Definition::new("m", Source::Network(target.clone())),
+    );
+    let text = serde_json::to_string(&entry).unwrap();
+    assert!(!text.contains("secret"), "{text}");
+    assert!(text.contains("\"kind\":\"mongodb\""), "{text}");
+    assert!(text.contains("\"srv\":true"), "{text}");
+    assert!(
+        text.contains("\"mongodbOptions\":{\"authSource\":\"admin\"}"),
+        "{text}"
+    );
+    let back = config::to_definition(&entry, PathBuf::from("/base"));
+    let Source::Network(back) = &back.source else {
+        panic!("network")
+    };
+    assert_eq!(back.mongodb, target.mongodb);
+    assert_eq!(back.tls, target.tls);
 }
 
 #[test]

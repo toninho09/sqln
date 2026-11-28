@@ -15,6 +15,9 @@ export SQLN_TEST_TIDB='mysql://root@127.0.0.1:40009/test'
 # HTTP connectors.
 export SQLN_TEST_CLICKHOUSE='clickhouse://sqln:spike@127.0.0.1:18123/default'
 export SQLN_TEST_LIBSQL='libsql://127.0.0.1:18080'
+# crates/mongodb/tests uses these connection texts.
+export SQLN_TEST_MONGODB='mongodb://sqln:spike@127.0.0.1:27018/sqln?authSource=admin'
+export SQLN_MONGODB_TLS_PORT=27019
 # tests/redis.rs uses these connection texts.
 export SQLN_TEST_REDIS='redis://:spike@127.0.0.1:63799/0'
 export SQLN_TEST_REDIS_OPEN='redis://127.0.0.1:63801/0'

@@ -1,0 +1,12 @@
+<!-- Keeps the memory of the test server low. Use it only in the test stack. -->
+<clickhouse>
+    <max_server_memory_usage>1073741824</max_server_memory_usage>
+    <mark_cache_size>67108864</mark_cache_size>
+    <index_mark_cache_size>67108864</index_mark_cache_size>
+    <uncompressed_cache_size>67108864</uncompressed_cache_size>
+    <!-- The tests do not read these logs. Their background writers use memory and CPU. -->
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <trace_log remove="1"/>
+    <text_log remove="1"/>
+</clickhouse>

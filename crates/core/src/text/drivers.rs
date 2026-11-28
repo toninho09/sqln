@@ -1,4 +1,4 @@
-//! Redis, Databricks, ClickHouse, libSQL, and DuckDB.
+//! Redis, Databricks, ClickHouse, libSQL, MongoDB, and DuckDB.
 
 pub const FORM_REDIS_DATABASE: &str = "The Redis database must be a number.";
 pub const FORM_REDIS_SCHEMAS: &str = "Each Redis database must be a number.";
@@ -113,3 +113,15 @@ pub fn redis_subscribed(channel: &str, count: &str) -> String {
 pub fn redis_unknown_type(kind: &str) -> String {
     format!("SQLN cannot show a value of type {kind}. Use the console.")
 }
+pub const MONGODB_BAD_DATABASE: &str = "The MongoDB database name needs 1 to 63 characters, without spaces and without / \\ . \" $ * < > : | ?.";
+pub const MONGODB_ONE_HOST: &str =
+    "Write one host. For a replica set, add replicaSet=<name>, or use mongodb+srv://.";
+pub const MONGODB_CLIENT_FILE: &str = "MongoDB reads the client certificate and its key from one PEM file. Put both in one file, and give that file as the certificate and as the key.";
+pub const MONGODB_REFUSED: &str = "MongoDB refused the user or the password. Check them and the authSource parameter, and try again.";
+pub const MONGODB_NO_TRANSACTIONS: &str =
+    "MongoDB connections do not support transactions in SQLN. Run each statement alone.";
+pub const MONGODB_READ_ONLY: &str = "This connection is read only, and this MongoDB command can write. SQLN runs only the known reads here.";
+pub const MONGODB_CANCELED: &str = "MongoDB stopped the command.";
+pub const MONGODB_NO_SORT_CLICK: &str = "Write a sort document in Order, such as {age: -1}.";
+pub const MONGODB_NO_ROOTS: &str =
+    "SQLN found no system root certificates for MongoDB. Give the CA file of the server.";

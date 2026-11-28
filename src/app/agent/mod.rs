@@ -317,8 +317,8 @@ struct Session {
     alive: CancellationToken,
     requested: Instant,
     level: Level,
-    /// True after `get_context` sent the Kafka guide to this session.
-    kafka_guide_sent: bool,
+    /// The Kafka guide and the MongoDB guide went to the agent in this session.
+    guides_sent: [bool; 2],
 }
 
 /// What an authorized session can do. Each level includes the previous levels.

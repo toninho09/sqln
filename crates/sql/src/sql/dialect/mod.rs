@@ -6,6 +6,7 @@ mod clickhouse;
 mod databricks;
 mod duckdb;
 mod kafka;
+mod mongodb;
 mod mysql;
 mod postgres;
 mod redis;
@@ -114,6 +115,7 @@ impl Dialect {
             Dialect::Kafka => &kafka::Kafka,
             Dialect::Databricks => &databricks::Databricks,
             Dialect::ClickHouse => &clickhouse::ClickHouse,
+            Dialect::Mongodb => &mongodb::Mongodb,
         }
     }
 

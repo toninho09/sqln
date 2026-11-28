@@ -21,6 +21,7 @@ sqln-kafka = { workspace = true, optional = true }
 sqln-databricks = { workspace = true, optional = true }
 sqln-clickhouse = { workspace = true, optional = true }
 sqln-libsql = { workspace = true, optional = true }
+sqln-mongodb = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio.workspace = true
@@ -38,6 +39,7 @@ default = [
     "databricks",
     "clickhouse",
     "libsql",
+    "mongodb",
 ]
 postgres = ["dep:sqln-postgres"]
 mysql = ["dep:sqln-mysql"]
@@ -48,6 +50,7 @@ kafka = ["dep:sqln-kafka"]
 databricks = ["dep:sqln-databricks"]
 clickhouse = ["dep:sqln-clickhouse"]
 libsql = ["dep:sqln-libsql"]
+mongodb = ["dep:sqln-mongodb"]
 
 [lints]
 workspace = true

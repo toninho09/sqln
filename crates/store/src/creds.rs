@@ -90,6 +90,7 @@ impl Identity {
             Engine::Databricks => "databricks",
             Engine::ClickHouse => "clickhouse",
             Engine::Libsql => "libsql",
+            Engine::Mongodb => "mongodb",
         };
         let address =
             serde_json::to_string(&self.destination.address).map_err(|_| VaultError::Failed)?;
@@ -437,6 +438,7 @@ mod tests {
                 tls: Tls::Disabled,
                 kafka: Default::default(),
                 databricks: Default::default(),
+                mongodb: Default::default(),
             }),
         );
         let identity = Identity::of(&key, &definition).unwrap();

@@ -37,9 +37,15 @@ services:
       retries: 120
 
   # PostgreSQL protocol. One node, no TLS, and the data in memory.
+  # A small cache and SQL memory keep the memory of the test stack low.
   cockroach:
     image: cockroachdb/cockroach:latest-v26.4
-    command: ["start-single-node", "--insecure", "--store=type=mem,size=1GiB"]
+    command:
+      - start-single-node
+      - --insecure
+      - --store=type=mem,size=1GiB
+      - --cache=64MiB
+      - --max-sql-memory=256MiB
     ports:
       - "127.0.0.1:26259:26257"
     healthcheck:
@@ -62,6 +68,7 @@ services:
       retries: 120
 
   # HTTP interface. The image makes the user of the environment.
+  # The configuration file limits the caches and removes the unused logs.
   clickhouse:
     image: clickhouse/clickhouse-server:25.8
     environment:
@@ -70,6 +77,8 @@ services:
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
     ports:
       - "127.0.0.1:18123:8123"
+    volumes:
+      - ./scripts/test-db/clickhouse-memory.xml:/etc/clickhouse-server/config.d/memory.xml:ro
     healthcheck:
       test: ["CMD-SHELL", "clickhouse-client --user sqln --password spike -q 'SELECT 1'"]
       interval: 1s
@@ -86,6 +95,22 @@ services:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
       interval: 1s
       timeout: 3s
+      retries: 120
+
+  # A single server with authentication. The image makes the root user of the environment.
+  # A small cache keeps the memory of the test stack low.
+  mongodb:
+    image: mongo:8.0
+    command: ["--wiredTigerCacheSizeGB", "0.25"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: sqln
+      MONGO_INITDB_ROOT_PASSWORD: spike
+    ports:
+      - "127.0.0.1:27018:27017"
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet -u sqln -p spike --eval 'db.adminCommand({ping: 1}).ok' | grep -q 1"]
+      interval: 1s
+      timeout: 5s
       retries: 120
 
   redis:
@@ -123,9 +148,11 @@ services:
 
   # Kafka in KRaft mode. 19092 has no authentication; 19094 needs SASL PLAIN.
   # The registry and the broker talk on the internal listener.
+  # A small heap keeps the memory of the test stack low.
   kafka:
     image: apache/kafka:4.1.0
     environment:
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
@@ -161,6 +188,7 @@ services:
       SCHEMA_REGISTRY_HOST_NAME: schema-registry
       SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
       SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:29092
+      SCHEMA_REGISTRY_HEAP_OPTS: "-Xms128m -Xmx256m"
     ports:
       - "127.0.0.1:18081:8081"
     healthcheck:
@@ -195,6 +223,35 @@ services:
       interval: 1s
       timeout: 3s
       retries: 90
+
+  # MongoDB reads the server certificate and its key from one PEM file.
+  mongodb-tls:
+    profiles: [tls]
+    image: mongo:8.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: sqln
+      MONGO_INITDB_ROOT_PASSWORD: spike
+    entrypoint:
+      - bash
+      - -c
+      - >-
+        cat /certs/server.crt /certs/server.key > /tmp/server.pem &&
+        exec docker-entrypoint.sh mongod --tlsMode requireTLS
+        --tlsCertificateKeyFile /tmp/server.pem --tlsCAFile /certs/ca.crt
+        --tlsAllowConnectionsWithoutCertificates --wiredTigerCacheSizeGB 0.25
+    ports:
+      - "127.0.0.1:27019:27017"
+    volumes:
+      - ./.test-certs:/certs:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet --tls --tlsCAFile /certs/ca.crt --host localhost -u sqln -p spike
+          --eval 'db.adminCommand({ping: 1}).ok' | grep -q 1
+      interval: 1s
+      timeout: 5s
+      retries: 120
 
   redis-tls:
     profiles: [tls]

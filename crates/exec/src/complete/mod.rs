@@ -5,6 +5,7 @@ mod context;
 mod grammar;
 pub(crate) mod kafka;
 pub mod keywords;
+pub(crate) mod mongodb;
 #[cfg(test)]
 mod tests;
 pub(crate) mod vocabulary;

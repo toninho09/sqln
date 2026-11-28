@@ -54,6 +54,7 @@ pub struct Icons {
     pub kafka: &'static str,
     pub databricks: &'static str,
     pub clickhouse: &'static str,
+    pub mongodb: &'static str,
     /// The marks of a key column in a diagram box. A column in both keys shows the first.
     pub primary_key: &'static str,
     pub foreign_key: &'static str,
@@ -127,6 +128,7 @@ impl Icons {
             kafka: "kf",
             databricks: "dx",
             clickhouse: "ch",
+            mongodb: "mg",
             primary_key: "PK",
             foreign_key: "FK",
             arrow_left: "<",
@@ -176,6 +178,7 @@ impl Icons {
             kafka: "kf",
             databricks: "dx",
             clickhouse: "ch",
+            mongodb: "mg",
             primary_key: "◆",
             foreign_key: "◇",
             arrow_left: "◀",
@@ -228,6 +231,7 @@ impl Icons {
             databricks: "\u{f1c0}",
             // Nerd Fonts has no ClickHouse logo in the dev set, so the database symbol stands in.
             clickhouse: "\u{f1c0}",
+            mongodb: "\u{e7a4}",
             primary_key: "\u{f084}",
             foreign_key: "\u{f0c1}",
             arrow_left: "◀",
@@ -261,11 +265,12 @@ impl Icons {
             Engine::Kafka => self.kafka,
             Engine::Databricks => self.databricks,
             Engine::ClickHouse => self.clickhouse,
+            Engine::Mongodb => self.mongodb,
         }
     }
 
     /// Returns each symbol of the set, for the checks of the column width.
-    pub fn all(&self) -> [&'static str; 45] {
+    pub fn all(&self) -> [&'static str; 46] {
         [
             self.run,
             self.script,
@@ -308,6 +313,7 @@ impl Icons {
             self.kafka,
             self.databricks,
             self.clickhouse,
+            self.mongodb,
             self.primary_key,
             self.foreign_key,
             self.arrow_left,

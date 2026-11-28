@@ -11,6 +11,7 @@ docs/AI_COMPLETION.md
 docs/ARCHITECTURE.md
 docs/FEATURE-MAP.md
 docs/KAFKA.md
+docs/MONGODB.md
 docs/KEYMAP.md
 docs/MCP.md
 docs/RESULTS.md

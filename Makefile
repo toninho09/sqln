@@ -18,12 +18,10 @@ lint:
 test:
 	@scripts/test-summary.sh --tests
 
-# Run all tests with the Docker databases up, then stop them. Slow; run only for integration changes.
+# Run the database tests, one group of Docker databases at a time. DB selects
+# groups, for example DB="sql mongodb". Slow; run only for integration changes.
 test-integration:
-	@docker compose -f compose.test.yaml up -d --wait
-	@. scripts/test-env.sh && scripts/test-summary.sh --tests; status=$$?; \
-	docker compose -f compose.test.yaml down; \
-	exit $$status
+	@scripts/test-integration.sh $(DB)
 
 # Print the performance and memory reports, then run the tests in tests/latency.rs (release build). Slow; run only on request.
 bench:

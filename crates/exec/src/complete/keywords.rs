@@ -468,6 +468,26 @@ pub const KAFKA_CLAUSES: &[&str] = &[
     "WHERE",
 ];
 
+/// The words that start a MongoDB statement. `use` is refused, so it is not offered.
+pub const MONGODB_STARTERS: &[&str] = &["db", "show"];
+
+/// The value words and helpers of the MongoDB shell subset.
+pub const MONGODB_WORDS: &[&str] = &[
+    "BinData",
+    "ISODate",
+    "MaxKey",
+    "MinKey",
+    "NumberDecimal",
+    "NumberInt",
+    "NumberLong",
+    "ObjectId",
+    "Timestamp",
+    "UUID",
+    "false",
+    "null",
+    "true",
+];
+
 /// Kafka also completes the names of its filter functions.
 pub fn all(dialect: Dialect) -> impl Iterator<Item = &'static str> {
     let functions = (dialect == Dialect::Kafka)

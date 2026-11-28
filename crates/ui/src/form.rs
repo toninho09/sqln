@@ -15,8 +15,9 @@ use crate::connector::Failure;
 use crate::connector::duckdb::DuckdbTarget;
 use crate::connector::sqlite::{SqliteTarget, validate_path};
 use crate::connector::target::{
-    Address, ClientCertificate, DatabricksOptions, Engine, KafkaOptions, NetworkTarget, Registry,
-    Sasl, Secret, Tls, TlsFiles, consumer_group, parse_uri, topic_filter, warehouse_id,
+    Address, ClientCertificate, DatabricksOptions, Engine, KafkaOptions, MongoOptions,
+    NetworkTarget, Registry, Sasl, Secret, Tls, TlsFiles, consumer_group, parse_uri, topic_filter,
+    warehouse_id,
 };
 use crate::exec::ConnectionId;
 use crate::mark_list::{MarkList, MarkRequest};
@@ -38,6 +39,8 @@ pub enum Field {
     Entry,
     Uri,
     Host,
+    /// The SRV form of a MongoDB host (`mongodb+srv`), which has no port.
+    Srv,
     Port,
     Database,
     User,
@@ -102,7 +105,7 @@ impl Field {
             | Field::ForeignKeys
             | Field::Theme
             | Field::Icon => FieldStyle::Choice,
-            Field::ReadOnly | Field::Production => FieldStyle::Flag,
+            Field::ReadOnly | Field::Production | Field::Srv => FieldStyle::Flag,
             Field::Password | Field::RegistryPassword => FieldStyle::Secret,
             Field::Test | Field::Save | Field::Disconnect | Field::Cancel => FieldStyle::Button,
             _ => FieldStyle::Text,
@@ -117,6 +120,7 @@ impl Field {
             }
             Field::Uri
             | Field::Host
+            | Field::Srv
             | Field::Port
             | Field::Database
             | Field::Warehouse
@@ -181,6 +185,7 @@ pub enum Kind {
     Databricks,
     ClickHouse,
     Libsql,
+    Mongodb,
 }
 
 impl Kind {
@@ -194,6 +199,7 @@ impl Kind {
             Kind::Databricks => Some(Engine::Databricks),
             Kind::ClickHouse => Some(Engine::ClickHouse),
             Kind::Libsql => Some(Engine::Libsql),
+            Kind::Mongodb => Some(Engine::Mongodb),
             Kind::Sqlite | Kind::Duckdb => None,
         }
     }
@@ -249,6 +255,11 @@ pub struct ConnectionForm {
     pub foreign_keys: Option<bool>,
     pub read_only: bool,
     pub production: bool,
+    /// The SRV form of a MongoDB host.
+    pub srv: bool,
+    /// The MongoDB parameters of the saved connection, such as `authSource`. The form
+    /// has no field for them, so they stay as the connection text or the file set them.
+    mongodb_params: Vec<(String, String)>,
     /// `None` uses the default theme.
     pub theme: Option<ThemeName>,
     /// The custom themes of the picker.
@@ -328,6 +339,8 @@ impl ConnectionForm {
             foreign_keys: None,
             read_only: false,
             production: false,
+            srv: false,
+            mongodb_params: Vec::new(),
             theme: None,
             themes: ThemeCatalog::default(),
             icon: None,
@@ -414,7 +427,10 @@ impl ConnectionForm {
             Engine::Databricks => Kind::Databricks,
             Engine::ClickHouse => Kind::ClickHouse,
             Engine::Libsql => Kind::Libsql,
+            Engine::Mongodb => Kind::Mongodb,
         };
+        self.srv = target.mongodb.srv;
+        self.mongodb_params.clone_from(&target.mongodb.params);
         self.set(Field::Warehouse, target.databricks.warehouse.clone());
         self.sasl = target.kafka.sasl;
         if let Some(registry) = &target.kafka.registry {
@@ -479,6 +495,7 @@ impl ConnectionForm {
     pub fn flag(&self, field: Field) -> bool {
         match field {
             Field::Production => self.production,
+            Field::Srv => self.srv,
             _ => self.read_only,
         }
     }
@@ -509,7 +526,14 @@ impl ConnectionForm {
             Kind::Duckdb => fields.extend([Field::File, Field::Schemas]),
             _ if self.use_uri => fields.extend([Field::Entry, Field::Uri, Field::Credential]),
             _ => {
-                fields.extend([Field::Entry, Field::Host, Field::Port]);
+                fields.extend([Field::Entry, Field::Host]);
+                if self.kind == Kind::Mongodb {
+                    fields.push(Field::Srv);
+                }
+                // A SRV host has no port.
+                if !(self.kind == Kind::Mongodb && self.srv) {
+                    fields.push(Field::Port);
+                }
                 if !matches!(self.kind, Kind::Kafka | Kind::Libsql) {
                     fields.push(Field::Database);
                 }
@@ -664,6 +688,7 @@ impl ConnectionForm {
                     Kind::Sqlite,
                     Kind::Libsql,
                     Kind::Redis,
+                    Kind::Mongodb,
                     Kind::Duckdb,
                     Kind::Kafka,
                 ];
@@ -702,6 +727,7 @@ impl ConnectionForm {
             }
             Field::ReadOnly => self.read_only = !self.read_only,
             Field::Production => self.production = !self.production,
+            Field::Srv => self.srv = !self.srv,
             Field::Theme => {
                 let mut choices: Vec<ThemeName> = ThemeName::ALL.to_vec();
                 choices.extend(self.themes.ids().map(|id| ThemeName::Custom(id.to_owned())));
@@ -885,8 +911,15 @@ impl ConnectionForm {
         }
         let names = schema_names(self.text(Field::Schemas));
         let engine = self.kind.engine();
-        if engine.is_some_and(|engine| !names.iter().all(|name| engine.accepts_database(name))) {
-            return Err(invalid(Field::Schemas, text::FORM_REDIS_SCHEMAS));
+        if let Some(engine) = engine
+            && !names.iter().all(|name| engine.accepts_database(name))
+        {
+            let message = if engine == Engine::Redis {
+                text::FORM_REDIS_SCHEMAS
+            } else {
+                engine.database_error()
+            };
+            return Err(invalid(Field::Schemas, message));
         }
         Ok(names)
     }
@@ -943,10 +976,12 @@ impl ConnectionForm {
         if user.is_empty() && engine.needs_user() {
             return Err(invalid(Field::User, text::FORM_NEEDS_USER));
         }
+        let srv = engine == Engine::Mongodb && self.srv;
         let address = if host.starts_with('/') {
             Address::Socket(PathBuf::from(host))
         } else {
             let port = match self.trimmed(Field::Port) {
+                _ if srv => engine.default_port(),
                 "" => engine.default_port(),
                 port => port
                     .parse()
@@ -960,7 +995,13 @@ impl ConnectionForm {
         let tls = self.tls()?;
         let database = Some(self.trimmed(Field::Database)).filter(|text| !text.is_empty());
         if database.is_some_and(|name| !engine.accepts_database(name)) {
-            return Err(invalid(Field::Database, text::FORM_REDIS_DATABASE));
+            return Err(invalid(Field::Database, engine.database_error()));
+        }
+        if engine == Engine::Mongodb && host.starts_with('/') {
+            return Err(invalid(Field::Host, text::form_http_socket(engine.label())));
+        }
+        if engine == Engine::Mongodb && host.contains(',') {
+            return Err(invalid(Field::Host, text::MONGODB_ONE_HOST));
         }
         if engine == Engine::Kafka && host.starts_with('/') {
             return Err(invalid(Field::Host, text::FORM_KAFKA_SOCKET));
@@ -980,6 +1021,14 @@ impl ConnectionForm {
             tls,
             kafka: self.kafka_options(engine, None)?,
             databricks: self.databricks_options(engine)?,
+            mongodb: if engine == Engine::Mongodb {
+                MongoOptions {
+                    srv,
+                    params: self.mongodb_params.clone(),
+                }
+            } else {
+                MongoOptions::default()
+            },
         })
     }
 

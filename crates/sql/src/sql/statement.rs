@@ -221,7 +221,65 @@ fn delimiter_end(sql: &str, delimiter: &str, start: usize) -> Option<usize> {
     whole_word.then_some(end)
 }
 
+/// Splits MongoDB shell text. A statement ends at `;` outside brackets, or at a line end
+/// outside brackets when the next line does not start with `.`, so a method chain can
+/// continue on the next line.
+fn split_mongodb(sql: &str, source: &mut impl TokenSource) -> Vec<Statement> {
+    let mut statements = Vec::new();
+    let mut current: Option<Statement> = None;
+    let mut depth = 0usize;
+    while let Some(token) = source.next_token() {
+        if token.kind == TokenKind::Comment {
+            continue;
+        }
+        let text = &sql[token.start()..token.end()];
+        let punctuation = token.kind == TokenKind::Punctuation;
+        if depth == 0
+            && !(punctuation && text == ".")
+            && current
+                .as_ref()
+                .is_some_and(|last| sql[last.end..token.start()].contains('\n'))
+        {
+            statements.extend(current.take());
+        }
+        if punctuation && depth == 0 && text == ";" {
+            if let Some(mut statement) = current.take() {
+                statement.end_with_delimiter = token.end();
+                statement.terminated = true;
+                statements.push(statement);
+            }
+            continue;
+        }
+        if punctuation {
+            match text {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        match &mut current {
+            Some(statement) => {
+                statement.end = token.end();
+                statement.end_with_delimiter = token.end();
+            }
+            None => {
+                current = Some(Statement {
+                    start: token.start(),
+                    end: token.end(),
+                    end_with_delimiter: token.end(),
+                    terminated: false,
+                });
+            }
+        }
+    }
+    statements.extend(current);
+    statements
+}
+
 fn split_source(sql: &str, dialect: Dialect, source: &mut impl TokenSource) -> Vec<Statement> {
+    if dialect == Dialect::Mongodb {
+        return split_mongodb(sql, source);
+    }
     if dialect == Dialect::Kafka {
         return split_kafka(sql, source);
     }

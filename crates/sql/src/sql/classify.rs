@@ -439,6 +439,9 @@ pub fn changes_state(sql: &str, dialect: Dialect) -> bool {
     if dialect == Dialect::Kafka {
         return !is_known_kafka_read(sql);
     }
+    if dialect == Dialect::Mongodb {
+        return !super::mongodb::is_known_read(sql);
+    }
     let words = top_level_words(sql, dialect);
     !is_plain_read(sql, dialect)
         && !words
@@ -507,6 +510,9 @@ pub fn with_row_limit(sql: &str, dialect: Dialect, rows: usize) -> Option<String
 /// Returns true for a statement that can hold a secret. The check reads words, so a
 /// secret inside a string does not count.
 pub fn is_secret(sql: &str, dialect: Dialect) -> bool {
+    if dialect == Dialect::Mongodb {
+        return super::mongodb::is_secret(sql);
+    }
     let tokens = tokenize(sql, dialect);
     let mut words = tokens
         .iter()

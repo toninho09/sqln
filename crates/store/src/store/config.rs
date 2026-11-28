@@ -22,8 +22,9 @@ use super::{Root, Scope, Store};
 use crate::connector::duckdb::DuckdbTarget;
 use crate::connector::sqlite::{SqliteTarget, file_source};
 use crate::connector::target::{
-    Address, ClientCertificate, DatabricksOptions, Engine, KafkaOptions, NetworkTarget, Registry,
-    Sasl, Tls, TlsFiles, consumer_group, topic_filter, warehouse_id,
+    Address, ClientCertificate, DatabricksOptions, Engine, KafkaOptions, MongoOptions,
+    NetworkTarget, Registry, Sasl, Tls, TlsFiles, consumer_group, mongodb_params, topic_filter,
+    warehouse_id,
 };
 use crate::input::{KeyboardMode, Keymap, SuggestionKeys};
 
@@ -343,6 +344,7 @@ pub enum KindName {
     Databricks,
     Clickhouse,
     Libsql,
+    Mongodb,
 }
 
 impl KindName {
@@ -356,6 +358,7 @@ impl KindName {
             KindName::Databricks => Some(Engine::Databricks),
             KindName::Clickhouse => Some(Engine::ClickHouse),
             KindName::Libsql => Some(Engine::Libsql),
+            KindName::Mongodb => Some(Engine::Mongodb),
             KindName::Sqlite | KindName::Duckdb => None,
         }
     }
@@ -488,6 +491,12 @@ pub struct ConnectionEntry {
     /// The SQL warehouse id of a Databricks connection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warehouse: Option<String>,
+    /// The SRV form of a MongoDB connection: the host has SRV records, without a port.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub srv: bool,
+    /// The driver parameters of a MongoDB connection, such as `authSource`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mongodb_options: BTreeMap<String, String>,
 }
 
 /// The configuration of a scope that cannot load. The text names the file, and the
@@ -713,6 +722,15 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
             if entry.max_scan == Some(0) {
                 return Err(format!("maxScan: {}", crate::text::KAFKA_BAD_MAX_SCAN));
             }
+            if engine != Engine::Mongodb && (entry.srv || !entry.mongodb_options.is_empty()) {
+                return Err("srv and mongodbOptions are valid only for mongodb.".to_owned());
+            }
+            let mongodb: Vec<(String, String)> = entry
+                .mongodb_options
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect();
+            mongodb_params(&mongodb).map_err(|message| format!("mongodbOptions: {message}"))?;
             match (engine, entry.warehouse.as_deref()) {
                 (Engine::Databricks, warehouse) => {
                     warehouse_id(warehouse.unwrap_or_default())
@@ -730,7 +748,7 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
                     return Err(format!("topics: {}", crate::text::KAFKA_BAD_TOPICS));
                 }
             }
-            if (engine == Engine::Kafka || engine.uses_http())
+            if (matches!(engine, Engine::Kafka | Engine::Mongodb) || engine.uses_http())
                 && entry
                     .host
                     .as_deref()
@@ -752,7 +770,10 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
                 .iter()
                 .any(|name| !engine.accepts_database(name))
             {
-                return Err("Each Redis database in schemas must be a number.".to_owned());
+                return Err(match engine {
+                    Engine::Redis => "Each Redis database in schemas must be a number.".to_owned(),
+                    _ => format!("schemas: {}", engine.database_error()),
+                });
             }
             if let Some(tls) = &entry.tls
                 && tls.mode == TlsMode::Disabled
@@ -849,6 +870,14 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
                 databricks: DatabricksOptions {
                     warehouse: entry.warehouse.clone().unwrap_or_default(),
                 },
+                mongodb: MongoOptions {
+                    srv: entry.srv,
+                    params: entry
+                        .mongodb_options
+                        .iter()
+                        .map(|(name, value)| (name.clone(), value.clone()))
+                        .collect(),
+                },
             })
         }
     };
@@ -906,6 +935,8 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
         topics: Vec::new(),
         max_scan: None,
         warehouse: None,
+        srv: false,
+        mongodb_options: BTreeMap::new(),
     };
     match &definition.source {
         Source::Sqlite(target) => {
@@ -934,7 +965,12 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
                 Engine::Databricks => KindName::Databricks,
                 Engine::ClickHouse => KindName::Clickhouse,
                 Engine::Libsql => KindName::Libsql,
+                Engine::Mongodb => KindName::Mongodb,
             };
+            if target.engine == Engine::Mongodb {
+                entry.srv = target.mongodb.srv;
+                entry.mongodb_options = target.mongodb.params.iter().cloned().collect();
+            }
             if target.engine == Engine::Databricks {
                 entry.warehouse = Some(target.databricks.warehouse.clone());
             }

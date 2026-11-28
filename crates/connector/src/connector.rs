@@ -60,6 +60,11 @@ pub mod libsql {
     pub use sqln_libsql::*;
 }
 
+#[cfg(feature = "mongodb")]
+pub mod mongodb {
+    pub use sqln_mongodb::*;
+}
+
 /// The connector of a source whose driver is not in this build. It keeps the dialect of
 /// the source, so the connection stays visible and editable, and each connection
 /// attempt explains the missing feature.
@@ -141,6 +146,10 @@ pub fn network_connector(target: NetworkTarget) -> Arc<dyn Connector> {
         Engine::Libsql => Arc::new(libsql::LibsqlConnector::new(target)),
         #[cfg(not(feature = "libsql"))]
         Engine::Libsql => Arc::new(Unavailable::new(Dialect::Sqlite, "libSQL", "libsql")),
+        #[cfg(feature = "mongodb")]
+        Engine::Mongodb => Arc::new(mongodb::MongoConnector::new(target)),
+        #[cfg(not(feature = "mongodb"))]
+        Engine::Mongodb => Arc::new(Unavailable::new(Dialect::Mongodb, "MongoDB", "mongodb")),
     }
 }
 

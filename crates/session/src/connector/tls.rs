@@ -29,6 +29,28 @@ pub fn system_roots() -> &'static [CertificateDer<'static>] {
     })
 }
 
+/// Returns the roots of the system in PEM form, for drivers that read roots only from
+/// PEM text or files, such as librdkafka and the MongoDB driver. The bundled roots of
+/// the other connectors have no certificate form, so only the system roots go here.
+pub fn roots_pem() -> &'static str {
+    use base64::Engine as _;
+    static PEM: OnceLock<String> = OnceLock::new();
+    PEM.get_or_init(|| {
+        let engine = base64::engine::general_purpose::STANDARD;
+        let mut pem = String::new();
+        for root in system_roots() {
+            pem.push_str("-----BEGIN CERTIFICATE-----\n");
+            let encoded = engine.encode(root.as_ref());
+            for line in encoded.as_bytes().chunks(64) {
+                pem.push_str(std::str::from_utf8(line).unwrap_or_default());
+                pem.push('\n');
+            }
+            pem.push_str("-----END CERTIFICATE-----\n");
+        }
+        pem
+    })
+}
+
 fn file_error(path: &Path, error: impl std::fmt::Display) -> ConnectError {
     ConnectError::new(format!("Cannot read {}: {error}", path.display()))
 }

@@ -64,6 +64,9 @@ impl<'a> Lexer<'a> {
         let syntax = self.syntax;
         let byte = bytes[start];
 
+        if self.dialect == Dialect::Mongodb {
+            return self.read_mongodb_token(start);
+        }
         if self.dialect.is_command_line() {
             return self.read_command_token(start);
         }
@@ -141,6 +144,42 @@ impl<'a> Lexer<'a> {
                     TokenKind::String
                 };
                 (kind, end, closed)
+            }
+            _ => read_plain(bytes, start),
+        }
+    }
+
+    /// Reads a token of the MongoDB shell: `//` and `/* */` comments, quotes that end
+    /// at the line end, `/re/` after a delimiter, and names with `$`.
+    fn read_mongodb_token(&self, start: usize) -> (TokenKind, usize, bool) {
+        let bytes = self.sql.as_bytes();
+        let line_end = skip_line(bytes, start);
+        if bytes[start..].starts_with(b"//") {
+            return (TokenKind::Comment, line_end, false);
+        }
+        if bytes[start..].starts_with(b"/*") {
+            let (end, closed) = skip_block_comment(bytes, start, false);
+            return (TokenKind::Comment, end, closed);
+        }
+        match bytes[start] {
+            quote @ (b'"' | b'\'') => {
+                let (end, closed) = skip_quoted(&bytes[..line_end], start, quote, true);
+                (TokenKind::String, end, closed)
+            }
+            b'/' if self.previous.is_none_or(|token| {
+                token.kind == TokenKind::Punctuation
+                    && matches!(bytes[token.start()], b'(' | b',' | b':' | b'[')
+            }) =>
+            {
+                let (end, closed) = skip_regex(&bytes[..line_end], start);
+                (TokenKind::String, end, closed)
+            }
+            b'$' => {
+                let mut end = start + 1;
+                while end < bytes.len() && is_word_byte(bytes[end]) {
+                    end += 1;
+                }
+                (TokenKind::Word, end, true)
             }
             _ => read_plain(bytes, start),
         }
@@ -253,6 +292,34 @@ fn skip_quoted(bytes: &[u8], open: usize, quote: u8, backslash: bool) -> (usize,
             }
         } else {
             pos += 1;
+        }
+    }
+    (bytes.len(), false)
+}
+
+/// Skips `/pattern/flags`. A `/` inside `[...]` does not end the pattern.
+fn skip_regex(bytes: &[u8], open: usize) -> (usize, bool) {
+    let mut pos = open + 1;
+    let mut class = false;
+    while pos < bytes.len() {
+        match bytes[pos] {
+            b'\\' => pos += 2,
+            b'[' => {
+                class = true;
+                pos += 1;
+            }
+            b']' => {
+                class = false;
+                pos += 1;
+            }
+            b'/' if !class => {
+                pos += 1;
+                while pos < bytes.len() && bytes[pos].is_ascii_alphabetic() {
+                    pos += 1;
+                }
+                return (pos, true);
+            }
+            _ => pos += 1,
         }
     }
     (bytes.len(), false)

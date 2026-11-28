@@ -10,3 +10,4 @@ mod definition;
 mod diagram;
 mod dialect;
 mod join_suggestions;
+mod mongodb;

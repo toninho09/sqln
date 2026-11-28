@@ -37,7 +37,7 @@ impl App {
                         alive: request.alive.clone(),
                         requested: Instant::now(),
                         level: granted.unwrap_or(Level::Propose),
-                        kafka_guide_sent: false,
+                        guides_sent: [false; 2],
                     },
                 );
                 if let Some(level) = granted {
@@ -281,22 +281,44 @@ impl App {
             "tabs_total": tabs["total"],
             "pending_proposals": proposals,
         });
-        // A Kafka connection does not accept standard SQL, so the agent gets its guide: the
-        // first time, or when it asks again. Later replies only name the guide. Each page of
-        // connections looks at all connections, so the guide never depends on the page.
-        if self
-            .connections
-            .iter()
-            .any(|connection| connection.dialect == crate::sql::Dialect::Kafka)
-            && let Some(item) = self.agent.sessions.get_mut(session)
-        {
-            let name = crate::dialect::features(crate::sql::Dialect::Kafka).agent_name();
-            if include_syntax || !item.kafka_guide_sent {
-                item.kafka_guide_sent = true;
-                reply["syntax"] = json!({name: crate::connector::kafka::GUIDE});
-            } else {
-                reply["syntax"] = json!({name: crate::ui::text::AGENT_KAFKA_GUIDE_SENT});
+        // A Kafka or MongoDB connection does not accept standard SQL, so the agent gets its
+        // guide: the first time, or when it asks again. Later replies only name the guide.
+        // Each page of connections looks at all connections, so the guide never depends on
+        // the page.
+        let guides = [
+            (
+                crate::sql::Dialect::Kafka,
+                crate::connector::kafka::GUIDE,
+                crate::ui::text::AGENT_KAFKA_GUIDE_SENT,
+            ),
+            (
+                crate::sql::Dialect::Mongodb,
+                crate::sql::mongodb::GUIDE,
+                crate::ui::text::AGENT_MONGODB_GUIDE_SENT,
+            ),
+        ];
+        let mut syntax = serde_json::Map::new();
+        for (index, (dialect, guide, sent)) in guides.into_iter().enumerate() {
+            if !self
+                .connections
+                .iter()
+                .any(|connection| connection.dialect == dialect)
+            {
+                continue;
             }
+            let Some(item) = self.agent.sessions.get_mut(session) else {
+                continue;
+            };
+            let name = crate::dialect::features(dialect).agent_name();
+            if include_syntax || !item.guides_sent[index] {
+                item.guides_sent[index] = true;
+                syntax.insert(name.to_owned(), json!(guide));
+            } else {
+                syntax.insert(name.to_owned(), json!(sent));
+            }
+        }
+        if !syntax.is_empty() {
+            reply["syntax"] = Value::Object(syntax);
         }
         Ok(reply)
     }

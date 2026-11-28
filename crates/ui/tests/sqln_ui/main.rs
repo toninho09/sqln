@@ -19,6 +19,7 @@ mod grid;
 mod gutter_preview;
 mod kit;
 mod messages;
+mod mongodb;
 mod palette;
 mod result_numbers;
 mod run_preview;

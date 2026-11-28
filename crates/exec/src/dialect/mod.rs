@@ -7,6 +7,7 @@ mod clickhouse;
 mod databricks;
 mod duckdb;
 mod kafka;
+mod mongodb;
 mod mysql;
 mod postgres;
 mod redis;
@@ -113,6 +114,7 @@ pub enum Engine {
     Kafka,
     Databricks,
     ClickHouse,
+    Mongodb,
 }
 
 /// The words that completion offers for a dialect. A slice of lists keeps shared lists
@@ -204,5 +206,6 @@ pub fn features(dialect: Dialect) -> &'static dyn Features {
         Dialect::Kafka => &kafka::Kafka,
         Dialect::Databricks => &databricks::Databricks,
         Dialect::ClickHouse => &clickhouse::ClickHouse,
+        Dialect::Mongodb => &mongodb::Mongodb,
     }
 }

@@ -94,6 +94,7 @@ fn network(engine: Engine) -> Definition {
         tls: Tls::Disabled,
         kafka: Default::default(),
         databricks: Default::default(),
+        mongodb: Default::default(),
     };
     Definition::new("remote", Source::Network(target))
 }

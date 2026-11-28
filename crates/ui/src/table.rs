@@ -176,6 +176,9 @@ fn from_where(dialect: Dialect, relation: &RelationRef, filter: &str) -> String 
 /// Builds the query of the rows of a filter. It returns `None` for a filter that does
 /// not make one statement.
 pub fn count_sql(dialect: Dialect, relation: &RelationRef, filter: &str) -> Option<String> {
+    if dialect == Dialect::Mongodb {
+        return crate::sql::mongodb::collection_count(relation, filter);
+    }
     let sql = format!("SELECT COUNT(*){}", from_where(dialect, relation, filter));
     is_one_statement(&sql, dialect).then_some(sql)
 }
@@ -207,6 +210,10 @@ pub fn page_sql(
 ) -> Result<String, String> {
     if dialect == Dialect::Redis {
         return Ok(value_page(relation, offset, page_size.saturating_add(1)));
+    }
+    if dialect == Dialect::Mongodb {
+        let count = page_size.saturating_add(1);
+        return crate::sql::mongodb::collection_page(relation, filter, order, offset, count);
     }
     if dialect == Dialect::Kafka {
         // A Kafka tab has one page, so a later page reads nothing.
@@ -611,6 +618,11 @@ impl TableTab {
         budget: &Budget,
     ) -> Option<PageRequest> {
         if !self.filters || self.filter_only {
+            return None;
+        }
+        // A MongoDB tab has one column of documents, so the order needs a sort document.
+        if dialect == Dialect::Mongodb {
+            self.message = Some(Message::info(text::MONGODB_NO_SORT_CLICK));
             return None;
         }
         let name = self.result.table.columns.get(column)?.clone();

@@ -30,6 +30,7 @@ sqln-kafka = { path = "crates/kafka" }
 sqln-databricks = { path = "crates/databricks" }
 sqln-clickhouse = { path = "crates/clickhouse" }
 sqln-libsql = { path = "crates/libsql" }
+sqln-mongodb = { path = "crates/mongodb" }
 sqln-connector = { path = "crates/connector" }
 sqln-store = { path = "crates/store" }
 sqln-exec = { path = "crates/exec" }
@@ -50,6 +51,9 @@ duckdb = { version = "1.20000.1", default-features = false, features = ["bundled
 edtui = { version = "0.11.7", default-features = false, features = ["mouse-support"] }
 futures-util = "0.3"
 keyring-core = "1.0.1"
+# The SRV form of the connection text needs dns-resolver. bson 3 does not turn on the
+# preserve_order feature of serde_json, which bson 2 does, and which would change Kafka.
+mongodb = { version = "3.10", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "dns-resolver"] }
 mysql_async = { version = "0.37.1", default-features = false, features = ["minimal-rust", "default-rustls-ring"] }
 mysql_common = { version = "0.37.3", default-features = false }
 proptest = { version = "1.7", default-features = false, features = ["std"] }
@@ -142,6 +146,7 @@ default = [
     "databricks",
     "clickhouse",
     "libsql",
+    "mongodb",
 ]
 postgres = ["sqln-connector/postgres"]
 mysql = ["sqln-connector/mysql"]
@@ -152,6 +157,7 @@ kafka = ["sqln-connector/kafka"]
 databricks = ["sqln-connector/databricks"]
 clickhouse = ["sqln-connector/clickhouse"]
 libsql = ["sqln-connector/libsql"]
+mongodb = ["sqln-connector/mongodb"]
 
 [target.'cfg(unix)'.dependencies]
 signal-hook.workspace = true

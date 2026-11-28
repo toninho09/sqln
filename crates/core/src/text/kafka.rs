@@ -20,6 +20,7 @@ pub fn agent_default_scan(scan: u64) -> String {
         "SQLN added SCAN {scan} to the agent read, because it had no SCAN. LIMIT counts only the matches, and START AT does not end the read."
     )
 }
+pub const AGENT_MONGODB_GUIDE_SENT: &str = "The MongoDB guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
 pub const AGENT_KAFKA_GUIDE_SENT: &str = "The Kafka guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
 pub const KAFKA_BAD_TOPICS: &str = "Separate the topic patterns with commas, such as orders.*, !*.dlq. A pattern cannot hold a space or a control character, and ! needs a pattern.";
 pub const FORM_REGISTRY_URL: &str =

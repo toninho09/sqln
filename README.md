@@ -5,7 +5,7 @@ A terminal database client with several connections, SQL consoles, and table tab
 SQLN brings an editor, a database navigator, and a results grid into one terminal.
 Use familiar editor keys or Vim mode. Keep scripts with a project, or use global connections across projects.
 
-**Databases:** SQLite, DuckDB, PostgreSQL, MySQL, Redis, Valkey, Kafka with the Schema Registry, Databricks SQL warehouses, ClickHouse, and libSQL (Turso and `sqld`).
+**Databases:** SQLite, DuckDB, PostgreSQL, MySQL, Redis, Valkey, Kafka with the Schema Registry, Databricks SQL warehouses, ClickHouse, libSQL (Turso and `sqld`), and MongoDB.
 
 **Compatible servers, best effort:** CockroachDB and YugabyteDB with the PostgreSQL type, and MariaDB and TiDB with the MySQL type. Use their `postgresql://` or `mysql://` connection text. Neon, Supabase, AlloyDB, and TimescaleDB run PostgreSQL, so they use the PostgreSQL type. See the [known limitations](#known-limitations).
 
@@ -142,7 +142,7 @@ For a missing SQLite file, SQLN asks before allowing creation. Cancel leaves the
 
 #### Build with selected drivers
 
-Each database driver is a Cargo feature: `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, and `libsql`. All are on by default. A build with fewer drivers compiles faster and is smaller. DuckDB and Kafka take the most time to compile.
+Each database driver is a Cargo feature: `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, and `mongodb`. All are on by default. A build with fewer drivers compiles faster and is smaller. DuckDB and Kafka take the most time to compile.
 
 ```sh
 cargo install --path . --locked --no-default-features --features postgres,sqlite
@@ -193,6 +193,8 @@ sqln 'kafka://localhost:9092'
 sqln 'databricks://adb-1234.azuredatabricks.net/main?warehouse=abc123'
 sqln 'clickhouse://default@localhost/my_database'
 sqln 'libsql://my-db-my-org.turso.io'
+sqln 'mongodb://alice@localhost/my_database'
+sqln 'mongodb+srv://alice@cluster0.example.mongodb.net/my_database'
 ```
 
 For PostgreSQL and MySQL, SQLN asks for a password when the URI omits it in an interactive terminal.
@@ -200,6 +202,7 @@ For password-protected Redis, Valkey, or Kafka with SASL, use the connection for
 For Databricks, type a personal access token in the **Token** field of the form. The path of the connection text is the start catalog, and `warehouse=<id>` is the SQL warehouse.
 ClickHouse uses its HTTP interface. The default port is 8123; ClickHouse Cloud uses 8443, so write the port in the connection text. The path is the start database.
 For Turso, type the database token in the **Token** field of the form. A connection text has no database path, because each libSQL database has its own URL. A local `sqld` runs without a token, for example `libsql://127.0.0.1:8080`.
+MongoDB uses port 27017. The path is the start database of the consoles, `test` without a path, and also the authentication database without `authSource`. Write one host: for a replica set, add `replicaSet=<name>`, or use `mongodb+srv://`, which always uses TLS. The connection text also accepts `authSource`, `authMechanism`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, `directConnection`, and `tls=true|false`. The **SRV record** field of the form is the `+srv` form.
 
 A command-line connection lasts for the session only. It does not create a saved connection or saved consoles for that target.
 
@@ -274,6 +277,16 @@ PING
 ```
 
 Each Redis command occupies one line. Redis consoles do not run SQL.
+
+MongoDB accepts a subset of the `mongosh` syntax. A line that starts with `.` continues the command:
+
+```javascript
+db.orders.find({status: "FAILED", total: {$gt: 100}})
+  .sort({createdAt: -1})
+  .limit(20)
+```
+
+Each document appears as relaxed Extended JSON in one `document` column. See the [MongoDB guide](docs/MONGODB.md).
 
 Kafka accepts a read-only SELECT subset. It does not need a SQL server or ksqlDB:
 
@@ -780,7 +793,8 @@ An explicit `sslmode=disable` removes TLS; use it only when the connection envir
 Kafka takes `sasl=plain`, `sasl=scram-sha-256`, or `sasl=scram-sha-512` (the default) for a user, and `registry=<url>` for the Schema Registry.
 Kafka takes `group=<id>` for the consumer group id of the reads, such as a group with the prefix that the cluster permits. The form has the same **Consumer group** field. Without it, the reads use `sqln-read`. SQLN never joins the group and never commits. The **Max scan** field (`maxScan` in `config.json`) sets the `SCAN` that SQLN adds to a read without its own `SCAN`, from a console or an MCP agent. Empty uses **Kafka max scan** of Settings, 100000 by default.
 Kafka takes `topics=<patterns>` to show only some topics in the catalog, such as `topics=orders.*,!*.dlq`. The form has the same **Topics** field. Reads of other topics still run.
-Without a CA file, Kafka verifies with the system roots only.
+Without a CA file, Kafka and MongoDB verify with the system roots only.
+MongoDB reads the client certificate and its key from one PEM file: give that file as the certificate and as the key.
 
 ### Local data and diagnostics
 
@@ -809,7 +823,7 @@ sqln mcp
 ```
 
 `target` is one SQLite file path, one DuckDB target with the `duckdb:` scheme, or one connection URI. SQLN asks before creating a missing file.
-Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `redis`, `rediss`, `valkey`, `valkeys`, `kafka`, `kafkas`, `databricks`, `clickhouse`, and `libsql`.
+Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `redis`, `rediss`, `valkey`, `valkeys`, `kafka`, `kafkas`, `databricks`, `clickhouse`, `libsql`, `mongodb`, and `mongodb+srv`.
 
 | Option | Purpose |
 |---|---|
@@ -826,7 +840,7 @@ Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `red
 | `--log <file>` | Write the event log |
 | `-h`, `--help` | Show command-line help |
 | `-V`, `--version` | Show the version |
-| `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, or `clickhouse` for an unconnected console; development option |
+| `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, or `mongodb` for an unconnected console; development option |
 
 ### Execution without the terminal interface
 
@@ -858,7 +872,7 @@ Execution streams all rows, without the grid cap or an added `LIMIT`. The connec
 On Unix, the statement deadline stays active through the final output flush, including blocked output after the query returns.
 Notices and affected-row messages on standard error also stop after cancellation or timeout.
 The default stops the script at the first failed instruction. `--continue-on-error` runs the rest and reports every failure with its number.
-`--single-transaction` opens one transaction, commits when every instruction succeeds, and rolls back on any failure or signal; Redis refuses the flag.
+`--single-transaction` opens one transaction, commits when every instruction succeeds, and rolls back on any failure or signal; Redis, Kafka, and MongoDB refuse the flag.
 SQLN finishes and flushes result output before the final `COMMIT`; a failure during that flush triggers rollback.
 Output can reach the consumer before `COMMIT`, even when `COMMIT` later fails. A successful flush does not guarantee consumer storage.
 A script that ends its own transaction makes the final `COMMIT` fail. On PostgreSQL, a failure inside the transaction can make later instructions fail with the server message.
@@ -915,6 +929,7 @@ A positional `.sql` path is not a script-opening argument; positional file targe
 - A DuckDB console can `ATTACH` other databases. Their schemas appear in the navigator with the `catalog.schema` name, and SQLN opens their tables with the catalog name, because a schema name alone cannot reach them. An `ATTACH` is not saved in the database file: it ends when the connection closes. A local DuckDB schema whose own name has a dot does not open, because SQLN reads the dot as the catalog separator.
 - Databricks connections read and run SQL only: they have no transactions, grid editing, query parameters, `EXPLAIN`, ER diagram, or schema compare. They accept a personal access token only. The API keeps no session, so `SET` and `USE` in a console do not reach the next statement; choose the schema in the navigator. The navigator lists Unity Catalog schemas as `catalog.schema`, without `hive_metastore`.
 - ClickHouse connections read and run SQL only: they have no transactions, grid editing, query parameters, `EXPLAIN`, ER diagram, or schema compare. The structure tab shows only the columns. A session keeps `SET` and temporary tables between its statements, but ClickHouse ends an idle session after its `session_timeout` (60 seconds by default), and the pool cleanup starts a new one. A statement with its own `FORMAT` clause shows each line of the answer in one `result` column. A statement without a result shows no count of changed rows.
+- MongoDB connections run a subset of the `mongosh` syntax, without JavaScript. They have no transactions, grid editing, query parameters, ER diagram, schema compare, or import. A collection tab shows one `document` column; **Filter** takes a filter document and **Order** a sort document. `use` is refused: choose the database in the console selector. A connection has one host. See the [MongoDB guide](docs/MONGODB.md#limits).
 - libSQL connections use the SQLite rules: transactions, grid editing, query parameters, `EXPLAIN QUERY PLAN`, ER diagram, and schema compare. The server cannot stop a statement: **Stop** ends the wait, and SQLN closes the session. A result arrives in one answer, inside the memory limit. The server closes an idle session after a short time; an open transaction then ends without a commit, and SQLN shows the reason. `sqld` refuses temporary tables and many `PRAGMA` statements. A read-only libSQL connection refuses a write in the connector, because the server has no read-only session.
 - Grid editing changes, inserts, and deletes rows of keyed table tabs. Use SQL for binary values or other grids.
 - A console linked to an external `.sql` file lives in the session only: closing SQLN closes it, and the file keeps its text. The file must be UTF-8, and the link has no autosave: `Ctrl+S` and the close questions write it.
@@ -980,11 +995,15 @@ Docker Compose is required. The test stack uses disposable databases and loopbac
 
 ```sh
 make test-integration
+make test-integration DB="sql mongodb"
 ```
 
-The command starts the databases, loads the test environment, runs the tests, and stops the databases.
+The command builds the tests first. Then it runs one group of databases at a time: it starts the databases of the group, runs only the tests that use them, and stops the databases.
+The groups are `sql` (PostgreSQL, MySQL, CockroachDB, TiDB), `redis` (Redis, Valkey), `kafka` (Kafka, Schema Registry), `http` (ClickHouse, libSQL), and `mongodb`. `DB` selects groups; without it, all groups run.
+The command does not run the tests without a database. `make test` runs them.
+When you add a database test, add its target or module to the group plan in `scripts/test-integration.sh`.
 The stack includes CockroachDB and TiDB for the compatible servers. YugabyteDB has no service, because its image is large; check it manually.
-It also includes ClickHouse and a libSQL server (`sqld`). Turso has no service; check it manually.
+It also includes ClickHouse, a libSQL server (`sqld`), and MongoDB. Turso has no service; check it manually.
 
 For TLS coverage, use a Bash shell:
 
@@ -1001,14 +1020,14 @@ For TLS coverage, use a Bash shell:
 ```
 
 The certificate script replaces `.test-certs/` with disposable test certificates. Never use them outside the test stack.
-The TLS stack includes PostgreSQL, MySQL, and Redis endpoints.
+The TLS stack includes PostgreSQL, MySQL, Redis, and MongoDB endpoints.
 
 ### Continuous integration
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes to any branch, including `main`:
 
 - Formatting, Clippy, and the default test suite on Linux and macOS.
-- Database integration on Linux, with PostgreSQL, MySQL, Redis, Valkey, Kafka, the Schema Registry, and TLS endpoints.
+- Database integration on Linux, with PostgreSQL, MySQL, Redis, Valkey, Kafka, the Schema Registry, ClickHouse, libSQL, MongoDB, and TLS endpoints.
 - Database logs on failure and stack cleanup after the integration job.
 - sccache on every job, which keeps the Rust and C compiler outputs in the GitHub Actions cache.
 
@@ -1079,6 +1098,7 @@ The rendered documentation site lives at <https://toninho09.github.io/sqln/>.
 - [Decisions](docs/DECISIONS.md): approved choices and tradeoffs.
 - [UI reference](docs/UI.md): interface structure and layouts.
 - [Kafka guide](docs/KAFKA.md): Kafka reads, filters, and examples.
+- [MongoDB guide](docs/MONGODB.md): the shell subset, the grid, and the limits.
 - [AI completion](docs/AI_COMPLETION.md): setup, providers, limits, and consent.
 - [Local MCP assistant](docs/MCP.md): client setup, tools, and security.
 - [Consolidated plan](docs/INITIAL_PLAN.md): scope, implementation state, and pending release checks.

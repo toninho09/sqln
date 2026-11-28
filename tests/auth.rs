@@ -98,6 +98,7 @@ fn definition() -> Definition {
             tls: Tls::Disabled,
             kafka: Default::default(),
             databricks: Default::default(),
+            mongodb: Default::default(),
         }),
     )
 }
