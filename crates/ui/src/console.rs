@@ -369,19 +369,26 @@ impl Console {
     }
 
     /// Removes the tabs of one statement number, and keeps the selected tab.
+    ///
+    /// The row is in the order of `place`, so the tabs of a number form one run.
+    /// A new statement number has no run: the search ends before any tab is read.
     fn remove_group(&mut self, number: usize, explained: bool, budget: &Budget) {
-        let mut index = 0;
-        while index < self.results.len() {
-            let result = &self.results[index];
-            if result.number == number && result.explained == explained {
-                let result = self.results.remove(index);
-                budget.release(result.table.bytes);
-                if index < self.active {
-                    self.active -= 1;
-                }
-            } else {
-                index += 1;
-            }
+        let first = self
+            .results
+            .partition_point(|result| result.place() < (number, explained, 0));
+        let end = self
+            .results
+            .partition_point(|result| result.place() <= (number, explained, usize::MAX));
+        let removed = end - first;
+        if removed == 0 {
+            return;
+        }
+        for result in self.results.drain(first..end) {
+            budget.release(result.table.bytes);
+        }
+        // The selected tab keeps its place: the tabs before it leave, the ones after it do not.
+        if first < self.active {
+            self.active -= removed.min(self.active - first);
         }
         self.active = self.active.min(self.results.len());
     }
