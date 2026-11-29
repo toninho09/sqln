@@ -541,7 +541,7 @@ Without a selection, copy uses the current cell. Grid search never queries the d
 
 Export supports CSV, TSV, JSON, JSON Lines, and SQL inserts.
 Choose a selection, loaded rows, or all rows. An all-rows export can run a new read and observe newer data.
-Only the **Export** button writes the file. `Esc` cancels the dialog.
+Only the **Export** button writes the file. `Esc` cancels the dialog. Confirm replacement before the export can replace a file.
 
 ### Analyze loaded results
 

@@ -81,6 +81,28 @@ pub(super) fn plural(number: usize, noun: &str) -> String {
     format!("{} {noun}{ending}", count(number))
 }
 
+/// Each option of the command line outside the connection options, which are
+/// `OptionName`. The help lists each one, and the parser of the binary refuses an
+/// option that is in neither list.
+pub const OPTIONS: &[&str] = &[
+    "-h",
+    "--help",
+    "-V",
+    "--version",
+    "--project",
+    "--script",
+    "--execute",
+    "--output",
+    "--connection",
+    "--scope",
+    "--single-transaction",
+    "--continue-on-error",
+    "--yes",
+    "--password-file",
+    "--log",
+    "--dialect",
+];
+
 pub const HELP: &str = "\
 sqln: terminal database client
 
@@ -111,7 +133,8 @@ Options:
   --connection <name>   Use a saved connection instead of a target.
   --scope global|project Select the scope of a saved connection name.
   --single-transaction  Run the whole script in one transaction that rolls
-                         back on any failure. Redis and Kafka have no support.
+                         back on any failure. Redis, Kafka, MongoDB, and
+                         Elasticsearch have no support.
   --continue-on-error   Keep running after a failed instruction and report
                          every failure. The exit code still marks a failure.
   --yes                 Authorize protected execution and database creation.
@@ -140,8 +163,9 @@ Connection options (they need a target and last for this session):
   Set each option in the URI or in its flag, not in both.
 
 Development options:
-  --dialect <name>       Use postgres, mysql, sqlite, duckdb, redis, or kafka in a
-                         console without a connection.
+  --dialect <name>       Use postgres, mysql, sqlite, duckdb, redis, kafka,
+                         databricks, clickhouse, mongodb, or elasticsearch for
+                         a console without a connection.
 
 The settings and the connections are in config.json, in the global folder
 (~/.config/sqln, or $XDG_CONFIG_HOME/sqln) and in the .sqln folder of the project.

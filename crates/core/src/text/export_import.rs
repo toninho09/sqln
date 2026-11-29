@@ -25,6 +25,8 @@ pub const EXPORT_NO_FILE: &str = "Write the path of the file.";
 pub const EXPORT_IS_FOLDER: &str = "This path is a folder. Write a file name.";
 pub const EXPORT_NO_TABLE: &str = "Write the table of the INSERT statements.";
 pub const EXPORT_IN_USE: &str = "Another export writes to this file.";
+pub const EXPORT_DESTINATION_APPEARED: &str =
+    "The export file already exists. Export again and confirm replacement, or use another path.";
 pub const EXPORT_ALL_READ: &str =
     "All rows needs a plain read. This statement can change data, so it does not run again.";
 pub const EXPORT_ALL_SCRIPT: &str =

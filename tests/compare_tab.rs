@@ -468,6 +468,36 @@ fn a_data_compare_lists_the_rows_and_its_script_makes_the_target_equal() {
 }
 
 #[test]
+fn a_data_compare_exports_its_differences() {
+    let mut f = Fixture::new("compare-export", DATA_SOURCE, DATA_TARGET);
+    f.dialog(&[RowKind::Table], "prices");
+    f.compare();
+    let path = temp_dir!("compare-export-output").join("differences.csv");
+
+    f.char('e');
+    assert!(f.screen().contains("Loaded rows (4)"));
+    f.code(KeyCode::Tab);
+    f.code(KeyCode::Tab);
+    for _ in 0..100 {
+        f.code(KeyCode::Backspace);
+    }
+    f.app.on_event(Event::Paste(path.display().to_string()));
+    for _ in 0..5 {
+        f.code(KeyCode::Tab);
+    }
+    f.code(KeyCode::Enter);
+    f.idle();
+
+    let csv = fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!("{error}:\n{}", f.screen());
+    });
+    assert_eq!(
+        csv,
+        "Change,id,name,price,note\n\"update name, note\",2,old name,3,x\n  target,2,name,3,\ndelete,4,gone,9,\ninsert,3,new,1,it's\n"
+    );
+}
+
+#[test]
 fn a_data_compare_refuses_a_table_without_a_key_and_a_missing_column() {
     let mut f = Fixture::new(
         "compare-data-refused",

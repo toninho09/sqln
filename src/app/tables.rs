@@ -896,7 +896,6 @@ impl App {
         if self.edit_close_guard(index) {
             return;
         }
-        self.discard_export(self.tabs.tables[index].id);
         self.close_item(Tab::Table(index), |app| &mut app.tabs.tables);
     }
 
@@ -915,6 +914,7 @@ impl App {
         let ids = list(self)[index].console_ids();
         self.cancel_agent_console(ids[0]);
         for id in &ids {
+            self.discard_export(*id);
             self.agent.forget_console(*id);
             self.cancel_auth_console(*id);
         }

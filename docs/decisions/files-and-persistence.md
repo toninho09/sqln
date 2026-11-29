@@ -216,7 +216,7 @@ These choices follow the rules above on the points the rules left open.
 - `is_plain_read` refuses an unknown function. `SELECT my_function(x)` stays with Loaded rows.
 - All rows reads the data of now, which can differ from the grid.
 - The CSV does not neutralize formulas such as `=SUM(...)`, because the project does not change values.
-- The final rename of the temporary file does not check the target again.
+- A confirmed replacement applies to the path. The final rename does not check if the file at that path changed.
 
 ## Files and saving
 

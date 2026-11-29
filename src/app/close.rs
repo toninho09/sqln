@@ -360,7 +360,7 @@ impl App {
             DialogAction::DeleteScript(scope, id) => self.delete_script(scope, &id),
             DialogAction::Associate(console, connection) => self.associate(console, connection),
             DialogAction::DeletePassword(identity) => self.delete_password(identity),
-            DialogAction::ExportReplace => self.start_export(),
+            DialogAction::ExportReplace => self.start_export(true),
             DialogAction::ImportConfirmed => self.start_import(),
             DialogAction::ApplyEdits(id) => self.apply_edits(id),
             DialogAction::ReviewEdits(id) => {

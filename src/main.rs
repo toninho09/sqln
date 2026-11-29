@@ -59,6 +59,14 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
     }
     let mut cli = Cli::default();
     while let Some(arg) = args.next() {
+        // `OPTIONS` and `OptionName` are the whole list: an option that is in neither
+        // has no arm below, so the help and the parser stay equal.
+        if arg.starts_with('-')
+            && !text::OPTIONS.contains(&arg.as_str())
+            && OptionName::from_flag(&arg).is_none()
+        {
+            return Err(format!("Unknown option: {arg}"));
+        }
         match arg.as_str() {
             "-h" | "--help" => return Ok(Command::Help),
             "-V" | "--version" => return Ok(Command::Version),
@@ -135,7 +143,6 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
                 };
                 cli.connection_options.set(name, &value, flag)?;
             }
-            other if other.starts_with('-') => return Err(format!("Unknown option: {other}")),
             _ if cli.target.is_some() => return Err(text::ONE_TARGET.to_owned()),
             other => cli.target = Some(other.to_owned()),
         }

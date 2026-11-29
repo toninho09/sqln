@@ -2001,6 +2001,23 @@ fn an_export_writes_the_rows_of_the_grid() {
 }
 
 #[test]
+fn an_export_does_not_replace_a_file_created_after_confirmation() {
+    let dir = export_dir("export-new-file");
+    let path = dir.join("out.csv");
+    let mut f = Fixture::new("export-new-file");
+    f.run_script("SELECT 1 AS a;");
+    f.export_to(&path);
+    assert_eq!(temporaries(&dir), 1);
+
+    std::fs::write(&path, "external data").unwrap();
+    f.idle();
+
+    assert_eq!(read(&path), "external data");
+    assert_eq!(temporaries(&dir), 0);
+    f.assert_sees("The export file already exists.");
+}
+
+#[test]
 fn all_rows_reads_past_the_row_cap_and_the_grid_stays() {
     let dir = export_dir("export-all");
     let path = dir.join("out.csv");

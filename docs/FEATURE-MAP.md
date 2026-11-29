@@ -257,7 +257,7 @@ The `autoRefresh` action, listed by the palette and the grid page of `Ctrl+W Spa
 
 Files: `export/mod.rs`, `export_form.rs`, `ui/export.rs`, `app/export.rs`, `browser.rs`, `ui/browser.rs`, `app/browse.rs`.
 
-The dialog holds the choices and writes nothing. The formats are CSV, TSV, JSON, JSON Lines, and SQL inserts. The rows come from the selection, the loaded rows, or all rows; a full read of all rows needs a new read only when the grid does not hold each row. The options cover header, delimiter, null text, BOM, grouping, and batch. A confirmation writes the choices to `preferences.export` in the global file. `app/export` runs the flow: dialog, questions, rows, and the end of the file. The file explorer of `browser` serves the path fields of the export and of the connection form; `Ctrl+O` or the `...` button opens it.
+The dialog holds the choices and writes nothing. The formats are CSV, TSV, JSON, JSON Lines, and SQL inserts. The rows come from the selection, the loaded rows, or all rows; a full read of all rows needs a new read only when the grid does not hold each row. The options cover header, delimiter, null text, BOM, grouping, and batch. A confirmation writes the choices to `preferences.export` in the global file. `app/export` runs the flow: dialog, questions, rows, and the end of the file. A comparison exports its differences from the grid. A new export file does not replace a file that appears after confirmation. The file explorer of `browser` serves the path fields of the export and of the connection form; `Ctrl+O` or the `...` button opens it.
 
 ## 16a. Import
 
@@ -265,7 +265,7 @@ Files: `import/mod.rs`, `import/delimited.rs`, `import/json.rs`, `import/stateme
 
 `I` opens the import dialog for an existing writable SQL table. CSV, TSV, JSON, and JSON Lines use column mapping and a preview. SQL files open as consoles instead; opening them does not run them. `dialect::Features::import` chooses the style: `Rows` writes `INSERT` statements, and `Documents` (Elasticsearch) writes one `_bulk` request for each batch, with the `_id` column as the id, without **All or nothing**. `Session::take_rejected` gives the documents of a `_bulk` that the server refused, so the log mode writes them without a second request.
 The executor writes batches with no SQL time limit. All or nothing rolls back on failure; By batch keeps completed batches.
-Log errors retries a failed batch of rows row by row, without a retry for documents, and writes failed rows to the chosen log, up to the error limit.
+Log errors retries a failed batch of rows row by row, without a retry for documents, and writes failed rows to the chosen log, up to the error limit. The batch size limit includes the source text kept for this log. A row above the batch size limit goes alone.
 Only the Import button starts writes. Production asks first. Completion shows the result and reloads the table.
 The start reads the columns of the file again, and a change after the dialog stops the import before its first write.
 A record above **Record (MiB)** ends the read with its line, so an open quote or bracket cannot put the rest of the file in memory.

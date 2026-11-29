@@ -37,6 +37,7 @@ enum Work {
 pub(super) struct ExportRun {
     console: ConsoleId,
     destination: PathBuf,
+    replace: bool,
     writer: ExportWriter,
     work: Work,
     /// The reason of a failed read.
@@ -50,6 +51,7 @@ pub(super) struct ExportRead {
     pub parameters: Vec<crate::sql::parameters::Parameter>,
     pub schema: Option<String>,
     pub destination: PathBuf,
+    pub replace: bool,
     pub options: ExportOptions,
 }
 
@@ -203,7 +205,7 @@ impl App {
                     form.note = Some(note);
                 }
             }
-            Ok(path) if path.exists() => self.show_dialog(
+            Ok(path) if path.symlink_metadata().is_ok() => self.show_dialog(
                 text::TITLE_EXPORT_EXISTS,
                 text::export_exists(&shown_path(&path)),
                 vec![
@@ -211,11 +213,11 @@ impl App {
                     (text::OPTION_EXPORT_REPLACE, DialogAction::ExportReplace),
                 ],
             ),
-            Ok(_) => self.start_export(),
+            Ok(_) => self.start_export(false),
         }
     }
 
-    pub(super) fn start_export(&mut self) {
+    pub(super) fn start_export(&mut self, replace: bool) {
         let Some(form) = self.modals.export_form.take() else {
             return;
         };
@@ -225,14 +227,14 @@ impl App {
         };
         self.save_export_choices(form.choices(&destination));
         if form.rows == RowChoice::AllRows {
-            self.request_read(destination, options);
+            self.request_read(destination, replace, options);
         } else {
-            self.write_loaded(form.rows, destination, options);
+            self.write_loaded(form.rows, destination, replace, options);
         }
     }
 
     /// Asks for the credentials of the connection, as a page or a run does.
-    fn request_read(&mut self, destination: PathBuf, options: ExportOptions) {
+    fn request_read(&mut self, destination: PathBuf, replace: bool, options: ExportOptions) {
         let id = self.active_tab_id();
         let source = match self.table() {
             Some(tab) => tab
@@ -269,6 +271,7 @@ impl App {
             parameters,
             schema,
             destination,
+            replace,
             options,
         };
         self.authorize(connection, super::auth::Use::Export { console: id, read });
@@ -282,6 +285,7 @@ impl App {
             parameters,
             schema,
             destination,
+            replace,
             options,
         } = read;
         let writer = match ExportWriter::create(&destination, options) {
@@ -319,6 +323,7 @@ impl App {
         self.background.exports.push(ExportRun {
             console: id,
             destination,
+            replace,
             writer,
             work: Work::Reading(execution),
             failure: None,
@@ -330,7 +335,13 @@ impl App {
             || self.tabs.consoles.iter().any(|console| console.id == id)
     }
 
-    fn write_loaded(&mut self, choice: RowChoice, destination: PathBuf, options: ExportOptions) {
+    fn write_loaded(
+        &mut self,
+        choice: RowChoice,
+        destination: PathBuf,
+        replace: bool,
+        options: ExportOptions,
+    ) {
         let id = self.active_tab_id();
         let console = self.console();
         let index = console.active;
@@ -362,6 +373,7 @@ impl App {
         self.background.exports.push(ExportRun {
             console: id,
             destination,
+            replace,
             writer,
             work: Work::Writing {
                 result: index,
@@ -401,14 +413,14 @@ impl App {
         else {
             return false;
         };
-        let Some(source) = result_in(&self.tabs.tables, &self.tabs.consoles, run.console, *result)
-        else {
+        let Some(source) = result_in(&self.tabs, run.console, *result) else {
             run.failure = Some(text::EXPORT_RESULT_CLOSED.to_owned());
             return true;
         };
         for row in rows.by_ref() {
             let cells = source.table.rows.get(row);
             let Some(cells) = cells.filter(|cells| cells.columns() >= columns.end) else {
+                run.failure = Some(text::EXPORT_RESULT_CLOSED.to_owned());
                 return true;
             };
             let cells = cells.cells().skip(columns.start).take(columns.len());
@@ -519,8 +531,17 @@ impl App {
     }
 
     fn promote_export(&mut self, run: &ExportRun) {
-        self.status = Some(match run.writer.promote(&run.destination) {
+        let result = if run.replace {
+            run.writer.promote(&run.destination)
+        } else {
+            run.writer.promote_new(&run.destination)
+        };
+        self.status = Some(match result {
             Ok(()) => text::export_done(run.writer.rows(), &shown_path(&run.destination)),
+            Err(error) if !run.replace && error.kind() == std::io::ErrorKind::AlreadyExists => {
+                run.writer.discard();
+                text::EXPORT_DESTINATION_APPEARED.to_owned()
+            }
             Err(error) => {
                 run.writer.discard();
                 text::export_failed(&error.to_string())
@@ -531,7 +552,8 @@ impl App {
     /// The first option keeps the disk as it was before the export.
     fn ask_about_part(&mut self, mut run: ExportRun, failure: Option<&str>) {
         let id = run.console;
-        let body = text::export_part(run.writer.rows(), failure, run.destination.exists());
+        run.replace = run.destination.symlink_metadata().is_ok();
+        let body = text::export_part(run.writer.rows(), failure, run.replace);
         run.work = Work::Asking;
         self.background.exports.push(run);
         self.show_dialog(

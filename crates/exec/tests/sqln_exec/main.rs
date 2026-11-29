@@ -10,5 +10,6 @@ mod definition;
 mod diagram;
 mod dialect;
 mod elasticsearch;
+mod import;
 mod join_suggestions;
 mod mongodb;

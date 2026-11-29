@@ -329,7 +329,7 @@ impl ExportWriter {
             file::remove_orphan_temporaries(folder, file::OLD_TEMPORARY);
         }
         let temporary = file::temporary_unique(destination);
-        let file = File::create(&temporary)?;
+        let file = File::create_new(&temporary)?;
         file.try_lock()
             .map_err(|error| io::Error::other(error.to_string()))?;
         let out = BufWriter::with_capacity(WRITE_BUFFER, file);
@@ -404,6 +404,28 @@ impl ExportWriter {
     pub fn promote(&self, destination: &Path) -> io::Result<()> {
         self.seal();
         fs::rename(&self.0.temporary, destination)
+    }
+
+    /// Seals the file and gives it its final name without replacing another file.
+    pub fn promote_new(&self, destination: &Path) -> io::Result<()> {
+        self.seal();
+        #[cfg(any(target_os = "linux", target_vendor = "apple", target_os = "redox"))]
+        {
+            use rustix::fs::{CWD, RenameFlags, renameat_with};
+            renameat_with(
+                CWD,
+                &self.0.temporary,
+                CWD,
+                destination,
+                RenameFlags::NOREPLACE,
+            )?;
+        }
+        #[cfg(not(any(target_os = "linux", target_vendor = "apple", target_os = "redox")))]
+        {
+            fs::hard_link(&self.0.temporary, destination)?;
+            let _ = fs::remove_file(&self.0.temporary);
+        }
+        Ok(())
     }
 
     /// Removes the temporary file without a write to the disk.

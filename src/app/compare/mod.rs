@@ -421,7 +421,8 @@ impl App {
         let Some(index) = self.compare_index() else {
             return;
         };
-        if self.cancel_agent_console(self.tabs.compares[index].sides[0].id) {
+        let id = self.tabs.compares[index].sides[0].id;
+        if self.stop_export(id) || self.cancel_agent_console(id) {
             return;
         }
         let ids: Vec<ConsoleId> = self.tabs.compares[index]

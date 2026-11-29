@@ -769,7 +769,7 @@ Redis, Valkey, and Kafka offer only the loaded rows, without SQL INSERT.
 
 The modal has 72 columns and grows to 140 on a larger screen, with 8 free columns. The height does not change, because it already shows all the fields.
 The **File** field accepts `~` and a path relative to the current folder, and creates the missing folders. The extension follows the format until the user edits the path.
-An existing file asks for **Replace** or **Cancel**.
+An existing file asks for **Replace** or **Cancel**. Without confirmation, an export does not replace a file that appears later.
 The `...` button and `Ctrl+O` open the file explorer.
 
 After **Export**, the modal closes, the tab becomes busy, and the hint line shows the written rows. Each tab can have one export, and the modal refuses a destination in use.

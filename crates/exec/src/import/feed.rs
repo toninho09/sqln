@@ -20,6 +20,12 @@ pub struct Pending {
     pub values: String,
 }
 
+impl Pending {
+    fn batch_bytes(&self) -> usize {
+        self.values.len() + self.source.len()
+    }
+}
+
 /// What comes after the rows of a batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LotEnd {
@@ -197,12 +203,13 @@ impl Feed {
             },
         };
         match row {
-            Ok(row) if !rows.is_empty() && *bytes + row.values.len() > MAX_STATEMENT_BYTES => {
-                self.carry = Some(row);
-                Some(LotEnd::More)
-            }
             Ok(row) => {
-                *bytes += row.values.len();
+                let size = row.batch_bytes();
+                if !rows.is_empty() && *bytes + size > MAX_STATEMENT_BYTES {
+                    self.carry = Some(row);
+                    return Some(LotEnd::More);
+                }
+                *bytes += size;
                 rows.push(row);
                 None
             }
@@ -210,12 +217,13 @@ impl Feed {
         }
     }
 
-    /// Reads the next batch. A row above the size limit goes alone.
+    /// Reads the next batch. Its size includes the source text for the error log.
+    /// A row above the size limit goes alone.
     pub fn next_lot(&mut self) -> Lot {
         let mut rows = Vec::with_capacity(self.batch.min(1024));
         let mut bytes = self.head.len();
         if let Some(row) = self.carry.take() {
-            bytes += row.values.len();
+            bytes += row.batch_bytes();
             rows.push(row);
         }
         let end = loop {
