@@ -2,7 +2,7 @@
 
 use super::buffer::Snapshot;
 use super::{RunPlan, RunRefusal, RunScope, SqlEditor};
-use crate::sql::{Statement, split, split_tokens, subquery_at};
+use crate::sql::{Statement, split, subquery_at};
 
 /// The one-based lines of the text that Run executes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,12 +21,9 @@ impl RunPreview {
 /// selection or a subquery takes the number of the statement around it.
 pub(super) fn script_ordinals(
     snapshot: &Snapshot,
-    dialect: crate::sql::Dialect,
     starts: impl IntoIterator<Item = usize>,
 ) -> Vec<usize> {
-    let statements = snapshot
-        .statements
-        .get_or_init(|| split_tokens(&snapshot.text, dialect, &snapshot.tokens));
+    let statements = snapshot.statements();
     let last = statements.len().saturating_sub(1);
     starts
         .into_iter()
@@ -69,13 +66,8 @@ impl SqlEditor {
 
     /// Finds the statements of an execution, and it copies their text.
     pub fn plan_run(&mut self, scope: RunScope) -> Result<RunPlan, RunRefusal> {
-        let dialect = self.dialect;
         self.with_run(scope, |snapshot, statements| RunPlan {
-            ordinals: script_ordinals(
-                snapshot,
-                dialect,
-                statements.iter().map(|statement| statement.start),
-            ),
+            ordinals: script_ordinals(snapshot, statements.iter().map(|statement| statement.start)),
             statements: statements
                 .iter()
                 .map(|statement| statement.text(&snapshot.text).to_owned())
@@ -126,11 +118,9 @@ impl SqlEditor {
                 .as_ref()
                 .map_or(&[][..], |selection| selection.statements.as_slice())
         } else {
-            let statements = snapshot
-                .statements
-                .get_or_init(|| split_tokens(&snapshot.text, dialect, &snapshot.tokens));
+            let statements = snapshot.statements();
             if scope == RunScope::Script {
-                statements.as_slice()
+                statements
             } else {
                 let offset = snapshot.offset(cursor);
                 let index = statements.partition_point(|item| item.end_with_delimiter < offset);

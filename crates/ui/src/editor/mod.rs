@@ -34,7 +34,7 @@ use crate::clipboard::{CopyOutcome, EditorClipboard, SharedClipboard};
 use crate::complete::{Completion, suggest_in};
 pub use crate::input::KeyboardMode;
 use crate::input::{Action, SuggestionKeys};
-use crate::sql::{Dialect, format_statement, split, split_tokens};
+use crate::sql::{Dialect, format_statement};
 use crate::ui::text;
 use crate::ui::theme::Theme;
 

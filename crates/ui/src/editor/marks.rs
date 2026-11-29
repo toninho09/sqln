@@ -75,12 +75,11 @@ impl SqlEditor {
     pub fn marks(&mut self) -> &[StatementMark] {
         if self.marks_revision != self.revision && !self.marks.is_empty() {
             self.marks_revision = self.revision;
-            let dialect = self.dialect;
             let mut marks = std::mem::take(&mut self.marks);
             let snapshot = self.snapshot();
             let text = snapshot.text.as_str();
             let mut free: HashMap<&str, BTreeSet<(usize, usize)>> = HashMap::new();
-            for (index, statement) in split(text, dialect).iter().enumerate() {
+            for (index, statement) in snapshot.statements().iter().enumerate() {
                 let row = snapshot.row_of(statement.start);
                 free.entry(statement.text(text))
                     .or_default()

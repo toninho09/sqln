@@ -3,7 +3,7 @@
 use edtui::{Index2, Lines, RowIndex};
 use unicode_width::UnicodeWidthStr;
 
-use crate::sql::{Dialect, Token, tokenize};
+use crate::sql::{Dialect, Token, split_tokens, tokenize};
 
 pub fn row(lines: &Lines, index: usize) -> &[char] {
     lines.get(RowIndex::new(index)).map_or(&[], Vec::as_slice)
@@ -226,14 +226,16 @@ pub(super) fn display_width(text: &str) -> usize {
             .sum::<usize>()
 }
 
-/// The flat text of one revision, with its tokens and its position table.
+/// The flat text of one revision, with its tokens, its position table, and its
+/// statements. A revision splits its text once, whoever reads the statements first.
 pub struct Snapshot {
     pub text: String,
     pub tokens: Vec<Token>,
     pub json: Option<crate::grid::json::Highlights>,
     pub json_validation: Option<crate::grid::json::Validation>,
     pub max_width: usize,
-    pub statements: std::cell::OnceCell<Vec<crate::sql::Statement>>,
+    dialect: Dialect,
+    statements: std::cell::OnceCell<Vec<crate::sql::Statement>>,
     pub run_selection: Option<super::run::Selection>,
     line_starts: Vec<usize>,
     character_starts: Vec<usize>,
@@ -270,11 +272,19 @@ impl Snapshot {
             json,
             json_validation,
             max_width,
+            dialect,
             statements: std::cell::OnceCell::new(),
             run_selection: None,
             line_starts,
             character_starts,
         }
+    }
+
+    /// The statements of the text. The first reader of a revision splits it with the
+    /// tokens; the marks, the suggestions and the run read the same split.
+    pub fn statements(&self) -> &[crate::sql::Statement] {
+        self.statements
+            .get_or_init(|| split_tokens(&self.text, self.dialect, &self.tokens))
     }
 
     pub fn line_start(&self, row: usize) -> usize {

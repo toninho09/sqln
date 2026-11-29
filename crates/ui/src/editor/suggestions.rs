@@ -108,9 +108,14 @@ impl SqlEditor {
         let dialect = self.dialect;
         self.list_request = Some((self.revision, cursor));
         let snapshot = self.snapshot();
-        let statements = split_tokens(&snapshot.text, dialect, &snapshot.tokens);
         let offset = snapshot.offset(cursor);
-        let completion = suggest_in(&snapshot.text, &statements, offset, dialect, catalog);
+        let completion = suggest_in(
+            &snapshot.text,
+            snapshot.statements(),
+            offset,
+            dialect,
+            catalog,
+        );
         for relation in &completion.missing_columns {
             if !self.missing_columns.contains(relation) {
                 self.missing_columns.push(relation.clone());
