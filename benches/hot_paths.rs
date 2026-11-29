@@ -80,7 +80,12 @@ struct Bench {
 }
 
 /// Returns the sorted times of a work, with a new state before each run.
+///
+/// One run before the measure warms the lazy state up: caches, the first
+/// frame, the allocator. Its time is dropped, so `worst` is a steady-state
+/// value and not the cost of the first run.
 fn times<S, T>(mut prepare: impl FnMut() -> S, mut work: impl FnMut(&mut S) -> T) -> Vec<Duration> {
+    black_box(work(&mut prepare()));
     let started = Instant::now();
     let mut times = Vec::new();
     while times.len() < MIN_RUNS || (times.len() < MAX_RUNS && started.elapsed() < MEASURE_TIME) {
@@ -99,9 +104,11 @@ fn median(times: &[Duration]) -> Duration {
 }
 
 fn print_row(name: &str, times: &[Duration], note: &str) {
-    let (middle, worst) = (median(times), times[times.len() - 1]);
+    let (best, middle, worst) = (times[0], median(times), times[times.len() - 1]);
     println!(
-        "{name:<58} {:>10} {:>10}  {note}",
+        "{name:<64} {:>4} {:>9} {:>9} {:>9}  {note}",
+        times.len(),
+        format!("{best:.1?}"),
         format!("{middle:.1?}"),
         format!("{worst:.1?}")
     );
@@ -446,16 +453,26 @@ fn json_document(bytes: usize) -> String {
 fn grid(bench: &mut Bench) {
     let area = Rect::new(0, 0, 120, 30);
     let theme = Theme::ansi();
-    let mut at_end = false;
-    bench.key(
-        "grid/jump over 2,000 columns and draw",
+    // One direction per measure, each from a settled window: a jump to the far end moves
+    // the window, and a jump back finds the cursor before it. In one measure that
+    // alternated the two, the median fell on one side of their two costs.
+    let jump = |tab: &mut ResultTab, buffer: &mut Buffer, column: usize| {
+        tab.view.move_to(0, column, &tab.table, false);
+        draw_grid(buffer, area, tab, true, &theme);
+    };
+    bench.step(
+        "grid/jump to the last of 2,000 columns and draw",
         || (result(100, WIDE_TABLE), Buffer::empty(area)),
-        |(tab, buffer)| {
-            at_end = !at_end;
-            let column = if at_end { WIDE_TABLE - 1 } else { 0 };
-            tab.view.move_to(0, column, &tab.table, false);
-            draw_grid(buffer, area, tab, true, &theme);
+        |(tab, buffer)| jump(tab, buffer, WIDE_TABLE - 1),
+    );
+    bench.step(
+        "grid/jump back to the first of 2,000 columns and draw",
+        || {
+            let (mut tab, mut buffer) = (result(100, WIDE_TABLE), Buffer::empty(area));
+            jump(&mut tab, &mut buffer, WIDE_TABLE - 1);
+            (tab, buffer)
         },
+        |(tab, buffer)| jump(tab, buffer, 0),
     );
     bench.key(
         "grid/row window of 2,000 columns",
@@ -916,7 +933,10 @@ fn main() {
         filter,
         ..Bench::default()
     };
-    println!("{:<58} {:>10} {:>10}  note", "measure", "median", "worst");
+    println!(
+        "{:<64} {:>4} {:>9} {:>9} {:>9}  note",
+        "measure", "runs", "min", "median", "max"
+    );
     sql(&mut bench);
     editor(&mut bench);
     grid(&mut bench);
