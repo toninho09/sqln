@@ -6,3 +6,4 @@ mod chords;
 mod clipboard;
 mod grids;
 mod optimizations;
+mod view;

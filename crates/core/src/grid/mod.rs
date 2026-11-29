@@ -352,15 +352,20 @@ impl GridView {
         }
         if self.col < self.left {
             self.left = self.col;
-        }
-        while self.left < self.col {
-            let used: usize = (self.left..=self.col)
-                .map(|column| table.width(column) + COLUMN_GAP)
-                .sum();
-            if used <= width {
-                break;
+        } else if self.left < self.col {
+            // The window that fits ends at the cursor. One walk back from it finds its
+            // start, instead of summing the range again for each column that leaves.
+            let floor = self.left;
+            let (mut left, mut used) = (self.col, table.width(self.col) + COLUMN_GAP);
+            while left > floor {
+                let with_previous = used + table.width(left - 1) + COLUMN_GAP;
+                if with_previous > width {
+                    break;
+                }
+                left -= 1;
+                used = with_previous;
             }
-            self.left += 1;
+            self.left = left;
         }
     }
 }
