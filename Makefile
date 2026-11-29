@@ -39,6 +39,7 @@ test-integration:
 # Print the performance and memory reports, then run the tests in tests/latency.rs (release build). Slow; run only on request.
 bench:
 	@cargo bench --bench hot_paths
+	@cargo bench --bench kafka_filter
 	@cargo bench --bench memory
 	@cargo bench --bench rss
 	@cargo test --release --test sqln -- latency:: --nocapture --test-threads=1

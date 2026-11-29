@@ -31,6 +31,7 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-11-29 | [Kafka filter report without a broker](decisions/build-and-workspace.md#kafka-filter-report-without-a-broker--2026-11-29) | Build and workspace |
 | 2026-11-28 | [Database tests that must run](decisions/build-and-workspace.md#database-tests-that-must-run--2026-11-28) | Build and workspace |
 | 2026-11-28 | [Stop before the start of a statement](decisions/connectors.md#stop-before-the-start-of-a-statement--2026-11-28) | Connectors and sessions |
 | 2026-11-28 | [Auto-refresh and transactions](decisions/interface.md#auto-refresh-and-transactions--2026-11-28) | Interface |

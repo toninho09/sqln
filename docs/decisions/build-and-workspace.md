@@ -2,6 +2,15 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Kafka filter report without a broker — 2026-11-29
+
+The user approved a report of the Kafka filter on messages built in memory, with numbers but without a target. It replaces nothing: the latency targets stay in `tests/latency.rs`, and the other reports stay in `benches/`.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Kafka filter | `benches/kafka_filter.rs` builds 100,000 messages of 50 to 100 bytes in memory, examines each as a read does (the JSON that `needs()` allows, then the filter), prints messages per second for five rows (four filters and a baseline that only parses the value JSON), runs in `make bench`, and never fails | A target in `tests/latency.rs` that fails; a broker in Docker | User choice. The numbers vary by machine, and the read runs out of the interface thread |
+| Shared harness | `benches/measure/mod.rs` holds `Bench`, `times`, `median`, `print_row`, `scaled`, and the run rules; `hot_paths.rs` and `kafka_filter.rs` load it | A copy of the block in each bench | One place for the run count, the measure time, and the table |
+
 ## Database tests that must run — 2026-11-28
 
 A review found database tests that the CI never ran, and tests that skipped without a word. The user approved the suggestion below.
