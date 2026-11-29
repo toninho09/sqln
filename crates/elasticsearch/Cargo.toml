@@ -20,7 +20,7 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-sqln-testkit = { workspace = true, features = ["http"] }
+sqln-testkit = { workspace = true, features = ["http", "stop"] }
 serde_json.workspace = true
 tokio = { workspace = true }
 

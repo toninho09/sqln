@@ -338,3 +338,87 @@ async fn mongodb_tls_verifies_the_server_with_the_ca_file() {
     let error = MongoConnector::new(pair).connect().await.err().unwrap();
     assert_eq!(error.message, text::MONGODB_CLIENT_FILE);
 }
+
+#[tokio::test]
+async fn mongodb_a_failed_write_gives_its_error_and_its_count() {
+    let Some(mut session) = session("sqln_partial").await else {
+        return;
+    };
+    for (sql, changed) in [
+        ("db.a.insertMany([{_id: 1}, {_id: 1}, {_id: 2}])", 1),
+        (
+            "db.runCommand({insert: 'b', documents: [{_id: 1}, {_id: 2}, {_id: 2}]})",
+            2,
+        ),
+        (
+            "db.runCommand({update: 'b', updates: [{q: {_id: 1}, u: {$set: {x: 1}}}, \
+             {q: {_id: 1}, u: {$bad: 1}}]})",
+            1,
+        ),
+    ] {
+        let (sink, _) = new_sink(10);
+        let error = session.run(sql, sink).await.err().unwrap();
+        let count = format!("Documents changed: {changed}.");
+        assert!(error.message.ends_with(&count), "{sql}: {}", error.message);
+    }
+    assert_eq!(run(&mut session, "db.a.countDocuments()").await, ["1"]);
+}
+
+#[tokio::test]
+async fn mongodb_reads_and_writes_run_with_a_read_preference() {
+    let Some(uri) = uri() else {
+        return;
+    };
+    // One server takes each preference, so the test checks that both commands run.
+    let uri = format!("{uri}&readPreference=secondaryPreferred");
+    let connector = MongoConnector::new(parse_uri(&uri).unwrap());
+    let mut session = connector.connect().await.unwrap();
+    let context = SessionContext {
+        schema: Some("sqln_preference".to_owned()),
+        ..SessionContext::default()
+    };
+    session.apply_context(&context).await.unwrap();
+    run(&mut session, "db.dropDatabase()").await;
+    run(&mut session, "db.a.insertOne({_id: 1})").await;
+    assert_eq!(run(&mut session, "db.a.find()").await, ["{\"_id\": 1}"]);
+    assert_eq!(run(&mut session, "db.a.distinct('_id')").await, ["1"]);
+}
+
+#[tokio::test]
+async fn mongodb_a_stopped_write_tells_that_documents_can_have_changed() {
+    let Some(mut session) = session("sqln_stop_write").await else {
+        return;
+    };
+    run(&mut session, "db.items.insertMany([{a: 1}, {a: 2}])").await;
+    let canceller = session.canceller();
+    let stop = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        canceller.cancel().await
+    });
+    let (sink, mut inbox) = new_sink(10);
+    let sql = "db.items.updateMany({$where: 'var d = new Date(); \
+               while (new Date() - d < 20000) {} return true;'}, {$set: {b: 1}})";
+    let error = session.run(sql, sink).await.unwrap_err();
+    stop.await.unwrap().unwrap();
+    assert_eq!(error.kind, ErrorKind::Canceled, "{}", error.message);
+    let mut notices = Vec::new();
+    while let Ok(event) = inbox.try_recv() {
+        if let sqln_core::sink::SinkEvent::Notice { text, .. } = event {
+            notices.push(text);
+        }
+    }
+    assert_eq!(notices, [text::WRITE_STOPPED]);
+}
+
+#[tokio::test]
+async fn mongodb_a_stop_before_the_start_writes_nothing() {
+    let Some(mut session) = session("sqln_stop_start").await else {
+        return;
+    };
+    let sql = "db.items.insertOne({a: 1})";
+    sqln_testkit::stop::refuse_stopped(session.as_mut(), sql, &[]).await;
+    assert_eq!(
+        run(&mut session, "db.items.countDocuments({})").await,
+        ["0"]
+    );
+}

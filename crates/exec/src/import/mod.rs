@@ -20,13 +20,13 @@ use self::statement::Target;
 use crate::export::{Delimiter, NullText};
 
 use crate::sql::Dialect;
-pub use crate::store::choices::{DEFAULT_BATCH, Encoding, ImportChoices};
+pub use crate::store::choices::{DEFAULT_BATCH, DEFAULT_RECORD_MIB, Encoding, ImportChoices};
 
 const BOM: &[u8] = "\u{feff}".as_bytes();
 const READ_BUFFER: usize = 256 * 1024;
 /// The rows that the preview shows.
 pub const PREVIEW_ROWS: usize = 50;
-/// The bytes that the dialog reads from a file. One large record must not fill the memory.
+/// The smallest number of bytes that the dialog can read from a file.
 const PROBE_BYTES: u64 = 16 * 1024 * 1024;
 /// The objects that give the columns of a JSON file.
 pub const KEY_OBJECTS: usize = 1000;
@@ -85,6 +85,31 @@ pub struct ReadOptions {
     pub dialect: Dialect,
     /// True keeps the text of each row, for the log.
     pub keep_source: bool,
+    /// The largest record, in MiB. A larger one ends the read, because an open quote
+    /// puts the rest of the file in one record.
+    pub record_mib: usize,
+}
+
+impl ReadOptions {
+    fn record_bytes(&self) -> u64 {
+        (self.record_mib as u64).saturating_mul(1024 * 1024)
+    }
+
+    /// The bytes that the dialog reads from a file. The first record must fit.
+    fn probe_bytes(&self) -> u64 {
+        PROBE_BYTES.max(self.record_bytes())
+    }
+}
+
+/// Checks the size of the record that starts at a line, while the reader copies it.
+fn check_record(size: usize, limit: u64, line: u64) -> Result<(), String> {
+    if size as u64 > limit {
+        return Err(crate::text::import_large_record(
+            line,
+            limit / (1024 * 1024),
+        ));
+    }
+    Ok(())
 }
 
 impl Default for ReadOptions {
@@ -97,6 +122,7 @@ impl Default for ReadOptions {
             null_text: NullText::default(),
             dialect: Dialect::Sqlite,
             keep_source: false,
+            record_mib: DEFAULT_RECORD_MIB,
         }
     }
 }
@@ -373,7 +399,7 @@ pub fn probe(path: &Path, options: ReadOptions, detect_format: bool) -> Probe {
         if detect_format {
             probe.options = detect(path, &first_line(path)?, options);
         }
-        input_of(path, Some(PROBE_BYTES))
+        input_of(path, Some(probe.options.probe_bytes()))
     })();
     let columns = opened
         .map_err(|error| error.to_string())
@@ -385,7 +411,8 @@ pub fn probe(path: &Path, options: ReadOptions, detect_format: bool) -> Probe {
             return probe;
         }
     };
-    let reader = input_of(path, Some(PROBE_BYTES))
+    let bytes = probe.options.probe_bytes();
+    let reader = input_of(path, Some(bytes))
         .and_then(|input| FileReader::new(input, &probe.options, &probe.columns));
     let mut reader = match reader {
         Ok(reader) => reader,
@@ -399,7 +426,7 @@ pub fn probe(path: &Path, options: ReadOptions, detect_format: bool) -> Probe {
             Ok(Some(item)) => probe.rows.push(item),
             Ok(None) => break,
             Err(reason) => {
-                if reader.bytes_read() < PROBE_BYTES {
+                if reader.bytes_read() < bytes {
                     probe.failure = Some(reason);
                 }
                 break;

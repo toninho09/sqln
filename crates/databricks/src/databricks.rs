@@ -17,6 +17,7 @@ use crate::connector::target::NetworkTarget;
 use crate::connector::{
     Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
+    check_stop,
 };
 use crate::sink::{Flow, ResultSink};
 use crate::sql::{Dialect, changes_state, quote_literal};
@@ -218,6 +219,7 @@ impl DatabricksSession {
     }
 
     async fn read(&self, sql: &str, sink: &mut ResultSink) -> Result<bool, ExecError> {
+        check_stop(sink)?;
         let done = self.execute(sql).await?;
         if done.columns.is_empty() {
             return Ok(false);

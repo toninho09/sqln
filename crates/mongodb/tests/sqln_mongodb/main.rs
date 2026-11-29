@@ -87,6 +87,8 @@ fn documents_become_relaxed_extended_json_that_reads_back() {
         "name": "a\"b\n\u{1b}[31m",
         "n": 3,
         "big": 9_007_199_254_740_993_i64,
+        "low": -9_007_199_254_740_992_i64,
+        "plain": 9_007_199_254_740_991_i64,
         "x": 1.0,
         "nan": f64::NAN,
         "at": mongodb::bson::DateTime::from_millis(1_767_312_000_000),
@@ -97,7 +99,8 @@ fn documents_become_relaxed_extended_json_that_reads_back() {
     assert_eq!(
         text,
         "{\"_id\": {\"$oid\": \"6553f1a2b4c5d6e7f8091a2b\"}, \"name\": \"a\\\"b\\n\\u001b[31m\", \
-         \"n\": 3, \"big\": 9007199254740993, \"x\": 1.0, \"nan\": {\"$numberDouble\": \"NaN\"}, \
+         \"n\": 3, \"big\": {\"$numberLong\": \"9007199254740993\"}, \
+         \"low\": {\"$numberLong\": \"-9007199254740992\"}, \"plain\": 9007199254740991, \"x\": 1.0, \"nan\": {\"$numberDouble\": \"NaN\"}, \
          \"at\": {\"$date\": \"2026-01-02T00:00:00Z\"}, \
          \"old\": {\"$date\": {\"$numberLong\": \"-1\"}}, \"nested\": {\"b\": 2, \"a\": [1, null, true]}}"
     );
@@ -105,4 +108,11 @@ fn documents_become_relaxed_extended_json_that_reads_back() {
     assert_eq!(converted(&text).get("_id"), document.get("_id"));
     assert_eq!(converted(&text).get("at"), document.get("at"));
     assert_eq!(converted(&text).get("x"), Some(&Bson::Double(1.0)));
+    assert_eq!(converted(&text).get("big"), document.get("big"));
+    assert_eq!(converted(&text).get("low"), document.get("low"));
+    // A plain Int64 reads back as a double with the same value.
+    assert_eq!(
+        converted(&text).get("plain"),
+        Some(&Bson::Double(9_007_199_254_740_991.0))
+    );
 }

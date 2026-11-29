@@ -268,7 +268,6 @@ fn watch_and_change_streams_cannot_run() {
         "db.a.aggregate([{$changeStream: {}}])",
         "db.runCommand({aggregate: 'a', pipeline: [{$changeStream: {}}]})",
         "db.adminCommand({aggregate: 1, pipeline: [{$changeStream: {allChangesForCluster: true}}]})",
-        "db.a.aggregate([], {pipeline: [{$changeStream: {}}]})",
     ] {
         let error = parse_command(sql).unwrap_err();
         assert!(error.message.contains("does not end"), "{error:?}");
@@ -357,9 +356,120 @@ fn each_guide_example_parses() {
 proptest::proptest! {
     /// The reader returns an error for bad text, and never panics.
     #[test]
-    fn the_reader_never_panics(text in "[db.(){}\\[\\]:,;'\"/*$a-zA-Z0-9 \\\\\n+-]{0,80}") {
+    fn the_reader_never_panics(text in "[db.(){}\\[\\]:,;'\"/*$a-zA-Z0-9é中 \\\\\n+-]{0,80}") {
         let _ = parse_command(&text);
         let _ = parse_value(&text);
         let _ = is_secret(&text, Dialect::Mongodb);
     }
+}
+
+#[test]
+fn a_repeated_field_name_cannot_hide_a_write() {
+    for sql in [
+        "db.runCommand({aggregate: 'a', pipeline: [], pipeline: [{$out: 'b'}], cursor: {}})",
+        "db.runCommand({explain: {find: 'a'}, explain: {aggregate: 'a', pipeline: [{$out: 'b'}]}})",
+        "db.a.find({x: 1, 'x': 2})",
+    ] {
+        let error = parse_command(sql).unwrap_err();
+        assert_eq!(error.message, "Write each field name once.", "{sql}");
+        assert!(changes_state(sql, Dialect::Mongodb), "{sql}");
+    }
+    assert!(parse_command("db.a.find({x: {n: 1}, y: {n: 1}})").is_ok());
+}
+
+#[test]
+fn an_option_cannot_replace_a_field_of_the_call() {
+    for (sql, key) in [
+        ("db.a.deleteOne({x: 1}, {limit: 0})", "limit"),
+        ("db.a.deleteOne({x: 1}, {q: {}})", "q"),
+        (
+            "db.a.updateOne({x: 1}, {$set: {y: 1}}, {multi: true})",
+            "multi",
+        ),
+        ("db.a.updateOne({x: 1}, {$set: {y: 1}}, {q: {}})", "q"),
+        ("db.a.replaceOne({x: 1}, {y: 1}, {u: {}})", "u"),
+        ("db.a.insertOne({x: 1}, {documents: [{x: 2}]})", "documents"),
+        ("db.a.insertMany([{x: 1}], {insert: 'b'})", "insert"),
+        ("db.a.createIndex({x: 1}, {key: {y: 1}})", "key"),
+        ("db.a.aggregate([], {pipeline: [{$out: 'b'}]})", "pipeline"),
+        ("db.a.aggregate([], {aggregate: 'b'})", "aggregate"),
+        ("db.a.find({x: 1}, {}, {filter: {}})", "filter"),
+        ("db.createCollection('a', {create: 'b'})", "create"),
+    ] {
+        let error = parse_command(sql).unwrap_err();
+        assert!(
+            error.message.contains(&format!("cannot hold {key},")),
+            "{sql}: {error:?}"
+        );
+    }
+    let sql = "db.a.aggregate([], {pipeline: [{$changeStream: {}}]})";
+    assert!(parse_command(sql).is_err());
+    for sql in [
+        "db.a.updateOne({x: 1}, {$set: {y: 1}}, {upsert: true, hint: {x: 1}})",
+        "db.a.createIndex({x: 1}, {name: 'own', unique: true})",
+        "db.a.insertMany([{x: 1}], {ordered: false})",
+        "db.a.find({}, null, {batchSize: 5})",
+    ] {
+        assert!(parse_command(sql).is_ok(), "{sql}");
+    }
+    for (sql, names) in [
+        (
+            "db.a.aggregate([], {cursor: {batchSize: 5}})",
+            vec!["batchSize"],
+        ),
+        ("db.a.aggregate([])", Vec::new()),
+    ] {
+        let command = parse_command(sql).unwrap();
+        assert_eq!(
+            keys(mongodb::field(&command.body, "cursor").unwrap()),
+            names
+        );
+    }
+}
+
+#[test]
+fn a_name_takes_letters_and_not_typographic_quotes() {
+    assert!(parse_command("db.a.insertOne({\u{201c}status\u{201d}: 'A'})").is_err());
+    assert!(parse_command("db.a.find({x\u{a0}: 1})").is_err());
+    let command = parse_command("db.ação.find({preço: 1, 名前: 2})").unwrap();
+    let filter = mongodb::field(&command.body, "filter").unwrap();
+    assert_eq!(keys(filter), ["preço", "名前"]);
+}
+
+#[test]
+fn a_single_surrogate_does_not_change_the_next_escape() {
+    let text = |codes: [&str; 2]| {
+        let escapes = codes.map(|code| format!("{}u{code}", '\\'));
+        parse_value(&format!("\"{}\"", escapes.concat())).unwrap()
+    };
+    let alone = format!("{}A", char::REPLACEMENT_CHARACTER);
+    assert_eq!(text(["D83D", "0041"]), Value::String(alone));
+    let pair = char::from_u32(0x1f600).unwrap().to_string();
+    assert_eq!(text(["D83D", "DE00"]), Value::String(pair));
+}
+
+#[test]
+fn an_open_text_with_accents_is_checked_for_a_secret() {
+    for text in [
+        "db.users.find({name: \"José",
+        "db.users.find({name: /é",
+        "db.users.find({name: '中",
+        "db.users.find({name: \"",
+    ] {
+        assert!(!is_secret(text, Dialect::Mongodb), "{text}");
+    }
+    assert!(is_secret("db.runCommand({\"pwd\": 1})", Dialect::Mongodb));
+    assert!(is_secret("db.runCommand({\"pwd", Dialect::Mongodb));
+}
+
+#[test]
+fn a_cursor_method_replaces_the_option_of_find() {
+    let command =
+        parse_command("db.a.find({}, {}, {limit: 5, sort: {a: 1}, batchSize: 2}).limit(3)")
+            .unwrap();
+    let option = |key| mongodb::field(&command.body, key);
+    assert_eq!(option("limit"), Some(&Value::Int64(3)));
+    assert_eq!(keys(option("sort").unwrap()), ["a"]);
+    assert_eq!(option("batchSize"), Some(&Value::Int32(2)));
+    assert!(parse_command("db.a.createIndex({a: 1}, {name: 5})").is_err());
 }

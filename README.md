@@ -142,7 +142,7 @@ For a missing SQLite file, SQLN asks before allowing creation. Cancel leaves the
 
 #### Build with selected drivers
 
-Each database driver is a Cargo feature: `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, and `mongodb`. All are on by default. A build with fewer drivers compiles faster and is smaller. DuckDB and Kafka take the most time to compile.
+Each database driver is a Cargo feature: `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, and `elasticsearch`. All are on by default. A build with fewer drivers compiles faster and is smaller. DuckDB and Kafka take the most time to compile.
 
 ```sh
 cargo install --path . --locked --no-default-features --features postgres,sqlite
@@ -202,7 +202,7 @@ For password-protected Redis, Valkey, or Kafka with SASL, use the connection for
 For Databricks, type a personal access token in the **Token** field of the form. The path of the connection text is the start catalog, and `warehouse=<id>` is the SQL warehouse.
 ClickHouse uses its HTTP interface. The default port is 8123; ClickHouse Cloud uses 8443, so write the port in the connection text. The path is the start database.
 For Turso, type the database token in the **Token** field of the form. A connection text has no database path, because each libSQL database has its own URL. A local `sqld` runs without a token, for example `libsql://127.0.0.1:8080`.
-MongoDB uses port 27017. The path is the start database of the consoles, `test` without a path, and also the authentication database without `authSource`. Write one host: for a replica set, add `replicaSet=<name>`, or use `mongodb+srv://`, which always uses TLS. The connection text also accepts `authSource`, `authMechanism`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, `directConnection`, and `tls=true|false`. The **SRV record** field of the form is the `+srv` form.
+MongoDB uses port 27017. The path is the start database of the consoles, `test` without a path, and also the authentication database without `authSource`. Write one host: for a replica set, add `replicaSet=<name>`, or use `mongodb+srv://`, which uses TLS unless the text has `tls=false`. The connection text also accepts `authSource`, `authMechanism`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, `directConnection`, and `tls=true|false`. The **SRV record** field of the form is the `+srv` form.
 Elasticsearch and OpenSearch use port 9200, with `elasticsearch://` or `opensearch://`. A user is optional. `auth=apikey` reads the password as an API key, and `cloud_id=<id>` gives the host of an Elastic Cloud deployment, always with TLS.
 
 A command-line connection lasts for the session only. It does not create a saved connection or saved consoles for that target.
@@ -588,6 +588,7 @@ Press `I` on a table in the navigator, or in the grid of a table tab.
 | Log errors | The bad row goes to a log file, and the import continues. It stops after the error limit |
 
 The import only adds rows to an existing table.
+**Record (MiB)** in **Options** limits the size of one record, with 16 as its default. An open quote or bracket ends the import at that size, with the line of the record.
 The log holds the rows of the file in plain text.
 A connection marked as production asks before the import.
 
@@ -852,7 +853,7 @@ Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `red
 | `--log <file>` | Write the event log |
 | `-h`, `--help` | Show command-line help |
 | `-V`, `--version` | Show the version |
-| `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, or `mongodb` for an unconnected console; development option |
+| `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `mongodb`, or `elasticsearch` for an unconnected console; development option |
 
 ### Execution without the terminal interface
 
@@ -1020,6 +1021,7 @@ The command builds the tests first. Then it runs one group of databases at a tim
 The groups are `sql` (PostgreSQL, MySQL, CockroachDB, TiDB), `redis` (Redis, Valkey), `kafka` (Kafka, Schema Registry), `http` (ClickHouse, libSQL), `mongodb`, and `search` (Elasticsearch, OpenSearch). `DB` selects groups; without it, all groups run.
 The command does not run the tests without a database. `make test` runs them.
 When you add a database test, add its target or module to the group plan in `scripts/test-integration.sh`.
+The command fails when a filter of the plan matches no test. It also fails when a test skips, unless the group leaves out its variable on purpose, such as the variable of another group or `SQLN_TEST_TLS`. A test that skips must print `skipped: ` with the name of its variable.
 The stack includes CockroachDB and TiDB for the compatible servers. YugabyteDB has no service, because its image is large; check it manually.
 It also includes ClickHouse, a libSQL server (`sqld`), MongoDB, Elasticsearch, and OpenSearch. Turso has no service; check it manually.
 
@@ -1031,11 +1033,12 @@ For TLS coverage, use a Bash shell:
   trap 'docker compose -f compose.test.yaml --profile tls down' EXIT
   scripts/test-certs.sh
   docker compose -f compose.test.yaml --profile tls up -d --wait
-  . scripts/test-env.sh
   export SQLN_TEST_TLS=1
-  make check
+  scripts/test-integration.sh --running
 )
 ```
+
+`--running` runs the plan of all groups one time on the services that already run. With `SQLN_TEST_TLS=1`, no test can skip. The CI uses the same command.
 
 The certificate script replaces `.test-certs/` with disposable test certificates. Never use them outside the test stack.
 The TLS stack includes PostgreSQL, MySQL, Redis, MongoDB, and Elasticsearch endpoints.

@@ -88,6 +88,9 @@ impl Manager {
                         return kafka_snapshot(&catalog,&fields,&budget).map(Arc::new);
                     }
                     let mut builder=Builder::new(&catalog,&budget)?;
+                    // MongoDB and Elasticsearch have no SQL metadata, so the AI gets only
+                    // the names of the catalog.
+                    if dialect.is_command_line() { return Ok(Arc::new(builder.finish())); }
                     for schema in &catalog.schemas {
                         lease.session().apply_context(&SessionContext {read_only:true,schema:Some(schema.name.clone()),only_schema:true}).await.map_err(|_| "Cannot select the metadata schema.")?;
                         let relation=RelationRef {schema:schema.name.clone(),relation:String::new()};

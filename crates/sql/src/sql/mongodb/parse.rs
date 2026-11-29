@@ -1,6 +1,8 @@
 //! Reads one statement of the MongoDB shell subset of SQLN. The reader accepts the
 //! value forms of `mongosh` and the wrappers of Extended JSON.
 
+use std::collections::HashSet;
+
 use super::value::{DateValue, Document, Value, field};
 
 /// The deepest nesting of arrays and documents. A deeper text cannot fill the stack.
@@ -80,12 +82,13 @@ struct Reader<'a> {
     pos: usize,
 }
 
-fn is_name_start(byte: u8) -> bool {
-    byte.is_ascii_alphabetic() || byte == b'_' || byte == b'$' || byte >= 0x80
+/// A name takes letters only, so a typographic quote is an error, not a part of a name.
+fn is_name_start(c: char) -> bool {
+    c.is_alphabetic() || c == '_' || c == '$'
 }
 
-fn is_name_byte(byte: u8) -> bool {
-    is_name_start(byte) || byte.is_ascii_digit()
+fn is_name_char(c: char) -> bool {
+    is_name_start(c) || c.is_alphanumeric()
 }
 
 impl<'a> Reader<'a> {
@@ -148,14 +151,17 @@ impl<'a> Reader<'a> {
 
     /// Reads a name, such as `db`, `find`, or `$gt`.
     fn name(&mut self) -> Option<&'a str> {
-        let start = self.pos;
-        if !self.peek().is_some_and(is_name_start) {
+        if !self.at_name() {
             return None;
         }
-        while self.peek().is_some_and(is_name_byte) {
-            self.pos += 1;
-        }
-        Some(&self.text[start..self.pos])
+        let rest = &self.text[self.pos..];
+        let end = rest.find(|c| !is_name_char(c)).unwrap_or(rest.len());
+        self.pos += end;
+        Some(&rest[..end])
+    }
+
+    fn at_name(&self) -> bool {
+        self.text[self.pos..].starts_with(is_name_start)
     }
 
     fn statement(&mut self) -> Result<Shell, ParseError> {
@@ -338,7 +344,7 @@ impl<'a> Reader<'a> {
             Some(b'"' | b'\'') => Ok(Value::String(self.string_literal()?)),
             Some(b'/') => self.regex(),
             Some(b'-' | b'+' | b'.' | b'0'..=b'9') => self.number(),
-            Some(byte) if is_name_start(byte) => self.word_value(depth),
+            Some(_) if self.at_name() => self.word_value(depth),
             Some(_) => Err(self.error("Write a value.")),
         }
     }
@@ -346,6 +352,7 @@ impl<'a> Reader<'a> {
     fn document(&mut self, depth: usize) -> Result<Document, ParseError> {
         self.pos += 1;
         let mut document = Vec::new();
+        let mut names = HashSet::new();
         loop {
             self.skip_blank()?;
             match self.peek() {
@@ -356,7 +363,13 @@ impl<'a> Reader<'a> {
                 None => return Err(self.error("Close the document with }.")),
                 _ => {}
             }
+            let start = self.pos;
             let key = self.key()?;
+            // The driver keeps the last value of a repeated field, and the read rule
+            // reads the first one.
+            if !names.insert(key.clone()) {
+                return Err(self.error_at("Write each field name once.", start));
+            }
             self.expect(b':', "Write : after the field name.")?;
             let value = self.value(depth + 1)?;
             document.push((key, value));
@@ -465,9 +478,15 @@ impl<'a> Reader<'a> {
                 let code = if (0xd800..0xdc00).contains(&first)
                     && self.text[self.pos..].starts_with("\\u")
                 {
+                    let next = self.pos;
                     self.pos += 2;
                     let second = self.hex(4, at)?;
-                    0x10000 + ((first - 0xd800) << 10) + (second.wrapping_sub(0xdc00) & 0x3ff)
+                    if (0xdc00..0xe000).contains(&second) {
+                        0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00)
+                    } else {
+                        self.pos = next;
+                        first
+                    }
                 } else {
                     first
                 };
@@ -572,7 +591,7 @@ impl<'a> Reader<'a> {
             }
         }
         let digits = &self.text[digits_start..self.pos];
-        if self.peek().is_some_and(is_name_start) {
+        if self.at_name() {
             return Err(self.error_at("Write a number.", start));
         }
         let number: f64 = digits

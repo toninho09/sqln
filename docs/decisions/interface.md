@@ -2,6 +2,14 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Auto-refresh and transactions — 2026-11-28
+
+A review found that the repetitions of a console in manual mode run in one transaction. This entry completes "Auto-refresh of the tab on screen".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Manual mode or an open transaction | The console refuses to arm, with the reason. When it starts later, the next repetition turns the refresh off, with the reason | Repeat in the open transaction | User choice. The snapshot of the first read can hide new data, and the open transaction can keep locks |
+
 ## Groups in the help sidebar — 2026-11-27
 
 The user asked to put the items of the `F1` sidebar in groups, to find the topics more easily.

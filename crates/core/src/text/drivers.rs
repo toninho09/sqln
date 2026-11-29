@@ -122,6 +122,9 @@ pub const MONGODB_NO_TRANSACTIONS: &str =
     "MongoDB connections do not support transactions in SQLN. Run each statement alone.";
 pub const MONGODB_READ_ONLY: &str = "This connection is read only, and this MongoDB command can write. SQLN runs only the known reads here.";
 pub const MONGODB_CANCELED: &str = "MongoDB stopped the command.";
+/// The end of a write that is not one unit, such as `updateMany`.
+pub const WRITE_STOPPED: &str =
+    "The server can have changed some documents before the stop. It does not undo them.";
 pub const MONGODB_NO_SORT_CLICK: &str = "Write a sort document in Order, such as {age: -1}.";
 pub const MONGODB_NO_ROOTS: &str =
     "SQLN found no system root certificates for MongoDB. Give the CA file of the server.";
@@ -165,5 +168,12 @@ pub fn elastic_hits_note(shown: usize, total: u64, at_least: bool) -> String {
 pub fn elastic_bulk_rejected(rejected: usize, total: usize) -> String {
     format!("The server refused {rejected} of {total} documents. See the response for the reasons.")
 }
+pub fn elastic_failed_shards(failed: u64) -> String {
+    format!("The answer is not complete: {failed} shards failed.")
+}
+pub const ELASTIC_TIMED_OUT: &str =
+    "The answer is not complete: the server stopped the search at its time limit.";
+pub const ELASTIC_PARTIAL: &str = "The answer is not complete: a part of the query failed.";
+pub const ELASTIC_FIRST_PAGE: &str = "This is the first page, and the answer has more rows. To read all the rows, write the SQL without the request.";
 pub const ELASTIC_TOO_LARGE: &str = "The answer is larger than the memory limit of a result. Ask for fewer hits, such as a smaller size.";
 pub const ELASTIC_NO_VERSION: &str = "SQLN cannot read the version of the server, because the account cannot read GET /. SQL statements use the Elasticsearch endpoint.";

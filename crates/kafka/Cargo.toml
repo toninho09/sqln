@@ -23,5 +23,8 @@ serde_json.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 
+[dev-dependencies]
+sqln-testkit = { workspace = true, features = ["stop"] }
+
 [lints]
 workspace = true

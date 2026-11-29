@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::io::{BufRead as _, Read as _};
 
 use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, Visitor};
@@ -82,6 +83,7 @@ struct Scanner {
     input: Input,
     line: u64,
     read: u64,
+    record_bytes: u64,
     place: Place,
 }
 
@@ -157,6 +159,7 @@ impl Scanner {
         let mut in_string = false;
         let mut escaped = false;
         let mut started = false;
+        let first = self.line + 1;
         loop {
             let buffer = self.input.fill_buf().map_err(|error| error.to_string())?;
             if buffer.is_empty() {
@@ -204,6 +207,7 @@ impl Scanner {
             text.extend_from_slice(&buffer[..used]);
             self.input.consume(used);
             self.read += used as u64;
+            super::check_record(text.len(), self.record_bytes, first)?;
             if done {
                 return Ok(());
             }
@@ -214,8 +218,8 @@ impl Scanner {
     fn next_line(&mut self, text: &mut Vec<u8>) -> Result<Option<u64>, String> {
         loop {
             text.clear();
-            let count = self
-                .input
+            let count = (&mut self.input)
+                .take(self.record_bytes.saturating_add(1))
                 .read_until(b'\n', text)
                 .map_err(|error| error.to_string())?;
             if count == 0 {
@@ -223,6 +227,7 @@ impl Scanner {
             }
             self.read += count as u64;
             self.line += 1;
+            super::check_record(text.len(), self.record_bytes, self.line)?;
             if !text.iter().all(u8::is_ascii_whitespace) {
                 return Ok(Some(self.line));
             }
@@ -267,6 +272,7 @@ impl JsonReader {
                 input,
                 line: 0,
                 read,
+                record_bytes: options.record_bytes(),
                 place: Place::Start,
             },
             lines: options.format == ImportFormat::JsonLines,

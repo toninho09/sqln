@@ -2,6 +2,17 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Record limit of the import — 2026-11-28
+
+A review found that an open quote in a CSV file, or an open value in a JSON file, put the rest of the file in memory. The user chose 16 MiB and asked for a limit that can change.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Limit | 16 MiB for each record. A larger record ends the import with the line of its start and the reason | 64 MiB; no limit | User choice. The preview already read at most 16 MiB |
+| Change | The user can change the limit | A fixed limit | User choice |
+
+Implementation notes: the field **Record (MiB)** in Options and the key `preferences.import.recordMib` are implementation choices. They follow **Rows per batch**. The limit applies in each failure mode, because a fault of the file ends its read. The preview reads the larger of 16 MiB and the limit, so the first record fits. The default value stays out of `config.json`. An older SQLN refuses a file with another value, as it does for each new key.
+
 ## Checks of files without reads — 2026-11-20
 
 The check of each second read and hashed `config.json` and every theme file, and each refresh of the navigator read every identity file of the saved consoles on the interface thread.

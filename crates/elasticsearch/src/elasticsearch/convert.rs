@@ -31,6 +31,8 @@ pub struct Table {
     pub rejected: Vec<(usize, String)>,
     /// The documents that a `_bulk` saved.
     pub changed: Option<u64>,
+    /// The cursor of the rows after the first page of a `_sql` request.
+    pub cursor: Option<String>,
 }
 
 impl Table {
@@ -123,8 +125,25 @@ struct HitList {
     hits: Vec<Hit>,
 }
 
+/// The shards of an answer. A server can answer with only a part of them.
+#[derive(Default, Deserialize)]
+struct Shards {
+    #[serde(default)]
+    failed: u64,
+}
+
+impl Shards {
+    fn note(&self) -> Option<String> {
+        (self.failed > 0).then(|| text::elastic_failed_shards(self.failed))
+    }
+}
+
 #[derive(Deserialize)]
 struct Search {
+    #[serde(default)]
+    timed_out: bool,
+    #[serde(rename = "_shards", default)]
+    shards: Shards,
     hits: HitList,
     #[serde(default)]
     aggregations: Option<Box<RawValue>>,
@@ -134,6 +153,10 @@ struct Search {
 fn search(search: Search) -> Table {
     let mut table = Table::new(HIT_COLUMNS.iter().map(|name| (*name).to_owned()).collect());
     let text = |value: Option<String>| value.map_or(Cell::Null, Cell::Text);
+    table.notes.extend(search.shards.note());
+    if search.timed_out {
+        table.notes.push(text::ELASTIC_TIMED_OUT.to_owned());
+    }
     let shown = search.hits.hits.len();
     for hit in search.hits.hits {
         table.rows.push(vec![
@@ -178,6 +201,9 @@ pub struct SqlPage {
     /// The next page of an SQL answer.
     #[serde(default)]
     pub cursor: Option<String>,
+    /// True for an ES|QL answer without a part of its data.
+    #[serde(default)]
+    is_partial: bool,
 }
 
 impl SqlPage {
@@ -415,11 +441,16 @@ pub fn response(request: &Request, status: u16, body: &[u8]) -> Table {
         .ok()
         .filter(SqlPage::is_table)
     {
-        let columns = page.columns().unwrap_or_default();
-        return Table {
-            rows: page.take_rows(),
-            ..Table::new(columns)
-        };
+        let mut table = Table::new(page.columns().unwrap_or_default());
+        table.rows = page.take_rows();
+        table.cursor = page.cursor.take();
+        if page.is_partial {
+            table.notes.push(text::ELASTIC_PARTIAL.to_owned());
+        }
+        if table.cursor.is_some() {
+            table.notes.push(text::ELASTIC_FIRST_PAGE.to_owned());
+        }
+        return table;
     }
     if has_endpoint(request, "_bulk")
         && let Some((saved, rejected)) = bulk(body)
@@ -436,12 +467,13 @@ pub fn response(request: &Request, status: u16, body: &[u8]) -> Table {
         return table;
     }
     if let Ok(object) = serde_json::from_slice::<Ordered>(body)
-        && let Some(count) = object
-            .get(COUNT_COLUMN)
-            .filter(|_| object.get("_shards").is_some())
+        && let Some(count) = object.get(COUNT_COLUMN)
+        && let Some(shards) = object.get("_shards")
     {
+        let shards: Shards = serde_json::from_str(shards.get()).unwrap_or_default();
         return Table {
             rows: vec![vec![cell(count)]],
+            notes: shards.note().into_iter().collect(),
             ..Table::new(vec![COUNT_COLUMN.to_owned()])
         };
     }

@@ -2,7 +2,8 @@
 //! a request, the keys of the Query DSL and the fields of the index in a body, and SQL in
 //! the SQL statements.
 
-use super::{Completion, MAX_ITEMS, Suggestion, SuggestionKind, suggest_sql};
+use super::items::Items;
+use super::{Completion, SuggestionKind, suggest_sql};
 use crate::catalog::{Catalog, Columns, RelationRef};
 use crate::sql::elasticsearch::{CATALOG_SCHEMA, DSL_WORDS, ENDPOINTS, Method, request_line};
 use crate::sql::{Dialect, Statement};
@@ -19,43 +20,6 @@ const CAT_WORDS: &[&str] = &[
     "thread_pool?format=json",
 ];
 
-struct Items {
-    typed: String,
-    items: Vec<Suggestion>,
-}
-
-impl Items {
-    fn new(typed: &str) -> Self {
-        Self {
-            typed: typed.to_lowercase(),
-            items: Vec::new(),
-        }
-    }
-
-    fn add(&mut self, label: &str, insert: String, kind: SuggestionKind) {
-        if label.to_lowercase().starts_with(&self.typed)
-            && !self.items.iter().any(|item| item.label == label)
-        {
-            self.items.push(Suggestion {
-                label: label.to_owned(),
-                insert,
-                kind,
-                detail: None,
-                cursor_offset: None,
-            });
-        }
-    }
-
-    fn finish(mut self, replace: std::ops::Range<usize>, missing: Vec<RelationRef>) -> Completion {
-        self.items.truncate(MAX_ITEMS);
-        Completion {
-            items: self.items,
-            replace,
-            missing_columns: missing,
-        }
-    }
-}
-
 fn relations(catalog: Option<&Catalog>) -> impl Iterator<Item = &crate::catalog::Relation> {
     catalog
         .and_then(|catalog| catalog.schema(CATALOG_SCHEMA))
@@ -70,18 +34,14 @@ fn path(path: &str, cursor: usize, catalog: Option<&Catalog>) -> Completion {
     let mut items = Items::new(part);
     let folder = folder.trim_start_matches('/');
     if folder.ends_with("_cat") {
-        for word in CAT_WORDS {
-            items.add(word, (*word).to_owned(), SuggestionKind::Keyword);
-        }
+        items.words(CAT_WORDS);
     } else {
         if folder.is_empty() && !part.starts_with('_') {
             for relation in relations(catalog) {
                 items.add(&relation.name, relation.name.clone(), SuggestionKind::Table);
             }
         }
-        for endpoint in ENDPOINTS {
-            items.add(endpoint, (*endpoint).to_owned(), SuggestionKind::Keyword);
-        }
+        items.words(ENDPOINTS);
     }
     items.finish(cursor - part.len()..cursor, Vec::new())
 }

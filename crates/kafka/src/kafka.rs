@@ -27,6 +27,7 @@ use super::target::{NetworkTarget, topic_visible};
 use super::{
     Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, MAX_NOTICES, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
+    check_stop,
 };
 use crate::catalog::{Catalog, ColumnNote, Columns, Relation, RelationKind, Schema};
 use crate::connector::kafka::command::{Command, Read, Start, time_text};
@@ -680,7 +681,9 @@ impl KafkaSession {
     }
 
     async fn run_command(&self, line: &str, sink: &mut ResultSink) -> Result<bool, ExecError> {
-        match command::parse(line)? {
+        let command = command::parse(line)?;
+        check_stop(sink)?;
+        match command {
             Command::Topics => self.topics(sink).await,
             Command::Partitions(topic) => self.partitions(&topic, sink).await,
             Command::Groups => self.groups(sink).await,
@@ -831,21 +834,31 @@ mod tests {
     use crate::catalog::RelationRef;
     use crate::connector::kafka::page_text;
 
-    #[tokio::test]
-    async fn a_failed_user_command_emits_its_command_and_error_without_a_broker() {
-        use crate::connector::target::parse_uri;
-        use crate::sink::{SinkEvent, StatementKey};
-        use sqln_session::trace::{LogEvent, TraceEvent};
-
-        let target = parse_uri("kafka://127.0.0.1:1").unwrap();
+    /// A session without a broker.
+    fn session() -> KafkaSession {
+        let target = crate::connector::target::parse_uri("kafka://127.0.0.1:1").unwrap();
         let config = client::config(&target, target.kafka.read_group()).unwrap();
-        let mut session = KafkaSession {
+        KafkaSession {
             trace: None,
             target,
             consumer: Arc::new(client::consumer(&config).unwrap()),
             registry: None,
             registry_error: None,
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stop_before_the_start_refuses_the_command() {
+        let mut session = session();
+        sqln_testkit::stop::refuse_stopped(&mut session, "TOPICS", &[]).await;
+    }
+
+    #[tokio::test]
+    async fn a_failed_user_command_emits_its_command_and_error_without_a_broker() {
+        use crate::sink::{SinkEvent, StatementKey};
+        use sqln_session::trace::{LogEvent, TraceEvent};
+
+        let mut session = session();
         let key = StatementKey {
             console: 1,
             execution: 2,

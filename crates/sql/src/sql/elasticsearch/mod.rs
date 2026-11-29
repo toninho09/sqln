@@ -137,19 +137,6 @@ pub const DSL_WORDS: &[&str] = &[
 /// The SQL words that start a read.
 const SQL_READS: &[&str] = &["SELECT", "SHOW", "DESCRIBE", "DESC", "WITH", "EXPLAIN"];
 
-/// The endpoints whose `POST` reads. `_validate` reads only with `query` after it, and
-/// `_sql` reads only with a SQL read in its body.
-const POST_READS: &[&str] = &[
-    "_search",
-    "_msearch",
-    "_count",
-    "_mget",
-    "_field_caps",
-    "_explain",
-    "_query",
-    "_ppl",
-];
-
 /// Returns the first word of a SQL text, after its comments.
 fn first_word(sql: &str) -> Option<&str> {
     tokenize(sql, Dialect::Elasticsearch)
@@ -163,12 +150,25 @@ fn is_sql_read(sql: &str) -> bool {
     first_word(sql).is_some_and(|word| SQL_READS.iter().any(|read| word.eq_ignore_ascii_case(read)))
 }
 
-/// Returns the SQL text of the body of a `_sql` request. A body without `query` is the
-/// next page of a cursor.
-fn body_query(request: &Request) -> Option<String> {
-    let body = request.body.as_ref()?;
-    let value: serde_json::Value = serde_json::from_str(&body.text).ok()?;
-    value.get("query")?.as_str().map(str::to_owned)
+/// Returns true for a SQL statement of an Elasticsearch console, not a request.
+pub fn is_sql(text: &str, dialect: Dialect) -> bool {
+    dialect == Dialect::Elasticsearch && matches!(parse(text), Ok(Statement::Sql(_)))
+}
+
+/// Returns true when the body of a `_sql` request is one object with a SQL read or with
+/// the cursor of the next page. The servers run the first of two JSON values, so a body
+/// with more than one value is not a read.
+fn reads_sql(request: &Request) -> bool {
+    let Some(body) = request.body.as_ref().filter(|body| !body.ndjson) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&body.text) else {
+        return false;
+    };
+    match value.get("query") {
+        Some(query) => query.as_str().is_some_and(is_sql_read),
+        None => value.get("cursor").is_some(),
+    }
 }
 
 /// Returns true for a request that only reads. The list is fixed, because the server
@@ -177,21 +177,32 @@ pub fn is_read_request(request: &Request) -> bool {
     match request.method {
         Method::Get | Method::Head => true,
         Method::Put | Method::Delete | Method::Patch => false,
-        Method::Post => {
-            let segments = request.segments();
-            let mut at = segments.iter().position(|part| part.starts_with('_'));
-            if at.is_some_and(|at| segments[at] == "_plugins") {
-                at = at.map(|at| at + 1);
-            }
-            let endpoint = at.and_then(|at| segments.get(at)).copied();
-            let next = at.and_then(|at| segments.get(at + 1)).copied();
-            match endpoint {
-                Some("_validate") => next == Some("query"),
-                Some("_sql") => body_query(request).is_none_or(|sql| is_sql_read(&sql)),
-                Some(endpoint) => POST_READS.contains(&endpoint),
-                None => false,
-            }
-        }
+        Method::Post => is_read_post(request),
+    }
+}
+
+/// Returns true for a part that the server reads as an endpoint. It decodes `%5F`.
+fn is_endpoint(part: &str) -> bool {
+    part.starts_with('_') || part.to_ascii_lowercase().starts_with("%5f")
+}
+
+/// Compares the whole path of a `POST` with the paths that read. A path with only its
+/// first endpoint on the list can write: `/_count/_bulk` is a `_bulk`, and each of its
+/// items can name its own index.
+fn is_read_post(request: &Request) -> bool {
+    let segments = request.segments();
+    // `_all` is the name of all the indices, not an endpoint.
+    let index = segments
+        .first()
+        .is_some_and(|part| !is_endpoint(part) || *part == "_all");
+    match (index, &segments[usize::from(index)..]) {
+        (_, ["_search" | "_msearch" | "_count" | "_mget" | "_field_caps"])
+        | (_, ["_search" | "_msearch", "template"] | ["_validate", "query"])
+        | (false, ["_search", "scroll"] | ["_query"])
+        | (false, ["_plugins", "_ppl"] | ["_plugins", "_ppl", "_explain"]) => true,
+        (true, ["_explain", id]) => !is_endpoint(id),
+        (false, ["_sql"] | ["_sql", "translate"] | ["_plugins", "_sql"]) => reads_sql(request),
+        _ => false,
     }
 }
 
@@ -272,10 +283,11 @@ pub fn bulk_head(index: &str) -> String {
 }
 
 /// Writes the two lines of one document of a `_bulk` request. Each value goes as text,
-/// and the mapping of the index converts it. A missing value is `null`.
+/// and the mapping of the index converts it. A missing value is `null`. With an id, the
+/// action is `create`: an import only adds documents, so the server refuses an old id.
 pub fn bulk_item(id: Option<&str>, fields: &[(&str, Option<&str>)]) -> String {
     let action = match id {
-        Some(id) => format!("{{\"index\":{{\"_id\":{}}}}}", json_string(id)),
+        Some(id) => format!("{{\"create\":{{\"_id\":{}}}}}", json_string(id)),
         None => "{\"index\":{}}".to_owned(),
     };
     let mut document = String::from("{");

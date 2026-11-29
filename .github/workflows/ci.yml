@@ -117,12 +117,9 @@ jobs:
 
       - name: Run database integration tests
         shell: bash
-        run: |
-          . scripts/test-env.sh
-          export SQLN_TEST_TLS=1
-          cargo test --locked --test sqln -- servers:: auth:: refused:: redis:: data_edit_exec::libsql
-          cargo test --locked -p sqln-postgres -p sqln-mysql --test sqln_postgres --test sqln_mysql
-          cargo test --locked -p sqln-clickhouse -p sqln-libsql -p sqln-mongodb -p sqln-elasticsearch --test sqln_clickhouse --test sqln_libsql --test sqln_mongodb --test sqln_elasticsearch
+        env:
+          SQLN_TEST_TLS: "1"
+        run: scripts/test-integration.sh --running
 
       - name: Show database logs on failure
         if: failure()

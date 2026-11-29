@@ -23,8 +23,8 @@ lint:
 # the target fails when no test matched. Without them, the complete default suite
 # runs through scripts/test-summary.sh, which prints one summary line.
 test:
-	@if [ -z "$(P)$(T)$(F)" ]; then exec scripts/test-summary.sh --tests; fi
-	@output="$$(cargo test $(if $(P),-p $(P),--workspace) $(if $(T),--test $(T)) $(F) 2>&1)"; status=$$?; \
+	@if [ -z "$(P)$(T)$(F)" ]; then exec scripts/test-summary.sh --tests; fi; \
+	output="$$(cargo test $(if $(P),-p $(P),--workspace) $(if $(T),--test $(T)) $(F) 2>&1)"; status=$$?; \
 	printf '%s\n' "$$output"; \
 	if [ "$$status" -eq 0 ] && ! printf '%s\n' "$$output" | grep -Eq '^running [1-9][0-9]* tests?$$'; then \
 		echo "make test: no test matched P='$(P)' T='$(T)' F='$(F)'" >&2; exit 1; \

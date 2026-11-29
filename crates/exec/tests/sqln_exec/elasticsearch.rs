@@ -102,6 +102,8 @@ fn an_agent_runs_only_the_reads_of_the_list() {
     assert!(run("SELECT * FROM orders").is_ok());
     assert!(run("DELETE /orders").is_err());
     assert!(run("POST /orders/_doc\n{}").is_err());
+    assert!(run("POST /_count/_bulk\n{\"index\": {\"_index\": \"a\"}}\n{\"x\": 1}").is_err());
+    assert!(run("POST /_plugins/_query/_datasources\n{\"name\": \"x\"}").is_err());
     let error = run("POST /orders/_search\n{\"size\": }").unwrap_err();
     assert!(format!("{error:?}").contains("invalid_sql"), "{error:?}");
 }
@@ -135,11 +137,29 @@ fn an_import_of_documents_writes_one_bulk_request() {
         target
             .values(&[Some("7".to_owned()), Some("Ann".to_owned())])
             .unwrap(),
-        "{\"index\":{\"_id\":\"7\"}}\n{\"name\":\"Ann\"}"
+        "{\"create\":{\"_id\":\"7\"}}\n{\"name\":\"Ann\"}"
     );
     assert_eq!(
         target.values(&[None, None]).unwrap(),
         "{\"index\":{}}\n{\"name\":null}"
     );
     assert!(target.values(&[None, Some("a\0b".to_owned())]).is_err());
+}
+
+#[test]
+fn a_catalog_with_many_indices_completes_at_once() {
+    let mut catalog = catalog(Columns::NotLoaded);
+    catalog.schemas[0].relations = (0..50_000)
+        .map(|index| Relation {
+            name: format!("logs-{index:05}"),
+            kind: RelationKind::Table,
+            columns: Columns::NotLoaded,
+            ..Relation::default()
+        })
+        .collect();
+    let started = std::time::Instant::now();
+    let items = inserts("GET /logs", &catalog);
+    assert_eq!(items.len(), 50);
+    assert_eq!(items[0], "logs-00000");
+    assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
 }

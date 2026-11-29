@@ -639,6 +639,9 @@ fn validate(file: &ConfigFile, scope: Scope) -> Result<(), String> {
         if import.batch == 0 {
             return Err("import.batch needs 1 or more.".to_owned());
         }
+        if import.record_mib == 0 {
+            return Err("import.recordMib needs 1 or more.".to_owned());
+        }
     }
     let mut ids = HashSet::new();
     let mut names = HashSet::new();

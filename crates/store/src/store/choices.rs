@@ -7,6 +7,12 @@ use serde::{Deserialize, Serialize};
 
 /// The rows of one batch of an export or an import, without a saved choice.
 pub const DEFAULT_BATCH: usize = 100;
+/// The largest record of an import, in MiB. An open quote cannot fill the memory.
+pub const DEFAULT_RECORD_MIB: usize = 16;
+
+fn is_default_record(mib: &usize) -> bool {
+    *mib == DEFAULT_RECORD_MIB
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -129,6 +135,9 @@ pub struct ImportChoices {
     pub delimiter: Delimiter,
     pub null_text: NullText,
     pub batch: usize,
+    /// The default stays out of the file, because an older SQLN refuses this key.
+    #[serde(skip_serializing_if = "is_default_record")]
+    pub record_mib: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<PathBuf>,
 }
@@ -141,6 +150,7 @@ impl Default for ImportChoices {
             delimiter: Delimiter::default(),
             null_text: NullText::default(),
             batch: DEFAULT_BATCH,
+            record_mib: DEFAULT_RECORD_MIB,
             folder: None,
         }
     }

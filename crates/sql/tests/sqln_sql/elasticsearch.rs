@@ -7,7 +7,7 @@ use sqln_sql::sql::elasticsearch::{
     request_line,
 };
 use sqln_sql::sql::parameters::{self, Kind, Parameter};
-use sqln_sql::sql::{Dialect, TokenKind, changes_state, is_secret, split, tokenize};
+use sqln_sql::sql::{Dialect, TokenKind, changes_state, is_secret, lacks_where, split, tokenize};
 use sqln_sql::structure::{Scope, Section, structure_sql};
 
 fn texts(sql: &str) -> Vec<&str> {
@@ -248,7 +248,7 @@ fn an_import_writes_bulk_lines_that_the_console_reads() {
     assert_eq!(request.path, "/people/_bulk");
     assert_eq!(
         request.body.unwrap().text,
-        "{\"index\":{\"_id\":\"7\"}}\n{\"name\":\"Ann \\\"A\\\"\",\"age\":null}\n{\"index\":{}}\n{\"name\":\"Bob\"}\n"
+        "{\"create\":{\"_id\":\"7\"}}\n{\"name\":\"Ann \\\"A\\\"\",\"age\":null}\n{\"index\":{}}\n{\"name\":\"Bob\"}\n"
     );
 }
 
@@ -270,4 +270,275 @@ fn the_structure_reads_the_mapping_and_the_index_list() {
             .unwrap()
             .starts_with("GET /_cat/indices?format=json")
     );
+}
+
+#[test]
+fn a_path_that_the_url_changes_cannot_run() {
+    for path in [
+        "/_search/../_bulk",
+        "_search/../orders/_delete_by_query",
+        "/_count/%2e%2e/_bulk",
+        "/_count/.%2E/_bulk",
+        "/_search/./x",
+        r"/_search/..\_bulk",
+        "/_search/..",
+        "/_search/..?pretty",
+    ] {
+        let text = format!("POST {path}\n{{}}");
+        assert!(parse(&text).is_err(), "{path}");
+        assert!(changes_state(&text, Dialect::Elasticsearch), "{path}");
+    }
+    for path in ["/.kibana/_search", "/a..b/_search", r"/a/_search?q=x:..\/y"] {
+        assert_eq!(request(&format!("POST {path}")).path, path);
+    }
+}
+
+#[test]
+fn only_a_whole_path_of_the_list_is_a_read() {
+    let body = "{\"index\": {\"_index\": \"a\"}}\n{\"x\": 1}";
+    for path in [
+        "_count",
+        "_search",
+        "_msearch",
+        "_mget",
+        "_field_caps",
+        "_query",
+        "_explain",
+        "_validate",
+        "_sql",
+        "_plugins/_ppl",
+        "_plugins/_sql",
+        "_all/_search",
+        "a/_explain",
+        "a/_count",
+        "_search/template",
+    ] {
+        for end in [
+            "_bulk",
+            "_doc",
+            "_update/1",
+            "_delete_by_query",
+            "%5Fbulk",
+            "%5fbulk",
+        ] {
+            let text = format!("POST /{path}/{end}\n{body}");
+            assert!(!is_known_read(&text), "{text}");
+            assert!(changes_state(&text, Dialect::Elasticsearch), "{text}");
+        }
+    }
+    for path in [
+        "/_plugins/_query/_datasources",
+        "/_plugins/_query",
+        "/_plugins/_search",
+        "/_query/async",
+        "/_snapshot/_count",
+        "/%5Fsnapshot/_count",
+        "/_search/point_in_time",
+        "/a/_search/scroll",
+        "/a/b/_search",
+        "/a/_sql",
+        "/_explain/1",
+        "/_all",
+        "/",
+    ] {
+        let text = format!("POST {path}\n{{\"query\": \"SELECT 1\"}}");
+        assert!(!is_known_read(&text), "{text}");
+    }
+    for path in [
+        "/a,b/_search?size=1",
+        "/a/_search/template",
+        "/_search/scroll",
+        "/a/_msearch/template",
+        "/a/_explain/1",
+        "/a/_mget",
+        "/a/_field_caps",
+        "/%3Clogs-%7Bnow%2Fd%7D%3E/_search",
+        "/_plugins/_ppl/_explain",
+    ] {
+        assert!(is_known_read(&format!("POST {path}\n{{}}")), "{path}");
+    }
+}
+
+#[test]
+fn all_indices_can_be_read_by_name() {
+    for endpoint in ["_search", "_count", "_msearch", "_field_caps"] {
+        let text = format!("POST /_all/{endpoint}\n{{}}");
+        assert!(is_known_read(&text), "{text}");
+    }
+    for path in [
+        "/_all/_delete_by_query",
+        "/_all/_update/1",
+        "/_all",
+        "/_all/_doc",
+    ] {
+        let text = format!("POST {path}\n{{}}");
+        assert!(!is_known_read(&text), "{text}");
+    }
+}
+
+#[test]
+fn a_sql_request_reads_only_with_one_body_that_reads() {
+    for text in [
+        "POST /_sql\n{\"query\": \"SELECT 1\"}",
+        "POST /_sql/translate\n{\"query\": \"SELECT 1\"}",
+        "POST /_plugins/_sql\n{\"cursor\": \"abc\"}",
+    ] {
+        assert!(is_known_read(text), "{text}");
+    }
+    for text in [
+        "POST /_plugins/_sql\n{\"query\": \"DELETE FROM a\"}\n{\"query\": \"SELECT 1\"}",
+        "POST /_plugins/_sql?source={\"query\":\"DELETE\"}",
+        "POST /_plugins/_sql/close\n{\"cursor\": \"abc\"}",
+        "POST /_sql\n{\"query\": 1, \"cursor\": \"abc\"}",
+        "POST /_sql\n{}",
+        "POST /_sql",
+    ] {
+        assert!(!is_known_read(text), "{text}");
+    }
+}
+
+#[test]
+fn a_sql_delete_without_where_needs_a_question() {
+    let lacks = |text| lacks_where(text, Dialect::Elasticsearch);
+    assert!(lacks("DELETE FROM orders"));
+    assert!(!lacks("DELETE FROM orders WHERE id = 1"));
+    assert!(!lacks("DELETE /orders"));
+    assert!(!lacks("POST /orders/_update/1\n{\"doc\": {}}"));
+    assert!(!lacks_where("db.a.deleteMany({})", Dialect::Mongodb));
+}
+
+#[test]
+fn a_path_of_three_quotes_is_an_error_and_a_comment_keeps_the_offsets() {
+    assert!(parse("POST /x\n{}\nGET \"\"\"").is_err());
+    let text = "GET /a\n// é\n{\"size\": }";
+    assert_eq!(parse(text).unwrap_err().offset, text.find('}').unwrap());
+}
+
+#[test]
+fn a_long_line_is_read_in_linear_time() {
+    let item = "{\"a\": \"b\", \"c\": [1, 2, 3]},";
+    let statements = "SELECT 1; ".repeat(10_000);
+    let values = |start: &str| format!("{start}{}", item.repeat(10_000));
+    for (dialect, text) in [
+        (Dialect::Elasticsearch, values("POST /a/_doc\n[")),
+        (Dialect::Elasticsearch, statements),
+        (Dialect::Mongodb, values("db.a.insertMany([")),
+        (Dialect::Redis, values("SET key ")),
+    ] {
+        let started = std::time::Instant::now();
+        split(&text, dialect);
+        let elapsed = started.elapsed();
+        assert!(elapsed.as_secs() < 5, "{dialect:?}: {elapsed:?}");
+    }
+}
+
+#[test]
+fn an_open_quote_ends_before_the_next_request() {
+    assert_eq!(
+        texts("SELECT * FROM a WHERE b = 'O'Brien';\nGET /a/_count\n\nDELETE /a"),
+        [
+            "SELECT * FROM a WHERE b = 'O'Brien';",
+            "GET /a/_count",
+            "DELETE /a"
+        ]
+    );
+    assert_eq!(
+        texts("POST /a/_doc\n{\"x\": \"\"\"é\n}\nGET /a"),
+        ["POST /a/_doc\n{\"x\": \"\"\"é\n}", "GET /a"]
+    );
+    // A closed text keeps its lines, also a line that looks like a request.
+    assert_eq!(
+        texts("SELECT 'one\nGET /a\ntwo' AS t;\nGET /b"),
+        ["SELECT 'one\nGET /a\ntwo' AS t", "GET /b"]
+    );
+    assert_eq!(texts("SELECT 'x\n"), ["SELECT 'x\n"]);
+}
+
+#[test]
+fn a_line_with_more_than_a_method_and_a_path_is_sql() {
+    for text in [
+        "POST /a/_delete_by_query ;\n{\"query\": {\"match_all\": {}}}",
+        "PUT /a/_doc/1 ; -- note\n{\"x\": 1}",
+        "DELETE /a # old index",
+        "DELETE /a /* old */",
+        "DELETE /a // old\n\n",
+        "/* old */ DELETE /a",
+        "/* two\nlines */ DELETE /a",
+        "SELECT 1; DELETE /a",
+        "SELECT 1; /* old */ DELETE /a",
+        "; DELETE /a",
+        "GET /b\n/* old */ DELETE /a",
+    ] {
+        for piece in texts(text) {
+            let sql = matches!(parse(piece), Ok(Statement::Sql(_)));
+            assert!(sql || piece == "GET /b", "{text:?}: {piece:?}");
+        }
+    }
+    assert_eq!(texts("SELECT 1; DELETE /a"), ["SELECT 1", "; DELETE /a"]);
+    assert_eq!(
+        texts("DELETE FROM a; DELETE FROM b;\nDELETE /a"),
+        ["DELETE FROM a", "DELETE FROM b", "DELETE /a"]
+    );
+    assert_eq!(
+        texts("DELETE /a # old\nGET /b\n{\"size\": 1}"),
+        ["DELETE /a # old", "GET /b\n{\"size\": 1}"]
+    );
+    // The `;` of such a line ends its statement, so the next line is a new one.
+    assert_eq!(
+        texts("DELETE /* c */ FROM logs;\nSELECT 1;\nSELECT 2"),
+        ["DELETE /* c */ FROM logs;", "SELECT 1", "SELECT 2"]
+    );
+    assert_eq!(
+        texts("SELECT 1; DELETE /q ; -- c\nSELECT 2;"),
+        ["SELECT 1", "; DELETE /q ; -- c", "SELECT 2"]
+    );
+    assert_eq!(
+        texts("GET /a ; /* x\ny */ DELETE /b\nSELECT 1"),
+        ["GET /a ; /* x\ny */ DELETE /b", "SELECT 1"]
+    );
+    for (text, count) in [
+        ("SELECT 1; DELETE FROM t; ".repeat(20_000), Some(40_000)),
+        ("GET/a;".repeat(20_000), None),
+        ("get;\n".repeat(20_000), None),
+        ("GET /a ; GET /b ; ".repeat(20_000), None),
+    ] {
+        let started = std::time::Instant::now();
+        let found = split(&text, Dialect::Elasticsearch).len();
+        assert!(count.is_none_or(|count| count == found), "{found}");
+        assert!(started.elapsed().as_secs() < 2, "{:?}", &text[..12]);
+    }
+}
+
+proptest::proptest! {
+    /// The splitter and the reader agree: only a line with a method and a path is a
+    /// request. The statements stay in order, without an overlap.
+    #[test]
+    fn the_splitter_and_the_reader_find_the_same_requests(
+        parts in proptest::collection::vec(
+            proptest::sample::select(vec![
+                "GET", "DELETE", "POST", "FROM", "SELECT", "/a", "/a/_bulk", "a", "é", "1",
+                " ", " ", "\t", "\n", "\n", "\r\n", ";", "{", "}", "[", "]", "'", "\"",
+                "\"\"\"", "# c", "// c", "-- c", "/* c */", "/* c\n d */", "/*", "\u{c}",
+            ]),
+            0..24,
+        )
+    ) {
+        let text = parts.concat();
+        let mut last = 0;
+        for statement in split(&text, Dialect::Elasticsearch) {
+            proptest::prop_assert!(statement.start >= last, "{text:?}");
+            proptest::prop_assert!(statement.start < statement.end, "{text:?}");
+            proptest::prop_assert!(statement.end <= statement.end_with_delimiter, "{text:?}");
+            last = statement.end_with_delimiter;
+            let piece = statement.text(&text);
+            let start = text[..statement.start].rfind('\n').map_or(0, |at| at + 1);
+            let end = text[statement.start..]
+                .find('\n')
+                .map_or(text.len(), |at| statement.start + at);
+            let starts_line = text[start..statement.start].trim().is_empty();
+            let request = starts_line && request_line(&text[start..end]).is_some();
+            let first = request_line(piece.lines().next().unwrap_or("")).is_some();
+            proptest::prop_assert_eq!(request, first, "{:?}: {:?}", &text, piece);
+        }
+    }
 }

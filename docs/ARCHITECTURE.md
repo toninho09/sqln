@@ -81,7 +81,7 @@ Each integration test is in the lowest crate that has all its dependencies:
 - A test that needs a driver lists the driver crate, or `sqln-connector`, as a dev-dependency. Only the test build depends on it.
 - `tests/` of the `sqln` crate holds the tests that use `App` or the `sqln` binary. They form one test binary, `sqln`, with `tests/sqln.rs` as its root. Run one file with its module name, for example `cargo test --test sqln -- servers::`.
 - A crate without unit tests has `test = false`, so it links no unit test binary. `scripts/check-test-files.sh` fails if such a crate has a unit test.
-- `sqln-testkit` holds the shared helpers. Its `mock` feature adds the fake connector, and its `editor` feature adds the editor fixture. The macros `temp_dir!`, `temp_db!`, and `temp_db_path!` read the folder of the calling test binary.
+- `sqln-testkit` holds the shared helpers. Its `mock` feature adds the fake connector, its `editor` feature adds the editor fixture, and its `stop` feature adds the contract of a stop before the start. The macros `temp_dir!`, `temp_db!`, and `temp_db_path!` read the folder of the calling test binary.
 
 Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unwrap_used`, `expect_used`, `dbg_macro`, and `todo`. Production code handles a missing value with `let ... else`, or with a status message when the user waits for a result. A real invariant uses `#[expect(clippy::expect_used, reason = "...")]` on the function. Test code may unwrap: `clippy.toml` allows it in `#[test]` functions, and the roots of the test binaries, the benches, and `sqln-testkit` allow it for their helpers. Each `unsafe` block has a local `#[allow(unsafe_code)]` and a `SAFETY` comment.
 
@@ -132,7 +132,7 @@ Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unw
 | `sink` | Result sink, statement keys, and read limits |
 | `progress` | Read counts that the screen shows during a read |
 | `pool` | Limit, queue, reservation, and cleaning |
-| `connector` | Contract and PostgreSQL, MySQL, SQLite, DuckDB, Redis/Valkey, Kafka, Databricks, ClickHouse, libSQL, and MongoDB connectors, with the Schema Registry client and the field paths of a schema (`kafka/fields.rs`), which are the columns of a topic |
+| `connector` | Contract and PostgreSQL, MySQL, SQLite, DuckDB, Redis/Valkey, Kafka, Databricks, ClickHouse, libSQL, MongoDB, and Elasticsearch connectors, with the Schema Registry client and the field paths of a schema (`kafka/fields.rs`), which are the columns of a topic |
 | `grid` | Rows in one block each (`row`), widths, search, budget, TSV, and readable JSON shape (`json`) |
 | `export` | Export formats and temporary file. `export_form` holds the modal form |
 | `import` | File readers, `INSERT` text, batches, and the error log. `import_form` holds the modal form |
@@ -535,6 +535,7 @@ The DDL of an object runs in a task of the pool that only that read uses (`app/d
 Cancellation and pagination enter that declaration when a source needs them, because the connectors use the same contract on those points.
 Each console has a Tokio task, which keeps the session between executions while the transaction stays open.
 The task keeps the future of `run` alive after a cancellation, to read the database response.
+Each driver calls `check_stop` just before it sends the statement, without an `await` between the two. A stop that came first ends the statement with `STOPPED_BEFORE_SEND`, and nothing reaches the database. SQLite and DuckDB run in their own threads, so a short time stays between the check and the start. A server can also miss a cancel that arrives before it starts the statement.
 Closing the connection is the only case that abandons that future.
 
 | Database | Cancellation | Cleaning | Transaction state |
@@ -559,7 +560,7 @@ libSQL sends `POST /v3/pipeline` with the `baton` of the stream. The whole answe
 `run` sends one statement, delivers the rows to `ResultSink`, and obeys the `Flow::Stop` return.
 One statement may deliver several results, such as `CALL` in MySQL, and the cap applies to each one.
 `ResultSink` sends `ResultDone` at the end of each result.
-`set_columns` starts a result without types. `set_typed_columns` also sends the database type of each column: PostgreSQL, MySQL, SQLite, DuckDB, Databricks, ClickHouse, and libSQL send it, and Redis, Kafka, and MongoDB do not. Only the MCP replies show the types.
+`set_columns` starts a result without types. `set_typed_columns` also sends the database type of each column: PostgreSQL, MySQL, SQLite, DuckDB, Databricks, ClickHouse, and libSQL send it, and Redis, Kafka, MongoDB, and Elasticsearch do not. Only the MCP replies show the types.
 Dropping `ResultSink` returns the rows still in the batch to the budget.
 `ResultSink` applies the cap and the budget, and gathers the rows in batches of 200.
 `ResultSink::track` gives the screen a `ReadProgress` with the columns of the next result. The connector writes its atomic counts, and the screen reads them at each frame, so the counts never use the event queue. Kafka uses it for its reads.
@@ -592,7 +593,7 @@ A preview reads only the visible prefix. TSV encoding borrows selected values wi
 5. Add `crates/exec/src/dialect/<name>.rs` with its `Vocabulary` and `Features`. Choose an existing `Family`, or `None`.
 6. Add the Cargo feature in `crates/connector/Cargo.toml` and the root `Cargo.toml`, and in the feature loop of the CI.
 7. Add the `kind` of `config.json` (`store::config::KindName`), the engine name of the vault account (`store::creds`), the form type (`ui::form::Kind` and its order), and the icon marks of each icon set.
-8. Add the database service to `compose.test.yaml`, its variables to `scripts/test-env.sh`, the integration tests of the driver crate, their group in `scripts/test-integration.sh`, and their CI line.
+8. Add the database service to `compose.test.yaml`, its variables to `scripts/test-env.sh`, the integration tests of the driver crate, and their group in `scripts/test-integration.sh`. The CI runs the plan of all groups. Add a test with `sqln_testkit::stop::refuse_stopped`.
 
 ## 5. Script execution
 
@@ -801,7 +802,7 @@ Reading rules, according to the code:
 - `version` is required and equals 1. An unknown field invalidates the file.
 - All fields of `preferences` are optional, and `keymap` has the `conventional` and `vim` sections.
 - `preferences.export` keeps the choices of the export modal: `format`, `header`, `delimiter`, `nullText`, `bom`, `grouped`, `batch`, and `folder`. The application writes that field when it confirms an export, and it is valid only in the global file.
-- `preferences.import` keeps the choices of the import modal: `encoding`, `header`, `delimiter`, `nullText`, `batch`, and `folder`. It exists only in the global file, as `preferences.export` does.
+- `preferences.import` keeps the choices of the import modal: `encoding`, `header`, `delimiter`, `nullText`, `batch`, `recordMib`, and `folder`. The default of `recordMib` (16) stays out of the file. It exists only in the global file, as `preferences.export` does.
 - An absent `credential` means `none`. An absent `pool` means 5 connections.
 - A repeated `id` or `name` in the same file invalidates the file. The name ignores case.
 - A relative path (`file`, `caFile`, `clientCert`, `clientKey`) stays as the user wrote it in the file. The resolution happens at connection open.

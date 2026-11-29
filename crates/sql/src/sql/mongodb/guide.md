@@ -30,7 +30,7 @@ A command that reads documents shows one column, `document`, with each document 
 
 ## Not supported
 
-JavaScript variables, functions, loops, and expressions; `use` (use the database selector of the console); watch() and $changeStream (they do not end); cursor methods other than the ones above; transactions.
+JavaScript variables, functions, loops, and expressions; `use` (use the database selector of the console); watch() and $changeStream (they do not end); cursor methods other than the ones above, .pretty(), and .toArray(); transactions.
 
 ## Rules
 

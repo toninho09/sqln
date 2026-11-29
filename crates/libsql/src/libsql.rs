@@ -21,7 +21,8 @@ use crate::connector::sqlite::{
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
     Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, ResetOutcome, Session,
-    SessionContext, StatementEnd, TransactionCommand, TransactionState, relation_command,
+    SessionContext, StatementEnd, TransactionCommand, TransactionState, check_stop,
+    relation_command,
 };
 use crate::grid::{RowWriter, Value};
 use crate::sink::{Flow, ResultSink};
@@ -213,6 +214,7 @@ impl LibsqlSession {
         sink: &mut ResultSink,
     ) -> Result<(bool, Option<u64>), ExecError> {
         let args = parameters.iter().map(arg).collect();
+        check_stop(sink)?;
         let result = self.execute(sql, args, sink.memory_limit()).await?;
         if result.cols.is_empty() {
             return Ok((false, Some(result.affected_row_count)));

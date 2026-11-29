@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use sqln_connector::connector::elasticsearch::ElasticConnector;
@@ -78,6 +79,22 @@ fn job(path: &Path, mode: ImportMode) -> ImportJob {
 
 /// Runs an import and returns its end and its message.
 fn import(server: &HttpServer, job: ImportJob) -> (ExecutionEnd, Option<String>) {
+    import_until(server, job, None)
+}
+
+/// The state of a `_bulk` request that waits for the stop of the import.
+#[derive(Default)]
+struct Gate {
+    arrived: AtomicBool,
+    stopped: AtomicBool,
+}
+
+/// Runs an import. With a gate, it stops the import when the request arrives.
+fn import_until(
+    server: &HttpServer,
+    job: ImportJob,
+    gate: Option<&Gate>,
+) -> (ExecutionEnd, Option<String>) {
     let target = parse_uri(&format!("elasticsearch://127.0.0.1:{}", server.port)).unwrap();
     let settings = Settings::default();
     let budget = Arc::new(Budget::new(settings.budget_bytes));
@@ -88,6 +105,13 @@ fn import(server: &HttpServer, job: ImportJob) -> (ExecutionEnd, Option<String>)
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         assert!(Instant::now() < deadline, "no event arrived");
+        if let Some(gate) = gate
+            && gate.arrived.load(Ordering::Relaxed)
+            && !gate.stopped.load(Ordering::Relaxed)
+        {
+            manager.stop(console);
+            gate.stopped.store(true, Ordering::Relaxed);
+        }
         match events.try_recv() {
             Ok(ExecEvent::ExecutionFinished {
                 execution: id,
@@ -123,7 +147,7 @@ fn the_log_mode_writes_the_refused_documents_without_a_second_request() {
         .collect();
     assert_eq!(bulks.len(), 1);
     // The `_id` column gives the id of each document, and the other values go as text.
-    assert!(bulks[0].contains("{\"index\":{\"_id\":\"2\"}}\n{\"name\":\"Bob\",\"age\":\"old\"}"));
+    assert!(bulks[0].contains("{\"create\":{\"_id\":\"2\"}}\n{\"name\":\"Bob\",\"age\":\"old\"}"));
 }
 
 #[test]
@@ -135,10 +159,92 @@ fn the_batch_mode_stops_at_the_refused_documents_with_their_lines() {
     let (end, message) = import(&server, job);
     assert_eq!(end, ExecutionEnd::Failed);
     let message = message.unwrap();
-    assert!(
-        message.contains('3') && message.contains("bad age"),
-        "{message}"
+    assert_eq!(
+        message,
+        "The batch of lines 2 to 4 failed: Line 3: document_parsing_exception: bad age"
     );
     // The server saved the other documents of the batch.
     assert_eq!(progress.rows(), 2);
+}
+
+fn bulks(server: &HttpServer) -> usize {
+    let requests = server.requests.lock().unwrap();
+    requests
+        .iter()
+        .filter(|request| request_line(request).1 == "/people/_bulk")
+        .count()
+}
+
+#[test]
+fn a_failed_request_stops_the_import_and_does_not_go_again() {
+    for (mode, name) in [
+        (ImportMode::LogErrors, "elastic-import-504-log"),
+        (ImportMode::ByBatch, "elastic-import-504-batch"),
+    ] {
+        let server = HttpServer::start(
+            |request| match request_line(request) {
+                ("GET", "/") => (200, br#"{"version":{"number":"9.2.0"}}"#.to_vec()),
+                _ => (504, b"gateway timeout".to_vec()),
+            },
+            Duration::ZERO,
+        );
+        let job = job(&file(name), mode);
+        let progress = job.progress.clone();
+        let (end, message) = import(&server, job);
+        assert_eq!(end, ExecutionEnd::Failed);
+        let message = message.unwrap();
+        assert!(message.contains("504"), "{message}");
+        assert!(
+            message.ends_with("The server can have saved some documents of lines 2 to 4."),
+            "{message}"
+        );
+        assert_eq!(bulks(&server), 1);
+        assert_eq!((progress.rows(), progress.errors()), (0, 0));
+    }
+}
+
+#[test]
+fn a_stop_during_a_request_tells_that_its_documents_have_an_unknown_state() {
+    let gate = Arc::new(Gate::default());
+    let held = gate.clone();
+    let server = HttpServer::start(
+        move |request| match request_line(request) {
+            ("GET", "/") => (200, br#"{"version":{"number":"9.2.0"}}"#.to_vec()),
+            ("GET", _) => (200, br#"{"nodes":{}}"#.to_vec()),
+            _ => {
+                held.arrived.store(true, Ordering::Relaxed);
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !held.stopped.load(Ordering::Relaxed) && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                // The task reads the stop before the answer.
+                std::thread::sleep(Duration::from_millis(300));
+                (500, b"stopped".to_vec())
+            }
+        },
+        Duration::ZERO,
+    );
+    let job = job(&file("elastic-import-stop"), ImportMode::ByBatch);
+    let (end, message) = import_until(&server, job, Some(&gate));
+    assert_eq!(end, ExecutionEnd::Stopped);
+    assert_eq!(
+        message.as_deref(),
+        Some("The server can have saved some documents of lines 2 to 4.")
+    );
+    assert_eq!(bulks(&server), 1);
+}
+
+#[test]
+fn a_file_with_new_columns_stops_before_the_first_request() {
+    let server = server();
+    let path = file("elastic-import-columns");
+    let job = job(&path, ImportMode::LogErrors);
+    std::fs::write(&path, "id,age,name\n1,30,Ann\n").unwrap();
+    let (end, message) = import(&server, job);
+    assert_eq!(end, ExecutionEnd::Failed);
+    assert_eq!(
+        message.as_deref(),
+        Some(sqln_core::text::IMPORT_COLUMNS_CHANGED)
+    );
+    assert_eq!(bulks(&server), 0);
 }

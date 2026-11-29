@@ -1,7 +1,8 @@
 //! Completion of the MongoDB shell subset: the collections and methods after `db.`, the
 //! methods of a collection and of `find`, and the `$` operators.
 
-use super::{Completion, MAX_ITEMS, Suggestion, SuggestionKind};
+use super::items::Items;
+use super::{Completion, SuggestionKind};
 use crate::catalog::Catalog;
 use crate::sql::Statement;
 use crate::sql::mongodb::{COLLECTION_METHODS, CURSOR_METHODS, DATABASE_METHODS, json_string};
@@ -95,8 +96,8 @@ fn collection_before(compact: &str) -> Option<String> {
         return Some(inside.trim_matches(['"', '\'']).to_owned());
     }
     let start = body
-        .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
-        .map_or(0, |at| at + 1);
+        .trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '.'))
+        .len();
     let path = body[start..].strip_prefix("db.")?;
     (!path.is_empty() && !path.ends_with('.')).then(|| path.to_owned())
 }
@@ -110,50 +111,24 @@ fn sibling_before(compact: &str) -> Option<String> {
     (!inside.contains(')')).then(|| inside.trim_matches(['"', '\'']).to_owned())
 }
 
-struct Items {
-    typed: String,
-    items: Vec<Suggestion>,
-}
-
-impl Items {
-    fn add(&mut self, label: &str, insert: String, kind: SuggestionKind, cursor_back: usize) {
-        if !label.to_lowercase().starts_with(&self.typed) {
-            return;
-        }
-        let cursor_offset = (cursor_back > 0).then(|| insert.len() - cursor_back);
-        self.items.push(Suggestion {
-            label: label.to_owned(),
-            insert,
-            kind,
-            detail: None,
-            cursor_offset,
-        });
-    }
-
-    fn methods(&mut self, names: &[&str]) {
-        for name in names {
-            self.add(name, format!("{name}()"), SuggestionKind::Function, 1);
-        }
-    }
-
-    fn collections(&mut self, catalog: Option<&Catalog>, database: Option<&str>) {
-        let Some(catalog) = catalog else {
-            return;
+/// Adds the collections of a database, or of the current one.
+fn add_collections(items: &mut Items, catalog: Option<&Catalog>, database: Option<&str>) {
+    let Some(catalog) = catalog else {
+        return;
+    };
+    let Some(schema) = database
+        .or(catalog.current_schema.as_deref())
+        .and_then(|name| catalog.schema(name))
+    else {
+        return;
+    };
+    for relation in &schema.relations {
+        let insert = if is_plain_name(&relation.name) {
+            relation.name.clone()
+        } else {
+            format!("getCollection({})", json_string(&relation.name))
         };
-        let Some(schema) = database
-            .or(catalog.current_schema.as_deref())
-            .and_then(|name| catalog.schema(name))
-        else {
-            return;
-        };
-        for relation in &schema.relations {
-            let insert = if is_plain_name(&relation.name) {
-                relation.name.clone()
-            } else {
-                format!("getCollection({})", json_string(&relation.name))
-            };
-            self.add(&relation.name, insert, SuggestionKind::Table, 0);
-        }
+        items.add(&relation.name, insert, SuggestionKind::Table);
     }
 }
 
@@ -175,41 +150,29 @@ pub(crate) fn suggest(
     if before.is_empty() {
         return None;
     }
-    let mut items = Items {
-        typed: typed.to_lowercase(),
-        items: Vec::new(),
-    };
+    let mut items = Items::new(typed);
     if typed.starts_with('$') {
-        for word in OPERATORS {
-            items.add(word, (*word).to_owned(), SuggestionKind::Keyword, 0);
-        }
+        items.words(OPERATORS);
     } else if before == "show" {
-        for word in SHOW_WORDS {
-            items.add(word, (*word).to_owned(), SuggestionKind::Keyword, 0);
-        }
+        items.words(SHOW_WORDS);
     } else if before == "db." {
-        items.collections(catalog, None);
-        items.methods(DATABASE_METHODS);
+        add_collections(&mut items, catalog, None);
+        items.calls(DATABASE_METHODS);
     } else if let Some(database) = sibling_before(&before) {
-        items.collections(catalog, Some(&database));
-        items.methods(DATABASE_METHODS);
+        add_collections(&mut items, catalog, Some(&database));
+        items.calls(DATABASE_METHODS);
     } else if before.ends_with(").") {
         if before.contains(".find(") {
-            items.methods(CURSOR_METHODS);
+            items.calls(CURSOR_METHODS);
         } else if before.ends_with("getCollection(") || collection_before(&before).is_some() {
-            items.methods(COLLECTION_METHODS);
+            items.calls(COLLECTION_METHODS);
         } else {
             return None;
         }
     } else if collection_before(&before).is_some() {
-        items.methods(COLLECTION_METHODS);
+        items.calls(COLLECTION_METHODS);
     } else {
         return None;
     }
-    items.items.truncate(MAX_ITEMS);
-    Some(Completion {
-        items: items.items,
-        replace: cursor - typed.len()..cursor,
-        missing_columns: Vec::new(),
-    })
+    Some(items.finish(cursor - typed.len()..cursor, Vec::new()))
 }

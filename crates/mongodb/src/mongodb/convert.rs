@@ -11,6 +11,9 @@ use mongodb::bson::{self, Binary, Bson, DateTime, Decimal128, Document, Regex, T
 use crate::grid::{RowWriter, Value as Cell};
 use crate::sql::mongodb::{DateValue, Value, push_json_string};
 
+/// The largest whole number that a double holds without a doubt, 2^53 - 1.
+const MAX_PLAIN_INT64: u64 = (1 << 53) - 1;
+
 /// Converts a document of the shell text. A bad text, such as a date that is not ISO
 /// 8601, returns the reason.
 pub fn document(fields: &[(String, Value)]) -> Result<Document, String> {
@@ -177,6 +180,12 @@ fn write_value(out: &mut String, value: &Bson) {
             out.push('}');
         }
         Bson::Int32(number) => out.push_str(&number.to_string()),
+        // A plain number beyond 2^53 reads back as a double, which loses digits.
+        Bson::Int64(number) if number.unsigned_abs() > MAX_PLAIN_INT64 => {
+            write_wrapper(out, "$numberLong", |out| {
+                push_json_string(out, &number.to_string());
+            });
+        }
         Bson::Int64(number) => out.push_str(&number.to_string()),
         Bson::Timestamp(stamp) => write_wrapper(out, "$timestamp", |out| {
             out.push_str(&format!(

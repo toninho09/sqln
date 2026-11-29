@@ -15,6 +15,7 @@ mysql_async.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+sqln-testkit = { workspace = true, features = ["stop"] }
 mysql_common.workspace = true
 
 [lints]

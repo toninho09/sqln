@@ -12,6 +12,7 @@ use super::{App, MIN_HEIGHT, MIN_WIDTH, Overlay, TALL_HEIGHT};
 use crate::connection::Connection;
 use crate::connector::Namespace;
 use crate::console::{Focus, Phase};
+use crate::grid::printable;
 use crate::input::Region;
 use crate::store::config::ExplorerSide;
 use crate::table::TableFocus;
@@ -519,7 +520,7 @@ impl App {
             ..area
         };
         let line = match message {
-            Some(status) => Line::styled(status, self.theme.status),
+            Some(status) => Line::styled(printable(&status), self.theme.status),
             None => {
                 let items = self.fitted_hints(usize::from(area.width));
                 hint_line(&items, &self.theme)

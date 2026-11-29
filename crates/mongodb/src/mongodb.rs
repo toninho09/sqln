@@ -6,14 +6,18 @@
 mod convert;
 mod options;
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use futures_util::TryStreamExt as _;
+use futures_util::stream::FuturesUnordered;
+use futures_util::{StreamExt as _, TryStreamExt as _};
 use mongodb::Client;
+use mongodb::action::Action as _;
 use mongodb::bson::{Bson, Document, doc};
 use mongodb::error::{Error as DriverError, ErrorKind as DriverKind, WriteFailure};
+use mongodb::options::{SelectionCriteria, ServerAddress};
 use tokio::sync::OnceCell;
 use tokio::time::timeout;
 
@@ -23,7 +27,7 @@ use crate::connector::target::NetworkTarget;
 use crate::connector::{
     Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Fix, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
-    describe,
+    check_stop, describe,
 };
 use crate::grid::{RowWriter, Value as Cell};
 use crate::sink::{Flow, ResultSink};
@@ -133,24 +137,72 @@ impl MongoCanceller {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// Returns the members that the driver can reach now. The driver gives each of them
+    /// to the predicate when it selects the member of the `ping`.
+    async fn members(&self) -> Result<HashSet<ServerAddress>, DriverError> {
+        let found = Arc::new(Mutex::new(HashSet::new()));
+        let seen = found.clone();
+        let all = SelectionCriteria::Predicate(Arc::new(move |server| {
+            seen.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(server.address().clone());
+            true
+        }));
+        self.client
+            .database("admin")
+            .run_command(doc! {"ping": 1})
+            .selection_criteria(all)
+            .await?;
+        let mut found = found
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Ok(std::mem::take(&mut *found))
+    }
+
+    /// Kills the operation. The read preference chooses the member of a read, so the
+    /// search asks all the members at the same time and ends at the first kill. A member
+    /// that does not answer cannot delay the others.
     async fn kill(&self, comment: &str) -> Result<(), DriverError> {
+        let mut searches: FuturesUnordered<_> = self
+            .members()
+            .await?
+            .into_iter()
+            .map(|member| self.kill_on(member, comment))
+            .collect();
+        let mut failure = None;
+        while let Some(result) = searches.next().await {
+            match result {
+                Ok(true) => return Ok(()),
+                Ok(false) => {}
+                Err(error) => failure = Some(error),
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+
+    /// Kills the operation on one member. It returns false when the member does not run it.
+    async fn kill_on(&self, member: ServerAddress, comment: &str) -> Result<bool, DriverError> {
+        let member =
+            SelectionCriteria::Predicate(Arc::new(move |server| *server.address() == member));
         let admin = self.client.database("admin");
         let operations: Vec<Document> = admin
             .aggregate([
                 doc! {"$currentOp": {"allUsers": false, "idleConnections": false}},
                 doc! {"$match": {"command.comment": comment}},
             ])
+            .selection_criteria(member.clone())
             .await?
             .try_collect()
             .await?;
-        for operation in operations {
+        for operation in &operations {
             if let Some(id) = operation.get("opid") {
                 admin
                     .run_command(doc! {"killOp": 1, "op": id.clone()})
+                    .selection_criteria(member.clone())
                     .await?;
             }
         }
-        Ok(())
+        Ok(!operations.is_empty())
     }
 }
 
@@ -214,9 +266,9 @@ fn exec_error(error: &DriverError) -> ExecError {
     ExecError::with_kind(kind, message)
 }
 
-/// Returns the first write error of a write answer. A write answers `ok: 1` also when a
-/// document fails.
-fn write_error(reply: &Document) -> Option<ExecError> {
+/// Returns the first write error of a write answer, with the count of the documents that
+/// the write changed. A write answers `ok: 1` also when a document fails.
+fn write_error(command: &Command, reply: &Document) -> Option<ExecError> {
     let failure = match reply.get("writeErrors") {
         Some(Bson::Array(errors)) => errors.first().and_then(Bson::as_document),
         _ => None,
@@ -232,12 +284,15 @@ fn write_error(reply: &Document) -> Option<ExecError> {
         .unwrap_or_default();
     let message = failure.get_str("errmsg").unwrap_or_default();
     let name = failure.get_str("codeName").unwrap_or_default();
-    let count = match reply.get("writeErrors") {
+    let mut count = match reply.get("writeErrors") {
         Some(Bson::Array(errors)) if errors.len() > 1 => {
             format!(" {} documents failed.", errors.len())
         }
         _ => String::new(),
     };
+    if matches!(command.name(), "insert" | "update" | "delete") {
+        count.push_str(&format!(" Documents changed: {}.", changed(command, reply)));
+    }
     Some(ExecError::with_kind(
         code_kind(code),
         format!("{name} ({code}): {message}{count}"),
@@ -300,6 +355,7 @@ impl MongoSession {
     ) -> Result<(bool, Option<u64>), ExecError> {
         let mut body = convert::document(&command.body)
             .map_err(|message| ExecError::with_kind(ErrorKind::Syntax, message))?;
+        check_stop(sink)?;
         // The canceller finds the operation by this comment. A comment of the user stays.
         let comment = match body.get("comment") {
             Some(Bson::String(text)) => text.clone(),
@@ -311,10 +367,18 @@ impl MongoSession {
             }
         };
         let database = self.client.database(&self.database_of(&command.target));
+        // The driver does not apply the read preference of the connection to a command.
+        // A write always goes to the primary.
+        let criteria = database
+            .selection_criteria()
+            .filter(|_| is_read(&command))
+            .cloned();
         *self.canceller.running() = (!comment.is_empty()).then(|| comment.clone());
         let result = match command.output {
             Output::Cursor | Output::Names | Output::CursorCount => {
-                let mut run = database.run_cursor_command(body);
+                let mut run = database
+                    .run_cursor_command(body)
+                    .optional(criteria, |run, criteria| run.selection_criteria(criteria));
                 if !comment.is_empty() {
                     run = run.comment(Bson::String(comment));
                 }
@@ -323,7 +387,11 @@ impl MongoSession {
                     Err(error) => Err(exec_error(&error)),
                 }
             }
-            _ => match database.run_command(body).await {
+            _ => match database
+                .run_command(body)
+                .optional(criteria, |run, criteria| run.selection_criteria(criteria))
+                .await
+            {
                 Ok(reply) => write_reply(&command, &reply, sink).await,
                 Err(error) => Err(exec_error(&error)),
             },
@@ -384,7 +452,7 @@ async fn write_reply(
 ) -> Result<(bool, Option<u64>), ExecError> {
     match command.output {
         Output::Write => {
-            if let Some(error) = write_error(reply) {
+            if let Some(error) = write_error(command, reply) {
                 return Err(error);
             }
             Ok((false, Some(changed(command, reply))))
@@ -417,6 +485,10 @@ async fn write_reply(
             Ok((true, None))
         }
         Output::Reply | Output::Cursor | Output::Names | Output::CursorCount => {
+            // `runCommand` can run a write too.
+            if let Some(error) = write_error(command, reply) {
+                return Err(error);
+            }
             sink.set_columns(vec![DOCUMENT_COLUMN.to_owned()]).await;
             push_document(sink, reply).await;
             Ok((true, None))
@@ -543,8 +615,15 @@ impl Session for MongoSession {
                     .fix(Some(Fix::ReadOnly)),
             );
         }
+        let reads = is_read(&command);
         let result =
             trace::observe(self.trace.clone(), sql, self.execute(command, &mut sink)).await;
+        if !reads
+            && let Err(error) = &result
+            && matches!(error.kind, ErrorKind::Canceled | ErrorKind::Timeout)
+        {
+            sink.notices(vec![text::WRITE_STOPPED.to_owned()], 0).await;
+        }
         let (rows, limit) = sink.finish().await;
         let (has_columns, changed) = result?;
         Ok(StatementEnd {

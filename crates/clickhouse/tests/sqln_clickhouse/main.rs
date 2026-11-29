@@ -267,3 +267,13 @@ async fn the_catalog_hides_the_system_databases_and_marks_views() {
         sqln_core::catalog::RelationKind::View
     );
 }
+
+#[tokio::test]
+async fn a_stop_before_the_start_sends_no_request() {
+    let server = server(|_, _| panic!("no request may reach the server"));
+    let mut session = session(&server).await;
+    let sent = || server.requests.lock().unwrap().len();
+    let before = sent();
+    sqln_testkit::stop::refuse_stopped(session.as_mut(), "INSERT INTO t VALUES (1)", &[]).await;
+    assert_eq!(sent(), before);
+}

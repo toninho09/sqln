@@ -293,3 +293,16 @@ async fn a_cancel_stops_the_wait_and_ends_the_session() {
     let error = session.run("SELECT 3", new_sink(10).0).await.unwrap_err();
     assert!(error.closes_session());
 }
+
+#[tokio::test]
+async fn a_stop_before_the_start_sends_no_request() {
+    let server = server(
+        |_| panic!("no request may reach the server"),
+        Duration::ZERO,
+    );
+    let mut session = session(&server).await;
+    let sent = || server.requests.lock().unwrap().len();
+    let before = sent();
+    sqln_testkit::stop::refuse_stopped(session.as_mut(), "INSERT INTO t VALUES (1)", &[]).await;
+    assert_eq!(sent(), before);
+}

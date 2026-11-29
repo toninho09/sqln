@@ -1,6 +1,9 @@
 //! The Elasticsearch connection form, the index tab, and the import dialog of an index.
 
+use std::path::Path;
+
 use crossterm::event::KeyCode;
+use ratatui::{Terminal, backend::TestBackend};
 use sqln_core::catalog::RelationRef;
 use sqln_core::grid::Budget;
 use sqln_core::text;
@@ -14,6 +17,8 @@ use sqln_testkit::key;
 use sqln_ui::form::{ConnectionForm, Field, Kind};
 use sqln_ui::import_form::{self, ImportForm, ImportTable, TableColumn};
 use sqln_ui::table::TableTab;
+use sqln_ui::ui::import::draw_import;
+use sqln_ui::ui::theme::Theme;
 
 /// `us-east-1.aws.found.io$abc123$kib456` in Base64.
 const CLOUD_ID: &str = "dep:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2";
@@ -170,4 +175,49 @@ fn the_import_of_an_index_has_no_all_or_nothing_mode() {
     assert!(!seen.contains(&ImportMode::AllOrNothing), "{seen:?}");
     assert!(seen.contains(&ImportMode::LogErrors), "{seen:?}");
     assert_eq!(form.note.as_deref(), Some(text::ELASTIC_ALL_OR_NOTHING));
+}
+
+#[test]
+fn the_record_limit_is_in_the_options_and_stays_in_the_choices() {
+    let table = ImportTable {
+        name: "orders".to_owned(),
+        table: "orders".to_owned(),
+        dialect: Dialect::Postgres,
+        columns: Vec::new(),
+    };
+    let mut form = ImportForm::new(table, &ImportChoices::default(), "2026-11-28-1200");
+    form.paste("/data/people.csv");
+    form.focus = import_form::Field::Sections;
+    assert_eq!(form.probe_request().unwrap().options.record_mib, 16);
+
+    form.section = import_form::Section::Options;
+    form.mode = ImportMode::LogErrors;
+    form.focus = import_form::Field::Record;
+    for _ in 0..2 {
+        form.on_key(key(KeyCode::Backspace), false);
+    }
+    form.paste("6x4");
+    // A read does not start at each key. It starts when the focus leaves the field.
+    assert!(form.probe_request().is_none());
+    form.focus = import_form::Field::Batch;
+    assert_eq!(form.probe_request().unwrap().options.record_mib, 64);
+    assert_eq!(form.choices(Path::new("/data/people.csv")).record_mib, 64);
+
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal
+        .draw(|frame| {
+            draw_import(frame, &form, &Theme::plain());
+        })
+        .unwrap();
+    let cells = terminal.backend().buffer().content();
+    let screen: String = cells.iter().map(|cell| cell.symbol()).collect();
+    for label in [
+        text::FIELD_IMPORT_BATCH,
+        text::FIELD_IMPORT_RECORD,
+        text::FIELD_IMPORT_LOG,
+        text::FIELD_IMPORT_LIMIT,
+        "[Import]",
+    ] {
+        assert!(screen.contains(label), "{label}: {screen}");
+    }
 }

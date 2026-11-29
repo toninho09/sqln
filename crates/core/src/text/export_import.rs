@@ -45,6 +45,7 @@ pub const FIELD_IMPORT_MODE: &str = "On failure";
 pub const FIELD_IMPORT_BATCH: &str = "Rows per batch";
 pub const FIELD_IMPORT_LOG: &str = "Log file";
 pub const FIELD_IMPORT_LIMIT: &str = "Error limit";
+pub const FIELD_IMPORT_RECORD: &str = "Record (MiB)";
 pub const VALUE_IMPORT_UTF8: &str = "UTF-8";
 pub const VALUE_IMPORT_WINDOWS_1252: &str = "Windows-1252";
 pub const VALUE_IMPORT_ALL: &str = "All or nothing";
@@ -68,6 +69,8 @@ pub const IMPORT_NOT_OBJECT: &str = "This value is not a JSON object.";
 pub const IMPORT_NOT_ARRAY: &str = "A JSON file must hold an array of objects.";
 pub const IMPORT_JSON_OPEN: &str = "The JSON file ends before its array ends.";
 pub const IMPORT_LOST: &str = "The connection stopped. The last batch has an unknown state.";
+pub const IMPORT_COLUMNS_CHANGED: &str =
+    "The columns of the file changed after the dialog read it. Open the import again.";
 pub const IMPORT_TASK_FAILED: &str = "The import task stopped.";
 
 pub fn export_selection(rows: usize, columns: usize) -> String {
@@ -187,6 +190,17 @@ pub fn import_bad_row(line: u64, reason: &str) -> String {
 
 pub fn import_bad_lot(first: u64, last: u64, reason: &str) -> String {
     format!("The batch of lines {first} to {last} failed: {reason}")
+}
+
+/// The end of a `_bulk` request without an answer of the server.
+pub fn import_unknown_lot(first: u64, last: u64) -> String {
+    format!("The server can have saved some documents of lines {first} to {last}.")
+}
+
+pub fn import_large_record(line: u64, mib: u64) -> String {
+    format!(
+        "The record of line {line} is larger than {mib} MiB. Check its quotes and its brackets, or increase {FIELD_IMPORT_RECORD} in Options."
+    )
 }
 
 pub fn import_error_limit(limit: usize) -> String {

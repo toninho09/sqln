@@ -143,7 +143,7 @@ The release workflow generates the release notes. The repository has no change l
 - `make fmt`: formats the code.
 - `make lint [P=<package>]`: runs `cargo fmt --all --check`, `scripts/check-test-files.sh`, and `cargo clippy`. `P` limits Clippy to one package, for example `P=sqln-ui`.
 - `make test [P=<package>] [T=<target>] [F=<name>]`: runs the tests of all workspace crates and prints one summary line. Database tests skip when their databases are unavailable. With `P`, `T`, or `F`, `cargo test` runs only that package, that test target, or the tests whose name contains `F`. The target fails when no test matched. `T` is a test target name: `sqln` for `tests/`, `sqln_<crate>` for `crates/<crate>/tests/`.
-- `make test-integration`: builds the tests, then runs the database tests one database group at a time. Each group starts its Docker databases, runs its tests, and stops the databases. `DB="sql mongodb"` selects groups. See `scripts/test-integration.sh`.
+- `make test-integration`: builds the tests, then runs the database tests one database group at a time. Each group starts its Docker databases, runs its tests, and stops the databases. `DB="sql mongodb"` selects groups. It fails when a filter of the plan matches no test, and when a test skips without a planned reason. `scripts/test-integration.sh --running` runs all groups on services that already run, as the CI does. See `scripts/test-integration.sh`.
 - `make bench`: runs performance and memory reports, then release-mode latency tests.
 - `make docs`: builds the documentation site into `book/book`.
 - `make docs-serve`: serves the documentation site locally.

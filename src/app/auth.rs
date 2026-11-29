@@ -243,6 +243,21 @@ impl Auth {
 }
 
 impl App {
+    /// Returns true when an action on the connection needs no sign-in step, so it cannot
+    /// open a question.
+    pub(super) fn signed_in(&self, id: ConnectionId) -> bool {
+        self.connection(id).is_some_and(|connection| {
+            let network = connection
+                .definition
+                .as_ref()
+                .is_some_and(|definition| matches!(definition.source, Source::Network(_)));
+            !network
+                || connection.key.is_none()
+                || (self.auth.ready.get(&id) == Some(&connection.generation)
+                    && !self.is_refused(id))
+        })
+    }
+
     /// Ready connectors and explicit, unsaved definitions are local inputs, not imported configuration.
     pub(super) fn authorize(&mut self, id: ConnectionId, action: Use) {
         if self.config_blocked() {

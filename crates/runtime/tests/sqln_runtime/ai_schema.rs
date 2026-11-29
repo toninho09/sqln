@@ -152,3 +152,30 @@ fn postgres_snapshot_uses_the_real_metadata_queries() {
 fn mysql_snapshot_uses_the_real_metadata_queries() {
     network_schema("SQLN_TEST_MYSQL");
 }
+
+#[test]
+fn mongodb_snapshot_has_the_names_of_the_collections() {
+    let Ok(uri) = std::env::var("SQLN_TEST_MONGODB") else {
+        eprintln!("skipped: SQLN_TEST_MONGODB is not set");
+        return;
+    };
+    let (mut manager, mut events) = Manager::new(Arc::new(Budget::new(64 * 1024 * 1024))).unwrap();
+    let connection = manager.add_connection(
+        network_connector(parse_uri(&uri).unwrap()),
+        Settings::default(),
+    );
+    let console = manager.open_console(connection).unwrap();
+    let setup = "db.ai_schema.insertOne({secret: 'never_send_this_record'})".to_owned();
+    run(&manager, &mut events, console, vec![setup]);
+    let snapshot = read(&manager, connection, vec!["sqln".into()]);
+    let found = snapshot.objects.iter().find(|o| o.name == "ai_schema");
+    let data = serde_json::to_string(found.unwrap()).unwrap();
+    assert!(!data.contains("never_send_this_record"));
+    run(
+        &manager,
+        &mut events,
+        console,
+        vec!["db.ai_schema.deleteMany({})".to_owned()],
+    );
+    manager.shutdown();
+}

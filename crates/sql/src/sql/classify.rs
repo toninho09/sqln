@@ -337,7 +337,7 @@ fn main_verb<'a>(words: &[&'a str]) -> Option<&'a str> {
 /// Returns true for `UPDATE` or `DELETE` without `WHERE` in the main level.
 /// A `WHERE` in a subquery does not limit the rows of the statement.
 pub fn lacks_where(sql: &str, dialect: Dialect) -> bool {
-    if dialect.is_command_line() {
+    if dialect.is_command_line() && !super::elasticsearch::is_sql(sql, dialect) {
         return false;
     }
     let words = top_level_words(sql, dialect);

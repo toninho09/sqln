@@ -2,6 +2,17 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Database tests that must run — 2026-11-28
+
+A review found database tests that the CI never ran, and tests that skipped without a word. The user approved the suggestion below.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Filters and skips | The integration script and the CI fail when a filter matches no test, or when a database test skips | A green run with skipped tests | User choice |
+| Read list of Elasticsearch | A test with both real servers sends each `POST` path of the read list with bodies that write | Only tests without a server | User choice. A server can read a path in another way than SQLN |
+
+Implementation notes: `plan()` in `scripts/test-integration.sh` is the only list of the database tests, and the CI runs it with `--running`. A group allows the skips of the variables that it leaves out. The test of the read list also writes without the read rule, to prove that it sees a write.
+
 ## Release profile and global allocator — 2026-11-20
 
 `[profile.release]` had no settings, so releases had no cross-crate optimization and 16 codegen units. The user chose fat LTO, and a new allocator only if a measure proves it.

@@ -57,6 +57,9 @@ pub const AUTO_REFRESH_NEEDS_RUN: &str =
 pub const AUTO_REFRESH_READ_ONLY: &str =
     "Auto-refresh repeats reads only: the last run can change data.";
 
+pub const AUTO_REFRESH_NOT_READY: &str = "the connection is not ready. Run this tab first.";
+pub const AUTO_REFRESH_TRANSACTION: &str = "Auto-refresh needs autocommit and no open transaction.";
+
 /// The name of one choice of the auto-refresh dialog.
 pub fn auto_refresh_choice(seconds: Option<u64>) -> &'static str {
     match seconds {

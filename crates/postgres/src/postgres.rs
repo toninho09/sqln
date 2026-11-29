@@ -32,7 +32,7 @@ use super::target::{Address, NetworkTarget, Tls};
 use super::{
     Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Fix, MAX_NOTICES,
     Namespace, ResetOutcome, Session, SessionContext, StatementEnd, TlsRefusal, TransactionCommand,
-    TransactionState, describe, tls,
+    TransactionState, check_stop, describe, tls,
 };
 use crate::catalog::{
     Catalog, Columns, ForeignKey, KeyColumn, Relation, RelationKind, RelationRef, Schema,
@@ -399,7 +399,6 @@ async fn connect_once(target: NetworkTarget) -> Result<PostgresSession, ConnectE
         token: client.cancel_token(),
         address: target.address.clone(),
         tls,
-        requested: AtomicBool::new(false),
     });
     Ok(PostgresSession {
         client,
@@ -489,8 +488,6 @@ struct PostgresCanceller {
     token: CancelToken,
     address: Address,
     tls: MakeRustlsConnect,
-    /// A request between the two steps of a statement reaches no running statement.
-    requested: AtomicBool,
 }
 
 impl PostgresCanceller {
@@ -546,7 +543,6 @@ impl Canceller for PostgresCanceller {
     }
 
     async fn cancel_traced(&self, trace: Option<crate::trace::TraceContext>) -> Result<(), String> {
-        self.requested.store(true, Ordering::SeqCst);
         match timeout(SESSION_LIMIT, self.send(trace)).await {
             Ok(result) => result,
             Err(_) => Err("The cancel request got no answer.".to_owned()),
@@ -784,6 +780,8 @@ impl PostgresSession {
         sink: &mut ResultSink,
     ) -> Result<Outcome, ExecError> {
         let kinds = described.kinds.as_slice();
+        // The description is its own request, so a stop can come after it.
+        check_stop(sink)?;
         let stream = self
             .client
             .simple_query_raw(sql)
@@ -928,13 +926,9 @@ impl Session for PostgresSession {
         if reads_or_writes_stdio(sql, Dialect::Postgres) {
             return Err(ExecError::new(text::COPY_REFUSED));
         }
-        self.canceller.requested.store(false, Ordering::SeqCst);
         self.take_notices();
         self.statements_lost |= removes_prepared_statements(sql, Dialect::Postgres);
         let described = self.column_kinds(sql).await?;
-        if self.canceller.requested.load(Ordering::SeqCst) {
-            return Err(ExecError::new(text::STOPPED_BEFORE_SEND));
-        }
         let read = self.read(sql, &described, &mut sink).await;
         let notices = self.statement_notices();
         sink.notices(notices.texts, notices.more).await;

@@ -287,6 +287,21 @@ pub trait Canceller: Send + Sync {
     }
 }
 
+/// Refuses a statement when its stop came first. A driver calls it just before it sends
+/// the statement, without an `await` between the two. The runner cancels the stop token
+/// on the task of `run`, and then calls the canceller. So a stop before the check ends
+/// here, and a stop after it finds a statement that the canceller knows. A database that
+/// runs in its own thread keeps a short time between the check and the start.
+pub fn check_stop(sink: &ResultSink) -> Result<(), ExecError> {
+    if sink.stop_token().is_cancelled() {
+        return Err(ExecError::with_kind(
+            ErrorKind::Canceled,
+            crate::text::STOPPED_BEFORE_SEND,
+        ));
+    }
+    Ok(())
+}
+
 /// Writes an error with its causes. The display text of a driver error is often only
 /// its class, as in "error connecting to server".
 pub fn describe(error: &dyn std::error::Error) -> String {
@@ -331,7 +346,8 @@ pub trait Session: Send {
     fn canceller(&self) -> Arc<dyn Canceller>;
     async fn apply_context(&mut self, context: &SessionContext) -> Result<(), ExecError>;
     /// Runs one statement. The future must stay active after a cancellation,
-    /// so that the session reads the answer of the database.
+    /// so that the session reads the answer of the database. It calls `check_stop` just
+    /// before it sends the statement.
     async fn run(&mut self, sql: &str, sink: ResultSink) -> Result<StatementEnd, ExecError>;
     /// Runs native scalar bindings. A source must explicitly implement this path.
     async fn run_parameters(

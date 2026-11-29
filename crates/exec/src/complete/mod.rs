@@ -4,6 +4,7 @@
 mod context;
 pub(crate) mod elasticsearch;
 mod grammar;
+mod items;
 pub(crate) mod kafka;
 pub mod keywords;
 pub(crate) mod mongodb;

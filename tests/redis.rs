@@ -1421,3 +1421,19 @@ fn tls_verifies_the_server() {
     let plain = format!("redis://:spike@localhost:{port}/0?sslmode=disable");
     assert!(try_connect(&plain).is_err());
 }
+
+#[test]
+fn a_stop_before_the_start_writes_nothing() {
+    use sqln_testkit::stop::{first_cell, refuse_stopped};
+    for uri in uris() {
+        let connector = network_connector(parse_uri(&uri).unwrap());
+        runtime().block_on(async {
+            let mut session = connector.connect().await.unwrap();
+            let session = session.as_mut();
+            first_cell(session, "DEL sqln:stop-start").await;
+            refuse_stopped(session, "SET sqln:stop-start 1", &[]).await;
+            let found = first_cell(session, "EXISTS sqln:stop-start").await;
+            assert_eq!(found.as_deref(), Some("0"));
+        });
+    }
+}

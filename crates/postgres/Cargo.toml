@@ -19,6 +19,7 @@ tokio-postgres.workspace = true
 tokio-postgres-rustls.workspace = true
 
 [dev-dependencies]
+sqln-testkit = { workspace = true, features = ["stop"] }
 proptest.workspace = true
 
 [lints]

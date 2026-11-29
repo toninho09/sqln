@@ -55,7 +55,9 @@ pub fn is_secret(text: &str) -> bool {
         let word = &text[token.start()..token.end()];
         let name = match token.kind {
             TokenKind::Word => word,
-            TokenKind::String if word.len() >= 2 => &word[1..word.len() - 1],
+            // An open text has no closing quote, and it can end in any character.
+            TokenKind::String if token.closed => &word[1..word.len() - 1],
+            TokenKind::String => &word[1..],
             _ => return false,
         };
         SECRET_NAMES

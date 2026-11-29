@@ -16,7 +16,7 @@ use super::target::{Address, NetworkTarget, Tls};
 use super::{
     Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Fix, MAX_NOTICES,
     Namespace, ResetOutcome, Session, SessionContext, StatementEnd, TlsRefusal, TransactionCommand,
-    TransactionState, describe, tls,
+    TransactionState, check_stop, describe, tls,
 };
 use crate::catalog::{
     Catalog, Columns, ForeignKey, KeyColumn, Relation, RelationKind, RelationRef, Schema,
@@ -531,6 +531,7 @@ impl MySqlSession {
     ) -> Result<Outcome, ExecError> {
         let free = self.transaction == TransactionState::None;
         let canceller = self.canceller();
+        check_stop(sink)?;
         let result = self
             .conn()
             .query_iter(sql)
@@ -720,9 +721,15 @@ impl Session for MySqlSession {
         let read = crate::trace::observe(self.trace.clone(), command, async {
             let free = self.transaction == TransactionState::None;
             let canceller = self.canceller();
-            let result = self
-                .conn()
-                .exec_iter(sql, values)
+            // The preparation is its own request, so a stop can come after it.
+            let conn = self.conn();
+            let statement = conn
+                .prep(sql)
+                .await
+                .map_err(|error| exec_error(&error, sql))?;
+            check_stop(&sink)?;
+            let result = conn
+                .exec_iter(statement, values)
                 .await
                 .map_err(|error| exec_error(&error, sql))?;
             Self::consume(result, sql, &mut sink, free, canceller).await

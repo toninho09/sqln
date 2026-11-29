@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::statement::{MAX_STATEMENT_BYTES, Target};
-use super::{BadRow, FileReader, ImportJob, ImportMode, ImportProgress, Item, file_size};
+use super::{
+    BadRow, FileReader, ImportJob, ImportMode, ImportProgress, Item, file_size, input_of,
+    read_columns,
+};
 use crate::text;
 
 /// A row that waits for the database.
@@ -85,6 +88,12 @@ impl Feed {
     pub fn open(job: ImportJob) -> Result<Self, String> {
         let mut read = job.read;
         read.keep_source = job.mode == ImportMode::LogErrors;
+        // The mapping uses the places of the columns, and another program can change the
+        // file after the dialog read it.
+        let input = input_of(&job.path, Some(read.probe_bytes())).map_err(|e| e.to_string())?;
+        if read_columns(input, &read)? != job.columns {
+            return Err(text::IMPORT_COLUMNS_CHANGED.to_owned());
+        }
         let reader =
             FileReader::open(&job.path, &read, &job.columns).map_err(|error| error.to_string())?;
         job.progress.set_size(file_size(&job.path));

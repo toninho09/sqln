@@ -46,7 +46,7 @@ fn hex_digits(value: &str) -> Option<&str> {
 
 impl Target {
     /// Returns true when each batch is one `_bulk` request of documents.
-    fn documents(&self) -> bool {
+    pub fn documents(&self) -> bool {
         crate::dialect::features(self.dialect).import() == Some(ImportStyle::Documents)
     }
 

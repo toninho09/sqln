@@ -138,6 +138,122 @@ fn a_run_that_can_change_data_refuses_the_auto_refresh() {
 }
 
 #[test]
+fn a_write_after_the_start_turns_the_auto_refresh_off_without_a_repetition() {
+    let mut f = Fixture::new("auto-late-write.db");
+    f.run_script("SELECT value FROM demo;");
+    f.arm(1);
+    f.run_script("INSERT INTO demo (value) VALUES ('made');");
+    f.tick_past(2);
+    f.tick_past(4);
+    let screen = f.screen(120, 30);
+    assert!(screen.contains(text::AUTO_REFRESH_READ_ONLY), "{screen}");
+    assert!(!screen.contains("auto 1s"), "{screen}");
+    let made: i64 = rusqlite::Connection::open(&f.path)
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM demo WHERE value = 'made'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(made, 1);
+}
+
+#[test]
+fn a_change_of_connection_turns_the_auto_refresh_off() {
+    let mut f = Fixture::new("auto-change.db");
+    let other = temp_db!("auto-change-other.db");
+    rusqlite::Connection::open(&other)
+        .unwrap()
+        .execute_batch("CREATE TABLE demo (value TEXT); INSERT INTO demo VALUES ('elsewhere');")
+        .unwrap();
+    f.app = App::new(
+        Options {
+            connections: vec![
+                Definition::sqlite(SqliteTarget::new(&f.path)),
+                Definition::sqlite(SqliteTarget::new(&other)),
+            ],
+            ..Options::default()
+        },
+        Rc::new(RefCell::new(MemoryClipboard::default())),
+        Theme::plain(),
+    );
+    f.run_script("SELECT value FROM demo;");
+    f.arm(1);
+    assert!(f.app.console().auto_refresh.is_some());
+    let first = f.app.console().connection;
+    f.app.on_event(Event::Key(ctrl('w')));
+    f.press(KeyCode::Char('a'));
+    assert!(f.screen(120, 30).contains(text::TITLE_CHANGE_CONNECTION));
+    f.press(KeyCode::Enter);
+    // The dialog starts on Cancel.
+    f.press(KeyCode::Tab);
+    f.press(KeyCode::Enter);
+    let screen = f.screen(120, 30);
+    assert_ne!(f.app.console().connection, first, "{screen}");
+    assert!(f.app.console().auto_refresh.is_none());
+    f.tick_past(2);
+    let screen = f.screen(120, 30);
+    assert!(!screen.contains("elsewhere"), "{screen}");
+}
+
+#[test]
+fn a_manual_mode_or_an_open_transaction_has_no_auto_refresh() {
+    let mut f = Fixture::new("auto-manual.db");
+    let manual = |f: &mut Fixture| {
+        f.app.on_event(Event::Key(ctrl('w')));
+        f.press(KeyCode::Char('m'));
+    };
+    f.run_script("SELECT value FROM demo;");
+    manual(&mut f);
+    assert!(f.app.console().manual);
+    f.arm(1);
+    assert!(f.app.console().auto_refresh.is_none());
+    let screen = f.screen(80, 24);
+    assert!(screen.contains(text::AUTO_REFRESH_TRANSACTION), "{screen}");
+
+    // The manual mode starts after the refresh.
+    manual(&mut f);
+    f.arm(1);
+    assert!(f.app.console().auto_refresh.is_some());
+    manual(&mut f);
+    f.tick_past(2);
+    assert!(f.app.console().auto_refresh.is_none());
+    assert!(!f.app.console().in_transaction());
+    let screen = f.screen(80, 24);
+    assert!(screen.contains(text::AUTO_REFRESH_TRANSACTION), "{screen}");
+
+    // An open transaction in autocommit has the same rule.
+    manual(&mut f);
+    f.run_script("BEGIN;");
+    assert!(f.app.console().in_transaction());
+    f.run_script("SELECT value FROM demo;");
+    f.arm(1);
+    assert!(f.app.console().auto_refresh.is_none());
+}
+
+#[test]
+fn a_moment_during_a_run_is_skipped() {
+    let mut f = Fixture::new("auto-busy.db");
+    f.run_script("SELECT value FROM demo;");
+    f.arm(2);
+    let next = |f: &Fixture| f.app.console().auto_refresh.unwrap().next;
+    let due = next(&f);
+    // The run starts, and the next moment comes before its end.
+    f.press(KeyCode::F(5));
+    assert!(f.app.console().is_busy());
+    let now = due + Duration::from_millis(1);
+    f.app.tick_at(now);
+    assert_eq!(next(&f), now + Duration::from_secs(2));
+    f.idle();
+    let before = f.app.console().messages.iter().count();
+    f.app.tick_at(now + Duration::from_secs(1));
+    f.idle();
+    assert_eq!(f.app.console().messages.iter().count(), before);
+    assert_eq!(next(&f), now + Duration::from_secs(2));
+}
+
+#[test]
 fn a_failed_repetition_turns_the_auto_refresh_off() {
     let mut f = Fixture::new("auto-fail.db");
     f.run_script("SELECT value FROM demo;");

@@ -15,7 +15,7 @@ use tokio::sync::{Mutex, oneshot};
 
 use super::{
     Canceller, ConnectError, Connector, ErrorKind, ExecError, Fix, ResetOutcome, Session,
-    SessionContext, StatementEnd, TransactionCommand, TransactionState,
+    SessionContext, StatementEnd, TransactionCommand, TransactionState, check_stop,
 };
 use crate::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 use crate::connector::duckdb::*;
@@ -545,6 +545,7 @@ fn run(
 ) -> Result<StatementEnd, ExecError> {
     let mut statement = conn.prepare(sql).map_err(exec_error)?;
     let values: Vec<Box<dyn ToSql>> = parameters.iter().map(parameter_value).collect();
+    check_stop(&sink)?;
     // The prepared statement tells the shape, but DuckDB answers every row change with
     // one `Count` column, also under `WITH`: a change without `RETURNING` goes through
     // `execute`, because the `Count` row belongs to the statement, not to the user.

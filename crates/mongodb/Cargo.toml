@@ -18,6 +18,7 @@ tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+sqln-testkit = { workspace = true, features = ["stop"] }
 tokio = { workspace = true }
 
 [lints]

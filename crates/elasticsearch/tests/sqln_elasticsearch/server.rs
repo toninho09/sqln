@@ -16,15 +16,15 @@ use crate::{new_sink, received};
 
 /// The servers of the environment: a name and a connection text.
 fn servers() -> Vec<(&'static str, String)> {
-    let found: Vec<(&'static str, String)> = [
+    let mut found = Vec::new();
+    for (name, variable) in [
         ("elasticsearch", "SQLN_TEST_ELASTICSEARCH"),
         ("opensearch", "SQLN_TEST_OPENSEARCH"),
-    ]
-    .into_iter()
-    .filter_map(|(name, variable)| std::env::var(variable).ok().map(|uri| (name, uri)))
-    .collect();
-    if found.is_empty() {
-        println!("skipped: SQLN_TEST_ELASTICSEARCH and SQLN_TEST_OPENSEARCH are not set");
+    ] {
+        match std::env::var(variable) {
+            Ok(uri) => found.push((name, uri)),
+            Err(_) => println!("skipped: {variable} is not set"),
+        }
     }
     found
 }
@@ -308,4 +308,178 @@ async fn elasticsearch_tls_verifies_the_server_with_the_ca_file() {
     // The system roots do not hold the test authority.
     let untrusted = format!("{base}?sslmode=verify-full");
     assert!(connector(&untrusted).connect().await.is_err());
+}
+
+#[tokio::test]
+async fn an_import_does_not_replace_a_document() {
+    use sqln_sql::sql::elasticsearch::{bulk_head, bulk_item};
+    for (name, uri) in servers() {
+        let mut session = connector(&uri).connect().await.unwrap();
+        let index = "sqln_create";
+        people(&mut session, index, 1).await;
+        let find = format!("GET /{index}/_doc/0");
+        let old = run(&mut session, &find, 10).await;
+        let text = format!(
+            "{}{}\n{}",
+            bulk_head(index),
+            bulk_item(Some("0"), &[("name", Some("new"))]),
+            bulk_item(Some("new"), &[("name", Some("new"))])
+        );
+        let end = session.run(&text, new_sink(10).0).await.unwrap();
+        assert_eq!(end.changed, Some(1), "{name}");
+        let rejected = session.take_rejected();
+        assert_eq!(rejected.len(), 1, "{name}: {rejected:?}");
+        assert_eq!(rejected[0].0, 0, "{name}");
+        assert!(
+            rejected[0].1.contains("version_conflict"),
+            "{name}: {rejected:?}"
+        );
+        assert_eq!(run(&mut session, &find, 10).await, old, "{name}");
+    }
+}
+
+/// The parts of the paths of `no_path_of_the_read_list_writes`: the endpoints that read,
+/// the ones that write, and names.
+const PATH_PARTS: &[&str] = &[
+    READS_INDEX,
+    "1",
+    "_all",
+    "_search",
+    "%5Fsearch",
+    "_msearch",
+    "_count",
+    "_mget",
+    "_field_caps",
+    "_validate",
+    "query",
+    "_explain",
+    "_query",
+    "_sql",
+    "_plugins",
+    "_ppl",
+    "template",
+    "translate",
+    "scroll",
+    "async",
+    "close",
+    "_bulk",
+    "%5Fbulk",
+    "_doc",
+    "_create",
+    "_update",
+    "_update_by_query",
+    "_delete_by_query",
+    "_reindex",
+    "_rollover",
+    "_close",
+    "_aliases",
+    "_scripts",
+    "_snapshot",
+    "_datasources",
+    "_security",
+];
+
+const READS_INDEX: &str = "sqln_reads";
+
+/// Bodies that write on an endpoint that accepts them. The name of the index is in each
+/// item, so a `_bulk` writes under any path.
+fn write_bodies() -> Vec<String> {
+    [
+        r#"{"index": {"_index": "INDEX", "_id": "new"}}
+{"x": 2}"#,
+        r#"{"x": 2}"#,
+        r#"{"doc": {"x": 2}}"#,
+        r#"{"query": {"match_all": {}}}"#,
+        r#"{"query": "DELETE FROM INDEX"}"#,
+        r#"{"source": {"index": "INDEX"}, "dest": {"index": "INDEX_copy"}}"#,
+        r#"{"actions": [{"add": {"index": "INDEX", "alias": "INDEX_alias"}}]}"#,
+        r#"{"name": "INDEX", "connector": "prometheus", "allowedRoles": [], "properties": {"prometheus.uri": "http://127.0.0.1:1"}}"#,
+    ]
+    .map(|body| body.replace("INDEX", READS_INDEX))
+    .to_vec()
+}
+
+/// What a write of the test can change: the indices, the aliases, the documents with
+/// their versions, and the data sources of OpenSearch.
+async fn reads_state(session: &mut Box<dyn Session>, name: &str) -> Vec<String> {
+    let index = READS_INDEX;
+    let mut reads = vec![
+        format!("GET /_cat/indices/{index}*?format=json&h=index,status,docs.count&s=index"),
+        format!("GET /_cat/aliases/{index}*?format=json&h=alias,index&s=alias"),
+        format!("GET /{index}*/_search?size=100"),
+        format!("GET /{index}/_doc/1"),
+    ];
+    if name == "opensearch" {
+        reads.push("GET /_plugins/_query/_datasources".to_owned());
+    }
+    run(session, &format!("POST /{index}*/_refresh"), 10).await;
+    let mut state = Vec::new();
+    for read in reads {
+        let (_, mut rows) = run(session, &read, 100).await;
+        rows.sort();
+        state.push(format!("{read}: {rows:?}"));
+    }
+    state
+}
+
+async fn make_reads_index(session: &mut Box<dyn Session>) {
+    let _ = session
+        .run(&format!("DELETE /{READS_INDEX}"), new_sink(10).0)
+        .await;
+    let document = format!("PUT /{READS_INDEX}/_doc/1?refresh=true\n{{\"x\": 1}}");
+    run(session, &document, 10).await;
+}
+
+/// A server can read a path in another way than the read rule. This test sends each path
+/// that a read-only session accepts, with bodies that write, and looks for a change.
+#[tokio::test]
+async fn no_path_of_the_read_list_writes() {
+    use sqln_session::connector::SessionContext;
+    use sqln_sql::sql::elasticsearch::is_known_read;
+    let bodies = write_bodies();
+    let mut paths: Vec<String> = Vec::new();
+    for first in PATH_PARTS {
+        paths.push(format!("/{first}"));
+        for second in PATH_PARTS {
+            paths.push(format!("/{first}/{second}"));
+            for third in PATH_PARTS {
+                paths.push(format!("/{first}/{second}/{third}"));
+            }
+        }
+    }
+    let text = |path: &str, body: &str| format!("POST {path}\n{body}");
+    paths.retain(|path| bodies.iter().any(|body| is_known_read(&text(path, body))));
+    for read in ["/_search", "/sqln_reads/_count", "/_plugins/_ppl"] {
+        assert!(paths.iter().any(|path| path == read), "{read}: {paths:?}");
+    }
+
+    for (name, uri) in servers() {
+        let connector = connector(&uri);
+        let mut session = connector.connect().await.unwrap();
+        make_reads_index(&mut session).await;
+
+        // The control: without the read rule, the first body writes under this path.
+        let before = reads_state(&mut session, name).await;
+        run(&mut session, &text("/_count/_bulk", &bodies[0]), 10).await;
+        let after = reads_state(&mut session, name).await;
+        assert_ne!(after, before, "{name}: the test cannot see a write");
+        make_reads_index(&mut session).await;
+
+        let mut read_only = connector.connect().await.unwrap();
+        let context = SessionContext {
+            read_only: true,
+            ..SessionContext::default()
+        };
+        read_only.apply_context(&context).await.unwrap();
+        let before = reads_state(&mut session, name).await;
+        for path in &paths {
+            for body in &bodies {
+                // Most of the bodies are not valid for a read, so an error is normal.
+                let _ = read_only.run(&text(path, body), new_sink(100).0).await;
+            }
+            let after = reads_state(&mut session, name).await;
+            assert_eq!(after, before, "{name}: POST {path} writes");
+        }
+        println!("{name}: {} paths, {} bodies", paths.len(), bodies.len());
+    }
 }

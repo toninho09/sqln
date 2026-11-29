@@ -2,6 +2,40 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Stop before the start of a statement — 2026-11-28
+
+A stop could get lost between the request of the user and the start of the statement. The user approved one rule for all the drivers.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Stop before the start | Each driver checks the stop just before it sends the statement, and refuses it | A check in some drivers only | User choice |
+
+Implementation notes: `check_stop` in `sqln_session::connector` reads the stop token of the sink. It replaces the flag of PostgreSQL and the check of SQLite. A MySQL statement with parameters has its preparation as its own step. Each driver has a test with `sqln_testkit::stop`.
+
+## Existing ids in an Elasticsearch import — 2026-11-28
+
+A review found that an import with an `_id` column replaced the documents with the same id. The rule of the import is "The import only adds rows".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| An `_id` that exists | The `create` action of `_bulk`. The server refuses the document, as a database refuses a repeated key. **Log errors** writes it to the log, and **By batch** stops | Replace the document with `index` | User choice. No import removes data |
+
+## Failed requests of an Elasticsearch import — 2026-11-28
+
+A review found that the log mode sent each row again after a failed `_bulk` request. This entry completes the **Import** row of "Elasticsearch and OpenSearch connector".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| A whole `_bulk` request fails, such as HTTP 504 or 429 | The import ends in each mode. The report gives the reason and the lines that the server can have saved | Write the lines to the log and continue | User choice. The server does not tell which documents it saved. The log never holds a saved line |
+
+## Large Int64 values of MongoDB — 2026-11-28
+
+A review found that a copied `Int64` beyond 2^53 lost digits when the console read it back. This entry completes the **JSON form** row of "MongoDB connector".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| `Int64` in a document | `{"$numberLong": "…"}` only outside ±(2^53 − 1). Other `Int64` values stay plain numbers | `$numberLong` for each `Int64`; the console reads large whole numbers as `Int64`; no change | User choice. The value never changes, and common values stay easy to read. The BSON type of a smaller value can become `Int32` or double |
+
 ## Elasticsearch and OpenSearch connector — 2026-11-28
 
 **Defined:** the user asked for an Elasticsearch and OpenSearch connector and approved the points below in a review of the plan.
@@ -71,6 +105,7 @@ Implementation decisions:
 ### Known limitations of MongoDB
 
 - No transactions, grid edit, parameters, plan, diagram, compare, or import.
+- `readPreference` applies to the reads of the consoles and the collection tabs, because the driver does not apply it to a command. `retryReads`, `retryWrites`, and `w` do not apply to these commands.
 - A missing field and `null` differ only inside the JSON text.
 - `skip` reads the skipped documents, so a late page is slow, as `OFFSET` in SQL.
 - The AI completion gets the names of the collections, without their fields.

@@ -341,7 +341,11 @@ impl App {
         match action {
             ImportAction::None => {}
             ImportAction::Cancel => self.modals.import_form = None,
-            ImportAction::Import => self.confirm_import(),
+            ImportAction::Import => {
+                // The columns must come from the current file, also after a click.
+                self.request_probe();
+                self.confirm_import();
+            }
             ImportAction::Browse => self.open_browser(),
         }
         self.request_probe();
@@ -415,10 +419,17 @@ impl App {
     }
 
     pub(super) fn start_import(&mut self) {
-        let Some(form) = self.modals.import_form.take() else {
+        let Some(form) = &mut self.modals.import_form else {
             return;
         };
-        let Ok(job) = form.job() else {
+        let job = match form.job() {
+            Ok(job) => job,
+            Err(note) => {
+                form.note = Some(note);
+                return;
+            }
+        };
+        let Some(form) = self.modals.import_form.take() else {
             return;
         };
         self.save_import_choices(form.choices(&job.path));

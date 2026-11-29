@@ -797,7 +797,7 @@ The modal has 78 columns and grows to 140 on a larger screen, with 8 free column
 The sections are **File**, **Format**, **Columns**, **Options**, and **Preview**.
 **File** reads the path when the focus leaves the field. The name of the file and its first line choose the format and the delimiter, and the user can change them.
 **Columns** starts with a mapping by name, or by position in a file without a header. A table column with **ignore** keeps its default.
-**Options** starts with **All or nothing** in each dialog. **Log errors** adds the log path, with the `...` button and `Ctrl+O`, and the error limit.
+**Options** starts with **All or nothing** in each dialog. **Record (MiB)** is the size limit of one record, with 16 as its default. A larger record ends the import with its line. **Log errors** adds the log path, with the `...` button and `Ctrl+O`, and the error limit.
 **Preview** shows the first 50 rows with the current choices, and a row with a problem shows its reason.
 
 After **Import**, the modal closes, the tab becomes busy, and the hint line shows the progress. **Stop** ends the import.

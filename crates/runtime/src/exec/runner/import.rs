@@ -56,6 +56,21 @@ impl Outcome {
         }
     }
 
+    /// A `_bulk` request without an answer. Its documents are not in a transaction, so
+    /// the server can have saved a part of them.
+    fn unknown_lot(end: ExecutionEnd, rows: &[Pending], reason: Option<&str>) -> Self {
+        let (first, last) = lines_of(rows);
+        let unknown = text::import_unknown_lot(first, last);
+        let message = match reason {
+            Some(reason) => format!("{} {unknown}", text::import_bad_lot(first, last, reason)),
+            None => unknown,
+        };
+        Self {
+            end,
+            message: Some(message),
+        }
+    }
+
     fn lost() -> Self {
         Self {
             end: ExecutionEnd::ConnectionClosed,
@@ -110,6 +125,7 @@ impl ConsoleTask {
         let (waited, reason) = self
             .run_statement(key, active, sql, delivery, commands)
             .await;
+        let rejected = active.session().take_rejected();
         if waited.closes_session() {
             *lease = None;
         }
@@ -117,10 +133,6 @@ impl ConsoleTask {
         match status {
             StatementStatus::Success => {
                 let saved = end.and_then(|end| end.changed).map(usize::try_from);
-                let rejected = lease
-                    .as_mut()
-                    .map(|active| active.session().take_rejected())
-                    .unwrap_or_default();
                 Sent::Saved {
                     rows: saved.and_then(Result::ok).unwrap_or(rows),
                     stop: reason.is_some(),
@@ -147,22 +159,7 @@ impl ConsoleTask {
         for row in rows {
             let sql = locked(feed).statement(std::slice::from_ref(&row));
             key.index += 1;
-            let sent = match self.send(lease, *key, &sql, 1, commands).await {
-                Sent::Saved {
-                    rows,
-                    stop,
-                    mut rejected,
-                } if !rejected.is_empty() => {
-                    locked(feed).add_rows(rows);
-                    if stop {
-                        outcome = Some(Outcome::stopped());
-                        break;
-                    }
-                    Sent::Refused(rejected.remove(0).1)
-                }
-                other => other,
-            };
-            match sent {
+            match self.send(lease, *key, &sql, 1, commands).await {
                 Sent::Saved { rows, stop, .. } => {
                     locked(feed).add_rows(rows);
                     if stop {
@@ -218,13 +215,10 @@ impl ConsoleTask {
             })
             .collect();
         if mode != ImportMode::LogErrors {
-            let first = bad.first()?;
-            let last = bad.last().map_or(first.line, |row| row.line);
-            return Some(Outcome::failed(text::import_bad_lot(
-                first.line,
-                last,
-                &first.reason,
-            )));
+            let refused = bad.first()?;
+            let (first, last) = lines_of(rows);
+            let reason = text::import_bad_row(refused.line, &refused.reason);
+            return Some(Outcome::failed(text::import_bad_lot(first, last, &reason)));
         }
         let count = bad.len();
         match on_file(feed, move |feed| feed.log_rows(&bad)).await {
@@ -240,7 +234,7 @@ impl ConsoleTask {
         &mut self,
         lease: &mut Option<Lease>,
         feed: &SharedFeed,
-        mode: ImportMode,
+        (mode, documents): (ImportMode, bool),
         execution: ExecutionId,
         commands: &mut UnboundedReceiver<Command>,
     ) -> Outcome {
@@ -280,6 +274,24 @@ impl ConsoleTask {
                         if stop {
                             return Outcome::stopped();
                         }
+                    }
+                    // A second request can save the documents of the first one again.
+                    Sent::Refused(reason) if documents => {
+                        return Outcome::unknown_lot(
+                            ExecutionEnd::Failed,
+                            &lot.rows,
+                            Some(&reason),
+                        );
+                    }
+                    Sent::Lost if documents => {
+                        return Outcome::unknown_lot(
+                            ExecutionEnd::ConnectionClosed,
+                            &lot.rows,
+                            None,
+                        );
+                    }
+                    Sent::Stopped if documents => {
+                        return Outcome::unknown_lot(ExecutionEnd::Stopped, &lot.rows, None);
                     }
                     Sent::Refused(_) if mode == ImportMode::LogErrors => {
                         let end = self
@@ -360,6 +372,7 @@ impl ConsoleTask {
     ) {
         let execution = request.execution;
         let console = self.console;
+        let documents = request.job.target.documents();
         self.emit(ExecEvent::Queued { console, execution }).await;
         let Some(mut lease) = self.acquire(execution, commands).await else {
             return;
@@ -376,7 +389,7 @@ impl ConsoleTask {
         };
         let mut lease = Some(lease);
         let mut outcome = self
-            .send_lots(&mut lease, &feed, mode, execution, commands)
+            .send_lots(&mut lease, &feed, (mode, documents), execution, commands)
             .await;
 
         let atomic = mode == ImportMode::AllOrNothing;

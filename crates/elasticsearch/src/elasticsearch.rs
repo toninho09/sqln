@@ -20,12 +20,14 @@ use crate::connector::target::NetworkTarget;
 use crate::connector::{
     Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
+    check_stop,
 };
 use crate::grid::{RowWriter, Value};
 use crate::sink::{Flow, ResultSink};
 use crate::sql::Dialect;
 use crate::sql::elasticsearch::{
-    Body, CATALOG_SCHEMA, Method, Request, Statement, encode, is_read, json_string, parse,
+    Body, CATALOG_SCHEMA, Method, Request, Statement, encode, is_read, is_read_request,
+    json_string, parse,
 };
 use crate::sql::parameters::{Kind, Parameter};
 use crate::text;
@@ -243,9 +245,9 @@ async fn push_rows(sink: &mut ResultSink, rows: &[Vec<Cell>]) -> bool {
 
 async fn push_table(sink: &mut ResultSink, table: &Table) {
     sink.set_columns(table.columns.clone()).await;
-    if push_rows(sink, &table.rows).await && !table.notes.is_empty() {
-        sink.notices(table.notes.clone(), 0).await;
-    }
+    // The notes are about the whole answer, also when the grid takes only a part of it.
+    push_rows(sink, &table.rows).await;
+    sink.notices(table.notes.clone(), 0).await;
 }
 
 /// Writes a parameter as a value of the `params` list of Elasticsearch SQL.
@@ -269,6 +271,14 @@ fn opensearch_parameter(parameter: &Parameter) -> String {
         Kind::Null => ("null", "null".to_owned()),
     };
     format!("{{\"type\":\"{kind}\",\"value\":{value}}}")
+}
+
+/// Writes the body that reads the next page of a cursor or closes the cursor.
+fn cursor_body(cursor: &str) -> Body {
+    Body {
+        text: format!("{{\"cursor\":{}}}", json_string(cursor)),
+        ndjson: false,
+    }
 }
 
 /// Returns true for an SQL error that the page size causes on OpenSearch, where only
@@ -349,9 +359,25 @@ impl ElasticSession {
             return Err(server_error(answer.status, &answer.body));
         }
         let table = convert::response(request, answer.status, &answer.body);
+        if let Some(cursor) = &table.cursor {
+            self.close_cursor(cursor).await;
+        }
         push_table(sink, &table).await;
         self.rejected = table.rejected;
         Ok(table.changed)
+    }
+
+    /// Closes a cursor. The answer is not needed: a failed close leaves the cursor until
+    /// its time limit on the server.
+    async fn close_cursor(&self, cursor: &str) {
+        let _ = self
+            .api
+            .read(
+                Method::Post,
+                self.distribution.close_path(),
+                Some(&cursor_body(cursor)),
+            )
+            .await;
     }
 
     /// Writes the body of an SQL request.
@@ -415,19 +441,11 @@ impl ElasticSession {
             let Some(cursor) = page.cursor.take() else {
                 break;
             };
-            let next = Body {
-                text: format!("{{\"cursor\":{}}}", json_string(&cursor)),
-                ndjson: false,
-            };
             if !more {
-                // The answer is not needed: a failed close leaves the cursor until its
-                // time limit on the server.
-                let _ = self
-                    .api
-                    .read(Method::Post, self.distribution.close_path(), Some(&next))
-                    .await;
+                self.close_cursor(&cursor).await;
                 break;
             }
+            let next = cursor_body(&cursor);
             let body = self.send_ok(Method::Post, path, Some(&next), limit).await?;
             page =
                 convert::sql_page(&body).ok_or_else(|| ExecError::new(text::ELASTIC_BAD_ANSWER))?;
@@ -454,12 +472,22 @@ impl ElasticSession {
         if let Some(note) = self.note.take() {
             sink.notices(vec![note], 0).await;
         }
+        check_stop(sink)?;
         match statement {
             Statement::Rest(_) if !parameters.is_empty() => Err(ExecError::with_kind(
                 ErrorKind::Unsupported,
                 text::ELASTIC_PARAMETERS_REST,
             )),
-            Statement::Rest(request) => self.rest(&request, sink).await,
+            Statement::Rest(request) => {
+                let result = self.rest(&request, sink).await;
+                if !is_read_request(&request)
+                    && let Err(error) = &result
+                    && matches!(error.kind, ErrorKind::Canceled | ErrorKind::Timeout)
+                {
+                    sink.notices(vec![text::WRITE_STOPPED.to_owned()], 0).await;
+                }
+                result
+            }
             Statement::Sql(sql) => self.sql(&sql, parameters, sink).await,
         }
     }

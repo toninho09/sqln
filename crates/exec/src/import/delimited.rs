@@ -2,6 +2,7 @@
 //! has quotes, a quote inside a value doubles, and quotes mark text that is not `NULL`.
 
 use std::borrow::Cow;
+use std::io::{BufRead as _, Read as _};
 
 use super::{Encoding, ImportFormat, Input, Item, ReadOptions};
 use crate::text;
@@ -111,6 +112,7 @@ pub(super) struct DelimitedReader {
     encoding: Encoding,
     null: &'static str,
     keep_source: bool,
+    record_bytes: u64,
     skip_header: bool,
     /// The number of fields of a row. It is `None` while the columns are not known.
     width: Option<usize>,
@@ -145,6 +147,7 @@ impl DelimitedReader {
             encoding: options.encoding,
             null: options.null_text.text(),
             keep_source: options.keep_source,
+            record_bytes: options.record_bytes(),
             skip_header: options.header,
             width: columns.map(<[String]>::len),
             line: 0,
@@ -169,11 +172,13 @@ impl DelimitedReader {
             let mut empty = true;
             loop {
                 let start = self.raw.len();
-                let count = self
-                    .input
+                let left = self.record_bytes.saturating_sub(start as u64);
+                let count = (&mut self.input)
+                    .take(left.saturating_add(1))
                     .read_until(b'\n', &mut self.raw)
                     .map_err(|error| error.to_string())?;
                 self.read += count as u64;
+                super::check_record(self.raw.len(), self.record_bytes, first)?;
                 if count == 0 {
                     if empty {
                         return Ok(None);

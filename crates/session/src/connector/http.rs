@@ -61,6 +61,13 @@ pub fn endpoint(
             "A {source} connection needs a host, not a socket."
         )));
     };
+    // Such a character ends the host in a URL. The password would go to another host
+    // than the host that the interface shows.
+    if host.contains(|c: char| c.is_whitespace() || c.is_control() || "/\\?#@%[]".contains(c)) {
+        return Err(ConnectError::new(format!(
+            "The host of the {source} connection holds a character that is not valid in a host."
+        )));
+    }
     let host = if host.contains(':') {
         format!("[{host}]")
     } else {

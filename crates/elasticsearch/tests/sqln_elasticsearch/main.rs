@@ -13,7 +13,7 @@ use sqln_core::sink::{ResultSink, SinkEvent, StatementKey};
 use sqln_core::text;
 use sqln_elasticsearch::convert::{Cell, response};
 use sqln_elasticsearch::{Distribution, ElasticConnector, server_info};
-use sqln_session::connector::target::parse_uri;
+use sqln_session::connector::target::{Address, parse_uri};
 use sqln_session::connector::{Connector, ErrorKind, Session, SessionContext};
 use sqln_sql::sql::elasticsearch::{Statement, parse};
 use sqln_sql::sql::parameters::{Kind, Parameter};
@@ -424,12 +424,15 @@ async fn a_read_only_session_refuses_a_write_before_the_server() {
         })
         .await
         .unwrap();
-    let error = session
-        .run("DELETE /orders", new_sink(10).0)
-        .await
-        .unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Permission);
-    assert_eq!(error.message, text::ELASTIC_READ_ONLY);
+    for text in [
+        "DELETE /orders",
+        "POST /_count/_bulk\n{\"index\": {\"_index\": \"orders\"}}\n{\"x\": 1}",
+        "POST /_plugins/_query/_datasources\n{\"name\": \"x\"}",
+    ] {
+        let error = session.run(text, new_sink(10).0).await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Permission, "{text}");
+        assert_eq!(error.message, text::ELASTIC_READ_ONLY);
+    }
 }
 
 #[tokio::test]
@@ -545,4 +548,145 @@ async fn an_account_without_the_monitor_privilege_still_connects() {
     session.run("GET /a/_count", sink).await.unwrap();
     let (_, _, notices) = received(&mut inbox);
     assert_eq!(notices, [text::ELASTIC_NO_VERSION]);
+}
+
+#[test]
+fn an_answer_without_a_part_of_its_data_has_a_note() {
+    let notes = |path: &str, body: &[u8]| response(&rest(path), 200, body).notes;
+    assert_eq!(
+        notes(
+            "GET /a/_search",
+            br#"{"timed_out":true,"_shards":{"total":3,"failed":1},"hits":{"hits":[]}}"#
+        ),
+        [
+            text::elastic_failed_shards(1),
+            text::ELASTIC_TIMED_OUT.to_owned()
+        ]
+    );
+    assert_eq!(
+        notes("GET /a/_count", br#"{"count":4,"_shards":{"failed":2}}"#),
+        [text::elastic_failed_shards(2)]
+    );
+    assert_eq!(
+        notes(
+            "POST /_query",
+            br#"{"is_partial":true,"columns":[{"name":"a"}],"values":[[1]]}"#
+        ),
+        [text::ELASTIC_PARTIAL]
+    );
+    for (path, body) in [
+        (
+            "GET /a/_search",
+            br#"{"timed_out":false,"_shards":{"failed":0},"hits":{"hits":[]}}"#.as_slice(),
+        ),
+        ("GET /a/_count", br#"{"count":4,"_shards":{"failed":0}}"#),
+    ] {
+        assert!(notes(path, body).is_empty(), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_sql_request_with_more_rows_has_a_note_and_closes_its_cursor() {
+    let server = server(ELASTIC_INFO, |_, path, _| match path {
+        "/_sql?format=json" => (
+            200,
+            br#"{"columns":[{"name":"a"}],"rows":[[1]],"cursor":"c1"}"#.to_vec(),
+        ),
+        _ => (200, br#"{"succeeded":true}"#.to_vec()),
+    });
+    let mut session = session(&server).await;
+    let (sink, mut inbox) = new_sink(10);
+    session
+        .run(
+            "POST /_sql?format=json\n{\"query\": \"SELECT a FROM t\"}",
+            sink,
+        )
+        .await
+        .unwrap();
+    let (_, rows, notices) = received(&mut inbox);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(notices, [text::ELASTIC_FIRST_PAGE]);
+    let requests = server.requests.lock().unwrap();
+    let last = requests.last().unwrap();
+    assert_eq!(request_line(last), ("POST", "/_sql/close"));
+    assert_eq!(body(last), r#"{"cursor":"c1"}"#);
+}
+
+#[tokio::test]
+async fn a_host_that_the_url_splits_gets_no_credentials() {
+    for host in [
+        "good.test%40evil.test",
+        "good.test%2Fx",
+        "good.test%3Fx",
+        "a%5Cb",
+    ] {
+        let uri = format!("elasticsearch://elastic:pw@{host}:9200?sslmode=disable");
+        let connector = ElasticConnector::new(parse_uri(&uri).unwrap());
+        let error = connector.connect().await.err().unwrap();
+        assert!(error.message.contains("not valid in a host"), "{host}");
+    }
+    // The form and `config.json` give the host without a percent form.
+    for host in [
+        "a@evil.test",
+        "a/b",
+        "a?b",
+        "a#b",
+        r"a\b",
+        "a b",
+        "[::1]",
+        "a%40b",
+    ] {
+        let mut target = parse_uri("elasticsearch://elastic:pw@good.test").unwrap();
+        target.address = Address::Tcp {
+            host: host.to_owned(),
+            port: 9200,
+        };
+        let error = ElasticConnector::new(target).connect().await.err().unwrap();
+        assert!(error.message.contains("not valid in a host"), "{host}");
+    }
+}
+
+#[tokio::test]
+async fn a_stopped_write_tells_that_documents_can_have_changed() {
+    let server = server(ELASTIC_INFO, |_, _, _| (504, b"timeout".to_vec()));
+    let mut session = session(&server).await;
+    for (sql, notices) in [
+        ("POST /a/_update_by_query", vec![text::WRITE_STOPPED]),
+        ("POST /a/_search", Vec::new()),
+    ] {
+        let (sink, mut inbox) = new_sink(10);
+        let error = session.run(sql, sink).await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Timeout);
+        assert_eq!(received(&mut inbox).2, notices, "{sql}");
+    }
+}
+
+#[tokio::test]
+async fn the_notes_arrive_when_the_grid_takes_only_a_part_of_the_hits() {
+    let server = server(ELASTIC_INFO, |_, _, _| {
+        (
+            200,
+            br#"{"timed_out":true,"hits":{"hits":[{"_id":"1"},{"_id":"2"},{"_id":"3"}]}}"#.to_vec(),
+        )
+    });
+    let mut session = session(&server).await;
+    let (sink, mut inbox) = new_sink(1);
+    let end = session.run("GET /a/_search", sink).await.unwrap();
+    assert!(end.reached_limit());
+    let (_, rows, notices) = received(&mut inbox);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(notices, [text::ELASTIC_TIMED_OUT]);
+}
+
+#[tokio::test]
+async fn a_stop_before_the_start_sends_no_request() {
+    let server = server(ELASTIC_INFO, |_, _, _| {
+        panic!("no request may reach the server")
+    });
+    let mut session = session(&server).await;
+    let sent = || server.requests.lock().unwrap().len();
+    let before = sent();
+    sqln_testkit::stop::refuse_stopped(session.as_mut(), "DELETE /orders", &[]).await;
+    sqln_testkit::stop::refuse_stopped(session.as_mut(), "SELECT 1", &[]).await;
+    assert_eq!(sent(), before);
 }

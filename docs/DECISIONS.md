@@ -31,6 +31,13 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-11-28 | [Database tests that must run](decisions/build-and-workspace.md#database-tests-that-must-run--2026-11-28) | Build and workspace |
+| 2026-11-28 | [Stop before the start of a statement](decisions/connectors.md#stop-before-the-start-of-a-statement--2026-11-28) | Connectors and sessions |
+| 2026-11-28 | [Auto-refresh and transactions](decisions/interface.md#auto-refresh-and-transactions--2026-11-28) | Interface |
+| 2026-11-28 | [Existing ids in an Elasticsearch import](decisions/connectors.md#existing-ids-in-an-elasticsearch-import--2026-11-28) | Connectors and sessions |
+| 2026-11-28 | [Record limit of the import](decisions/files-and-persistence.md#record-limit-of-the-import--2026-11-28) | Files and persistence |
+| 2026-11-28 | [Failed requests of an Elasticsearch import](decisions/connectors.md#failed-requests-of-an-elasticsearch-import--2026-11-28) | Connectors and sessions |
+| 2026-11-28 | [Large Int64 values of MongoDB](decisions/connectors.md#large-int64-values-of-mongodb--2026-11-28) | Connectors and sessions |
 | 2026-11-28 | [Elasticsearch and OpenSearch connector](decisions/connectors.md#elasticsearch-and-opensearch-connector--2026-11-28) | Connectors and sessions |
 | 2026-11-27 | [MongoDB connector](decisions/connectors.md#mongodb-connector--2026-11-27) | Connectors and sessions |
 | 2026-11-27 | [ClickHouse and libSQL connectors](decisions/connectors.md#clickhouse-and-libsql-connectors--2026-11-27) | Connectors and sessions |

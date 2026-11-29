@@ -66,11 +66,11 @@ DELETE /orders/_doc/1
 - A `_bulk` or `_msearch` body has one JSON value on each line. SQLN sends it as NDJSON.
 - `"""…"""` is a text on more lines, as in Kibana. SQLN sends it as a JSON string.
 - Comments are `#`, `//`, `--`, and `/* */`. Do not put a comment on the line of the method: that line must hold only the method and the path.
-- A path cannot hold `#`; write `%23`.
+- A path cannot hold `#`; write `%23`. It cannot hold `\`, or `.` or `..` as a part.
 
 ## Write SQL
 
-Any other text is SQL. A `;` or the next request line ends a statement. A line that starts with `DELETE FROM` is SQL. Elasticsearch runs it with `_sql`, and OpenSearch with `_plugins/_sql`.
+Any other text is SQL. A `;` or the next request line ends a statement. A text without its closing `'` or `"""` also ends at the next request line. A line with more than a method and a path, such as `DELETE /orders # old` or `POST /orders/_bulk ;`, is SQL too, so it never runs as a request. It ends at its line end when it holds a `;`. **Run selection** reads only the selected text, so a selected line with only a method and a path is a request. A line that starts with `DELETE FROM` is SQL. Elasticsearch runs it with `_sql`, and OpenSearch with `_plugins/_sql`.
 
 ```sql
 SELECT status, COUNT(*) AS orders FROM orders GROUP BY status;
@@ -85,7 +85,8 @@ SELECT status, COUNT(*) AS orders FROM orders GROUP BY status;
 - A search shows `_index`, `_id`, and `_source`. `_source` is JSON on one line, with the fields in the order of the server.
 - Aggregations come in one more row, with `aggregations` in `_id` and their JSON in `_source`.
 - When the search found more hits than the grid shows, **Messages** gives the total. Use `size` and `from` in the body to read other hits.
-- SQL, ES|QL, and PPL show their columns.
+- SQL, ES|QL, and PPL show their columns. A `POST /_sql` request shows its first page: when the answer has more rows, **Messages** tells it, and SQLN asks the server to close the cursor. Write the SQL without the request to read all the rows.
+- When shards fail, the search reaches its time limit, or an ES|QL answer is partial, **Messages** tells that the answer is not complete.
 - `_count` shows the column `count`. `_mapping` shows `name`, `type`, and `index`.
 - A list of objects with plain values, such as `_cat/...?format=json`, shows one column for each key.
 - `HEAD` shows the HTTP status.
@@ -106,24 +107,25 @@ SELECT status, COUNT(*) AS orders FROM orders GROUP BY status;
 The import dialog of an index loads CSV, TSV, JSON, or JSON Lines with one `_bulk` request for each batch.
 
 - The index must exist. An alias and a data stream do not take an import.
-- The `_id` column of the dialog gives the id of each document. Without it, the server makes the id.
+- The `_id` column of the dialog gives the id of each document. Without it, the server makes the id. The import only adds documents: the server refuses an id that exists.
 - Each value goes as text, and the mapping of the index converts it. An empty value is `null`.
-- Elasticsearch has no transactions, so **All or nothing** is not available. **By batch** stops at the first batch with refused documents; the other documents of that batch stay saved. **Log errors** writes each refused document to the log and continues, and it does not send the batch again.
+- Elasticsearch has no transactions, so **All or nothing** is not available. **By batch** stops at the first batch with refused documents; the other documents of that batch stay saved. **Log errors** writes each refused document to the log and continues, and it does not send the batch again. When a whole request fails, or you stop the import during a request, the import ends. The report gives the lines that the server can have saved.
 
 ## Read-only connections
 
 The server does not mark its endpoints as reads, so SQLN has a fixed list. A read-only connection runs only these:
 
 - `GET` and `HEAD`.
-- `POST` to `_search`, `_msearch`, `_count`, `_mget`, `_field_caps`, `_validate/query`, `_explain`, `_query`, and `_plugins/_ppl`.
-- `POST` to `_sql`, `_sql/translate`, and `_plugins/_sql` with a SQL read, and the next page of a cursor.
+- `POST` to `_search`, `_search/template`, `_msearch`, `_msearch/template`, `_count`, `_mget`, `_field_caps`, and `_validate/query`, with or without an index before them.
+- `POST` to `<index>/_explain/<id>`, `_search/scroll`, `_query`, `_plugins/_ppl`, and `_plugins/_ppl/_explain`. Any other path after these endpoints is a write, such as `_count/_bulk`.
+- `POST` to `_sql`, `_sql/translate`, and `_plugins/_sql` with one JSON object that holds a SQL read, or the cursor of the next page.
 - SQL that starts with `SELECT`, `SHOW`, `DESCRIBE`, `DESC`, `WITH`, or `EXPLAIN`.
 
-A production connection asks before each statement out of this list. The auto-refresh repeats only these reads. A destructive request, such as `DELETE /orders`, runs without an extra question, as `DROP` does.
+A production connection asks before each statement out of this list. The auto-refresh repeats only these reads. Outside production, a destructive request, such as `DELETE /orders`, runs without an extra question, as `DROP` does.
 
 ## Stop a request
 
-Each request carries `X-Opaque-Id: sqln-<uuid>`. **Stop** finds the task of the request in `_tasks` and cancels it. The account needs the `monitor` and `cancel_task` privileges. Without them, SQLN closes the connection: a search then stops on the server, but a task such as `_reindex` or `_update_by_query` can continue. The statement time limit uses the same path.
+Each request carries `X-Opaque-Id: sqln-<uuid>`. **Stop** finds the task of the request in `_tasks` and cancels it. The account needs the `monitor` and `cancel_task` privileges. Without them, SQLN closes the connection: a search then stops on the server, but a task such as `_reindex` or `_update_by_query` can continue. The statement time limit uses the same path. A write of many documents is not one unit: after a stop or a time limit, some documents can have changed, and **Messages** tells it.
 
 ## AI completion and MCP
 

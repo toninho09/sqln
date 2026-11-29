@@ -4787,6 +4787,7 @@ dependencies = [
  "sqln-core",
  "sqln-session",
  "sqln-sql",
+ "sqln-testkit",
  "sqln-vault",
  "tokio",
  "tokio-util",
@@ -4820,6 +4821,7 @@ dependencies = [
  "sqln-core",
  "sqln-session",
  "sqln-sql",
+ "sqln-testkit",
  "tokio",
  "uuid",
 ]
@@ -4834,6 +4836,7 @@ dependencies = [
  "sqln-core",
  "sqln-session",
  "sqln-sql",
+ "sqln-testkit",
  "tokio",
 ]
 
@@ -4849,6 +4852,7 @@ dependencies = [
  "sqln-core",
  "sqln-session",
  "sqln-sql",
+ "sqln-testkit",
  "tokio",
  "tokio-postgres",
  "tokio-postgres-rustls",
@@ -4963,6 +4967,7 @@ dependencies = [
  "sqln-session",
  "sqln-sql",
  "sqln-ui",
+ "tokio",
 ]
 
 [[package]]

@@ -172,13 +172,29 @@ fn whole_arg(call: &Call) -> Result<i64, ParseError> {
     }
 }
 
-/// Adds the fields of an options document after the fields of a command.
-fn extend(body: &mut Document, options: Option<Document>) {
-    if let Some(options) = options {
-        for (key, value) in options {
-            body.retain(|(existing, _)| *existing != key);
-            body.push((key, value));
+/// Adds the fields of an options document after the fields of a command. An option
+/// cannot replace a field of the call, because it can change which documents a write
+/// touches, such as `limit` in `deleteOne`.
+fn extend(call: &Call, body: &mut Document, options: Option<Document>) -> Result<(), ParseError> {
+    for (key, value) in options.into_iter().flatten() {
+        if field(body, &key).is_some() {
+            return Err(fail(
+                call,
+                format!(
+                    "The options of {} cannot hold {key}, because the call sets it.",
+                    call.name
+                ),
+            ));
         }
+        body.push((key, value));
+    }
+    Ok(())
+}
+
+/// Adds the empty `cursor` that `aggregate` needs, when the body has none.
+fn add_cursor(body: &mut Document) {
+    if field(body, "cursor").is_none() {
+        body.push(("cursor".to_owned(), Value::Document(Vec::new())));
     }
 }
 
@@ -244,9 +260,7 @@ fn database_command(target: Target, call: &Call) -> Result<Command, ParseError> 
             }
             if body[0].0 == "aggregate" {
                 refuse_change_stream(call, &body)?;
-                if field(&body, "cursor").is_none() {
-                    body.push(("cursor".to_owned(), Value::Document(Vec::new())));
-                }
+                add_cursor(&mut body);
             }
             let target = if call.name == "adminCommand" {
                 Target::Admin
@@ -274,7 +288,7 @@ fn database_command(target: Target, call: &Call) -> Result<Command, ParseError> 
                 return Err(fail(call, "createCollection takes a name in quotes."));
             };
             let mut body = vec![("create".to_owned(), Value::String(name.clone()))];
-            extend(&mut body, document_arg(call, 1, "options")?);
+            extend(call, &mut body, document_arg(call, 1, "options")?)?;
             Ok(Command {
                 target,
                 body,
@@ -346,9 +360,9 @@ fn collection_command(target: Target, name: &str, calls: &[Call]) -> Result<Comm
             let mut body = vec![
                 ("aggregate".to_owned(), collection),
                 ("pipeline".to_owned(), Value::Array(pipeline)),
-                ("cursor".to_owned(), Value::Document(Vec::new())),
             ];
-            extend(&mut body, document_arg(first, 1, "options")?);
+            extend(first, &mut body, document_arg(first, 1, "options")?)?;
+            add_cursor(&mut body);
             refuse_change_stream(first, &body)?;
             Ok(command(body, Output::Cursor))
         }
@@ -397,7 +411,7 @@ fn collection_command(target: Target, name: &str, calls: &[Call]) -> Result<Comm
         "estimatedDocumentCount" => {
             max_args(first, 1)?;
             let mut body = vec![("count".to_owned(), collection)];
-            extend(&mut body, document_arg(first, 0, "options")?);
+            extend(first, &mut body, document_arg(first, 0, "options")?)?;
             Ok(command(body, Output::Count))
         }
         "distinct" => {
@@ -412,7 +426,7 @@ fn collection_command(target: Target, name: &str, calls: &[Call]) -> Result<Comm
             if let Some(filter) = document_arg(first, 1, "filter")? {
                 body.push(("query".to_owned(), Value::Document(filter)));
             }
-            extend(&mut body, document_arg(first, 2, "options")?);
+            extend(first, &mut body, document_arg(first, 2, "options")?)?;
             Ok(command(body, Output::Values))
         }
         "insertOne" => {
@@ -425,7 +439,7 @@ fn collection_command(target: Target, name: &str, calls: &[Call]) -> Result<Comm
                     Value::Array(vec![Value::Document(document)]),
                 ),
             ];
-            extend(&mut body, document_arg(first, 1, "options")?);
+            extend(first, &mut body, document_arg(first, 1, "options")?)?;
             Ok(command(body, Output::Write))
         }
         "insertMany" => {
@@ -440,7 +454,7 @@ fn collection_command(target: Target, name: &str, calls: &[Call]) -> Result<Comm
                 ("insert".to_owned(), collection),
                 ("documents".to_owned(), Value::Array(documents.clone())),
             ];
-            extend(&mut body, document_arg(first, 1, "options")?);
+            extend(first, &mut body, document_arg(first, 1, "options")?)?;
             Ok(command(body, Output::Write))
         }
         "updateOne" | "updateMany" | "replaceOne" => {
@@ -463,7 +477,7 @@ fn collection_command(target: Target, name: &str, calls: &[Call]) -> Result<Comm
                 ("u".to_owned(), update),
                 ("multi".to_owned(), Value::Bool(first.name == "updateMany")),
             ];
-            extend(&mut statement, document_arg(first, 2, "options")?);
+            extend(first, &mut statement, document_arg(first, 2, "options")?)?;
             let body = vec![
                 ("update".to_owned(), collection),
                 (
@@ -481,7 +495,7 @@ fn collection_command(target: Target, name: &str, calls: &[Call]) -> Result<Comm
                 ("q".to_owned(), Value::Document(filter)),
                 ("limit".to_owned(), Value::Int32(limit)),
             ];
-            extend(&mut statement, document_arg(first, 1, "options")?);
+            extend(first, &mut statement, document_arg(first, 1, "options")?)?;
             let body = vec![
                 ("delete".to_owned(), collection),
                 (
@@ -494,16 +508,18 @@ fn collection_command(target: Target, name: &str, calls: &[Call]) -> Result<Comm
         "createIndex" => {
             max_args(first, 2)?;
             let keys = required_document(first, 0, "keys")?;
-            let options = document_arg(first, 1, "options")?.unwrap_or_default();
+            let mut options = document_arg(first, 1, "options")?.unwrap_or_default();
             let name = match field(&options, "name") {
                 Some(Value::String(name)) => name.clone(),
-                _ => index_name(&keys),
+                Some(_) => return Err(fail(first, "The name of an index must be a text.")),
+                None => index_name(&keys),
             };
+            options.retain(|(key, _)| key != "name");
             let mut index = vec![
                 ("key".to_owned(), Value::Document(keys)),
                 ("name".to_owned(), Value::String(name)),
             ];
-            extend(&mut index, Some(options));
+            extend(first, &mut index, Some(options))?;
             let body = vec![
                 ("createIndexes".to_owned(), collection),
                 (
@@ -567,7 +583,11 @@ fn find(
     max_args(first, 3)?;
     let mut filter = document_arg(first, 0, "filter")?.unwrap_or_default();
     let mut projection = document_arg(first, 1, "projection")?;
-    let options = document_arg(first, 2, "options")?;
+    let mut options = document_arg(first, 2, "options")?;
+    // A method replaces the option with its name, as in `mongosh`.
+    if let Some(options) = &mut options {
+        options.retain(|(key, _)| chain.iter().all(|call| call.name != *key));
+    }
     let mut sort = None;
     let mut skip = None;
     let mut limit = None;
@@ -618,7 +638,7 @@ fn find(
     if let Some(hint) = hint {
         body.push(("hint".to_owned(), hint));
     }
-    extend(&mut body, options);
+    extend(first, &mut body, options)?;
     Ok(Command {
         target,
         body,
@@ -691,8 +711,8 @@ pub fn is_read(command: &Command) -> bool {
         return !pipeline_writes(field(&command.body, "pipeline"));
     }
     if name == "explain" {
-        // An explain of a write does not write, but an explain of an aggregate with
-        // `$out` can, with the verbosity `executionStats`.
+        // An explain of a write does not write. An explain of an aggregate with `$out`
+        // or `$merge` stays out, as the aggregate itself.
         return !matches!(
             field(&command.body, "explain").and_then(Value::as_document),
             Some(inner) if pipeline_writes(field(inner, "pipeline"))

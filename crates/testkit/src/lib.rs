@@ -1,6 +1,7 @@
 //! Shared helpers for the integration tests of the workspace crates: key events,
 //! temporary paths, a fixed catalog, a fake connector (`mock`), an editor fixture
-//! (`editor`), and a fake HTTP server (`http`).
+//! (`editor`), a fake HTTP server (`http`), and the contract of a stop before the start
+//! (`stop`).
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Test code: a panic is a failure.
 
 #[cfg(feature = "editor")]
@@ -9,6 +10,8 @@ mod fixture;
 pub mod http;
 #[cfg(feature = "mock")]
 pub mod mock;
+#[cfg(feature = "stop")]
+pub mod stop;
 
 #[cfg(feature = "editor")]
 pub use fixture::Fixture;

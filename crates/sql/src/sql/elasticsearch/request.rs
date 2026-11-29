@@ -149,6 +149,18 @@ fn checked_path(path: &str) -> Result<String, String> {
                 .to_owned(),
         );
     }
+    let place = path.split_once('?').map_or(path, |(place, _)| place);
+    // The URL reads `\` as `/` and removes `.` and `..`, also as `%2e`. The read rule
+    // sees the path as written, so both forms must be the same.
+    if place.contains('\\') {
+        return Err("A path cannot hold \\. Write %5C instead.".to_owned());
+    }
+    if segments(place).iter().any(|part| {
+        let part = part.to_ascii_lowercase().replace("%2e", ".");
+        part == "." || part == ".."
+    }) {
+        return Err("A path cannot hold . or .. as a part. Write the full path.".to_owned());
+    }
     Ok(if path.starts_with('/') {
         path.to_owned()
     } else {
@@ -178,10 +190,10 @@ fn clean_text(text: &str) -> Result<String, ParseError> {
         let piece = &text[token.start()..token.end()];
         match token.kind {
             TokenKind::Comment => {
-                clean.extend(piece.chars().map(|c| if c == '\n' { '\n' } else { ' ' }))
+                clean.extend(piece.bytes().map(|b| if b == b'\n' { '\n' } else { ' ' }))
             }
             TokenKind::String if piece.starts_with("\"\"\"") => {
-                if !token.closed {
+                if !token.closed || piece.len() < 6 || !piece.ends_with("\"\"\"") {
                     return Err(ParseError::new(
                         "Close the \"\"\" text with \"\"\".",
                         token.start(),

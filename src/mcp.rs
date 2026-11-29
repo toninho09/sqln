@@ -46,10 +46,11 @@ const WAITING_STATES: [&str; 8] = [
 /// How the agent works with SQLN. Tool descriptions hold the details of each tool.
 const INSTRUCTIONS: &str = "Call request_access first: it waits until the user decides in SQLN. \
 Without instance_id, a call uses the instance of the previous call, or else the only open instance; with several, call list_instances and ask the user if the target is not clear. \
-Then call get_context for connections and tabs. Each connection has its dialect, production (a run that can change data asks the user first), and read_only (the database refuses writes). \
+Then call get_context for connections and tabs. Each connection has its dialect, production (a run that can change data asks the user first), and read_only (the database or SQLN refuses writes). \
 Write SQL in the dialect of its connection. Before you write SQL, call describe for the tables, columns, topics, and topic fields; do not guess names. \
 describe with schema and no object reads the catalog of that schema; a relation with columns_loaded false needs describe with its object. \
 A Kafka connection does not accept standard SQL: follow syntax.Kafka, which the first get_context of the session holds; get_context with include_syntax sends it again. \
+In the same way, follow syntax.MongoDB for a MongoDB connection and syntax.Elasticsearch for an Elasticsearch connection. \
 Bound each Kafka read with SCAN; SQLN adds a SCAN to a read without one, also with LIMIT or START AT. When describe gives a topic no fields, read a few messages with LIMIT 5 to learn the paths. \
 query runs SQL in your own console and returns its rows. Tools wait for the end of their task; call job when a reply says that the task continues. \
 Read each statement of a reply: limit means that the grid kept only part of the rows, and notices hold the database messages. \

@@ -108,3 +108,39 @@ fn agents_run_only_reads_and_get_the_reason_of_a_bad_text() {
     assert_eq!(error.code, "invalid_sql");
     assert!(error.message.contains("byte 19"), "{}", error.message);
 }
+
+#[test]
+fn a_collection_with_accents_gets_its_methods() {
+    for sql in ["db.café.", "db.coleção.", "x = é; db.名前.", "é.db.orders."] {
+        let found = labels(sql).contains(&"find()".to_owned());
+        assert_eq!(found, !sql.starts_with('é'), "{sql}");
+    }
+}
+
+#[test]
+fn the_completion_reads_text_with_accents_at_each_cursor() {
+    let catalog = catalog();
+    for (dialect, sql) in [
+        (
+            Dialect::Mongodb,
+            "db.café.find({'é': /ç/, 名: \"ã\"}).sort({é: 1})\ndb.getSiblingDB('é').ç.",
+        ),
+        (
+            Dialect::Mongodb,
+            "é.ç. db.getCollection('é').é( 中$é.é. show é",
+        ),
+        (
+            Dialect::Elasticsearch,
+            "GET /é,ç/_search?q=é\n{\"é\": \"ã\", \"query\": {\"mé\"}}\nSELECT é FROM \"ç\" WHERE 名 = 'é'",
+        ),
+        (Dialect::Elasticsearch, "é /ç é\nPOST é/_é\n# é\n{é"),
+    ] {
+        for at in (0..=sql.len()).filter(|at| sql.is_char_boundary(*at)) {
+            for text in [sql, &sql[..at]] {
+                let completion = suggest(text, at, dialect, Some(&catalog));
+                let replace = completion.replace;
+                assert!(text.get(replace.clone()).is_some(), "{text}: {replace:?}");
+            }
+        }
+    }
+}

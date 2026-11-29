@@ -13,6 +13,19 @@ use crate::editor::RunPlan;
 use crate::exec::{ExecEvent, ExecutionEnd, ExecutionId, RunOptions};
 use crate::ui::text;
 
+/// Returns true at the moment of a repetition, and moves the next one. A blocked tab
+/// skips the moment, so a run longer than the interval leaves a pause before the next
+/// run, and the main loop does not wake for the old moment.
+fn take_moment(refresh: &mut Option<AutoRefresh>, now: Instant) -> bool {
+    match refresh {
+        Some(auto) if auto.due(now) => {
+            auto.spent(now);
+            true
+        }
+        _ => false,
+    }
+}
+
 impl App {
     /// True when the tab on screen accepts an auto-refresh choice.
     pub(super) fn auto_refresh_available(&self) -> bool {
@@ -66,7 +79,8 @@ impl App {
                     let refusal = match (console.auto_snapshot.as_deref(), dialect) {
                         (None, _) => Some(text::AUTO_REFRESH_NEEDS_RUN),
                         (Some(_), None) => return,
-                        (last_run, Some(dialect)) => rules::console_refusal(last_run, dialect),
+                        (last_run, Some(dialect)) => rules::console_refusal(last_run, dialect)
+                            .or_else(|| self.transaction_refusal(index)),
                     };
                     if let Some(reason) = refusal {
                         self.status = Some(reason.to_owned());
@@ -121,20 +135,36 @@ impl App {
 
     fn console_auto_tick(&mut self, now: Instant) -> bool {
         let index = self.tabs.active;
-        if !self.tabs.consoles[index]
-            .auto_refresh
-            .is_some_and(|auto| auto.due(now))
-            || self.tabs.consoles[index].is_busy()
-            || self.tabs.consoles[index].transaction == crate::connector::TransactionState::Unknown
-            || self.tabs.consoles[index].auto_snapshot.is_none()
-        {
+        let console = &mut self.tabs.consoles[index];
+        let blocked = console.is_busy()
+            || console.transaction == crate::connector::TransactionState::Unknown
+            || console.auto_snapshot.is_none();
+        if !take_moment(&mut console.auto_refresh, now) || blocked {
             return false;
         }
-        let fired = self.replay_last_run(index);
-        if let Some(auto) = self.tabs.consoles[index].auto_refresh.as_mut() {
-            auto.spent(now);
+        if self.tabs.consoles[index]
+            .connection
+            .is_some_and(|id| !self.signed_in(id))
+        {
+            self.tabs.consoles[index].auto_refresh = None;
+            self.status = Some(text::auto_refresh_stopped(Some(
+                text::AUTO_REFRESH_NOT_READY,
+            )));
+            return true;
         }
-        fired
+        self.replay_last_run(index)
+    }
+
+    /// Returns the reason when the repetitions of a console would share one transaction.
+    /// Its snapshot can stay the same, and its locks can stop other sessions.
+    fn transaction_refusal(&self, index: usize) -> Option<&'static str> {
+        let console = &self.tabs.consoles[index];
+        let manual = console.manual
+            && !self.agent.owns(console.id)
+            && console
+                .connection
+                .is_some_and(|connection| self.has_transactions(connection));
+        (manual || console.in_transaction()).then_some(text::AUTO_REFRESH_TRANSACTION)
     }
 
     /// Repeats the statements of the last run with the current parameter values.
@@ -148,6 +178,14 @@ impl App {
         let Some(dialect) = self.dialect_of(connection) else {
             return false;
         };
+        // After the start, the user can run a write or open a transaction.
+        let refusal = rules::console_refusal(Some(&statements), dialect)
+            .or_else(|| self.transaction_refusal(index));
+        if let Some(reason) = refusal {
+            self.tabs.consoles[index].auto_refresh = None;
+            self.status = Some(reason.to_owned());
+            return true;
+        }
         let console = &mut self.tabs.consoles[index];
         let Ok(parameters) = console.parameters.values(&statements, dialect) else {
             // A missing value waits for the user, so the moment leaves in silence.
@@ -193,23 +231,26 @@ impl App {
             return false;
         };
         let connection = self.tabs.tables[index].connection;
-        if !self.tabs.tables[index]
-            .auto_refresh
-            .is_some_and(|auto| auto.due(now))
-            || self.tabs.tables[index].is_busy()
-            || !self.tabs.tables[index].result.edits.is_empty()
-        {
+        let tab = &mut self.tabs.tables[index];
+        let blocked = tab.is_busy() || !tab.result.edits.is_empty();
+        if !take_moment(&mut tab.auto_refresh, now) || blocked {
             return false;
         }
         let Some(dialect) = self.dialect_of(connection) else {
             return false;
         };
+        // A repetition does not ask for a sign-in. The request clears the grid, so this
+        // check comes first.
+        if !self.signed_in(connection) {
+            self.tabs.tables[index].auto_refresh = None;
+            self.status = Some(text::auto_refresh_stopped(Some(
+                text::AUTO_REFRESH_NOT_READY,
+            )));
+            return true;
+        }
         let budget = self.budget.clone();
         let request = self.tabs.tables[index].refresh_page(dialect, &budget);
         let fired = request.is_some();
-        if let Some(auto) = self.tabs.tables[index].auto_refresh.as_mut() {
-            auto.spent(now);
-        }
         if fired {
             self.run_page_quietly(index, request);
             self.tabs.tables[index].auto_execution = self.tabs.tables[index].current_execution();

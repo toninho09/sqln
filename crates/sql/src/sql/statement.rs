@@ -356,11 +356,42 @@ fn split_source(sql: &str, dialect: Dialect, source: &mut impl TokenSource) -> V
     statements
 }
 
-/// Returns the line of the text around a byte.
-fn line_at(sql: &str, at: usize) -> &str {
-    let start = sql[..at].rfind('\n').map_or(0, |offset| offset + 1);
-    let end = sql[at..].find('\n').map_or(sql.len(), |offset| at + offset);
-    &sql[start..end]
+/// How the line of a method word starts a statement of an Elasticsearch console.
+enum MethodLine {
+    /// The line holds only the method and the path.
+    Request,
+    /// SQL, such as `DELETE FROM`, or a word without a path.
+    Sql,
+    /// A method and a path with other text, such as `;` or a comment. It is SQL, and its
+    /// text keeps the line until this byte. Without the other text, the reader of the
+    /// statement sees a request, and sends it without its body.
+    Mixed { end: usize, at_start: bool },
+}
+
+/// Reads the line of the method word from `at` to `word_end`. It scans the whole line
+/// only for a request or a mixed line, so many words on one line take linear time.
+fn method_line(sql: &str, at: usize, word_end: usize) -> MethodLine {
+    let at_start = super::lexer::starts_line(sql, at);
+    let end = || sql[at..].find('\n').map_or(sql.len(), |offset| at + offset);
+    if at_start && super::elasticsearch::request_line(&sql[at..end()]).is_some() {
+        return MethodLine::Request;
+    }
+    let is_space = |c: char| c.is_ascii_whitespace() && c != '\n';
+    let after = &sql[word_end..];
+    if !after.starts_with(is_space) {
+        return MethodLine::Sql;
+    }
+    let rest = after.trim_start_matches(is_space);
+    let path = rest
+        .find(|c: char| c.is_ascii_whitespace())
+        .map_or(rest, |offset| &rest[..offset]);
+    if path.is_empty() || path.eq_ignore_ascii_case("FROM") {
+        return MethodLine::Sql;
+    }
+    MethodLine::Mixed {
+        end: end(),
+        at_start,
+    }
 }
 
 /// Splits the text of an Elasticsearch console. A line with a method and one path starts
@@ -372,8 +403,18 @@ fn split_elasticsearch(sql: &str, source: &mut impl TokenSource) -> Vec<Statemen
     let mut current: Option<Statement> = None;
     let mut rest = false;
     let mut depth = 0usize;
+    // The end of a mixed line. Its `;` and its comments stay in the statement, and with a
+    // `;`, the statement ends at the line end.
+    let mut mixed_end = 0;
+    let mut mixed_closed = false;
+    let mut previous: Option<usize> = None;
     while let Some(token) = source.next_token() {
+        let before = previous.replace(token.start());
         if token.kind == TokenKind::Comment {
+            if let Some(statement) = current.as_mut().filter(|_| token.start() < mixed_end) {
+                statement.end = token.end();
+                statement.end_with_delimiter = token.end();
+            }
             continue;
         }
         let text = &sql[token.start()..token.end()];
@@ -381,10 +422,22 @@ fn split_elasticsearch(sql: &str, source: &mut impl TokenSource) -> Vec<Statemen
         let new_line = current
             .as_ref()
             .is_none_or(|last| sql[last.end..token.start()].contains('\n'));
-        if new_line
+        if mixed_closed && new_line {
+            if let Some(mut statement) = current.take() {
+                statement.terminated = true;
+                statements.push(statement);
+            }
+            mixed_closed = false;
+        }
+        let line = if new_line
             && token.kind == TokenKind::Word
-            && super::elasticsearch::request_line(line_at(sql, token.start())).is_some()
+            && super::elasticsearch::Method::parse(text).is_some()
         {
+            method_line(sql, token.start(), token.end())
+        } else {
+            MethodLine::Sql
+        };
+        if matches!(line, MethodLine::Request) {
             statements.extend(current.take());
             rest = true;
             depth = 0;
@@ -398,7 +451,25 @@ fn split_elasticsearch(sql: &str, source: &mut impl TokenSource) -> Vec<Statemen
             statements.extend(current.take());
             rest = false;
         }
-        if punctuation && depth == 0 && text == ";" {
+        let mut start = token.start();
+        if current.is_none()
+            && let MethodLine::Mixed { end, at_start } = line
+        {
+            mixed_end = end;
+            mixed_closed = false;
+            if !at_start && let Some(before) = before {
+                // The text before the method is a comment or the `;` of the last
+                // statement. It moves to this statement.
+                start = before;
+                if let Some(last) = statements.last_mut() {
+                    last.end_with_delimiter = last.end_with_delimiter.min(start).max(last.end);
+                }
+            }
+        }
+        let ends = punctuation && depth == 0 && text == ";";
+        mixed_closed |= ends && token.start() < mixed_end;
+        if ends && token.start() >= mixed_end {
+            mixed_closed = false;
             if let Some(mut statement) = current.take() {
                 statement.end_with_delimiter = token.end();
                 statement.terminated = true;
@@ -421,7 +492,7 @@ fn split_elasticsearch(sql: &str, source: &mut impl TokenSource) -> Vec<Statemen
             }
             None => {
                 current = Some(Statement {
-                    start: token.start(),
+                    start,
                     end: token.end(),
                     end_with_delimiter: token.end(),
                     terminated: false,

@@ -24,7 +24,7 @@ The file paths are relative to the `src/` folder of the crate that holds the mod
 | 10 | SQL editor | `editor/mod.rs`, `editor/suggestions.rs`, `editor/marks.rs`, `editor/pointer.rs`, `editor/replace.rs`, `editor/conventional.rs`, `editor/undo.rs`, `editor/buffer.rs`, `editor/search.rs`, `find.rs` |
 | 10a | Query parameters | `parameters.rs`, `sql/parameters.rs`, `ui/parameters.rs`, `postgres/text_io.rs`, `postgres/parameters.rs`, `exec/runner.rs` |
 | 11 | SQL analysis and formatter | `sql/lexer.rs`, `sql/statement.rs`, `sql/classify.rs`, `sql/format.rs`, `sql/mongodb/*.rs`, `sql/elasticsearch/*.rs` |
-| 12 | Autocomplete | `complete/mod.rs`, `complete/context.rs`, `complete/grammar.rs`, `complete/vocabulary.rs`, `complete/keywords.rs`, `complete/kafka.rs`, `complete/mongodb.rs`, `complete/elasticsearch.rs`, `catalog.rs` |
+| 12 | Autocomplete | `complete/mod.rs`, `complete/context.rs`, `complete/grammar.rs`, `complete/vocabulary.rs`, `complete/keywords.rs`, `complete/items.rs`, `complete/kafka.rs`, `complete/mongodb.rs`, `complete/elasticsearch.rs`, `catalog.rs` |
 | 13 | Catalog and structure tab | `catalog.rs`, `structure.rs` |
 | 13d | DDL of an object | `definition.rs`, `app/definition.rs`, `compare/ddl.rs`, `compare/sql.rs` |
 | 13a | Server sessions | `structure.rs`, `table.rs`, `app/tables.rs` |
@@ -119,7 +119,7 @@ A plan has no statement for a new read, so an export uses the loaded rows. The q
 
 Files: `app/guard.rs`, `sql/classify.rs`.
 
-Before a run, the application asks one question in two cases: a write without `WHERE` (`sql::lacks_where`), or a state change on a production connection (`sql::changes_state`). A connection with `"production": true` shows the badge. Redis asks before a command outside its read list, MongoDB before a method outside its read list (`sql::mongodb::is_known_read`), and Elasticsearch before a request or SQL statement outside its read list (`sql::elasticsearch::is_known_read`).
+Before a run, the application asks one question in two cases: a write without `WHERE` (`sql::lacks_where`), or a state change on a production connection (`sql::changes_state`). A connection with `"production": true` shows the badge. On a production connection, Redis and Kafka ask before a command outside their read lists, MongoDB before a method outside its read list (`sql::mongodb::is_known_read`), and Elasticsearch before a request or SQL statement outside its read list (`sql::elasticsearch::is_known_read`).
 
 ## 9. Transactions
 
@@ -251,7 +251,7 @@ No pending value reaches a workspace file.
 
 Files: `app/auto_refresh.rs`, `console.rs`, `table.rs`, `app/persist.rs`, `app/commands.rs`, `ui/statusline.rs`, `ui/table.rs`.
 
-The `autoRefresh` action, listed by the palette and the grid page of `Ctrl+W Space`, opens a dialog with Off and six intervals. A console repeats the exact statements of its last run, captured when the run starts, with the current parameter values; a table tab reads the page of the cursor again. A last run that is not all plain reads — or, on Redis and MongoDB, not all known reads — refuses to arm. The tick of the main loop fires the due repetition of the tab on screen, and a busy tab, an open modal, a blocked configuration, pending grid edits, or an unknown transaction skips the moment in silence. An execution that does not complete turns the refresh off with a status note. The status line and the table summary show `auto Ns`. The state lives for the session, and a repetition writes no line in `history.jsonl`.
+The `autoRefresh` action, listed by the palette and the grid page of `Ctrl+W Space`, opens a dialog with Off and six intervals. A console repeats the exact statements of its last run, captured when the run starts, with the current parameter values; a table tab reads the page of the cursor again. A last run that is not all plain reads — or, on Redis, Kafka, MongoDB, and Elasticsearch, not all known reads — refuses to arm. The check runs again before each repetition, and a write turns the refresh off. A change of connection also turns it off. A connection that needs a sign-in, for example after an edit or a refused password, turns it off with a status note. A console in manual mode or with an open transaction refuses to arm, and a later one turns it off. The tick of the main loop fires the due repetition of the tab on screen, and a busy tab, an open modal, a blocked configuration, pending grid edits, or an unknown transaction skips the moment in silence. An execution that does not complete turns the refresh off with a status note. The status line and the table summary show `auto Ns`. The state lives for the session, and a repetition writes no line in `history.jsonl`.
 
 ## 16. Export
 
@@ -265,9 +265,11 @@ Files: `import/mod.rs`, `import/delimited.rs`, `import/json.rs`, `import/stateme
 
 `I` opens the import dialog for an existing writable SQL table. CSV, TSV, JSON, and JSON Lines use column mapping and a preview. SQL files open as consoles instead; opening them does not run them. `dialect::Features::import` chooses the style: `Rows` writes `INSERT` statements, and `Documents` (Elasticsearch) writes one `_bulk` request for each batch, with the `_id` column as the id, without **All or nothing**. `Session::take_rejected` gives the documents of a `_bulk` that the server refused, so the log mode writes them without a second request.
 The executor writes batches with no SQL time limit. All or nothing rolls back on failure; By batch keeps completed batches.
-Log errors retries a failed batch row by row and writes failed rows to the chosen log, up to the error limit.
+Log errors retries a failed batch of rows row by row, without a retry for documents, and writes failed rows to the chosen log, up to the error limit.
 Only the Import button starts writes. Production asks first. Completion shows the result and reloads the table.
-The global `preferences.import` stores format choices, not the failure mode. Each dialog starts with All or nothing.
+The start reads the columns of the file again, and a change after the dialog stops the import before its first write.
+A record above **Record (MiB)** ends the read with its line, so an open quote or bracket cannot put the rest of the file in memory.
+The global `preferences.import` stores format choices and the record limit, not the failure mode. Each dialog starts with All or nothing.
 
 ## 17. Query history
 

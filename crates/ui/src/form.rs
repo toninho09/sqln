@@ -1198,9 +1198,8 @@ impl ConnectionForm {
         if target.engine != engine {
             return Err(invalid(Field::Uri, text::FORM_URI_KIND));
         }
-        if target.password.is_none() {
-            target.password = self.password();
-        }
+        // Only the text gives the password. The password field is for the host of the
+        // other entry, and it is not on the screen here.
         target.kafka = self.kafka_options(engine, Some(target.kafka.clone()))?;
         Ok(target)
     }

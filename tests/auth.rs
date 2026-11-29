@@ -1214,3 +1214,36 @@ fn the_palette_offers_the_command_that_deletes_the_saved_password() {
     f.prefix('h');
     paste_palette(&mut f, "deletePassword");
 }
+
+#[test]
+fn an_edited_connection_turns_the_auto_refresh_off_without_a_password_question() {
+    let mut f = Fixture::new(CredentialName::Session, true);
+    f.run();
+    f.sees("Password · test-db");
+    f.enter_password(false);
+    f.idle();
+    f.app.on_event(Event::Key(ctrl('p')));
+    f.paste("autorefresh");
+    f.code(KeyCode::Enter);
+    f.code(KeyCode::Right);
+    f.code(KeyCode::Enter);
+    assert!(f.app.console().auto_refresh.is_some(), "{}", f.screen());
+
+    f.edit();
+    f.focus(Field::Host);
+    f.paste(".changed");
+    f.focus(Field::Save);
+    f.code(KeyCode::Enter);
+    f.wait(|f| f.app.form().is_none());
+    assert!(f.app.console().auto_refresh.is_some());
+
+    f.app.tick_at(Instant::now() + Duration::from_secs(2));
+    f.step();
+    let screen = f.screen();
+    assert!(f.app.console().auto_refresh.is_none(), "{screen}");
+    assert!(
+        screen.contains("not ready. Run this tab first."),
+        "{screen}"
+    );
+    assert!(!screen.contains("Password · "), "{screen}");
+}

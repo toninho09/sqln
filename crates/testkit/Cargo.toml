@@ -19,6 +19,7 @@ sqln-ui = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }
 crossterm.workspace = true
 futures-util = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
 
 [features]
 # The fake connector.
@@ -27,6 +28,8 @@ mock = ["dep:sqln-session", "dep:async-trait", "dep:futures-util"]
 editor = ["dep:sqln-ui"]
 # The fake HTTP server.
 http = []
+# The contract of a stop before the start.
+stop = ["dep:sqln-session", "dep:tokio"]
 
 [lints]
 workspace = true

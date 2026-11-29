@@ -75,6 +75,8 @@ db.getCollection("order-items").findOne({sku: "A-1"})
 
 `.pretty()` and `.toArray()` are accepted and change nothing.
 
+A method of a cursor replaces the option of `find` with the same name. Another option cannot replace a field that the call sets, such as `limit` in `deleteOne` or `multi` in `updateOne`. A document cannot repeat a field name.
+
 `countDocuments(filter, options)` accepts `skip`, `limit`, `hint`, `maxTimeMS`, and `collation`. SQLN refuses other options.
 
 Aggregation:
@@ -165,6 +167,9 @@ The AI completion and the MCP agents get a short guide of this syntax (`syntax.M
 - JavaScript does not run: no variables, functions, loops, or expressions such as `new Date() - 1000`.
 - A missing field and `null` differ only inside the JSON text.
 - The AI completion gets the names of the collections, without their fields.
+- An `Int64` beyond ±(2^53 − 1) shows as `{"$numberLong": "…"}`, so it keeps its value. A smaller `Int64` is a plain number, and the console reads it back as an `Int32` or a double with the same value.
+- `readPreference` applies to the reads of a console and of a collection tab, not to the explorer. `retryReads`, `retryWrites`, and `w` do not apply to the commands of a console. To set a write concern, write `writeConcern` in the command of `runCommand`.
+- A write of many documents is not one unit. After a stop or a time limit, some documents can have changed, and **Messages** tells it.
 - Without a CA file, only the system roots verify the server.
 - One host for each connection.
 - A wrong password and an unknown user give the same error.

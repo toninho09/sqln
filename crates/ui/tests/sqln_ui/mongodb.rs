@@ -124,3 +124,18 @@ fn a_click_on_the_header_explains_the_sort_document() {
         Some(text::MONGODB_NO_SORT_CLICK)
     );
 }
+
+#[test]
+fn a_connection_text_does_not_take_the_password_of_the_host_entry() {
+    let mut form = mongodb_form();
+    form.focus_on(Field::Password);
+    form.on_paste("s3cret");
+    let definition = form.definition().unwrap();
+    assert!(network(&definition).password.is_some());
+    form.focus_on(Field::Entry);
+    form.press();
+    form.focus_on(Field::Uri);
+    form.on_paste("mongodb://app@other.example.net/shop");
+    let definition = form.definition().unwrap();
+    assert!(network(&definition).password.is_none());
+}

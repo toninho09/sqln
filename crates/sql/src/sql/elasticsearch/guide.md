@@ -20,7 +20,7 @@ POST /orders/_bulk
 POST /_query
 {"query": "FROM orders | STATS total = SUM(total) BY status"}
 
-`"""…"""` is a text on more lines, as in Kibana. Comments are `#`, `//`, and `/* */`. Do not put a comment on the line of the method.
+`"""…"""` is a text on more lines, as in Kibana. Comments are `#`, `//`, `--`, and `/* */`. A path cannot hold `.` or `..` as a part, or `\`. Do not put a comment on the line of the method.
 
 ## SQL
 

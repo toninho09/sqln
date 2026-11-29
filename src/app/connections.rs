@@ -602,6 +602,11 @@ impl App {
         console.id = id;
         console.connection = None;
         console.schema = None;
+        // The last run belongs to this connection, so it cannot repeat on another one.
+        console.auto_refresh = None;
+        console.auto_snapshot = None;
+        console.auto_ordinals.clear();
+        console.auto_execution = None;
         self.rekey_saves(previous, id);
         self.refresh_tree_consoles();
     }

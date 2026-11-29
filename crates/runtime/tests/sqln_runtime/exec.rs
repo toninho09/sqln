@@ -1072,3 +1072,23 @@ fn a_catalog_failure_holds_its_fix_after_the_message() {
         "the status bar has one line: {message}"
     );
 }
+
+#[tokio::test]
+async fn a_stop_before_the_start_of_a_local_statement_writes_nothing() {
+    use sqln_connector::connector::duckdb::{DuckdbConnector, DuckdbTarget};
+    use sqln_session::connector::Connector;
+    use sqln_testkit::stop::{first_cell, refuse_stopped};
+    let connectors: [Box<dyn Connector>; 2] = [
+        Box::new(SqliteConnector::new(SqliteTarget::in_memory())),
+        Box::new(DuckdbConnector::new(DuckdbTarget::in_memory())),
+    ];
+    for connector in connectors {
+        let dialect = connector.dialect();
+        let mut session = connector.connect().await.unwrap();
+        let session = session.as_mut();
+        first_cell(session, "CREATE TABLE t(a INTEGER)").await;
+        refuse_stopped(session, "INSERT INTO t VALUES (1)", &[]).await;
+        let count = first_cell(session, "SELECT count(*) FROM t").await;
+        assert_eq!(count.as_deref(), Some("0"), "{dialect:?}");
+    }
+}

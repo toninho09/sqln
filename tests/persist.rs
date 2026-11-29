@@ -4505,6 +4505,7 @@ fn the_import_choices_stay_in_the_global_file_only() {
         header: false,
         delimiter: Delimiter::Semicolon,
         batch: 50,
+        record_mib: 64,
         folder: Some(PathBuf::from("/data/in")),
         ..ImportChoices::default()
     };
@@ -4516,7 +4517,12 @@ fn the_import_choices_stay_in_the_global_file_only() {
     let text = fs::read_to_string(store.global.config_file()).unwrap();
     assert!(text.contains("\"import\""), "{text}");
     assert!(text.contains("first"), "the connections stay: {text}");
+    assert!(text.contains("\"recordMib\": 64"), "{text}");
     assert_eq!(config::load(&store).config.unwrap().import, choices);
+    // An older SQLN refuses an unknown key, so the default value stays out.
+    config::change_import(&store.global, ImportChoices::default()).unwrap();
+    let text = fs::read_to_string(store.global.config_file()).unwrap();
+    assert!(!text.contains("recordMib"), "{text}");
 }
 
 #[test]

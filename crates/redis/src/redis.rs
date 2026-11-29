@@ -22,7 +22,7 @@ use super::target::{Address, NetworkTarget, Tls};
 use super::{
     Canceller, Capabilities, ConnectError, Connector, ErrorKind as Kind, ExecError, Fix, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TlsRefusal, TransactionCommand,
-    TransactionState, describe, tls,
+    TransactionState, check_stop, describe, tls,
 };
 use crate::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 use crate::grid::{Row, RowWriter, Value};
@@ -631,9 +631,11 @@ impl RedisSession {
             return Err(ExecError::new(text::REDIS_NO_COMMAND));
         };
         if name.as_slice() == VALUE_PAGE.as_bytes() {
+            check_stop(sink)?;
             return self.read_value(&words, sink).await;
         }
         self.check(name, words.get(1).map(Vec::as_slice)).await?;
+        check_stop(sink)?;
         if crate::sql::is_continuous(line, Dialect::Redis) {
             let upper = String::from_utf8_lossy(name).to_ascii_uppercase();
             return if upper.starts_with("XREAD") {

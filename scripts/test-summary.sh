@@ -8,13 +8,16 @@
 #
 # SQLN_TEST_PLAN selects the test targets: one line for each target, with the
 # target name and then its test filters. Without it, all test targets run.
+# With a plan, each filter must match a test, and a test that prints "skipped:"
+# fails the run. SQLN_TEST_ALLOWED_SKIPS holds the variables that the run leaves
+# out on purpose: a test can skip when its message names one of them.
 # Other libtest arguments are not supported; run cargo test directly for those.
 
 dir="$(mktemp -d)"
 status=0
 
 # Build only; the binaries run separately below.
-if ! cargo test --workspace --no-run --message-format=json "$@" >"$dir/build.json" 2>"$dir/build.err"; then
+if ! cargo test --workspace --no-run --message-format=json-render-diagnostics "$@" >"$dir/build.json" 2>"$dir/build.err"; then
   cat "$dir/build.err"
   rm -rf "$dir"
   exit 1
@@ -48,6 +51,13 @@ if [ -n "$SQLN_TEST_PLAN" ]; then
       echo "no integration test target named $target; check SQLN_TEST_PLAN" >&2
       exit 1
     fi
+    # An empty filter lists all the tests of a target without filters.
+    for filter in ${filters:-""}; do
+      if ! "$bin" --list "$filter" 2>/dev/null | grep -q ": test$"; then
+        echo "no test of $target matches '$filter'; check SQLN_TEST_PLAN" >&2
+        exit 1
+      fi
+    done
     printf '%s\t%s\n' "$bin" "$filters"
   done >"$dir/runs"; then
     rm -rf "$dir"
@@ -61,14 +71,17 @@ cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
 jobs="$(( (cpus + 1) / 2 ))"
 [ "$jobs" -lt 1 ] && jobs=1
 threads=4
-tr '\n' '\0' <"$dir/runs" | DIR="$dir" THREADS="$threads" xargs -0 -P "$jobs" -n 1 sh -c '
+# The skip messages are in the output of the tests that pass.
+output=""
+[ -n "$SQLN_TEST_PLAN" ] && output="--show-output"
+tr '\n' '\0' <"$dir/runs" | DIR="$dir" THREADS="$threads" OUTPUT="$output" xargs -0 -P "$jobs" -n 1 sh -c '
   tab="$(printf "\t")"
   bin="${1%%"$tab"*}"
   filters="${1#*"$tab"}"
   name="$(basename "$bin")"
   # The filters are words without spaces; each one is an argument.
   # shellcheck disable=SC2086
-  if "$bin" --quiet --test-threads="$THREADS" $filters >"$DIR/log-$name" 2>&1; then
+  if "$bin" --quiet --test-threads="$THREADS" $OUTPUT $filters >"$DIR/log-$name" 2>&1; then
     :
   else
     printf "%s\n" "$bin" >>"$DIR/failed"
@@ -106,6 +119,23 @@ if [ "$status" -ne 0 ]; then
   done <"$dir/failed"
   if [ "$printed" -eq 0 ]; then
     echo "no test output; see the build or run logs"
+  fi
+fi
+
+if [ -n "$SQLN_TEST_PLAN" ]; then
+  cat "$dir"/log-* | awk -v allowed="$SQLN_TEST_ALLOWED_SKIPS" '
+    BEGIN { count = split(allowed, names, " ") }
+    /^skipped:/ {
+      line = $0
+      gsub(/[^A-Z0-9_]+/, " ", line)
+      for (i = 1; i <= count; i++) if (index(" " line " ", " " names[i] " ")) next
+      print
+    }
+  ' | sort | uniq -c >"$dir/skips"
+  if [ -s "$dir/skips" ]; then
+    echo "tests that must not skip:"
+    cat "$dir/skips"
+    status=1
   fi
 fi
 
