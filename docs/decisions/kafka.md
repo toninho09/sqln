@@ -299,7 +299,7 @@ It also reopens the rule "Search: literal text, no regular expression" only for 
 | Point | Approved decision | Rejected | Reason |
 |---|---|---|---|
 | 1. Scope | Browse and read, `TAIL`, consumer groups and lag | Produce messages; topic administration | User choice |
-| 2. Library | `rdkafka` 0.39 (librdkafka) | `rskafka`; own client with `kafka-protocol` | User choice. librdkafka has groups, SASL, and offsets by time |
+| 2. Library | `rdkafka` 0.40 (librdkafka) | `rskafka`; own client with `kafka-protocol` | User choice. librdkafka has groups, SASL, and offsets by time |
 | 3. Formats | Avro, JSON Schema, and Protobuf | Avro only | User choice |
 | 4. Console | Own commands, one for each line; `#` at the start of a line is a comment | Only the explorer | User choice. Same model as Redis |
 | 5. Connection type | "Kafka", with `kafka://` and `kafkas://`, port 9092 | Two types | Same pattern as `redis://` and `rediss://` |

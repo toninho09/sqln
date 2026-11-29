@@ -40,7 +40,7 @@ jobs:
       - name: Install Rust components
         run: rustup component add --toolchain stable rustfmt clippy
 
-      # librdkafka 2.12.1 includes curl/curl.h even when curl support is off.
+      # librdkafka 2.16.0 includes curl/curl.h even when curl support is off.
       - name: Install libcurl headers
         if: runner.os == 'Linux'
         run: |
@@ -87,7 +87,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # librdkafka 2.12.1 includes curl/curl.h even when curl support is off.
+      # librdkafka 2.16.0 includes curl/curl.h even when curl support is off.
       - name: Install libcurl headers
         run: |
           sudo apt-get update
