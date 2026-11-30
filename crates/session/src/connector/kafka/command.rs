@@ -289,8 +289,9 @@ impl<'a> Cursor<'a> {
     }
 }
 
-/// Reads the time of `@time`: RFC 3339, or a date and a time in UTC.
-pub(super) fn parse_time(text: &str) -> Option<i64> {
+/// Reads the time of `@time`, or of a cell of the time column: RFC 3339, or a date and
+/// a time in UTC. The answer is in milliseconds since 1970.
+pub fn parse_time(text: &str) -> Option<i64> {
     if let Ok(time) = chrono::DateTime::parse_from_rfc3339(text) {
         return Some(time.timestamp_millis());
     }

@@ -363,11 +363,16 @@ fn the_command_line_reads_the_connection_options_of_the_text() {
     assert_eq!(options.sql_timeout, Some(None), "0 removes the limit");
     assert_eq!(options.idle_timeout, Some(Some(Duration::from_secs(60))));
 
-    let (_, options) =
-        parse_uri_options("kafka://h?registry=https://r.test&registry_user=a%40b&max_scan=50")
-            .unwrap();
+    let (_, options) = parse_uri_options(
+        "kafka://h?registry=https://r.test&registry_user=a%40b&max_scan=50&batch_messages=16&batch_bytes=4096",
+    )
+    .unwrap();
     assert_eq!(options.registry_user.as_deref(), Some("a@b"));
     assert_eq!(options.max_scan, Some(50));
+    assert_eq!(
+        (options.batch_messages, options.batch_bytes),
+        (Some(16), Some(4096))
+    );
 }
 
 #[test]
@@ -391,6 +396,10 @@ fn a_bad_connection_option_names_the_parameter_and_not_the_value() {
         (
             "kafka://h?max_scan=0",
             "max_scan needs a number greater than 0.",
+        ),
+        (
+            "kafka://h?batch_bytes=0",
+            "batch_bytes needs a number greater than 0.",
         ),
         (
             "kafka://h?registry_user=",

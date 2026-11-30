@@ -3,6 +3,7 @@
 //! a failure keeps them and gives a notice.
 
 use std::io::Cursor;
+use std::sync::OnceLock;
 
 use prost_reflect::{DynamicMessage, MessageDescriptor};
 use serde_json::Value as Json;
@@ -16,10 +17,11 @@ pub enum Decoded {
     Null,
     Text(String),
     Bytes(Vec<u8>),
-    /// A payload of the registry, as JSON.
+    /// A payload of the registry, as JSON. Its text is written on the first read, because
+    /// a projection can drop the column that shows it.
     Json {
         json: Json,
-        text: String,
+        text: OnceLock<String>,
         id: u32,
         kind: &'static str,
     },
@@ -31,7 +33,7 @@ impl Decoded {
         match self {
             Decoded::Null | Decoded::Bytes(_) => None,
             Decoded::Text(text) => Some(text),
-            Decoded::Json { text, .. } => Some(text),
+            Decoded::Json { json, text, .. } => Some(text.get_or_init(|| json.to_string())),
         }
     }
 
@@ -145,18 +147,15 @@ pub async fn decode(
         Err(message) => Err(message),
     };
     match decoded {
-        Ok((json, kind)) => {
-            let text = json.to_string();
-            (
-                Decoded::Json {
-                    json,
-                    text,
-                    id,
-                    kind,
-                },
-                None,
-            )
-        }
+        Ok((json, kind)) => (
+            Decoded::Json {
+                json,
+                text: OnceLock::new(),
+                id,
+                kind,
+            },
+            None,
+        ),
         // A framed payload is binary, so it stays bytes.
         Err(message) => (
             Decoded::Bytes(bytes.to_vec()),
@@ -253,6 +252,22 @@ mod tests {
         let parsed = parse("JSON", "{}", &[]).unwrap();
         let json = decode_with(&parsed, b"\0\0\0\0\x05{\"a\":1}").unwrap();
         assert_eq!(json, serde_json::json!({"a": 1}));
+    }
+
+    #[test]
+    fn the_text_of_a_json_payload_is_written_on_its_first_read_only() {
+        let json = serde_json::json!({"id": 7});
+        let decoded = Decoded::Json {
+            json,
+            text: OnceLock::new(),
+            id: 1,
+            kind: "avro",
+        };
+        assert!(matches!(&decoded, Decoded::Json { text, .. } if text.get().is_none()));
+        assert_eq!(decoded.text(), Some(r#"{"id":7}"#));
+        let first = decoded.text().unwrap().as_ptr();
+        assert_eq!(decoded.text().unwrap().as_ptr(), first);
+        assert_eq!(decoded.schema(), Some("1 avro".to_owned()));
     }
 
     #[tokio::test]

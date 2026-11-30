@@ -158,8 +158,12 @@ Connection options (they need a target and last for this session):
                          for the password on the terminal.
   --max-scan <n>         Examine at most n messages in a Kafka read without its
                          own SCAN. Not with --execute.
+  --batch-messages <n>   Examine at most n messages of a Kafka read in one task.
+  --batch-bytes <n>      At most n bytes of a Kafka read in one task. 1 MiB by
+                         default.
   A URI also takes read_only, production, pool, connect_timeout, sql_timeout,
-  idle_timeout, registry_user, and max_scan, such as ?pool=2&sql_timeout=0.
+  idle_timeout, registry_user, max_scan, batch_messages, and batch_bytes, such
+  as ?pool=2&sql_timeout=0.
   Set each option in the URI or in its flag, not in both.
 
 Development options:

@@ -53,6 +53,54 @@ fn the_max_scan_of_the_project_wins_over_the_global_value() {
 }
 
 #[test]
+fn the_batch_of_the_preferences_reaches_a_kafka_connection_that_sets_none() {
+    use sqln_store::store::connection::Source;
+
+    let dir = temp_dir!("config-batch-preferences");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: Some(Root::project(&dir.join("project"))),
+    };
+    for root in [&store.global, store.project.as_ref().unwrap()] {
+        fs::create_dir_all(&root.dir).unwrap();
+    }
+    let global = r#"{"version":1,"preferences":{"batchMessages":64},"connections":[
+        {"id":"k","name":"orders","kind":"kafka","host":"localhost","port":9092},
+        {"id":"o","name":"other","kind":"kafka","host":"localhost","port":9092,"batchMessages":8},
+        {"id":"p","name":"app","kind":"postgres","host":"localhost","username":"u"}]}"#;
+    fs::write(store.global.config_file(), global).unwrap();
+    let project = store.project.as_ref().unwrap();
+    fs::write(
+        project.config_file(),
+        r#"{"version":1,"preferences":{"batchBytes":4096}}"#,
+    )
+    .unwrap();
+    let config = config::load(&store).config.unwrap();
+    // The project wins over the global value, field by field.
+    assert_eq!(
+        (config.batch_messages, config.batch_bytes),
+        (Some(64), Some(4096))
+    );
+    let batch = |index: usize| match &config.connections[index].definition.source {
+        Source::Network(target) => target.kafka.batch(),
+        _ => panic!("network"),
+    };
+    assert_eq!(batch(0), (64, 4096));
+    assert_eq!(
+        batch(1),
+        (8, 4096),
+        "the connection wins over the preferences"
+    );
+    fs::write(
+        project.config_file(),
+        r#"{"version":1,"preferences":{"batchMessages":0}}"#,
+    )
+    .unwrap();
+    let error = config::load(&store).config.unwrap_err();
+    assert!(error.message.contains("batchMessages"), "{}", error.message);
+}
+
+#[test]
 fn an_elasticsearch_entry_keeps_its_cloud_id_and_api_key_choice() {
     use sqln_session::connector::target::{Address, Tls};
     use sqln_store::store::connection::Source;
@@ -99,4 +147,43 @@ fn an_elasticsearch_entry_keeps_its_cloud_id_and_api_key_choice() {
     .unwrap();
     let error = config::load(&store).config.unwrap_err();
     assert!(error.message.contains("elasticAuth"), "{}", error.message);
+}
+
+#[test]
+fn a_kafka_entry_keeps_its_batch_and_refuses_a_zero_or_another_engine() {
+    use sqln_store::store::connection::Source;
+
+    let dir = temp_dir!("config-kafka-batch");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let write = |text: &str| fs::write(store.global.config_file(), text).unwrap();
+    write(
+        r#"{"version":1,"connections":[{"id":"k","name":"orders","kind":"kafka","host":"localhost","port":9092,"batchMessages":16,"batchBytes":4096}]}"#,
+    );
+    let config = config::load(&store).config.unwrap();
+    let Source::Network(target) = &config.connections[0].definition.source else {
+        panic!("network")
+    };
+    assert_eq!(target.kafka.batch(), (16, 4096));
+    let entry = config::to_entry("k", &config.connections[0].definition);
+    let saved = serde_json::to_string(&entry).unwrap();
+    assert!(saved.contains("\"batchMessages\":16"), "{saved}");
+    assert!(saved.contains("\"batchBytes\":4096"), "{saved}");
+    write(
+        r#"{"version":1,"connections":[{"id":"k","name":"orders","kind":"kafka","host":"localhost","port":9092,"batchMessages":0}]}"#,
+    );
+    let error = config::load(&store).config.unwrap_err();
+    assert!(error.message.contains("batchMessages"), "{}", error.message);
+    write(
+        r#"{"version":1,"connections":[{"id":"p","name":"app","kind":"postgres","host":"localhost","username":"u","batchMessages":16}]}"#,
+    );
+    let error = config::load(&store).config.unwrap_err();
+    assert!(
+        error.message.contains("valid only for kafka"),
+        "{}",
+        error.message
+    );
 }

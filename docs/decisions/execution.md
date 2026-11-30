@@ -8,7 +8,7 @@ The user asks that a command-line target takes the options of the connection for
 
 | Point | Decision | Rejected | Reason |
 |---|---|---|---|
-| Syntax | Flags and parameters of the connection text: `--read-only` (`read_only=`), `--production` (`production=`), `--pool` (`pool=`), `--connect-timeout` (`connect_timeout=`), `--sql-timeout` (`sql_timeout=`), `--idle-timeout` (`idle_timeout=`), `--registry-user` (`registry_user=`), `--max-scan` (`max_scan=`). SQLite has only flags: `--foreign-keys on\|off` and `--busy-timeout` | Flags only; parameters only | User choice |
+| Syntax | Flags and parameters of the connection text: `--read-only` (`read_only=`), `--production` (`production=`), `--pool` (`pool=`), `--connect-timeout` (`connect_timeout=`), `--sql-timeout` (`sql_timeout=`), `--idle-timeout` (`idle_timeout=`), `--registry-user` (`registry_user=`), `--max-scan` (`max_scan=`), `--batch-messages` (`batch_messages=`), and `--batch-bytes` (`batch_bytes=`). SQLite has only flags: `--foreign-keys on\|off` and `--busy-timeout` | Flags only; parameters only | User choice |
 | Options | Limits and protection, the SQLite and DuckDB file options, and the Kafka registry user, registry password, and max scan | Name, theme, icon, folder, and schemas | User choice. A command-line connection is not saved |
 | Values | The form rules: a pool and a connect timeout greater than 0; 0 seconds removes the SQL limit and keeps idle sessions open; switches take `true`, `false`, `on`, or `off` | — | One rule for the form and the command line |
 | Same option twice | Refused, with the flag and the parameter in the message. A repeated flag or parameter is also refused | The flag wins | No value changes without a message |

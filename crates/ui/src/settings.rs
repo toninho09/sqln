@@ -36,6 +36,9 @@ pub enum Field {
     RowCap,
     /// The `SCAN` that a Kafka read without its own `SCAN` gets.
     MaxScan,
+    /// The messages and the bytes of one batch of a Kafka read.
+    BatchMessages,
+    BatchBytes,
     CapInSql,
     Budget,
     ReopenTabs,
@@ -119,6 +122,8 @@ pub const SECTIONS: [Section; 7] = [
             Field::RowCap,
             Field::CapInSql,
             Field::MaxScan,
+            Field::BatchMessages,
+            Field::BatchBytes,
             Field::Budget,
             Field::FormatJson,
             Field::ShowSystemCommands,
@@ -307,6 +312,8 @@ struct Draft {
     page_size: LineInput,
     row_cap: LineInput,
     max_scan: LineInput,
+    batch_messages: LineInput,
+    batch_bytes: LineInput,
     cap_in_sql: Option<bool>,
     budget: LineInput,
     undo_limit: LineInput,
@@ -348,6 +355,8 @@ impl Draft {
             page_size: number_text(preferences.page_size),
             row_cap: number_text(preferences.row_cap),
             max_scan: number_text(preferences.max_scan),
+            batch_messages: number_text(preferences.batch_messages),
+            batch_bytes: number_text(preferences.batch_bytes),
             cap_in_sql: preferences.cap_in_sql,
             budget: number_text(mebibytes(preferences.grid_budget_bytes)),
             undo_limit: number_text(mebibytes(preferences.undo_limit_bytes)),
@@ -579,6 +588,8 @@ impl SettingsForm {
             Field::PageSize => Some(&draft.page_size),
             Field::RowCap => Some(&draft.row_cap),
             Field::MaxScan => Some(&draft.max_scan),
+            Field::BatchMessages => Some(&draft.batch_messages),
+            Field::BatchBytes => Some(&draft.batch_bytes),
             Field::Budget => Some(&draft.budget),
             Field::UndoLimit => Some(&draft.undo_limit),
             Field::BellAfter => Some(&draft.bell_after),
@@ -616,6 +627,8 @@ impl SettingsForm {
             Field::PageSize => Some(&mut draft.page_size),
             Field::RowCap => Some(&mut draft.row_cap),
             Field::MaxScan => Some(&mut draft.max_scan),
+            Field::BatchMessages => Some(&mut draft.batch_messages),
+            Field::BatchBytes => Some(&mut draft.batch_bytes),
             Field::Budget => Some(&mut draft.budget),
             Field::UndoLimit => Some(&mut draft.undo_limit),
             Field::BellAfter => Some(&mut draft.bell_after),
@@ -640,6 +653,8 @@ impl SettingsForm {
             Field::PageSize => global.page_size.map(|value| value.to_string()),
             Field::RowCap => global.row_cap.map(|value| value.to_string()),
             Field::MaxScan => global.max_scan.map(|value| value.to_string()),
+            Field::BatchMessages => global.batch_messages.map(|value| value.to_string()),
+            Field::BatchBytes => global.batch_bytes.map(|value| value.to_string()),
             Field::CapInSql => global
                 .cap_in_sql
                 .map(|value| text::on_off(value).to_owned()),
@@ -1182,6 +1197,11 @@ impl SettingsForm {
         preferences.row_cap = parse(&draft.row_cap, text::FIELD_ROW_CAP)?;
         preferences.max_scan = parse(&draft.max_scan, text::FIELD_SETTINGS_MAX_SCAN)?
             .map(|scan| u64::try_from(scan).unwrap_or(u64::MAX));
+        preferences.batch_messages =
+            parse(&draft.batch_messages, text::FIELD_SETTINGS_BATCH_MESSAGES)?
+                .map(|count| u64::try_from(count).unwrap_or(u64::MAX));
+        preferences.batch_bytes = parse(&draft.batch_bytes, text::FIELD_SETTINGS_BATCH_BYTES)?
+            .map(|bytes| u64::try_from(bytes).unwrap_or(u64::MAX));
         preferences.bell_after_seconds = parse_seconds(&draft.bell_after, text::FIELD_BELL_AFTER)?;
         preferences.grid_budget_bytes =
             parse_bytes(&draft.budget, text::FIELD_BUDGET, base.grid_budget_bytes)?;

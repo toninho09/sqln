@@ -31,6 +31,7 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-11-29 | [Read batches in one blocking task, headers on demand, and a faster case](decisions/kafka.md#read-batches-in-one-blocking-task-headers-on-demand-and-a-faster-case--2026-11-29) | Kafka |
 | 2026-11-29 | [Kafka filter report without a broker](decisions/build-and-workspace.md#kafka-filter-report-without-a-broker--2026-11-29) | Build and workspace |
 | 2026-11-28 | [Database tests that must run](decisions/build-and-workspace.md#database-tests-that-must-run--2026-11-28) | Build and workspace |
 | 2026-11-28 | [Stop before the start of a statement](decisions/connectors.md#stop-before-the-start-of-a-statement--2026-11-28) | Connectors and sessions |

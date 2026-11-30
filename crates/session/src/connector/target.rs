@@ -319,12 +319,33 @@ pub struct KafkaOptions {
     /// The most messages that a read without its own `SCAN` examines. `None` keeps the
     /// value of the settings.
     pub max_scan: Option<u64>,
+    /// The messages of one batch of a read, which one blocking task examines. `None`
+    /// keeps `DEFAULT_BATCH_MESSAGES`.
+    pub batch_messages: Option<u64>,
+    /// The bytes of one batch of a read at most, key, value, and headers. `None` keeps
+    /// `DEFAULT_BATCH_BYTES`.
+    pub batch_bytes: Option<u64>,
 }
+
+/// The messages of one batch of a read when the connection sets no number.
+pub const DEFAULT_BATCH_MESSAGES: u64 = 256;
+/// The bytes of one batch of a read at most when the connection sets no number.
+pub const DEFAULT_BATCH_BYTES: u64 = 1 << 20;
 
 impl KafkaOptions {
     /// Returns the consumer group id of the reads.
     pub fn read_group(&self) -> &str {
         self.group.as_deref().unwrap_or(KAFKA_READ_GROUP)
+    }
+
+    /// Returns the most messages and the most bytes of one batch of a read. The
+    /// configuration refuses zero, so one message or one byte is the least.
+    pub fn batch(&self) -> (usize, u64) {
+        let messages = self.batch_messages.unwrap_or(DEFAULT_BATCH_MESSAGES).max(1);
+        (
+            usize::try_from(messages).unwrap_or(usize::MAX),
+            self.batch_bytes.unwrap_or(DEFAULT_BATCH_BYTES).max(1),
+        )
     }
 }
 
@@ -511,10 +532,12 @@ pub enum OptionName {
     BusyTimeout,
     RegistryUser,
     MaxScan,
+    BatchMessages,
+    BatchBytes,
 }
 
 impl OptionName {
-    pub const ALL: [OptionName; 10] = [
+    pub const ALL: [OptionName; 12] = [
         OptionName::ReadOnly,
         OptionName::Production,
         OptionName::Pool,
@@ -525,6 +548,8 @@ impl OptionName {
         OptionName::BusyTimeout,
         OptionName::RegistryUser,
         OptionName::MaxScan,
+        OptionName::BatchMessages,
+        OptionName::BatchBytes,
     ];
 
     pub fn flag(self) -> &'static str {
@@ -539,6 +564,8 @@ impl OptionName {
             OptionName::BusyTimeout => "--busy-timeout",
             OptionName::RegistryUser => "--registry-user",
             OptionName::MaxScan => "--max-scan",
+            OptionName::BatchMessages => "--batch-messages",
+            OptionName::BatchBytes => "--batch-bytes",
         }
     }
 
@@ -555,6 +582,8 @@ impl OptionName {
             OptionName::ForeignKeys | OptionName::BusyTimeout => None,
             OptionName::RegistryUser => Some("registry_user"),
             OptionName::MaxScan => Some("max_scan"),
+            OptionName::BatchMessages => Some("batch_messages"),
+            OptionName::BatchBytes => Some("batch_bytes"),
         }
     }
 
@@ -571,6 +600,8 @@ impl OptionName {
             OptionName::BusyTimeout => "Busy timeout",
             OptionName::RegistryUser => "Registry user",
             OptionName::MaxScan => "Max scan",
+            OptionName::BatchMessages => "Batch messages",
+            OptionName::BatchBytes => "Batch bytes",
         }
     }
 
@@ -606,6 +637,8 @@ pub struct ConnectionOptions {
     pub busy_timeout: Option<Duration>,
     pub registry_user: Option<String>,
     pub max_scan: Option<u64>,
+    pub batch_messages: Option<u64>,
+    pub batch_bytes: Option<u64>,
 }
 
 fn switch(value: &str, label: &str) -> Result<bool, String> {
@@ -647,6 +680,8 @@ impl ConnectionOptions {
             OptionName::BusyTimeout => self.busy_timeout.is_some(),
             OptionName::RegistryUser => self.registry_user.is_some(),
             OptionName::MaxScan => self.max_scan.is_some(),
+            OptionName::BatchMessages => self.batch_messages.is_some(),
+            OptionName::BatchBytes => self.batch_bytes.is_some(),
         }
     }
 
@@ -683,6 +718,8 @@ impl ConnectionOptions {
                 self.registry_user = Some(value.to_owned());
             }
             OptionName::MaxScan => self.max_scan = Some(positive(value, label)?),
+            OptionName::BatchMessages => self.batch_messages = Some(positive(value, label)?),
+            OptionName::BatchBytes => self.batch_bytes = Some(positive(value, label)?),
         }
         Ok(())
     }
@@ -711,6 +748,8 @@ impl ConnectionOptions {
             busy_timeout: self.busy_timeout.or(uri.busy_timeout),
             registry_user: self.registry_user.or(uri.registry_user),
             max_scan: self.max_scan.or(uri.max_scan),
+            batch_messages: self.batch_messages.or(uri.batch_messages),
+            batch_bytes: self.batch_bytes.or(uri.batch_bytes),
         })
     }
 }
@@ -1027,6 +1066,8 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         group: parameters.group.take(),
         topics: std::mem::take(&mut parameters.topics),
         max_scan: None,
+        batch_messages: None,
+        batch_bytes: None,
     };
     if matches!(scheme.as_str(), "rediss" | "valkeys" | "kafkas") {
         if parameters.tls_mode.as_deref() == Some("disable") {

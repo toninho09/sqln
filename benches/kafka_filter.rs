@@ -1,7 +1,9 @@
 //! Measures the filter of a Kafka read on messages built in memory, as `read.rs` of the
 //! driver examines each message: the JSON of the key and of the value only when the
-//! filter needs them, then the filter. It prints one table and never fails: it has no
-//! target, and the numbers vary by machine.
+//! filter needs them, then the filter. The last row adds the handoff of the blocking
+//! pool, once per batch of 256 messages, as a read pays it. It prints one table and never
+//! fails: it has no target, and the numbers vary by machine. The target is in
+//! `tests/latency.rs`, on the same messages and the same examination.
 //!
 //! Run all of it with `make bench`. Run a part with
 //! `cargo bench --bench kafka_filter -- <part of a name>`.
@@ -9,97 +11,13 @@
 //! No broker and no environment variable: the messages never leave the process.
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Test code: a panic is a failure.
 
+#[path = "measure/kafka_messages.rs"]
+mod kafka_messages;
 mod measure;
 
+use kafka_messages::{MATCHES, MESSAGES, batches, examine, messages, needs, parse_filter};
 use measure::{Bench, print_header};
-use sqln::connector::kafka::command::{Cursor, tokenize};
-use sqln::connector::kafka::decode::Decoded;
-use sqln::connector::kafka::filter::{Evaluation, Filter, Message, Meta, Needs, parse};
-
-/// The messages of one run.
-const MESSAGES: usize = 100_000;
-/// The messages that match each filter: one in four.
-const MATCHES: usize = MESSAGES / 4;
-/// The bytes of the value of each message.
-const VALUE_BYTES: std::ops::RangeInclusive<usize> = 50..=100;
-
-/// Reads a filter as a statement does. The filter must read the whole text.
-fn parse_filter(text: &str) -> Filter {
-    let tokens = tokenize(text).unwrap();
-    let mut cursor = Cursor::new(&tokens, text.len());
-    let filter = parse(&mut cursor).unwrap();
-    assert!(cursor.peek().is_none(), "the filter must read all words");
-    filter
-}
-
-/// Builds the messages of a run: the key and the value as text, before the JSON. One
-/// message in four matches each filter: its key starts with `order-`, its total is 50,
-/// and its customer is Ana. The others have `refund-`, 5, and Bia.
-fn messages() -> Vec<(Decoded, Decoded)> {
-    (0..MESSAGES)
-        .map(|i| {
-            let matching = i % 4 == 0;
-            let key = if matching {
-                format!("order-{i}")
-            } else {
-                format!("refund-{i}")
-            };
-            let (total, name) = if matching { (50, "Ana") } else { (5, "Bia") };
-            let value = format!(
-                r#"{{"id": {i}, "total": {total}, "currency": "BRL", "customer": {{"name": "{name}"}}}}"#
-            );
-            assert!(
-                VALUE_BYTES.contains(&value.len()),
-                "{} bytes: {value}",
-                value.len()
-            );
-            (Decoded::Text(key), Decoded::Text(value))
-        })
-        .collect()
-}
-
-/// Examines one message as a read does, without the row: the JSON of the key and of the
-/// value only when the filter needs them, then the filter. Without a filter, it reads the
-/// value as every `value.*` filter does, and returns whether the value holds JSON.
-fn examine(
-    index: usize,
-    key: &Decoded,
-    value: &Decoded,
-    filter: Option<&Filter>,
-    evaluation: &Evaluation,
-) -> bool {
-    evaluation.check().unwrap();
-    let needs = match filter {
-        Some(filter) => filter.needs(),
-        None => Needs {
-            value: true,
-            ..Needs::default()
-        },
-    };
-    let key_json = needs.key.then(|| key.json()).flatten();
-    let value_json = needs.value.then(|| value.json()).flatten();
-    let message = Message {
-        partition: 0,
-        offset: index as i64,
-        timestamp: Some(1_700_000_000_000 + index as i64),
-        key: key.text(),
-        key_json: key_json.as_deref(),
-        value: value.text(),
-        json: value_json.as_deref(),
-        headers: None,
-        headers_json: None,
-        schema: None,
-        meta: Meta {
-            now: 0,
-            key_bytes: key.text().map(str::len),
-            value_bytes: value.text().map(str::len),
-        },
-    };
-    match filter {
-        Some(filter) => filter.matches(&message, evaluation).unwrap(),
-        None => message.json.is_some(),
-    }
-}
+use sqln::connector::kafka::filter::Evaluation;
 
 fn main() {
     let mut bench = Bench::from_args();
@@ -111,10 +29,13 @@ fn main() {
         messages,
         |messages| {
             let evaluation = Evaluation::default();
+            let needs = needs(None);
             let parsed = messages
                 .iter()
                 .enumerate()
-                .filter(|(index, (key, value))| examine(*index, key, value, None, &evaluation))
+                .filter(|(index, (key, value))| {
+                    examine(*index, key, value, None, needs, &evaluation)
+                })
                 .count();
             assert_eq!(parsed, MESSAGES);
             parsed
@@ -135,15 +56,34 @@ fn main() {
         let parsed = parse_filter(text);
         bench.rate(name, amount, messages, |messages| {
             let evaluation = Evaluation::default();
+            let needs = needs(Some(&parsed));
             let matched = messages
                 .iter()
                 .enumerate()
                 .filter(|(index, (key, value))| {
-                    examine(*index, key, value, Some(&parsed), &evaluation)
+                    examine(*index, key, value, Some(&parsed), needs, &evaluation)
                 })
                 .count();
             assert_eq!(matched, MATCHES);
             matched
         });
     }
+    // The handoff of the blocking pool, paid once per batch instead of once per message.
+    bench.rate(
+        "kafka/read 256 messages per blocking task, value.total > 10",
+        amount,
+        || {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .build()
+                .unwrap();
+            (runtime, messages())
+        },
+        |(runtime, data)| {
+            let parsed = parse_filter("value.total > 10");
+            let matched = batches(runtime, data, &parsed, &Evaluation::default());
+            assert_eq!(matched, MATCHES);
+            matched as u64
+        },
+    );
 }

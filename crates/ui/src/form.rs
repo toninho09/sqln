@@ -276,6 +276,9 @@ pub struct ConnectionForm {
     /// The MongoDB parameters of the saved connection, such as `authSource`. The form
     /// has no field for them, so they stay as the connection text or the file set them.
     mongodb_params: Vec<(String, String)>,
+    /// The messages and the bytes of one batch of a Kafka read. The form has no field
+    /// for them, so they stay as the file set them.
+    kafka_batch: (Option<u64>, Option<u64>),
     /// `None` uses the default theme.
     pub theme: Option<ThemeName>,
     /// The custom themes of the picker.
@@ -358,6 +361,7 @@ impl ConnectionForm {
             srv: false,
             api_key: false,
             mongodb_params: Vec::new(),
+            kafka_batch: (None, None),
             theme: None,
             themes: ThemeCatalog::default(),
             icon: None,
@@ -453,6 +457,7 @@ impl ConnectionForm {
             self.set(Field::CloudId, cloud_id.clone());
         }
         self.mongodb_params.clone_from(&target.mongodb.params);
+        self.kafka_batch = (target.kafka.batch_messages, target.kafka.batch_bytes);
         self.set(Field::Warehouse, target.databricks.warehouse.clone());
         self.sasl = target.kafka.sasl;
         if let Some(registry) = &target.kafka.registry {
@@ -1189,6 +1194,8 @@ impl ConnectionForm {
                 topics
             },
             max_scan,
+            batch_messages: self.kafka_batch.0,
+            batch_bytes: self.kafka_batch.1,
         })
     }
 

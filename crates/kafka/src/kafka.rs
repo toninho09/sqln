@@ -31,7 +31,7 @@ use super::{
 };
 use crate::catalog::{Catalog, ColumnNote, Columns, Relation, RelationKind, Schema};
 use crate::connector::kafka::command::{Command, Read, Start, time_text};
-use crate::connector::kafka::filter::{Filter, Message, Meta};
+use crate::connector::kafka::filter::{Filter, Message, Meta, Needs};
 use crate::connector::kafka::{GROUPS, MESSAGE_COLUMNS, TOPICS, command, filter};
 use crate::grid::{Row, RowWriter, Value};
 use crate::progress::{ReadEnd, ReadProgress, percent};
@@ -291,7 +291,8 @@ struct Window {
 }
 
 enum Next {
-    Message(Raw),
+    /// The messages of one batch, in the order that the consumer holds them.
+    Messages(Vec<Raw>),
     /// No message arrived for a short time.
     Idle,
     /// Each partition reached its end.
@@ -305,6 +306,8 @@ struct Scan {
     ends: HashMap<i32, i64>,
     open: HashSet<i32>,
     bounded: bool,
+    /// The end that came while a batch was being collected, for the next call.
+    pending: Option<Next>,
 }
 
 impl Scan {
@@ -344,24 +347,67 @@ impl Scan {
             ends,
             open,
             bounded,
+            pending: None,
         })
     }
 
-    async fn next(&mut self, stop: &CancellationToken) -> Result<Next, ExecError> {
+    /// Collects up to `max` messages, `bytes` of them at most, for one blocking task.
+    /// The first message waits as long as `IDLE`; the others come only when the consumer
+    /// already holds them. An end that comes meanwhile waits for the next call.
+    async fn take(
+        &mut self,
+        stop: &CancellationToken,
+        max: usize,
+        bytes: u64,
+    ) -> Result<Next, ExecError> {
+        let Some(next) = self.poll(stop, true).await? else {
+            return Ok(Next::Idle);
+        };
+        let Next::Messages(mut batch) = next else {
+            return Ok(next);
+        };
+        let mut size: u64 = batch[0].size();
+        while batch.len() < max && size < bytes {
+            match self.poll(stop, false).await? {
+                Some(Next::Messages(mut more)) => {
+                    size = size.saturating_add(more[0].size());
+                    batch.append(&mut more);
+                }
+                Some(next) => {
+                    self.pending = Some(next);
+                    break;
+                }
+                None => break,
+            }
+        }
+        Ok(Next::Messages(batch))
+    }
+
+    /// Reads the next answer of the consumer. With `wait`, a quiet consumer answers
+    /// `Idle` after `IDLE`; without it, a quiet consumer answers `None` at once.
+    async fn poll(
+        &mut self,
+        stop: &CancellationToken,
+        wait: bool,
+    ) -> Result<Option<Next>, ExecError> {
+        if let Some(next) = self.pending.take() {
+            return Ok(Some(next));
+        }
+        let idle = if wait { IDLE } else { Duration::ZERO };
         loop {
             let Some(reader) = &self.reader else {
-                return Ok(Next::Done);
+                return Ok(Some(Next::Done));
             };
             if self.bounded && self.open.is_empty() {
-                return Ok(Next::Done);
+                return Ok(Some(Next::Done));
             }
             let received = tokio::select! {
                 biased;
-                () = stop.cancelled() => return Ok(Next::Stopped),
-                received = tokio::time::timeout(IDLE, reader.recv()) => received,
+                () = stop.cancelled() => return Ok(Some(Next::Stopped)),
+                received = tokio::time::timeout(idle, reader.recv()) => received,
             };
             let message = match received {
-                Err(_) => return Ok(Next::Idle),
+                Err(_) => return Ok(wait.then_some(Next::Idle)),
                 Ok(Err(KafkaError::PartitionEOF(partition))) => {
                     if self.bounded {
                         self.open.remove(&partition);
@@ -393,14 +439,14 @@ impl Scan {
                         .collect()
                 })
                 .unwrap_or_default();
-            return Ok(Next::Message(Raw {
+            return Ok(Some(Next::Messages(vec![Raw {
                 partition,
                 offset,
                 timestamp: message.timestamp().to_millis(),
                 key: message.key().map(<[u8]>::to_vec),
                 value: message.payload().map(<[u8]>::to_vec),
                 headers,
-            }));
+            }])));
         }
     }
 }
@@ -567,6 +613,11 @@ fn headers_json(headers: &[(String, Option<Vec<u8>>)]) -> Option<Json> {
     if headers.is_empty() {
         return None;
     }
+    // One pass counts the names, so a repeated one costs no second walk per header.
+    let mut counts: HashMap<&str, usize> = HashMap::with_capacity(headers.len());
+    for (name, _) in headers {
+        *counts.entry(name.as_str()).or_default() += 1;
+    }
     let mut map = serde_json::Map::new();
     for (name, value) in headers {
         let value = match value {
@@ -574,13 +625,16 @@ fn headers_json(headers: &[(String, Option<Vec<u8>>)]) -> Option<Json> {
             Some(bytes) => match std::str::from_utf8(bytes) {
                 Ok(text) => Json::String(text.to_owned()),
                 Err(_) => {
-                    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+                    let mut hex = String::with_capacity(2 + 2 * bytes.len());
+                    for byte in bytes {
+                        use std::fmt::Write as _;
+                        let _ = write!(hex, "{byte:02x}");
+                    }
                     Json::String(format!("0x{hex}"))
                 }
             },
         };
-        let repeated = headers.iter().filter(|(other, _)| other == name).count() > 1;
-        if !repeated {
+        if counts[name.as_str()] == 1 {
             map.insert(name.clone(), value);
         } else if let Json::Array(items) = map
             .entry(name.clone())
@@ -592,12 +646,17 @@ fn headers_json(headers: &[(String, Option<Vec<u8>>)]) -> Option<Json> {
     Some(Json::Object(map))
 }
 
-fn push_decoded(row: &mut RowWriter, decoded: &Decoded) {
+/// Pushes a decoded key or value. Without a reader of its text, the text of a payload of
+/// the registry stays unwritten and the cell is null: a projection drops that column.
+fn push_decoded(row: &mut RowWriter, decoded: &Decoded, text: bool) {
     match decoded {
         Decoded::Null => row.push(Value::Null),
         Decoded::Text(text) => row.push(Value::Text(text)),
         Decoded::Bytes(bytes) => row.push(Value::binary(bytes)),
-        Decoded::Json { text, .. } => row.push(Value::Text(text)),
+        Decoded::Json { .. } => match text.then(|| decoded.text()).flatten() {
+            Some(text) => row.push(Value::Text(text)),
+            None => row.push(Value::Null),
+        },
     }
 }
 

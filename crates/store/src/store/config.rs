@@ -290,6 +290,12 @@ pub struct Preferences {
     /// The `SCAN` that a Kafka read without its own `SCAN` gets. Missing means 100000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_scan: Option<u64>,
+    /// The messages of one batch of a Kafka read. Missing means 256.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_messages: Option<u64>,
+    /// The bytes of one batch of a Kafka read at most. Missing means 1 MiB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cap_in_sql: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -501,6 +507,13 @@ pub struct ConnectionEntry {
     /// `maxScan` of the preferences.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_scan: Option<u64>,
+    /// The messages of one batch of a Kafka read, which one blocking task examines.
+    /// Missing means 256.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_messages: Option<u64>,
+    /// The bytes of one batch of a Kafka read at most. Missing means 1 MiB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_bytes: Option<u64>,
     /// The SQL warehouse id of a Databricks connection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warehouse: Option<String>,
@@ -551,6 +564,10 @@ pub struct Config {
     pub row_cap: Option<usize>,
     /// The `SCAN` that a Kafka read without its own `SCAN` gets.
     pub max_scan: Option<u64>,
+    /// The messages and the bytes of one batch of a Kafka read, for a connection that
+    /// sets neither.
+    pub batch_messages: Option<u64>,
+    pub batch_bytes: Option<u64>,
     /// True when a plain read without its own limit receives `LIMIT` with the row cap.
     pub cap_in_sql: bool,
     pub budget_bytes: Option<usize>,
@@ -623,6 +640,9 @@ fn validate(file: &ConfigFile, scope: Scope) -> Result<(), String> {
     }
     if preferences.max_scan == Some(0) {
         return Err("maxScan needs 1 or more.".to_owned());
+    }
+    if preferences.batch_messages == Some(0) || preferences.batch_bytes == Some(0) {
+        return Err("batchMessages and batchBytes need 1 or more.".to_owned());
     }
     if let Some(export) = &preferences.export {
         if scope == Scope::Project {
@@ -735,15 +755,20 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
                     || entry.schema_registry.is_some()
                     || entry.consumer_group.is_some()
                     || !entry.topics.is_empty()
-                    || entry.max_scan.is_some())
+                    || entry.max_scan.is_some()
+                    || entry.batch_messages.is_some()
+                    || entry.batch_bytes.is_some())
             {
                 return Err(
-                    "sasl, schemaRegistry, consumerGroup, topics, and maxScan are valid only for kafka."
+                    "sasl, schemaRegistry, consumerGroup, topics, maxScan, batchMessages, and batchBytes are valid only for kafka."
                         .to_owned(),
                 );
             }
             if entry.max_scan == Some(0) {
                 return Err(format!("maxScan: {}", crate::text::KAFKA_BAD_MAX_SCAN));
+            }
+            if entry.batch_messages == Some(0) || entry.batch_bytes == Some(0) {
+                return Err("batchMessages and batchBytes need 1 or more.".to_owned());
             }
             if engine != Engine::Mongodb && (entry.srv || !entry.mongodb_options.is_empty()) {
                 return Err("srv and mongodbOptions are valid only for mongodb.".to_owned());
@@ -913,6 +938,8 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
                         .unwrap_or_default(),
                     topics: entry.topics.clone(),
                     max_scan: entry.max_scan,
+                    batch_messages: entry.batch_messages,
+                    batch_bytes: entry.batch_bytes,
                 },
                 databricks: DatabricksOptions {
                     warehouse: entry.warehouse.clone().unwrap_or_default(),
@@ -985,6 +1012,8 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
         consumer_group: None,
         topics: Vec::new(),
         max_scan: None,
+        batch_messages: None,
+        batch_bytes: None,
         warehouse: None,
         srv: false,
         mongodb_options: BTreeMap::new(),
@@ -1046,6 +1075,8 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
                 entry.consumer_group.clone_from(&target.kafka.group);
                 entry.topics.clone_from(&target.kafka.topics);
                 entry.max_scan = target.kafka.max_scan;
+                entry.batch_messages = target.kafka.batch_messages;
+                entry.batch_bytes = target.kafka.batch_bytes;
             }
             match &target.address {
                 Address::Tcp { host, port } => {
@@ -1200,14 +1231,28 @@ fn combine(
         file: last_file,
         message,
     })?;
+    // The batch of a Kafka connection that sets none of it comes from the preferences.
+    let batch_messages = project
+        .and_then(|preferences| preferences.batch_messages)
+        .or(global.batch_messages);
+    let batch_bytes = project
+        .and_then(|preferences| preferences.batch_bytes)
+        .or(global.batch_bytes);
     let connections = parsed
         .iter()
         .flat_map(|(scope, root, file)| {
-            file.connections.iter().map(|entry| Stored {
-                scope: *scope,
-                id: entry.id.clone(),
-                definition: to_definition(entry, root.base.clone()),
-                credential: entry.credential,
+            file.connections.iter().map(|entry| {
+                let mut definition = to_definition(entry, root.base.clone());
+                if let Source::Network(target) = &mut definition.source {
+                    target.kafka.batch_messages = target.kafka.batch_messages.or(batch_messages);
+                    target.kafka.batch_bytes = target.kafka.batch_bytes.or(batch_bytes);
+                }
+                Stored {
+                    scope: *scope,
+                    id: entry.id.clone(),
+                    definition,
+                    credential: entry.credential,
+                }
             })
         })
         .collect();
@@ -1222,6 +1267,8 @@ fn combine(
         max_scan: project
             .and_then(|preferences| preferences.max_scan)
             .or(global.max_scan),
+        batch_messages,
+        batch_bytes,
         cap_in_sql: project
             .and_then(|preferences| preferences.cap_in_sql)
             .or(global.cap_in_sql)

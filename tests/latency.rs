@@ -13,6 +13,11 @@ use sqln::exec::Settings;
 use sqln::ui::draw_editor;
 use sqln::ui::theme::Theme;
 
+// The messages and the examination of the Kafka filter report, so the target measures
+// the same work.
+#[path = "../benches/measure/kafka_messages.rs"]
+mod kafka_messages;
+
 const TARGET: Duration = Duration::from_millis(50);
 const ROW: &str = "INSERT INTO orders (id, name, total) VALUES (1, 'a text value', 10.50);";
 
@@ -581,4 +586,31 @@ fn the_layout_and_the_frame_of_a_large_diagram_stay_under_the_target() {
     assert!((550..=650).contains(&links), "{links}");
     assert_eq!(tab.layout.conflicts, 0);
     assert!(worst < TARGET, "{worst:?}");
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "the target applies to an optimized build")]
+fn a_filtered_kafka_read_examines_its_batches_under_the_target() {
+    use sqln::connector::kafka::filter::Evaluation;
+
+    // 100,000 messages of 50 to 100 bytes through `value.total > 10`, one blocking task
+    // per batch of 256 messages, as a read hands them to the blocking pool. The report
+    // measured 28 ms on the machine of the decision.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .build()
+        .unwrap();
+    let data = kafka_messages::messages();
+    let filter = kafka_messages::parse_filter("value.total > 10");
+    let mut worst = Duration::ZERO;
+    for _ in 0..3 {
+        let started = Instant::now();
+        let matched = kafka_messages::batches(&runtime, &data, &filter, &Evaluation::default());
+        worst = worst.max(started.elapsed());
+        assert_eq!(matched, kafka_messages::MATCHES);
+    }
+    println!(
+        "100,000 Kafka messages through value.total > 10, in batches of 256: worst run {worst:?}"
+    );
+    assert!(worst < Duration::from_millis(60), "{worst:?}");
 }

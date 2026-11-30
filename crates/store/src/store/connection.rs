@@ -184,6 +184,8 @@ impl Definition {
             ),
             (OptionName::RegistryUser, kafka, "Kafka"),
             (OptionName::MaxScan, kafka, "Kafka"),
+            (OptionName::BatchMessages, kafka, "Kafka"),
+            (OptionName::BatchBytes, kafka, "Kafka"),
             (
                 OptionName::ConnectTimeout,
                 matches!(self.source, Source::Network(_)),
@@ -233,6 +235,12 @@ impl Definition {
             Source::Network(target) => {
                 if options.max_scan.is_some() {
                     target.kafka.max_scan = options.max_scan;
+                }
+                if options.batch_messages.is_some() {
+                    target.kafka.batch_messages = options.batch_messages;
+                }
+                if options.batch_bytes.is_some() {
+                    target.kafka.batch_bytes = options.batch_bytes;
                 }
                 if let Some(user) = &options.registry_user {
                     let registry = target.kafka.registry.as_mut().ok_or(

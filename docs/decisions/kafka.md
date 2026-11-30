@@ -2,6 +2,19 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Read batches in one blocking task, headers on demand, and a faster case — 2026-11-29
+
+The user asks for faster Kafka filters and decoding. A measurement of 100,000 messages of 70 bytes [without a broker](build-and-workspace.md#kafka-filter-report-without-a-broker--2026-11-29) showed that the blocking task of each message cost 4.6 to 5.4 µs, 19 times the 0.25 µs of the filter with the JSON parse of the value; the headers of each message became JSON and text even when no filter and no column read them; the projection parsed the row text again for its JSON; and a `CONTAINS` on the value checked the stop token and counted the bytes character by character. The user approves the points below.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Batch | One blocking task examines a batch of messages: the first message waits as before, the others come only when the consumer already holds them, up to 256 messages or 1 MiB of key, value, and headers. `CONSUME`, `TAIL`, `SELECT … EMIT CHANGES`, and the page of a topic read in batches. `LIMIT` and `SCAN` still stop at the message that reaches them | One task per message; the work on the thread of the runtime | User choice. The visitor checks the stop token on each message, so Stop answers within one message, and the rows before a stop reach the sink as before |
+| Batch bound | The same places as the max scan: **Batch messages** and **Batch bytes** in Settings (`batchMessages` and `batchBytes` of the preferences, Global and Project), `batchMessages` and `batchBytes` of a connection in `config.json`, and `--batch-messages`, `--batch-bytes`, `batch_messages=`, and `batch_bytes=` on the command line. The connection wins over the preferences. Missing keeps 256 and 1048576; zero is refused. The form has no field for them, and an edit keeps the values of the file. A change reaches the connections that open after it, because the connector reads the bound when it opens | A fixed number; a clause of the command; a field in the form | User choice. The bound trades the handoff of the task for the memory of one batch |
+| Headers | The JSON of the headers is built only for a filter that reads `headers` or a column that keeps them. A text condition on `headers` counts as a reader | Build them for each message | User choice. A projection drops the column when no column keeps it |
+| Columns | The projection reads the JSON of the key, of the value, and of the headers from the message that the filter examined, instead of parsing the cells of the row again | Parse the cells again | DRY. One parse per part and per message |
+| Case | `CONTAINS`, `UPPER`, and `LOWER` reserve the bytes of an ASCII text by its length, and check the stop token every 64 characters of the other texts | A check per character | User choice. The output has the size of the input in ASCII, and the stop token is checked 64 times less often at most |
+| Avro | The datum reader of a schema stays per message | Keep it in the schema | 14% of the decode in a measurement; not worth a change |
+
 ## Kafka AI completion, MCP reads, and topic filter — 2026-11-13
 
 The user asks for prompts that tell the AI completion and the MCP agents how to build correct Kafka queries, and for a limit on the context of a cluster with many topics. The user approves the points below.

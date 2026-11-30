@@ -8,7 +8,7 @@ The user approved a report of the Kafka filter on messages built in memory, with
 
 | Point | Approved decision | Rejected | Reason |
 |---|---|---|---|
-| Kafka filter | `benches/kafka_filter.rs` builds 100,000 messages of 50 to 100 bytes in memory, examines each as a read does (the JSON that `needs()` allows, then the filter), prints messages per second for five rows (four filters and a baseline that only parses the value JSON), runs in `make bench`, and never fails | A target in `tests/latency.rs` that fails; a broker in Docker | User choice. The numbers vary by machine, and the read runs out of the interface thread |
+| Kafka filter | `benches/kafka_filter.rs` builds 100,000 messages of 50 to 100 bytes in memory, examines each as a read does (the JSON that `needs()` allows, then the filter), prints messages per second for six rows (four filters, a baseline that only parses the value JSON, and the same filter through one blocking task per batch of 256 messages), runs in `make bench`, and never fails | A target in `tests/latency.rs` that fails; a broker in Docker | User choice. The numbers vary by machine, and the read runs out of the interface thread |
 | Shared harness | `benches/measure/mod.rs` holds `Bench`, `times`, `median`, `print_row`, `scaled`, and the run rules; `hot_paths.rs` and `kafka_filter.rs` load it | A copy of the block in each bench | One place for the run count, the measure time, and the table |
 
 ## Database tests that must run — 2026-11-28

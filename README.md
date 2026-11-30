@@ -228,6 +228,8 @@ sqln 'kafkas://kafka.example.com:9093?registry=https://registry.example.com' --r
 | `--busy-timeout <s>` | — | SQLite |
 | `--registry-user <user>` | `registry_user=<user>` | Kafka with `registry=` |
 | `--max-scan <n>` | `max_scan=<n>` | Kafka, not with `--execute` |
+| `--batch-messages <n>` | `batch_messages=<n>` | Kafka |
+| `--batch-bytes <n>` | `batch_bytes=<n>` | Kafka |
 
 Set each option in the URI or in its flag, not in both. The options need a target: a saved connection keeps the options of its form.
 With `--registry-user`, SQLN asks for the Schema Registry password on the terminal.
@@ -806,6 +808,7 @@ An explicit `sslmode=disable` removes TLS; use it only when the connection envir
 Kafka takes `sasl=plain`, `sasl=scram-sha-256`, or `sasl=scram-sha-512` (the default) for a user, and `registry=<url>` for the Schema Registry.
 Kafka takes `group=<id>` for the consumer group id of the reads, such as a group with the prefix that the cluster permits. The form has the same **Consumer group** field. Without it, the reads use `sqln-read`. SQLN never joins the group and never commits. The **Max scan** field (`maxScan` in `config.json`) sets the `SCAN` that SQLN adds to a read without its own `SCAN`, from a console or an MCP agent. Empty uses **Kafka max scan** of Settings, 100000 by default.
 Kafka takes `topics=<patterns>` to show only some topics in the catalog, such as `topics=orders.*,!*.dlq`. The form has the same **Topics** field. Reads of other topics still run.
+A read with a filter or with selected columns examines its messages in batches, and one task for blocking work examines each batch. **Batch messages** and **Batch bytes** in Settings (global or project; 256 and 1048576 by default) bound a batch, `batchMessages` and `batchBytes` of a connection in `config.json` replace them for that connection, and `--batch-messages <n>` and `--batch-bytes <n>` (or `batch_messages=` and `batch_bytes=` in the connection text) replace them on the command line. One message or one byte is the least. The connection form has no field for them. A larger batch pays the handoff of the task fewer times; a smaller one holds fewer messages in memory at once. A change reaches the connections that open after it. Stop still answers within one message.
 Without a CA file, Kafka and MongoDB verify with the system roots only.
 MongoDB reads the client certificate and its key from one PEM file: give that file as the certificate and as the key.
 

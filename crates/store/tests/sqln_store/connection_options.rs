@@ -86,6 +86,8 @@ fn the_kafka_options_set_the_registry_user_and_the_max_scan() {
         .apply(&options(&[
             (OptionName::RegistryUser, "reader"),
             (OptionName::MaxScan, "10"),
+            (OptionName::BatchMessages, "16"),
+            (OptionName::BatchBytes, "4096"),
         ]))
         .unwrap();
     let Source::Network(target) = &definition.source else {
@@ -93,6 +95,7 @@ fn the_kafka_options_set_the_registry_user_and_the_max_scan() {
     };
     assert_eq!(target.kafka.registry.as_ref().unwrap().user, "reader");
     assert_eq!(target.kafka.max_scan, Some(10));
+    assert_eq!(target.kafka.batch(), (16, 4096));
 }
 
 #[test]

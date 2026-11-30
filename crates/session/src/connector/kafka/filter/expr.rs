@@ -121,6 +121,22 @@ pub struct Needs {
     pub key: bool,
     pub value: bool,
     pub headers: bool,
+    /// A text condition reads the text of the key, which a payload of the registry
+    /// writes on demand.
+    pub key_text: bool,
+    /// A text condition reads the text of the value.
+    pub value_text: bool,
+}
+
+impl Needs {
+    /// Adds the parts that another expression reads.
+    pub fn add(&mut self, other: Needs) {
+        self.key |= other.key;
+        self.value |= other.value;
+        self.headers |= other.headers;
+        self.key_text |= other.key_text;
+        self.value_text |= other.value_text;
+    }
 }
 
 /// The item of one `ANY` or `EVERY`, with the items of the outer ones.

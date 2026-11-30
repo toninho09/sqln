@@ -584,11 +584,16 @@ impl Condition {
                 }
             }
             Condition::Is { value, .. } => value.needs(needs),
-            Condition::Contains(value, _) | Condition::Matches(value, _) => {
-                if value.bare_part().is_none() {
-                    value.needs(needs);
-                }
-            }
+            Condition::Contains(value, _) | Condition::Matches(value, _) => match value.bare_part()
+            {
+                // The text of the headers comes from their JSON, and the text of the
+                // key and of the value is written for the condition.
+                Some(Root::Headers) => needs.headers = true,
+                Some(Root::Key) => needs.key_text = true,
+                Some(Root::Value) => needs.value_text = true,
+                Some(_) => {}
+                None => value.needs(needs),
+            },
             Condition::Quantified { list, body, .. } => {
                 list.needs(needs);
                 body.add_needs(needs);
@@ -1116,6 +1121,25 @@ mod tests {
         assert!(filter("key.id = 9").unwrap().needs().key);
         assert!(!filter("key = 'a'").unwrap().needs().key);
         assert!(!filter("value CONTAINS 'a'").unwrap().needs().value);
+    }
+
+    #[test]
+    fn a_text_condition_on_the_headers_needs_their_json() {
+        // The text of the headers comes from their JSON, so the read builds it.
+        assert!(filter("headers CONTAINS 'web'").unwrap().needs().headers);
+        assert!(filter("headers MATCHES 'web'").unwrap().needs().headers);
+        let needs = filter("headers CONTAINS 'web'").unwrap().needs();
+        assert!(!needs.key && !needs.value);
+        assert!(!filter("key CONTAINS 'Order'").unwrap().needs().headers);
+        assert!(!filter("value CONTAINS 'Ana'").unwrap().needs().headers);
+        // The text of the key and of the value is read by a text condition only.
+        let needs = filter("key CONTAINS 'Order'").unwrap().needs();
+        assert!(needs.key_text && !needs.key && !needs.value_text);
+        let needs = filter("value MATCHES 'Ana'").unwrap().needs();
+        assert!(needs.value_text && !needs.value && !needs.key_text);
+        let needs = filter("value.total > 1 AND key.id = 2").unwrap().needs();
+        assert!(needs.key && needs.value);
+        assert!(!needs.key_text && !needs.value_text);
     }
 
     #[test]

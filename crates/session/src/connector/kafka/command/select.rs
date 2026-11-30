@@ -3,7 +3,7 @@
 use super::{Command, Cursor, Start, TokenKind, error_at, parse_read, parse_time, time_text};
 use crate::connector::ExecError;
 use crate::connector::kafka::filter::Text;
-use crate::connector::kafka::filter::{self, Context, Evaluation, Expr, Message, Meta, Needs};
+use crate::connector::kafka::filter::{self, Context, Evaluation, Expr, Message, Needs};
 use crate::grid::{Row, RowWriter, Value};
 use crate::text;
 use serde_json::Value as Json;
@@ -55,43 +55,31 @@ impl Projection {
             .collect()
     }
 
-    /// Computes the columns of one message. `meta` holds the facts that the row does not
-    /// keep, such as the received bytes.
-    pub fn apply(&self, row: Row, meta: Meta, evaluation: &Evaluation) -> Result<Row, ExecError> {
+    /// The parts of the message that the columns read as JSON.
+    pub fn needs(&self) -> Needs {
+        self.needs
+    }
+
+    /// Returns true when a column keeps the message column of `index`, so the row needs
+    /// its cell: the text of the key, of the value, or of the headers.
+    pub fn keeps(&self, index: usize) -> bool {
+        self.columns
+            .iter()
+            .any(|column| matches!(&column.source, Source::Column(i) if *i == index))
+    }
+
+    /// Computes the columns of one message. `message` holds the row and the facts that
+    /// the row does not keep, such as the received bytes and the JSON of each part.
+    pub fn apply(
+        &self,
+        row: Row,
+        message: &Message<'_>,
+        evaluation: &Evaluation,
+    ) -> Result<Row, ExecError> {
         evaluation.check()?;
         let cells: Vec<_> = row.cells().collect();
-        let text = |index: usize| match cells.get(index) {
-            Some(Value::Text(value)) => Some(*value),
-            _ => None,
-        };
-        let number = |index: usize| match cells.get(index) {
-            Some(Value::Number(value)) => value.parse().unwrap_or_default(),
-            _ => 0,
-        };
-        let json = |need: bool, index: usize| {
-            need.then(|| text(index).and_then(|value| serde_json::from_str::<Json>(value).ok()))
-                .flatten()
-        };
-        let (key_json, value_json, headers_json) = (
-            json(self.needs.key, 3),
-            json(self.needs.value, 4),
-            json(self.needs.headers, 5),
-        );
-        let message = Message {
-            partition: number(0),
-            offset: number(1),
-            timestamp: text(2).and_then(parse_time),
-            key: text(3),
-            key_json: key_json.as_ref(),
-            value: text(4),
-            json: value_json.as_ref(),
-            headers: text(5),
-            headers_json: headers_json.as_ref(),
-            schema: text(6),
-            meta,
-        };
         let context = Context {
-            message: &message,
+            message,
             scope: None,
             evaluation,
         };
@@ -284,6 +272,12 @@ mod tests {
         let Command::Consume(read) = crate::connector::kafka::command::parse(sql).unwrap() else {
             panic!("expected a finite read");
         };
+        let parsed = serde_json::from_str(json).unwrap();
+        let message = Message {
+            value: Some(json),
+            json: Some(&parsed),
+            ..Message::default()
+        };
         let row = [
             Value::Null,
             Value::Null,
@@ -295,9 +289,29 @@ mod tests {
         ]
         .into_iter()
         .collect();
-        read.projection
-            .unwrap()
-            .apply(row, Meta::default(), evaluation)
+        read.projection.unwrap().apply(row, &message, evaluation)
+    }
+
+    #[test]
+    fn a_projection_reads_what_its_columns_need() {
+        let projection = |sql: &str| {
+            let Command::Consume(read) = crate::connector::kafka::command::parse(sql).unwrap()
+            else {
+                panic!("expected a finite read");
+            };
+            read.projection.unwrap()
+        };
+        let bare = projection("SELECT partition, offset FROM orders");
+        assert!(!bare.keeps(3) && !bare.keeps(4) && !bare.keeps(5));
+        assert_eq!(bare.needs(), Needs::default());
+        let headers = projection("SELECT headers, value.total FROM orders");
+        assert!(headers.keeps(5));
+        assert!(!headers.keeps(4));
+        assert!(headers.needs().value);
+        assert!(!headers.needs().headers);
+        let field = projection("SELECT headers.tag FROM orders");
+        assert!(!field.keeps(5));
+        assert!(field.needs().headers);
     }
 
     #[test]
