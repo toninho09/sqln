@@ -308,8 +308,9 @@ A small cached catalog returns directly. Other catalog reads return a JSON artif
 Each relation has `columns_loaded`. With `false`, `columns` is `null` because SQLN did not read the columns yet: describe the object to read them.
 With `object` (`name`, `kind`, `identity`) and `schema`, it reads the DDL.
 `kind` accepts `table`, `view`, `function`, `procedure`, `sequence`, `trigger`, `enum`, and `domain` where supported.
-For a Kafka topic, send an `object` with the topic name and the kind `topic`; `schema` is optional, and any schema reads the same topic. The older form, `schema: "topics"` with the kind `table`, still works. The JSON artifact holds `topic` and `fields`: each field has a `path`, its `type`, and the `values` of an enum. An empty list has a `message` with the reason, such as a connection without a Schema Registry.
-The Kafka catalog follows the topic filter of the connection.
+For a Kafka topic, send an `object` with the topic name and the kind `topic`; `schema` is optional, and any schema reads the same topic. The form `schema: "topics"` with the kind `table` also works. The JSON artifact holds `topic` and `fields`: each field has a `path`, its `type`, and the `values` of an enum. An empty list has a `message` with the reason, such as a connection without a Schema Registry.
+The Kafka catalog gives each topic the kind `topic` and each consumer group the kind `group`. It follows the topic filter of the connection.
+`describe` does not read a group. To read its offsets and lag, run `GROUP <id>`.
 For a PostgreSQL routine, `identity` identifies its arguments. For a trigger, it identifies the table.
 With `er_diagram: true` and `schema`, it reads an ER diagram of the schema, or of the `object` table.
 Source capabilities and existing version limits apply.

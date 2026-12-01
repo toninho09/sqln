@@ -249,26 +249,6 @@ fn comparison_needs_another_complete_tab_with_the_same_columns() {
 }
 
 #[test]
-fn the_retired_keep_previous_action_loads_without_effect() {
-    let mut s = Screen::new(
-        "retired",
-        KeyboardMode::Conventional,
-        Settings::default(),
-        &[("gridKeepPrevious", &["B"])],
-    );
-    s.run("SELECT 1 AS id;");
-    s.press(KeyCode::Char('B'));
-    assert_eq!(s.app.console().results.len(), 1);
-    assert!(
-        !s.app
-            .context_menu()
-            .iter()
-            .flat_map(|group| &group.keys)
-            .any(|(_, label)| label.contains("previous"))
-    );
-}
-
-#[test]
 fn a_full_budget_refuses_a_new_statement_and_allows_its_replacement() {
     let mut s = Screen::new(
         "budget",

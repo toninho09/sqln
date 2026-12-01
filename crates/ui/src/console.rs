@@ -729,16 +729,12 @@ impl Console {
         self.filling = None;
         // A statement that ran and gave no grid leaves no tab of an earlier run, because
         // that tab would no longer describe this statement.
-        let ran = !matches!(
-            status,
-            StatementStatus::Running | StatementStatus::NotExecuted
-        );
+        let ran = status != StatementStatus::NotExecuted;
         if ran && self.grids.get(index) == Some(&0) {
             let number = self.ordinals.get(index).copied().unwrap_or(index) + 1;
             self.remove_group(number, self.explain.is_some(), budget);
         }
         match status {
-            StatementStatus::Running => {}
             StatementStatus::Success => self.on_statement_success(index, end.unwrap_or_default()),
             StatementStatus::Error(message) => {
                 self.editor.set_mark_state(index, MarkState::Error);

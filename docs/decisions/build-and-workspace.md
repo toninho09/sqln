@@ -2,6 +2,19 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Check of unused public items — 2026-11-30
+
+The compiler does not report a `pub` item that no other crate uses, or a variant of a `pub` enum that no code builds. Removed features left such code behind. The user approved a check with a list of exceptions for the tests, and then its extension to enum variants.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Check | `scripts/check-unused-pub.sh` fails when no production code uses a `pub` function, type, constant, static, or trait. `make lint` runs it, so the CI runs it too | — | User choice |
+| Enum variants | The check also fails when no production code builds a variant of a `pub` enum. A pattern and a comparison do not build a variant. An enum with `Deserialize` and a `#[default]` variant pass | Count each use of the name | A `match` names each variant, so a count of uses never finds a dead one |
+| Doubt | A variant passes when its line is not clearly a pattern or a comparison | Report it | A wrong report would block correct code |
+| Exceptions | `scripts/unused-pub-allow.txt` lists the items and the variants that only the tests use. An entry that the check does not need fails | Ignore each item that a test uses | Each test hook is a choice, and the list stays short |
+
+Implementation notes: the script compares names with POSIX `awk`, without a build, and it reads the line format of rustfmt. It misses an item whose name has another use, and a dead variant in a pattern with one element on each line. It does not examine struct fields and modules. The first run on the variants found `StatementStatus::Running`, which no code built: a statement gets a status only at its end.
+
 ## Kafka filter report without a broker — 2026-11-29
 
 The user approved a report of the Kafka filter on messages built in memory, with numbers but without a target. It replaces nothing: the latency targets stay in `tests/latency.rs`, and the other reports stay in `benches/`.

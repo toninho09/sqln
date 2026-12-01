@@ -18,9 +18,9 @@ pub use crate::sink::{
 };
 pub use crate::store::connection::Settings;
 
+/// How a statement ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StatementStatus {
-    Running,
     Success,
     Error(String),
     NotExecuted,

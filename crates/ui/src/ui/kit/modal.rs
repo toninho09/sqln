@@ -4,11 +4,10 @@
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph, Wrap};
+use ratatui::text::Span;
+use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
 use super::super::theme::Theme;
-use super::buttons::{self, Item, RowOptions};
 use super::geometry::{BORDER_ROWS, FOOTER_ROWS, LEFT, NOTE_ROWS, RIGHT, SIDEBAR_WIDTH, centered};
 
 /// Returns the block of a window above the panels.
@@ -159,14 +158,6 @@ pub fn draw_sidebar_rows(
     rows
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Placement {
-    Center,
-    Top,
-    Bottom,
-    BottomRight,
-}
-
 #[derive(Clone, Copy)]
 pub struct SidebarSpec<'a> {
     pub titles: &'a [&'a str],
@@ -180,7 +171,6 @@ pub struct Modal<'a> {
     pub title: String,
     pub width: u16,
     pub height: u16,
-    pub placement: Placement,
     pub heading_row: u16,
     pub sidebar: Option<SidebarSpec<'a>>,
 }
@@ -193,8 +183,6 @@ pub struct ModalLayout {
     pub pane: Rect,
     /// The columns of the content, one row high.
     pub content: Rect,
-    /// The row of the title inside the pane.
-    pub heading: Rect,
     /// The row of the buttons.
     pub button_row: u16,
     /// The rows of the note above the buttons.
@@ -207,7 +195,6 @@ impl<'a> Modal<'a> {
             title: String::new(),
             width,
             height,
-            placement: Placement::Center,
             heading_row: 0,
             sidebar: None,
         }
@@ -231,11 +218,6 @@ impl<'a> Modal<'a> {
 
     pub fn heading_row(mut self, row: u16) -> Self {
         self.heading_row = row;
-        self
-    }
-
-    pub fn placement(mut self, placement: Placement) -> Self {
-        self.placement = placement;
         self
     }
 
@@ -263,10 +245,6 @@ impl<'a> Modal<'a> {
             width: pane.width.saturating_sub(LEFT + RIGHT),
             height: 1,
         };
-        let heading = Rect {
-            y: pane.y.saturating_add(self.heading_row),
-            ..content
-        };
         let button_row = pane.bottom().saturating_sub(2);
         let note = Rect {
             y: button_row.saturating_sub(NOTE_ROWS),
@@ -280,7 +258,6 @@ impl<'a> Modal<'a> {
             sidebar_rows,
             pane,
             content,
-            heading,
             button_row,
             note,
         }
@@ -289,60 +266,8 @@ impl<'a> Modal<'a> {
     fn place(&self, screen: Rect) -> Rect {
         let width = self.width.min(screen.width);
         let height = self.height.min(screen.height);
-        match self.placement {
-            Placement::Center => centered(screen, width, height),
-            Placement::Top => Rect::new(
-                screen.x + screen.width.saturating_sub(width) / 2,
-                screen.y,
-                width,
-                height,
-            ),
-            Placement::Bottom => Rect::new(
-                screen.x + screen.width.saturating_sub(width) / 2,
-                screen.bottom().saturating_sub(height),
-                width,
-                height,
-            ),
-            Placement::BottomRight => Rect::new(
-                screen.right().saturating_sub(width),
-                screen.bottom().saturating_sub(height),
-                width,
-                height,
-            ),
-        }
+        centered(screen, width, height)
     }
-}
-
-/// The note and the hint above the buttons of a modal.
-pub struct Footer<'a> {
-    pub note: Option<(&'a str, Style)>,
-    pub hint: Option<Line<'a>>,
-}
-
-pub fn draw_footer<Id: Copy>(
-    frame: &mut Frame,
-    layout: &ModalLayout,
-    footer: Footer<'_>,
-    buttons: &[Item<Id>],
-    theme: &Theme,
-) -> Vec<(Id, Rect)> {
-    if let Some((note, style)) = footer.note {
-        super::feedback::draw_note(frame, layout.content, layout.button_row, note, style);
-    }
-    if let Some(hint) = footer.hint {
-        frame.render_widget(Paragraph::new(hint).wrap(Wrap { trim: false }), layout.note);
-    }
-    buttons::draw(
-        frame,
-        Rect {
-            y: layout.button_row,
-            height: 1,
-            ..layout.content
-        },
-        RowOptions::DIALOG,
-        buttons,
-        theme,
-    )
 }
 
 /// A card at the bottom right of an area, with the warning border.

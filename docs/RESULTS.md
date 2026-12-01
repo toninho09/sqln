@@ -107,7 +107,6 @@ The Linux desktop session, with a real dialog, stays without a result.
 
 The original spike programs are gone.
 The product tests in `tests/` now cover the same rules against real servers: `tests/servers.rs`, `tests/redis.rs`, `tests/refused.rs`, and `tests/auth.rs`.
-`scripts/test-env.sh` keeps `SQLN_PG_URL_SQLX` and `SQLN_PG_URL_DRIVERS` from the driver phase.
 
 1. Start the databases: `docker compose -f compose.test.yaml up -d --wait`.
 2. Load the environment: `. scripts/test-env.sh`.

@@ -2,6 +2,15 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Removed key name gridKeepPrevious — 2026-11-30
+
+A review of the legacy code finds the exception that loads the removed action `gridKeepPrevious`. The user asks to remove it.
+This entry replaces point 11 of "Result tabs by statement number — 2026-11-20".
+
+| Point | Approved rule | Rejected | Reason |
+|---|---|---|---|
+| Old key maps | A saved `gridKeepPrevious` key is refused as an unknown action, like any other unknown name. The user removes it from `config.json` | Load it without effect | User choice. Only the releases 0.4.0 to 0.5.1 had the action |
+
 ## Result tabs by statement number — 2026-11-20
 
 The user asks for result tabs like DataGrip: each statement of the console has a number, its result opens a tab with that number, and a new run of the same statement replaces only that tab.

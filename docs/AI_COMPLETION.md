@@ -120,7 +120,7 @@ SQLN speaks one standard: the OpenAI-compatible Chat Completions API, as OpenRou
 | Any OpenAI-compatible server | User supplied |
 
 The Endpoint field accepts an API base or a full completion URL, including a trailing slash.
-SQLN adds the completion route only once. A legacy full FIM URL of an old file maps to the chat route on the same base.
+SQLN adds the completion route only once. A full completion URL ends in `/chat/completions`.
 Credential identities keep the configured URL.
 
 Model identifiers come from the provider. SQLN does not choose a commercial model automatically.
@@ -216,7 +216,7 @@ Example project preference using a rotating file:
   "aiCompletion": {
     "enabled": true,
     "provider": {
-      "kind": "openrouter",
+      "kind": "compatible",
       "model": "<organization/model>",
       "credential": {
         "source": "file",
@@ -228,7 +228,8 @@ Example project preference using a rotating file:
 ```
 
 Place this object under `preferences` in `config.json`.
-The `aiCompletion` object and its fields are optional. Existing configuration files require no migration.
+`kind` is always `compatible`. SQLN refuses the earlier values `openrouter` and `deepseek`, and the earlier field `protocol`.
+The `aiCompletion` object and its fields are optional. Configuration files without it require no migration.
 Older SQLN binaries reject the new preference because they reject unknown configuration fields.
 
 ## Explicit live test

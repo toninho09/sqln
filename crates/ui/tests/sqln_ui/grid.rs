@@ -535,7 +535,7 @@ fn a_sink_drops_the_rows_after_the_stop_request() {
         index: 0,
     };
     let mut sink = ResultSink::new(key, events, budget.clone(), 1000);
-    sink.set_columns_blocking(vec!["a".to_owned()]);
+    sink.set_typed_columns_blocking(vec!["a".to_owned()], Vec::new());
     assert_eq!(sink.push_blocking(row(&["kept"])), Flow::Continue);
     let used = budget.used();
 
@@ -990,7 +990,7 @@ fn a_sink_sends_the_column_types_only_when_the_connector_gives_them() {
         Ok(ExecEvent::Columns { types, .. }) => types,
         other => panic!("{other:?}"),
     };
-    sink.set_columns_blocking(vec!["a".to_owned()]);
+    sink.set_typed_columns_blocking(vec!["a".to_owned()], Vec::new());
     assert!(types(&mut inbox).is_empty());
     sink.set_typed_columns_blocking(
         vec!["a".to_owned(), "b".to_owned()],

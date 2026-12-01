@@ -1,0 +1,20 @@
+# The `pub` items that only the tests use: the file, a space, and the name. The
+# name of an enum variant is `Enum::Variant`.
+# scripts/check-unused-pub.sh reads this list. Add an item only when a test cannot
+# use the production path.
+
+# Helpers of the tests of the wire format, and of the comparison of results.
+crates/kafka/src/kafka/decode.rs decode_with
+crates/session/src/connector/mod.rs reached_limit
+crates/store/src/store/connection.rs without_password
+crates/ui/src/ui/which_key.rs widest_row
+
+# The state of background work, so a test waits for its end.
+crates/ui/src/parameters.rs is_scanned
+src/app/persist/saves.rs has_pending_saves
+
+# A fake vault, a worker that waits for the test, and a shorter delay.
+crates/store/src/script_file/worker.rs gated
+crates/vault/src/lib.rs is_started
+crates/vault/src/lib.rs with_store
+src/app/agent/mod.rs set_task_card_delay

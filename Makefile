@@ -9,11 +9,12 @@ fmt:
 	@cargo fmt --all
 
 # Run the linters. Use the test profile to reuse dependency builds.
-# P narrows Clippy to one package, for example P=sqln-ui. The format check and
-# the test-file check always cover the workspace.
+# P narrows Clippy to one package, for example P=sqln-ui. The format check, the
+# test-file check, and the check of unused pub code always cover the workspace.
 lint:
 	@cargo fmt --all --check
 	@scripts/check-test-files.sh
+	@scripts/check-unused-pub.sh
 	@cargo clippy $(if $(P),-p $(P),--workspace) --all-targets --profile test $(Q) -- -D warnings
 
 # Run the tests of all workspace crates. The database tests skip without the Docker stack.

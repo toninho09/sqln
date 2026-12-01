@@ -114,7 +114,6 @@ pub const WELCOME_ADD: &str = "Add a connection";
 pub const WELCOME_RUN: &str = MENU_RUN;
 pub const WELCOME_SCRIPT: &str = MENU_SCRIPT;
 pub const WELCOME_SUGGESTIONS: &str = "Show suggestions";
-pub const WELCOME_SUGGESTIONS_KEY: &str = "Ctrl+Space";
 pub const WELCOME_COMMANDS: &str = "Show all commands";
 pub const WELCOME_KEYS: &str = "Show help";
 
@@ -188,7 +187,6 @@ pub fn group_name(group: Group) -> &'static str {
     }
 }
 pub const MENU_FOLLOW: &str = "Follow a key";
-pub const CONTROL_RUN: &str = MENU_RUN;
 pub const CONTROL_SCRIPT: &str = MENU_SCRIPT;
 pub const CONTROL_STOP: &str = "Stop";
 /// The button at the right end of the main tabs. It quits as `Ctrl+W q`.

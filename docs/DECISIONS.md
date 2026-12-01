@@ -31,6 +31,10 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-11-30 | [Removed values of saved AI settings](decisions/ai-mcp-agent.md#removed-values-of-saved-ai-settings--2026-11-30) | AI, MCP, and agent |
+| 2026-11-30 | [Kafka kinds in the MCP catalog](decisions/ai-mcp-agent.md#kafka-kinds-in-the-mcp-catalog--2026-11-30) | AI, MCP, and agent |
+| 2026-11-30 | [Removed key name gridKeepPrevious](decisions/results-and-grid.md#removed-key-name-gridkeepprevious--2026-11-30) | Results and grid |
+| 2026-11-30 | [Check of unused public items](decisions/build-and-workspace.md#check-of-unused-public-items--2026-11-30) | Build and workspace |
 | 2026-11-29 | [Read batches in one blocking task, headers on demand, and a faster case](decisions/kafka.md#read-batches-in-one-blocking-task-headers-on-demand-and-a-faster-case--2026-11-29) | Kafka |
 | 2026-11-29 | [Kafka filter report without a broker](decisions/build-and-workspace.md#kafka-filter-report-without-a-broker--2026-11-29) | Build and workspace |
 | 2026-11-28 | [Database tests that must run](decisions/build-and-workspace.md#database-tests-that-must-run--2026-11-28) | Build and workspace |

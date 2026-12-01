@@ -462,7 +462,7 @@ If the vault fails, the session option does not offer global storage in plain te
 Without a selection, `Ctrl+C` copies the current cell.
 The result that still receives rows does not close, and the **Messages** tab does not either.
 
-The analysis actions are `gridProfile`, `gridChart`, and `gridComparePrevious`. A saved `gridKeepPrevious` key still loads, without effect.
+The analysis actions are `gridProfile`, `gridChart`, and `gridComparePrevious`.
 The palette, panel menu, and hints use the effective shortcuts and the same availability checks.
 Profiles and charts read loaded rows only. Pending edits block them.
 Charts ask for Bar or Line, then X and Y columns. They preserve order and show repeated X occurrences separately.

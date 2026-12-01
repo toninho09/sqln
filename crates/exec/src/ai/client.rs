@@ -40,7 +40,7 @@ async fn receive(mut response: reqwest::Response) -> Result<Vec<u8>, String> {
             402 => {
                 "The API balance is insufficient (HTTP 402). Check the provider account balance."
             }
-            404 => "The API route is not found (HTTP 404). Check the endpoint and protocol.",
+            404 => "The API route is not found (HTTP 404). Check the endpoint.",
             429 => "The API limit is reached. Wait before trying again.",
             300..=399 => "The API redirects this request. Configure the final endpoint explicitly.",
             _ => "The API refuses this request. Check the model, endpoint, and context limits.",

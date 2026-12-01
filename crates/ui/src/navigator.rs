@@ -438,11 +438,6 @@ impl Navigator {
         };
     }
 
-    /// Returns true when the cursor is on a folder row.
-    pub fn cursor_is_folder(&self) -> bool {
-        self.cursor.folder.is_some()
-    }
-
     /// Returns the closed folders that still exist, in a fixed order.
     pub fn closed_folders(&self, connections: &[Connection]) -> Vec<FolderRef> {
         arrange::top_items(connections)

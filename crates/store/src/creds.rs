@@ -408,11 +408,6 @@ impl<V: Vault> Credentials<V> {
     pub fn forget_session(&mut self, identity: &Identity) {
         self.session.remove(identity);
     }
-
-    /// Only an explicit, separately confirmed action must call this operation.
-    pub fn delete_from_vault(&self, identity: &Identity) -> Result<bool, VaultError> {
-        self.vault.delete(identity)
-    }
 }
 
 #[cfg(test)]

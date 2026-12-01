@@ -10,7 +10,6 @@ publish = false
 sqln-core.workspace = true
 sqln-sql.workspace = true
 sqln-session.workspace = true
-sqln-store.workspace = true
 sqln-exec.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

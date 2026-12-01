@@ -12,7 +12,6 @@ sqln-sql.workspace = true
 sqln-session.workspace = true
 async-trait.workspace = true
 reqwest.workspace = true
-tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

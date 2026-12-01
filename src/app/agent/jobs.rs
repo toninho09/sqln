@@ -730,7 +730,6 @@ fn statement_value(
     fix: Option<Fix>,
 ) -> Value {
     let state = match status {
-        StatementStatus::Running => "running",
         StatementStatus::Success => "success",
         StatementStatus::Error(_) => "error",
         StatementStatus::NotExecuted => "not_executed",

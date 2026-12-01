@@ -294,14 +294,6 @@ impl Definition {
         }
     }
 
-    /// Returns true when a change of `other` needs a closed connection.
-    pub fn same_access(&self, other: &Self) -> bool {
-        self.source == other.source
-            && self.read_only == other.read_only
-            && self.max_connections == other.max_connections
-            && self.connect_timeout == other.connect_timeout
-    }
-
     /// Writes the destination, without the password.
     pub fn summary(&self) -> String {
         match &self.source {

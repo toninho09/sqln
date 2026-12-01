@@ -141,7 +141,7 @@ The release workflow generates the release notes. The repository has no change l
 ## Makefile commands
 
 - `make fmt`: formats the code.
-- `make lint [P=<package>]`: runs `cargo fmt --all --check`, `scripts/check-test-files.sh`, and `cargo clippy`. `P` limits Clippy to one package, for example `P=sqln-ui`.
+- `make lint [P=<package>]`: runs `cargo fmt --all --check`, `scripts/check-test-files.sh`, `scripts/check-unused-pub.sh`, and `cargo clippy`. `P` limits Clippy to one package, for example `P=sqln-ui`.
 - `make test [P=<package>] [T=<target>] [F=<name>]`: runs the tests of all workspace crates and prints one summary line. Database tests skip when their databases are unavailable. With `P`, `T`, or `F`, `cargo test` runs only that package, that test target, or the tests whose name contains `F`. The target fails when no test matched. `T` is a test target name: `sqln` for `tests/`, `sqln_<crate>` for `crates/<crate>/tests/`.
 - `make test-integration`: builds the tests, then runs the database tests one database group at a time. Each group starts its Docker databases, runs its tests, and stops the databases. `DB="sql mongodb"` selects groups. It fails when a filter of the plan matches no test, and when a test skips without a planned reason. `scripts/test-integration.sh --running` runs all groups on services that already run, as the CI does. See `scripts/test-integration.sh`.
 - `make bench`: runs performance and memory reports, then release-mode latency tests.
@@ -153,6 +153,7 @@ The release workflow generates the release notes. The repository has no change l
 ## Integration tests
 
 - Put a test in the lowest crate that has all its dependencies. A test that needs a driver lists it as a dev-dependency. Each crate with integration tests has one test binary, `crates/<crate>/tests/sqln_<crate>/main.rs`, and each file in that folder is a `mod` of it. `scripts/check-test-files.sh` enforces it.
+- Do not add a `pub` item, or a variant of a `pub` enum, that only the tests use when a test can use the production path. Otherwise, add it to `scripts/unused-pub-allow.txt`.
 - Put shared helpers in `sqln-testkit`. Helpers that need `App` stay in `tests/common`.
 - Database tests are in `tests/` and in the crate tests. See `compose.test.yaml` and `scripts/test-env.sh` for database services and connection settings.
 - For full TLS: use the sequence in [README.md](README.md#database-integration). It starts `--profile tls` and sets `SQLN_TEST_TLS=1`.

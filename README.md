@@ -975,7 +975,7 @@ A positional `.sql` path is not a script-opening argument; positional file targe
 
 ```sh
 make fmt     # Format Rust code.
-make lint    # Check formatting and Clippy.
+make lint    # Check formatting, test files, unused pub code, and Clippy.
 make test    # Run tests without requiring database servers.
 make check   # Run lint and the complete default test suite.
 make bench   # Print the performance and memory reports and run the latency targets.
@@ -988,7 +988,7 @@ Set `CARGO_PROFILE_DEV_DEBUG=2` or `CARGO_PROFILE_TEST_DEBUG=2` when a backtrace
 Use consistent profiles and compiler flags across agent commands to reuse the cache.
 These settings do not remove existing build artifacts.
 Test binaries run in parallel, with one binary per two logical CPUs and four test threads each.
-Formatting and test-file checks run first, before compilation.
+The checks of formatting, test files, and unused `pub` code run first, before compilation.
 `make lint P=sqln-ui` runs Clippy on one package.
 `make test P=sqln T=sqln F=persist::` runs one package, one test target, or the tests whose name contains a filter.
 `T` is a test target name: `sqln` for `tests/`, `sqln_<crate>` for the tests of a crate.

@@ -23,8 +23,6 @@ use std::collections::HashSet;
 use themes::Themes;
 
 const MEBIBYTE: usize = 1024 * 1024;
-/// The defaults of `Settings`, for the note of a field without a value.
-pub const DEFAULT_KEYBOARD: KeyboardName = KeyboardName::Conventional;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {

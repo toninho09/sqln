@@ -887,23 +887,6 @@ pub fn command_aliases(action: Action) -> &'static str {
     }
 }
 
-/// Writes one row of the help screen.
-pub fn keys_row(keys: &str, action: Action) -> String {
-    format!("{keys:<24}{}", action_text(action))
-}
-
-/// Writes a row of the list of keys of a table. The result keys move between the
-/// pages of the table.
-pub fn table_keys_row(keys: &str, action: Action) -> String {
-    format!("{keys:<24}{}", grid_action_text(action, true, false))
-}
-
-/// Writes a row of the list of keys of a structure with sections. The result keys
-/// move between the sections.
-pub fn section_keys_row(keys: &str, action: Action) -> String {
-    format!("{keys:<24}{}", grid_action_text(action, true, true))
-}
-
 /// Names the page keys for the grid that receives them.
 pub fn grid_action_text(action: Action, table: bool, sections: bool) -> &'static str {
     match (table, sections, action) {

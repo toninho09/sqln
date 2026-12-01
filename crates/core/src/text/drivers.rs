@@ -35,7 +35,6 @@ pub const CLICKHOUSE_NO_TRANSACTIONS: &str =
     "ClickHouse connections do not support transactions in SQLN. Run each statement alone.";
 pub const CLICKHOUSE_REFUSED: &str =
     "ClickHouse refused the user or the password. Check them and try again.";
-pub const CLICKHOUSE_CANCELED: &str = "ClickHouse canceled the statement.";
 pub const CLICKHOUSE_BAD_ANSWER: &str = "ClickHouse sent an answer that SQLN cannot read.";
 pub fn clickhouse_status(status: u16) -> String {
     format!("ClickHouse answered with HTTP status {status}.")

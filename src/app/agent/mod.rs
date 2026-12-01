@@ -876,10 +876,7 @@ impl App {
             let gone = console
                 .editor
                 .review()
-                .is_some_and(|review| match &review.source {
-                    crate::editor::review::Source::Agent(id) => !waiting(id),
-                    crate::editor::review::Source::Ai => false,
-                });
+                .is_some_and(|review| !waiting(&review.proposal));
             if gone {
                 console.editor.take_review();
             }

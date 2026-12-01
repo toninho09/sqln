@@ -67,15 +67,6 @@ impl Request {
     pub fn segments(&self) -> Vec<&str> {
         segments(&self.path)
     }
-
-    /// Returns the value of a parameter of the query of the path.
-    pub fn query_value(&self, name: &str) -> Option<&str> {
-        let (_, query) = self.path.split_once('?')?;
-        query.split('&').find_map(|pair| {
-            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-            (key == name).then_some(value)
-        })
-    }
 }
 
 /// One statement of the console.

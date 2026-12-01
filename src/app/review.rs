@@ -5,7 +5,7 @@ use ratatui::layout::Position;
 
 use super::App;
 use crate::console::Focus;
-use crate::editor::review::{Control, Keys, Source};
+use crate::editor::review::{Control, Keys};
 use crate::input::{Action, Chord, Lookup, Region};
 use crate::ui::text;
 
@@ -176,7 +176,7 @@ impl App {
         }
     }
 
-    /// Decides the current change, or all changes, and reports to the origin.
+    /// Decides the current change, or all changes, and reports to the agent proposal.
     fn decide_review(&mut self, accept: bool, all: bool) {
         let result = self.console_mut().editor.review_decide(accept, all);
         if let Err(error) = result {
@@ -184,29 +184,21 @@ impl App {
             self.close_review();
             return;
         }
-        let Some(source) = self.console().editor.review().map(|r| r.source.clone()) else {
-            return;
-        };
-        match source {
-            // The AI completion opens ghosts only; a diff review comes from an agent.
-            Source::Ai => {}
-            Source::Agent(id) => self.agent_review_progress(&id),
+        if let Some(id) = self.reviewed_proposal() {
+            self.agent_review_progress(&id);
         }
     }
 
-    /// Closes the review of the active console: a rejection for AI, and **Later** for
-    /// an agent proposal.
+    /// Closes the review of the active console. The agent proposal waits for later.
     pub(super) fn close_review(&mut self) {
-        let Some(source) = self.console().editor.review().map(|r| r.source.clone()) else {
-            return;
-        };
-        match source {
-            // The AI completion opens ghosts only; a diff review comes from an agent.
-            Source::Ai => {
-                self.console_mut().editor.take_review();
-            }
-            Source::Agent(id) => self.agent_review_later(&id),
+        if let Some(id) = self.reviewed_proposal() {
+            self.agent_review_later(&id);
         }
+    }
+
+    fn reviewed_proposal(&self) -> Option<String> {
+        let review = self.console().editor.review()?;
+        Some(review.proposal.clone())
     }
 
     /// Applies a mouse event in the editor during a review. It returns false when the

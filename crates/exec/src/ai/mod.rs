@@ -10,7 +10,7 @@ use crate::sql::Dialect;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub use crate::store::ai::{Credential, Kind, Preferences, Protocol, Provider, Reasoning};
+pub use crate::store::ai::{Credential, Kind, Preferences, Provider, Reasoning};
 
 /// Metadata for one object. Entries keep their original database values.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -97,8 +97,6 @@ pub struct Context {
 #[derive(Clone, Debug)]
 pub struct Prepared {
     pub body: Value,
-    pub included: usize,
-    pub omitted: usize,
     pub reduced: bool,
 }
 
@@ -293,14 +291,11 @@ pub fn prepare(
         reduced = true;
         body = build(&objects, reduced);
     }
-    let included = objects.len();
     // A Kafka statement reads one topic, so the other topics are not omitted context.
-    let omitted = ordered.len() - included;
+    let omitted = objects.len() < ordered.len();
     Ok(Prepared {
         body,
-        included,
-        omitted,
-        reduced: reduced || omitted > 0,
+        reduced: reduced || omitted,
     })
 }
 

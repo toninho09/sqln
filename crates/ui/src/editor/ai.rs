@@ -186,13 +186,6 @@ impl SqlEditor {
         self.apply_agent_edits(revision, &[edit])
             .map_err(|_| "The editor changed. Request another completion.".to_owned())
     }
-    /// Ends the selection and the visual mode.
-    pub fn clear_selection(&mut self) {
-        self.leave_visual_mode();
-        self.anchor = None;
-        self.state.selection = None;
-        self.sync_selection();
-    }
 }
 
 fn buffer_row(editor: &SqlEditor, row: usize) -> &[char] {

@@ -407,9 +407,9 @@ fn deletion_requires_a_separate_vault_operation() {
         .unwrap();
     drop(credentials);
     assert_eq!(vault.0.lock().unwrap().deletes, 0);
-    let credentials = Credentials::new(vault.clone());
-    assert_eq!(credentials.delete_from_vault(&id), Ok(true));
-    assert_eq!(credentials.delete_from_vault(&id), Ok(false));
+    let mut credentials = Credentials::new(vault.clone());
+    assert_eq!(credentials.delete_saved(&id), Ok(true));
+    assert_eq!(credentials.delete_saved(&id), Ok(false));
 }
 
 #[test]

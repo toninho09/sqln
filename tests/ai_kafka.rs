@@ -126,11 +126,10 @@ fn a_known_topic_at_the_cursor_goes_alone_with_its_fields() {
             json!([format!("topics.{wanted}")]),
             "{prefix}"
         );
-        assert_eq!(
-            prepared.omitted, 0,
-            "{prefix}: the other topics are not omitted"
+        assert!(
+            !prepared.reduced,
+            "{prefix}: the other topics are not omitted context"
         );
-        assert!(!prepared.reduced, "{prefix}");
     }
     let prepared = ai::prepare(&p, &kafka_context("SELECT ", " FROM orders"), &snap).unwrap();
     let text = prepared.body["messages"][1]["content"].as_str().unwrap();
@@ -155,7 +154,7 @@ fn without_a_known_topic_the_typed_start_comes_first() {
         names(&prepared),
         ["my topic", "orders", "payments", "payouts", "billing"]
     );
-    assert_eq!(prepared.omitted, 0);
+    assert!(!prepared.reduced);
 }
 
 #[test]
@@ -199,7 +198,8 @@ fn the_guide_and_many_topics_fit_the_context_window() {
         a.body.to_string().len() <= limit,
         "the body fits the window"
     );
-    assert!(a.omitted > 0 && a.reduced, "a reduced context says so");
+    assert!(names(&a).len() < 3001, "some topics do not fit");
+    assert!(a.reduced, "a reduced context says so");
     assert_eq!(names(&a)[0], "zz-target", "the typed start stays");
     assert!(system(&a).ends_with(GUIDE), "the guide always goes");
 }

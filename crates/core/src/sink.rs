@@ -407,13 +407,9 @@ impl ResultSink {
         (self.total, self.first_limit)
     }
 
-    /// For a connector that owns a thread. The interface limits the speed of this call.
-    pub fn set_columns_blocking(&mut self, columns: Vec<String>) {
-        self.set_typed_columns_blocking(columns, Vec::new());
-    }
-
     /// Starts a result with the database type of each column, for a connector that owns
-    /// a thread. `types` has one item for each column.
+    /// a thread. `types` has one item for each column, or none when no type is known.
+    /// The interface limits the speed of this call.
     pub fn set_typed_columns_blocking(&mut self, columns: Vec<String>, types: Vec<Option<String>>) {
         if let Some(event) = self.start_result(columns, types) {
             self.events.send_blocking(event);

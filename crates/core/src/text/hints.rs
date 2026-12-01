@@ -54,8 +54,6 @@ pub const HINT_THEME_COLORS: &[HintPart] = &[
 ];
 pub const HINT_SETTINGS_SECTIONS: &[HintPart] =
     &[("Up/Down", "section"), ("Tab", "next"), ("Esc", "cancel")];
-pub const HINT_SUGGESTIONS: &[HintPart] = &[("Ctrl+Space", "suggestions")];
-pub const HINT_FIND: &[HintPart] = &[("Ctrl+F", "find")];
 pub const HINT_EDITOR_STAYS: &[HintPart] = &[("", "The editor stays available")];
 pub const HINT_CONFLICTS: &[HintPart] = &[
     ("Up/Down", "move"),
@@ -214,8 +212,6 @@ pub const HINT_RECORD_KEYS: &[HintPart] = &[
     ("Esc", "cancel recording"),
 ];
 pub const HINT_RECORD_MOUSE: &[HintPart] = &[("OK", "confirm"), ("Esc", "cancel recording")];
-pub const HINT_EXPLORER_MENU: &[HintPart] = &[("Ctrl+W Tab", "…"), ("Esc", "cancel")];
-pub const HINT_COMMANDS: &[HintPart] = &[("Ctrl+W", "commands")];
 pub const HINT_PREFIX_MENU: &[HintPart] = &[("Ctrl+W", "menu")];
 pub const HINT_PALETTE: &[HintPart] = &[
     ("", "Write to filter"),

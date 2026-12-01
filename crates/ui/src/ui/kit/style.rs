@@ -3,7 +3,6 @@
 use ratatui::style::Style;
 
 use super::super::theme::Theme;
-use super::buttons::ButtonState;
 
 /// The meaning of a short note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,8 +59,4 @@ pub fn title_style(focused: bool, theme: &Theme) -> Style {
     } else {
         theme.panel_title
     }
-}
-
-pub fn button_style(state: ButtonState, theme: &Theme) -> Style {
-    super::buttons::style(state, theme)
 }

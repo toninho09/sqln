@@ -270,6 +270,15 @@ fn an_empty_list_removes_the_keys_of_its_action() {
 }
 
 #[test]
+fn an_unknown_or_removed_action_is_refused() {
+    for name in ["notAnAction", "gridKeepPrevious"] {
+        let items = overrides(&[(name, &["B"])]);
+        let error = Keymap::with_overrides(KeyboardMode::Conventional, &items).unwrap_err();
+        assert!(error.contains(name), "{error}");
+    }
+}
+
+#[test]
 fn two_actions_with_one_key_in_a_region_are_refused() {
     let items = overrides(&[("stop", &["f5"])]);
     let error = Keymap::with_overrides(KeyboardMode::Conventional, &items).unwrap_err();

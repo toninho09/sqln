@@ -79,7 +79,6 @@ pub const OPTION_END_SESSION: &str = "End the session";
 pub const LABEL_WHERE: &str = "WHERE";
 pub const LABEL_ORDER_BY: &str = "ORDER BY";
 pub const BUTTON_APPLY: &str = "Apply";
-pub const BUTTON_CLEAR: &str = "Clear";
 pub const BUTTON_APPLY_FILTERS: &str = "Apply filters";
 pub const BUTTON_CLEAR_FILTERS: &str = "Clear filters";
 pub const BUTTON_REVIEW: &str = "Review";

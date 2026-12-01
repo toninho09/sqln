@@ -20,14 +20,6 @@ const CONTEXT_ROWS: usize = 2;
 /// Paired lines that are longer get no word marks.
 const WORD_LIMIT: usize = 16384;
 
-/// The origin of a review.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Source {
-    Ai,
-    /// The identifier of an agent proposal.
-    Agent(String),
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HunkState {
     Pending,
@@ -196,10 +188,6 @@ pub enum Control {
     },
 }
 
-pub enum Kind {
-    Diff { hunks: Vec<Hunk>, current: usize },
-}
-
 /// One row of the review on the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
@@ -248,13 +236,15 @@ pub struct GhostView {
     pub seen: Index2,
 }
 
+/// A line diff of an agent proposal. The AI completion shows ghosts, not reviews.
 pub struct Review {
-    pub source: Source,
-    pub kind: Kind,
-    /// The name of the origin in the bar, such as `AI` or the client of the agent.
+    /// The identifier of the agent proposal.
+    pub proposal: String,
+    hunks: Vec<Hunk>,
+    /// The index of the current hunk.
+    current: usize,
+    /// The name of the origin in the bar, such as the client of the agent.
     pub label: String,
-    /// An extra text of the bar, such as the reduced-context label.
-    pub note: String,
     pub keys: Keys,
     revision: u64,
     /// The last cursor that moved the view. The wheel scrolls without it.
@@ -272,20 +262,16 @@ pub struct Outcome {
 }
 
 impl Review {
-    pub fn diff(source: Source, label: String, hunks: Vec<Hunk>) -> Self {
+    pub fn diff(proposal: String, label: String, hunks: Vec<Hunk>) -> Self {
         let current = hunks
             .iter()
             .position(|hunk| hunk.state == HunkState::Pending)
             .unwrap_or(0);
-        Self::new(source, label, Kind::Diff { hunks, current })
-    }
-
-    fn new(source: Source, label: String, kind: Kind) -> Self {
         Self {
-            source,
-            kind,
+            proposal,
+            hunks,
+            current,
             label,
-            note: String::new(),
             keys: Keys::default(),
             revision: 0,
             seen: Index2::default(),
@@ -296,25 +282,18 @@ impl Review {
     }
 
     pub fn hunks(&self) -> &[Hunk] {
-        match &self.kind {
-            Kind::Diff { hunks, .. } => hunks,
-        }
+        &self.hunks
     }
 
     /// Takes the hunks, with their decisions.
     pub fn into_hunks(self) -> Vec<Hunk> {
-        match self.kind {
-            Kind::Diff { hunks, .. } => hunks,
-        }
+        self.hunks
     }
 
     /// Returns the index of the current hunk, when it waits for a decision.
     pub fn current(&self) -> Option<usize> {
-        match &self.kind {
-            Kind::Diff { hunks, current } => {
-                (hunks.get(*current)?.state == HunkState::Pending).then_some(*current)
-            }
-        }
+        let hunk = self.hunks.get(self.current)?;
+        (hunk.state == HunkState::Pending).then_some(self.current)
     }
 
     /// Returns the place of the current hunk among the pending hunks, and their count.
@@ -360,15 +339,11 @@ impl Review {
 
     /// Returns the count of rows for a text with `lines` lines.
     pub fn total_rows(&self, lines: usize) -> usize {
-        match &self.kind {
-            Kind::Diff { .. } => {
-                lines
-                    + self
-                        .pending()
-                        .map(|index| self.block(index) - self.hunks()[index].old)
-                        .sum::<usize>()
-            }
-        }
+        lines
+            + self
+                .pending()
+                .map(|index| self.block(index) - self.hunks()[index].old)
+                .sum::<usize>()
     }
 
     /// Returns the first row of a pending hunk.
@@ -384,74 +359,69 @@ impl Review {
     /// Returns `count` rows from row `top`, for a text with `lines` lines.
     pub fn rows(&self, lines: usize, top: usize, count: usize) -> Vec<Row> {
         let mut rows = Vec::with_capacity(count);
-        match &self.kind {
-            Kind::Diff { hunks, .. } => {
-                let pending: Vec<usize> = self.pending().collect();
-                let (mut index, mut line, mut next) = (0, 0, 0);
-                while rows.len() < count {
-                    if let Some(&hunk) = pending.get(next)
-                        && hunks[hunk].line <= line
-                    {
-                        let size = self.block(hunk);
-                        let old = hunks[hunk].old;
-                        for offset in 0..size {
-                            if index + offset >= top && rows.len() < count {
-                                rows.push(if offset < old {
-                                    Row::Removed {
-                                        line: line + offset,
-                                        hunk,
-                                    }
-                                } else if offset < old + hunks[hunk].new.len() {
-                                    Row::Added {
-                                        hunk,
-                                        index: offset - old,
-                                    }
-                                } else {
-                                    Row::Controls(hunk)
-                                });
+        let hunks = &self.hunks;
+        let pending: Vec<usize> = self.pending().collect();
+        let (mut index, mut line, mut next) = (0, 0, 0);
+        while rows.len() < count {
+            if let Some(&hunk) = pending.get(next)
+                && hunks[hunk].line <= line
+            {
+                let size = self.block(hunk);
+                let old = hunks[hunk].old;
+                for offset in 0..size {
+                    if index + offset >= top && rows.len() < count {
+                        rows.push(if offset < old {
+                            Row::Removed {
+                                line: line + offset,
+                                hunk,
                             }
-                        }
-                        index += size;
-                        line += old;
-                        next += 1;
-                        continue;
+                        } else if offset < old + hunks[hunk].new.len() {
+                            Row::Added {
+                                hunk,
+                                index: offset - old,
+                            }
+                        } else {
+                            Row::Controls(hunk)
+                        });
                     }
-                    if line >= lines {
-                        break;
-                    }
-                    let end = pending
-                        .get(next)
-                        .map_or(lines, |hunk| hunks[*hunk].line)
-                        .min(lines);
-                    let run = end - line;
-                    if index + run <= top {
-                        index += run;
-                        line = end;
-                        continue;
-                    }
-                    let skip = top.saturating_sub(index);
-                    for offset in skip..run {
-                        if rows.len() == count {
-                            break;
-                        }
-                        rows.push(Row::Text(line + offset));
-                    }
-                    index += run;
-                    line = end;
                 }
+                index += size;
+                line += old;
+                next += 1;
+                continue;
             }
+            if line >= lines {
+                break;
+            }
+            let end = pending
+                .get(next)
+                .map_or(lines, |hunk| hunks[*hunk].line)
+                .min(lines);
+            let run = end - line;
+            if index + run <= top {
+                index += run;
+                line = end;
+                continue;
+            }
+            let skip = top.saturating_sub(index);
+            for offset in skip..run {
+                if rows.len() == count {
+                    break;
+                }
+                rows.push(Row::Text(line + offset));
+            }
+            index += run;
+            line = end;
         }
         rows
     }
 
     /// Scrolls so the current hunk is visible in `height` rows.
     fn show_current(&mut self, height: usize) {
-        let (first, size) = match &self.kind {
-            Kind::Diff { .. } => match self.current() {
-                Some(current) => (self.hunk_row(current), self.block(current)),
-                None => return,
-            },
+        let Some(current) = self.current() else {
+            return;
         };
+        let (first, size) = (self.hunk_row(current), self.block(current));
         let height = height.max(1);
         if first < self.top || first + size.min(height) > self.top + height {
             self.top = first.saturating_sub(CONTEXT_ROWS.min(height.saturating_sub(size)));
@@ -494,13 +464,6 @@ impl SqlEditor {
         };
         self.set_scroll(review.left, line);
         Some(review)
-    }
-
-    /// Returns true when the text has not changed since the review opened.
-    pub fn review_current(&self) -> bool {
-        self.review
-            .as_ref()
-            .is_some_and(|review| review.revision == self.revision)
     }
 
     /// Sets the keys that the buttons of the ghosts show.
@@ -865,7 +828,7 @@ impl SqlEditor {
             return Ok(());
         };
         review.revision = self.revision;
-        let Kind::Diff { hunks, current } = &mut review.kind;
+        let Review { hunks, current, .. } = review;
         let mut shift = 0_isize;
         for (index, hunk) in hunks.iter_mut().enumerate() {
             hunk.line = hunk.line.saturating_add_signed(shift);
@@ -900,7 +863,7 @@ impl SqlEditor {
             return;
         };
         let pending: Vec<usize> = review.pending().collect();
-        let Kind::Diff { current, .. } = &mut review.kind;
+        let current = &mut review.current;
         let next = if forward {
             pending
                 .iter()
@@ -922,12 +885,12 @@ impl SqlEditor {
     /// Makes a pending hunk the current hunk.
     pub fn review_select(&mut self, hunk: usize) {
         if let Some(review) = self.review.as_mut()
-            && let Kind::Diff { hunks, current } = &mut review.kind
-            && hunks
+            && review
+                .hunks
                 .get(hunk)
                 .is_some_and(|h| h.state == HunkState::Pending)
         {
-            *current = hunk;
+            review.current = hunk;
         }
     }
 
@@ -1068,7 +1031,7 @@ mod tests {
     fn accept_all(before: &str, after: &str) -> String {
         let mut editor = editor(before);
         let hunks = diff_hunks(before, after, 0, Duration::from_millis(100));
-        editor.start_review(Review::diff(Source::Ai, "AI".into(), hunks));
+        editor.start_review(Review::diff("proposal".into(), "MCP".into(), hunks));
         editor.review_decide(true, true).unwrap();
         editor.text()
     }
@@ -1096,7 +1059,7 @@ mod tests {
         let mut editor = editor(before);
         let hunks = diff_hunks(before, after, 0, Duration::from_millis(100));
         assert_eq!(hunks.len(), 2);
-        editor.start_review(Review::diff(Source::Ai, "AI".into(), hunks));
+        editor.start_review(Review::diff("proposal".into(), "MCP".into(), hunks));
         let review = editor.review().unwrap();
         assert_eq!(
             review.rows(5, 0, 20),
@@ -1149,7 +1112,7 @@ mod tests {
         let after = "a\nB1\nB2\nc\nd\nE";
         let mut editor = editor(before);
         let hunks = diff_hunks(before, after, 0, Duration::from_millis(100));
-        editor.start_review(Review::diff(Source::Ai, "AI".into(), hunks));
+        editor.start_review(Review::diff("proposal".into(), "MCP".into(), hunks));
         editor.review_decide(true, false).unwrap();
         assert_eq!(editor.review().unwrap().hunks()[1].line, 5);
         editor.review_decide(true, false).unwrap();
@@ -1165,9 +1128,8 @@ mod tests {
     fn a_changed_text_refuses_a_decision() {
         let mut editor = editor("a");
         let hunks = diff_hunks("a", "b", 0, Duration::from_millis(100));
-        editor.start_review(Review::diff(Source::Ai, "AI".into(), hunks));
+        editor.start_review(Review::diff("proposal".into(), "MCP".into(), hunks));
         editor.on_paste("x");
-        assert!(!editor.review_current());
         assert_eq!(
             editor.review_decide(true, true).unwrap_err().code,
             "revision_conflict"

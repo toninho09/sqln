@@ -329,7 +329,7 @@ fn context_reduction_is_deterministic_and_keeps_the_cache_complete() {
     let snap = snapshot(objects);
     let a = ai::prepare(&p, &context(), &snap).unwrap();
     let b = ai::prepare(&p, &context(), &snap).unwrap();
-    assert!(a.omitted > 0);
+    assert!(a.reduced);
     assert_eq!(a.body, b.body);
     assert_eq!(snap.objects.len(), 200);
 }
@@ -1093,10 +1093,9 @@ fn an_open_palette_keeps_focus_when_a_response_arrives() {
 }
 #[tokio::test]
 async fn full_completion_urls_are_not_appended_twice() {
-    // The legacy FIM route of an old file maps to the chat route on the same base.
     for (configured, expected) in [
+        ("", "/v1/chat/completions"),
         ("/chat/completions/", "/v1/chat/completions"),
-        ("/completions/", "/v1/chat/completions"),
     ] {
         let server = Server::new("name", Duration::ZERO);
         let mut provider = server.provider();
@@ -1131,7 +1130,7 @@ async fn full_completion_urls_are_not_appended_twice() {
     }
 }
 #[test]
-fn the_default_endpoint_and_legacy_urls_keep_one_chat_route() {
+fn the_default_endpoint_and_full_urls_keep_one_chat_route() {
     // An empty endpoint uses the OpenRouter base.
     let mut provider = Provider {
         model: "fixture".into(),
@@ -1145,8 +1144,8 @@ fn the_default_endpoint_and_legacy_urls_keep_one_chat_route() {
         provider.models_url().unwrap(),
         "https://openrouter.ai/api/v1/models"
     );
-    // A full completion URL of an old file keeps its identity and uses the chat route.
-    provider.base_url = "https://example.com/v1/completions/".into();
+    // A full completion URL keeps its identity and uses the chat route.
+    provider.base_url = "https://example.com/v1/chat/completions/".into();
     let identity = provider.endpoint().unwrap();
     provider.credential = Credential::Vault {
         id: "fixture-reference".into(),
@@ -1321,18 +1320,18 @@ fn an_explicit_list_hides_the_ai_row_under_a_selection() {
 }
 
 #[test]
-fn legacy_provider_fields_of_old_files_stay_valid() {
-    let file = r#"{"kind":"deepseek","model":"m","baseUrl":"https://example.com/v1/completions","protocol":"fim"}"#;
-    let provider: Provider = serde_json::from_str(file).unwrap();
-    assert_eq!(
-        provider.completion_url().unwrap(),
-        "https://example.com/v1/chat/completions"
-    );
-    let saved = serde_json::to_string(&provider).unwrap();
-    assert!(
-        !saved.contains("protocol"),
-        "New saves omit the legacy field."
-    );
+fn removed_provider_values_are_refused() {
+    for (file, part) in [
+        (r#"{"kind":"deepseek","model":"m"}"#, "deepseek"),
+        (r#"{"kind":"openrouter","model":"m"}"#, "openrouter"),
+        (
+            r#"{"kind":"compatible","model":"m","protocol":"chat"}"#,
+            "protocol",
+        ),
+    ] {
+        let error = serde_json::from_str::<Provider>(file).unwrap_err();
+        assert!(error.to_string().contains(part), "{file}: {error}");
+    }
 }
 
 #[test]

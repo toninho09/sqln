@@ -11,7 +11,7 @@ pub const KAFKA_EVAL_STOPPED: &str =
     "The Kafka expression stops because the execution is canceled.";
 pub const KAFKA_BAD_GROUP: &str =
     "The consumer group cannot hold a space or a control character. Remove them.";
-pub const AGENT_KAFKA_DESCRIBE: &str = "A Kafka describe reads the fields of one topic. Send an object with the topic name and the kind topic, or send no object to read the catalog.";
+pub const AGENT_KAFKA_DESCRIBE: &str = "A Kafka describe reads the fields of one topic. Send an object with the topic name and the kind topic, or send no object to read the catalog. To read a consumer group, run GROUP <id>.";
 pub const AGENT_KAFKA_NO_FIELDS: &str = "This topic has no fields: the connection has no Schema Registry, or the registry has no subject <topic>-value or <topic>-key. Read a few messages, such as SELECT * FROM <topic> LIMIT 5, to see the paths of key and value. Do not guess paths.";
 pub const AGENT_KAFKA_SCAN_EMPTY: &str = "The read reached its SCAN before any message matched. The rest of the topic was not read: raise SCAN, or start nearer the messages with START AT or a time condition.";
 /// The note of an agent read that SQLN bounded.
