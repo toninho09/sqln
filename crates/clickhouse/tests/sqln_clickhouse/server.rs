@@ -1,13 +1,16 @@
 //! Tests with a real ClickHouse server. Start it with `compose.test.yaml` and load
 //! `scripts/test-env.sh`. Without the variable, a test prints "skipped".
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sqln_clickhouse::ClickHouseConnector;
 use sqln_core::catalog::RelationKind;
 use sqln_core::grid::Value;
-use sqln_session::connector::target::parse_uri;
+use sqln_session::connector::target::{Address, Tls, parse_uri};
+use sqln_session::connector::tunnel::TunnelConnector;
 use sqln_session::connector::{Connector, ErrorKind, ResetOutcome, Session, SessionContext};
+use sqln_testkit::forwarding_command;
 
 use crate::{new_sink, received};
 
@@ -23,6 +26,27 @@ fn clickhouse() -> Option<ClickHouseConnector> {
 
 async fn run(session: &mut Box<dyn Session>, sql: &str) {
     session.run(sql, new_sink(1000).0).await.unwrap();
+}
+
+#[tokio::test]
+async fn clickhouse_connects_through_a_command_before_the_connection() {
+    let Ok(uri) = std::env::var("SQLN_TEST_CLICKHOUSE") else {
+        println!("skipped: SQLN_TEST_CLICKHOUSE is not set");
+        return;
+    };
+    let mut target = parse_uri(&uri).unwrap();
+    let Address::Tcp { host, port } = &mut target.address else {
+        panic!("the test server has a port");
+    };
+    let server = *port;
+    // Only the command reaches the server, because this host does not exist.
+    *host = "db.invalid".into();
+    target.tls = Tls::Disabled;
+    let connector = TunnelConnector::new(target, forwarding_command(server), |target| {
+        Arc::new(ClickHouseConnector::new(target))
+    });
+    let mut session = connector.connect().await.unwrap();
+    run(&mut session, "SELECT 1").await;
 }
 
 #[tokio::test]

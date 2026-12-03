@@ -1,9 +1,10 @@
-use std::io::{IsTerminal, Write, stderr, stdin};
+use std::io::{IsTerminal, Write, stderr, stdin, stdout};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use sqln::app::{Options, run};
-use sqln::connection::{Definition, Source};
+use sqln::cli::Shell;
+use sqln::connection::{ConnectionKey, Definition, Source};
 use sqln::connector::duckdb::{DuckdbTarget, file_source as duckdb_source};
 use sqln::connector::sqlite::SqliteTarget;
 use sqln::connector::target::{ConnectionOptions, OpenTarget, OptionName, open_target};
@@ -17,6 +18,12 @@ use sqln::ui::text::{self, HELP};
 
 enum Command {
     Mcp,
+    /// `sqln connections list`. `project` is the folder of `--project`.
+    Connections {
+        project: Option<PathBuf>,
+    },
+    /// `sqln completions <shell>`.
+    Completions(Shell),
     /// Boxed, because the options make it much larger than the other commands.
     Run(Box<Cli>),
     Help,
@@ -56,6 +63,16 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
         } else {
             Err("sqln mcp takes no arguments. Select the instance with list_instances.".into())
         };
+    }
+    if args.peek().is_some_and(|arg| arg == "connections") {
+        args.next();
+        return connections(args);
+    }
+    if args.peek().is_some_and(|arg| arg == "completions") {
+        args.next();
+        return subcommand(args, "sqln completions bash|zsh|fish", |word| {
+            Shell::parse(word).map(Command::Completions)
+        });
     }
     let mut cli = Cli::default();
     while let Some(arg) = args.next() {
@@ -101,7 +118,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
                     return Err("Use --output only once.".into());
                 }
             }
-            "--connection" => {
+            "-c" | "--connection" => {
                 if cli
                     .connection
                     .replace(args.next().ok_or("--connection needs a name.")?)
@@ -150,6 +167,9 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
     if !cli.connection_options.is_empty() && cli.target.is_none() {
         return Err(text::OPTIONS_NEED_TARGET.into());
     }
+    if cli.scope.is_some() && cli.connection.is_none() {
+        return Err("--scope needs --connection.".into());
+    }
     if cli.execute.is_some() {
         if cli.script.is_some() || cli.dialect.is_some() {
             return Err("--execute cannot be combined with --script or --dialect.".into());
@@ -157,23 +177,63 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
         if cli.target.is_some() == cli.connection.is_some() {
             return Err("--execute needs exactly one target or --connection <name>.".into());
         }
-        if cli.scope.is_some() && cli.connection.is_none() {
-            return Err("--scope needs --connection.".into());
-        }
+    } else if cli.target.is_some() && cli.connection.is_some() {
+        return Err("Give a target or --connection, not both.".into());
     } else if cli.output.is_some()
-        || cli.connection.is_some()
-        || cli.scope.is_some()
         || cli.yes
         || cli.password_file.is_some()
         || cli.single_transaction
         || cli.continue_on_error
     {
         return Err(
-            "--output, --connection, --scope, --yes, --password-file, --single-transaction, and --continue-on-error need --execute."
+            "--output, --yes, --password-file, --single-transaction, and --continue-on-error need --execute."
                 .into(),
         );
     }
     Ok(Command::Run(Box::new(cli)))
+}
+
+const CONNECTIONS_USAGE: &str = "sqln connections list [--project <folder>]";
+
+/// Reads `sqln connections list`, with its optional `--project <folder>`.
+fn connections(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let usage = || Err(format!("Use {CONNECTIONS_USAGE}."));
+    let word = args.next().unwrap_or_default();
+    if matches!(word.as_str(), "--help" | "-h") {
+        return Ok(Command::Help);
+    }
+    if word != "list" {
+        return usage();
+    }
+    let project = match args.next().as_deref() {
+        None => None,
+        Some("--project") => Some(PathBuf::from(
+            args.next().ok_or("--project needs a folder.")?,
+        )),
+        Some(_) => return usage(),
+    };
+    match args.next() {
+        None => Ok(Command::Connections { project }),
+        Some(_) => usage(),
+    }
+}
+
+/// Reads the one word of a subcommand that takes no option.
+fn subcommand(
+    mut args: impl Iterator<Item = String>,
+    usage: &str,
+    command: impl Fn(&str) -> Option<Command>,
+) -> Result<Command, String> {
+    let word = args.next().unwrap_or_default();
+    let found = if matches!(word.as_str(), "--help" | "-h") {
+        Some(Command::Help)
+    } else {
+        command(&word)
+    };
+    match found {
+        Some(command) if args.next().is_none() => Ok(command),
+        _ => Err(format!("Use {usage}.")),
+    }
 }
 
 /// Adds the target of the command line. Its connection lasts for this session. The
@@ -249,7 +309,37 @@ fn store_of(project: Option<&Path>) -> Result<(Store, Option<PathBuf>), String> 
     ))
 }
 
-fn options_of(cli: Cli) -> Result<Options, String> {
+/// The reason that the terminal interface cannot start.
+enum StartError {
+    /// The command line is wrong: the exit code is 2.
+    Usage(String),
+    Failed(String),
+}
+
+impl From<String> for StartError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
+/// Finds the saved connection that `--connection` names.
+fn named_connection(
+    store: &Store,
+    name: &str,
+    scope: Option<Scope>,
+) -> Result<ConnectionKey, StartError> {
+    let config = store::config::load(store)
+        .config
+        .map_err(|error| StartError::Failed(error.to_string()))?;
+    let stored = store::config::find_connection(&config, name, scope)
+        .map_err(|reason| StartError::Usage(reason.to_owned()))?;
+    Ok(ConnectionKey {
+        scope: stored.scope,
+        id: stored.id.clone(),
+    })
+}
+
+fn options_of(cli: Cli) -> Result<Options, StartError> {
     let (store, offer) = store_of(cli.project.as_deref())?;
     let mut options = Options {
         agent_ipc: true,
@@ -261,12 +351,14 @@ fn options_of(cli: Cli) -> Result<Options, String> {
     if let Some(dialect) = cli.dialect {
         options.dialect = dialect;
     }
+    if let Some(name) = &cli.connection
+        && let Some(store) = &options.store
+    {
+        options.start_connection = Some(named_connection(store, name, cli.scope)?);
+    }
     if let Some(script) = &cli.script {
         if !script.is_file() {
-            return Err(format!(
-                "--script needs an existing file: {}",
-                script.display()
-            ));
+            return Err(format!("--script needs an existing file: {}", script.display()).into());
         }
         // Without a target, the file opens in a saved connection. There is no other
         // connection to pick at the start.
@@ -277,7 +369,8 @@ fn options_of(cli: Cli) -> Result<Options, String> {
             .and_then(|loaded| loaded.config.ok())
             .is_some_and(|config| !config.connections.is_empty());
         if cli.target.is_none() && !saved {
-            return Err("--script needs a connection: give a target or save a connection.".into());
+            let reason = "--script needs a connection: give a target or save a connection.";
+            return Err(reason.to_owned().into());
         }
         options.script = Some(script.clone());
     }
@@ -285,6 +378,12 @@ fn options_of(cli: Cli) -> Result<Options, String> {
         open(&mut options, target, cli.connection_options.clone())?;
     }
     Ok(options)
+}
+
+/// Writes the output of a subcommand. A reader that closes early, such as `head`, ends
+/// the write without an error.
+fn print_all(text: &str) {
+    let _ = stdout().write_all(text.as_bytes());
 }
 
 fn main() -> ExitCode {
@@ -296,6 +395,19 @@ fn main() -> ExitCode {
             }
         }
         Ok(Command::Help) => print!("{HELP}"),
+        Ok(Command::Completions(shell)) => print_all(&shell.script()),
+        Ok(Command::Connections { project }) => {
+            let lines = store_of(project.as_deref()).and_then(|(store, _)| {
+                sqln::cli::connection_lines(&store).map_err(|error| error.to_string())
+            });
+            match lines {
+                Ok(lines) => print_all(&lines),
+                Err(message) => {
+                    eprintln!("sqln: {}", printable(&message));
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
         Ok(Command::Version) => println!("sqln {}", env!("CARGO_PKG_VERSION")),
         Ok(Command::Run(cli)) if cli.execute.is_some() => {
             let store = match store_of(cli.project.as_deref()) {
@@ -346,7 +458,11 @@ fn main() -> ExitCode {
             let log = cli.log.clone();
             let options = match options_of(*cli) {
                 Ok(options) => options,
-                Err(message) => {
+                Err(StartError::Usage(message)) => {
+                    eprintln!("sqln: {}", printable(&message));
+                    return ExitCode::from(2);
+                }
+                Err(StartError::Failed(message)) => {
                     eprintln!("sqln: {message}");
                     return ExitCode::FAILURE;
                 }

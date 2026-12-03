@@ -100,6 +100,7 @@ fn definition() -> Definition {
             databricks: Default::default(),
             mongodb: Default::default(),
             elastic: Default::default(),
+            local_port: None,
         }),
     )
 }
@@ -141,7 +142,7 @@ impl Fixture {
         )
         .unwrap();
         if trusted {
-            Trust::new(&store).confirm(&identity, None).unwrap();
+            Trust::new(&store).confirm(&identity, None, None).unwrap();
         }
         let app = App::new(
             Options {
@@ -172,7 +173,7 @@ impl Fixture {
         };
         let identity = Identity::of(&key, &self.definition).unwrap();
         Trust::new(&self.store)
-            .confirm(&identity, Some(&old))
+            .confirm(&identity, Some(&old), None)
             .unwrap();
         fs::rename(self.store.global.config_file(), copied.config_file()).unwrap();
         self.store.project = Some(copied);
@@ -692,6 +693,49 @@ fn no_tcp_connection_starts_before_trust_and_password_are_confirmed() {
     });
     drop(accepted);
     f.idle();
+}
+
+#[test]
+fn a_command_before_the_connection_runs_only_after_its_confirmation() {
+    let report = std::env::temp_dir().join(format!("sqln-command-{}", uuid::Uuid::new_v4()));
+    let mut definition = definition();
+    definition.pre_connect = Some(format!(
+        "echo run >> '{}' # $SQLN_LOCAL_PORT",
+        report.display()
+    ));
+    // The destination is known. The command is not.
+    let mut f = Fixture::with_definition(definition, CredentialName::None, true);
+    f.run();
+    f.sees("Confirm command");
+    assert!(f.screen().contains("echo run"), "{}", f.screen());
+    f.code(KeyCode::Esc);
+    f.idle();
+    assert!(!report.exists());
+    f.code(KeyCode::F(5));
+    f.sees("Confirm command");
+    f.confirm();
+    f.sees("ended before");
+    assert_eq!(fs::read_to_string(&report).unwrap(), "run\n");
+    f.idle();
+    // The same text runs without a question.
+    f.code(KeyCode::F(5));
+    f.wait(|_| fs::read_to_string(&report).unwrap() == "run\nrun\n");
+    f.idle();
+    let _ = fs::remove_file(report);
+}
+
+#[test]
+fn a_command_that_a_form_saves_still_needs_its_confirmation() {
+    let mut f = Fixture::new(CredentialName::None, true);
+    f.edit();
+    f.focus(Field::PreConnect);
+    f.paste("true # $SQLN_LOCAL_PORT");
+    f.focus(Field::Save);
+    f.code(KeyCode::Enter);
+    f.sees("Confirm command");
+    f.code(KeyCode::Esc);
+    let trust = fs::read_to_string(f.store.global.dir.join("trust.json")).unwrap();
+    assert!(!trust.contains("SQLN_LOCAL_PORT"), "{trust}");
 }
 
 #[test]

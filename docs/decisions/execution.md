@@ -2,6 +2,18 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Connection by name on the command line — 2026-12-02
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| `sqln -c <name>` | Opens the interface, restores the tabs, and then opens or selects a console of the connection, as `Enter` in the explorer. No SQL runs | Replace the restored tabs | User choice |
+| With a target | Refused | One wins | No value changes without a message |
+| With `--script` | The file opens on that connection, without the question | Ask the connection | The command line already names it |
+| `connections list` | One line for each connection: name, scope, and kind, with tabs between them. No address and no password. `--project <folder>` selects the project of another folder, as the other commands do | JSON; a fixed project folder | Shell completions and scripts read it, also from another folder |
+| `completions` | `bash`, `zsh`, and `fish` scripts from the option list. The names come from `connections list` | Static names | The names stay current |
+
+Implementation notes: `sqln_store::store::config::find_connection` is the one search by name, for the batch and the interface. `connections list [--project <folder>]` takes the same `--project` as the batch. A file named `connections` or `completions` needs `./`.
+
 ## Connection options on the command line — 2026-11-27
 
 The user asks that a command-line target takes the options of the connection form, and approves the points below.

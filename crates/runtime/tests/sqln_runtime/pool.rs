@@ -465,6 +465,27 @@ fn an_error_of_the_statement_keeps_the_session() {
     w.manager.shutdown();
 }
 
+#[test]
+fn a_disconnect_and_a_removal_release_the_connector() {
+    let fake = works();
+    let mut w = Watched::with(fake.clone(), None);
+    w.run(false);
+    w.manager.disconnect(w.connection);
+    let disconnected = |event: &ExecEvent| matches!(event, ExecEvent::Disconnected { .. });
+    assert!(w.wait(disconnected, Duration::from_secs(5)));
+    assert_eq!(fake.released(), 1);
+    w.manager.remove_connection(w.connection);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while fake.released() < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "the removal releases the connector"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    w.manager.shutdown();
+}
+
 fn idle_closed(event: &ExecEvent) -> bool {
     matches!(event, ExecEvent::IdleClosed { .. })
 }

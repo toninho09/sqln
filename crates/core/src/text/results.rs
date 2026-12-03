@@ -12,6 +12,15 @@ pub const FOLLOW_LEAVING: &str = "→";
 pub const FOLLOW_REACHING: &str = "←";
 pub const FOLLOW_NONE: &str = "The row has no key with a value to follow.";
 pub const FOLLOW_REFUSED: &str = "Key navigation acts on the rows of a table.";
+pub const VALUE_FILTER_REFUSED: &str =
+    "A value filter acts on the rows of a table tab that has a WHERE field.";
+pub const VALUE_FILTER_NOT_SQL: &str =
+    "A value filter writes SQL. This source has its own filter language.";
+pub const VALUE_FILTER_NO_CELL: &str = "The grid has no cell at the cursor.";
+pub const VALUE_FILTER_LINES: &str =
+    "The WHERE field holds one line. This value has a line break or a control character.";
+pub const VALUE_FILTER_CURRENT: &str =
+    "Fix the WHERE field first. It has a line comment, an open quote, or a semicolon.";
 pub const PLAN_REFUSED: &str = "This source has no query plan.";
 pub const PLAN_ANALYZE_REFUSED: &str = "SQLite cannot run a statement inside a plan.";
 pub const PLAN_ONE_STATEMENT: &str = "A plan needs one statement. Select only one.";

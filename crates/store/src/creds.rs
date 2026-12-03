@@ -436,6 +436,7 @@ mod tests {
                 databricks: Default::default(),
                 mongodb: Default::default(),
                 elastic: Default::default(),
+                local_port: None,
             }),
         );
         let identity = Identity::of(&key, &definition).unwrap();

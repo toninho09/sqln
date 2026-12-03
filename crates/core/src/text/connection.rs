@@ -52,14 +52,17 @@ pub const VALUE_VAULT: &str = "System vault";
 pub const VALUE_SESSION: &str = "Session only";
 pub const TITLE_TRUST: &str = "Confirm destination";
 pub const TITLE_PROJECT_TRUST: &str = "Confirm project path";
+pub const TITLE_COMMAND_TRUST: &str = "Confirm command";
 pub const TITLE_VAULT: &str = "System vault";
 pub const TITLE_PASSWORD: &str = "Password";
 pub const OPTION_CONFIRM_DESTINATION: &str = "Confirm";
+pub const OPTION_CONFIRM_COMMAND: &str = "Trust command";
 pub const OPTION_SESSION: &str = "Use for this session";
 pub const SAVE_IN_VAULT: &str = "Save in the system vault";
 pub const BUTTON_CONNECT: &str = "Connect";
 pub const AUTH_WAIT: &str = "Preparing credentials. The interface remains available.";
 pub const AUTH_PROJECT_LABEL: &str = "Project";
+pub const AUTH_COMMAND_LABEL: &str = "Command";
 pub const AUTH_CANCELLED: &str = "Credential request canceled. No SQL starts from this request.";
 pub fn delete_password_question(name: &str) -> String {
     format!(
@@ -97,6 +100,8 @@ pub const SAVE_IN_PLAIN_TEXT: &str = "Save in plain text in credentials.json";
 pub const PASSWORD_DELETED: &str = "The saved password is deleted.";
 pub const PASSWORD_NOT_FOUND: &str = "This connection has no saved password.";
 pub const AUTH_TRUST_BODY: &str = "Confirm this destination before SQLN sends credentials. A new project path also needs confirmation.";
+pub const AUTH_COMMAND_BODY: &str =
+    "SQLN runs this command on your computer before it connects. Trust it only if you know it.";
 pub const AUTH_PASSWORD_HINT: &[HintPart] = &[
     ("Enter", "connects"),
     ("Tab", "changes field"),
@@ -121,6 +126,7 @@ pub const VALUE_AUTH_API_KEY: &str = "API key";
 pub const FORM_CLOUD_ID_TLS: &str = "A Cloud ID always uses TLS. Choose Auto or Verify.";
 pub const FIELD_CONNECT: &str = "Connect limit (seconds)";
 pub const FIELD_SQL_TIMEOUT: &str = "Statement (s, 0 = none)";
+pub const FIELD_PRE_CONNECT: &str = "Run before connecting";
 pub const FIELD_IDLE_TIMEOUT: &str = "Idle limit (s, 0 = none)";
 pub const BUTTON_TEST: &str = "Test connection";
 pub const BUTTON_SAVE: &str = "Save";
@@ -134,6 +140,9 @@ pub const VALUE_CLICKHOUSE: &str = "ClickHouse";
 pub const VALUE_LIBSQL: &str = "libSQL/Turso";
 pub const VALUE_MONGODB: &str = "MongoDB";
 pub const VALUE_ELASTICSEARCH: &str = "Elasticsearch/OpenSearch";
+pub const CONNECTION_NOT_FOUND: &str = "Connection not found. Check --connection and --scope.";
+pub const CONNECTION_AMBIGUOUS: &str =
+    "The connection name is ambiguous. Set --scope global or --scope project.";
 pub const VALUE_SQLITE: &str = "SQLite";
 pub const VALUE_DUCKDB: &str = "DuckDB";
 pub const VALUE_SCOPE_PROJECT: &str = "Project";
@@ -219,6 +228,38 @@ pub const VALUE_NULL: &str = "NULL";
 
 pub const CONNECT_LIMIT_ENDED: &str = "The connection time limit ended.";
 
+pub const PRE_CONNECT_ENGINE: &str = "Kafka and MongoDB cannot use a command before the connection: the server gives its own addresses.";
+pub const PRE_CONNECT_SOCKET: &str = "A command before the connection needs a host, not a socket.";
+pub const PRE_CONNECT_LINE: &str =
+    "The command before the connection must be one line without control characters.";
+pub const PRE_CONNECT_PORT: &str =
+    "The command before the connection must use SQLN_LOCAL_PORT as its local port.";
+pub const PRE_CONNECT_ADDRESS: &str =
+    "An HTTP source with a command before the connection needs a host name, not an IP address.";
+
+pub const PRE_CONNECT_STOPPED: &str =
+    "SQLN stopped the command before the connection, because the connection closed.";
+
+pub fn pre_connect_no_port(error: &std::io::Error) -> String {
+    format!("SQLN cannot find a free local port: {error}")
+}
+
+pub fn pre_connect_no_start(error: &std::io::Error) -> String {
+    format!("SQLN cannot start the command before the connection: {error}")
+}
+
+/// The command ended before it opened its local port. `messages` are its last lines.
+pub fn pre_connect_ended(status: &str, messages: &str) -> String {
+    let ended = format!(
+        "The command before the connection ended before it opened SQLN_LOCAL_PORT ({status})."
+    );
+    if messages.is_empty() {
+        ended
+    } else {
+        format!("{ended} It wrote: {messages}")
+    }
+}
+
 /// The line that tells the user which configuration can correct a failure.
 pub fn fix_hint(fix: crate::failure::Fix) -> String {
     use crate::failure::Fix;
@@ -242,6 +283,9 @@ pub fn fix_hint(fix: crate::failure::Fix) -> String {
             "nothing accepts connections at this port. Change {FIELD_PORT}, or start the server."
         ),
         Fix::Socket => format!("the socket file does not exist. Change {FIELD_HOST}, or start the server."),
+        Fix::PreConnect => format!(
+            "check {FIELD_PRE_CONNECT} in the connection, or run the command in a shell."
+        ),
         Fix::File => format!("SQLN cannot open the file. Change {FIELD_FILE}, or check its permissions."),
         Fix::ServerRule => format!(
             "a rule of the server refuses this user, host, or TLS mode, such as pg_hba.conf. Change {FIELD_USER} or {FIELD_TLS}, or ask the administrator of the server."

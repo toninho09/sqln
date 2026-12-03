@@ -36,6 +36,20 @@ pub const EXPORT_ALL_SOURCE: &str =
 pub const EXPORT_RESULT_CLOSED: &str = "The result closed before the end of the export.";
 pub const EXPORT_DELETED: &str = "The incomplete file is deleted.";
 pub const EXPORT_STOPPED: &str = "The export stopped before the first row.";
+pub const TITLE_COPY_AS: &str = "Copy as";
+pub const COPY_IN_ONE_COLUMN: &str = "An IN list needs one column. Select cells of one column.";
+pub const COPY_IN_ONLY_NULL: &str = "An IN list needs a value. The selection holds only NULL.";
+/// The target of `INSERT` for a result without a table.
+pub const COPY_PLACEHOLDER_TABLE: &str = "table_name";
+pub const COPY_PLACEHOLDER_NOTICE: &str = "Replace table_name with the name of the table.";
+
+pub fn copy_skipped_nulls(count: usize) -> String {
+    format!(
+        "The list leaves out {}.",
+        super::plural(count, "NULL value")
+    )
+}
+
 pub const TITLE_IMPORT: &str = "Import";
 pub const TITLE_IMPORT_DONE: &str = "Import complete";
 pub const TITLE_IMPORT_FAILED: &str = "Import not complete";

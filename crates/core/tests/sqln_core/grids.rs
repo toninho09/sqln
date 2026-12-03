@@ -24,6 +24,8 @@ const LIMITED: &[(Action, [bool; 3])] = &[
     (Action::GridDiscardEdits, [false, true, false]),
     (Action::GridStructure, [false, true, false]),
     (Action::GridFollowKey, [false, true, false]),
+    (Action::GridFilterValue, [false, true, false]),
+    (Action::GridExcludeValue, [false, true, false]),
     (Action::GridCancelQuery, [false, true, false]),
     (Action::GridEndSession, [false, true, false]),
     (Action::GridReload, [false, true, true]),

@@ -55,6 +55,9 @@ pub struct Definition {
     /// The schemas, or the Redis databases, that the catalog keeps. An empty list keeps
     /// all. The current schema always stays.
     pub schemas: Vec<String>,
+    /// The command that runs before the connection, such as `ssh -L`. It forwards a
+    /// local port that SQLN chooses.
+    pub pre_connect: Option<String>,
 }
 
 impl Definition {
@@ -73,6 +76,7 @@ impl Definition {
             icon: None,
             folder: None,
             schemas: Vec::new(),
+            pre_connect: None,
         }
     }
 
@@ -98,6 +102,7 @@ impl Definition {
             Source::Duckdb(target) => Source::Duckdb(DuckdbTarget {
                 source: match &target.source {
                     DuckdbSource::File(path) => DuckdbSource::File(self.resolve(path)),
+                    DuckdbSource::Data(path) => DuckdbSource::Data(self.resolve(path)),
                     memory => memory.clone(),
                 },
                 ..target.clone()
@@ -132,7 +137,7 @@ impl Definition {
     /// Returns a definition for a DuckDB file, with the file name as its name.
     pub fn duckdb(target: DuckdbTarget) -> Self {
         let name = match &target.source {
-            DuckdbSource::File(path) => path
+            DuckdbSource::File(path) | DuckdbSource::Data(path) => path
                 .file_name()
                 .unwrap_or(path.as_os_str())
                 .to_string_lossy()
@@ -305,6 +310,7 @@ impl Definition {
             },
             Source::Duckdb(target) => match &target.source {
                 DuckdbSource::File(path) => format!("DuckDB {}", path.display()),
+                DuckdbSource::Data(path) => format!("DuckDB view of {}", path.display()),
                 DuckdbSource::Memory => "DuckDB :memory: (until disconnect)".to_owned(),
             },
             Source::Network(target) => {

@@ -239,6 +239,42 @@ pub fn page_sql(
     }
 }
 
+/// Writes the condition that keeps the rows with a value in a column. With `exclude`, it
+/// removes them. SQL rules apply, so a condition with `<>` also removes the `NULL` rows.
+pub fn value_condition(column: &str, value: Value<'_>, dialect: Dialect, exclude: bool) -> String {
+    let name = quote_identifier(column, dialect);
+    match (value, exclude) {
+        (Value::Null, false) => format!("{name} IS NULL"),
+        (Value::Null, true) => format!("{name} IS NOT NULL"),
+        (value, false) => format!("{name} = {}", value_literal(value, dialect)),
+        (value, true) => format!("{name} <> {}", value_literal(value, dialect)),
+    }
+}
+
+/// Adds a condition to the text of a `WHERE` field. The field holds one line, so a line
+/// comment would hide the condition, and a line break would change its value. The error
+/// is the reason that the user reads.
+pub fn and_filter(
+    current: &str,
+    condition: &str,
+    dialect: Dialect,
+) -> Result<String, &'static str> {
+    if condition.chars().any(char::is_control) {
+        return Err(text::VALUE_FILTER_LINES);
+    }
+    let current = current.trim();
+    if current.is_empty() {
+        return Ok(condition.to_owned());
+    }
+    let line_comment = tokenize(current, dialect).iter().any(|token| {
+        token.kind == TokenKind::Comment && !current[token.start()..].starts_with("/*")
+    });
+    if line_comment || !is_one_statement(current, dialect) {
+        return Err(text::VALUE_FILTER_CURRENT);
+    }
+    Ok(format!("({current}) AND {condition}"))
+}
+
 /// One way from a row of a table tab to the rows that a key joins to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Follow {
@@ -279,8 +315,7 @@ pub fn follow_choices(
             .map(|(column, target)| {
                 let place = columns.iter().position(|name| name == column)?;
                 let value = row.get(place).filter(|value| *value != Value::Null)?;
-                let name = quote_identifier(target, dialect);
-                Some(format!("{name} = {}", value_literal(value, dialect)))
+                Some(value_condition(target, value, dialect, false))
             })
             .collect();
         let Some(parts) = parts else {
@@ -618,6 +653,19 @@ impl TableTab {
             dialect,
             budget,
         )
+    }
+
+    /// Returns the text of the `WHERE` field with a condition for the cell at the cursor
+    /// added to it.
+    pub fn value_filter(&self, dialect: Dialect, exclude: bool) -> Result<String, &'static str> {
+        let view = &self.result.view;
+        let table = &self.result.table;
+        let value = table.rows.get(view.row).and_then(|row| row.get(view.col));
+        let (value, column) = value
+            .zip(table.columns.get(view.col))
+            .ok_or(text::VALUE_FILTER_NO_CELL)?;
+        let condition = value_condition(column, value, dialect, exclude);
+        and_filter(self.filter.text(), &condition, dialect)
     }
 
     /// Clears both fields, and it starts a query without a filter and an order.

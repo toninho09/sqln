@@ -18,10 +18,10 @@ use sqln::creds::Identity;
 use sqln::store::{Root, Scope, Store, config};
 use sqln::trust::Trust;
 
-struct Home(PathBuf);
+pub(crate) struct Home(pub(crate) PathBuf);
 
 impl Home {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let path = std::env::temp_dir().join(format!("sqln-batch-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&path).unwrap();
         Self(path)
@@ -49,7 +49,7 @@ impl Home {
         command
     }
 
-    fn run(&self, arguments: &[&str]) -> Output {
+    pub(crate) fn run(&self, arguments: &[&str]) -> Output {
         self.command(arguments).output().unwrap()
     }
 
@@ -57,7 +57,7 @@ impl Home {
         self.run(&[":memory:", "--execute", sql, "--output", format])
     }
 
-    fn config(&self, project: bool, connections: Value) {
+    pub(crate) fn config(&self, project: bool, connections: Value) {
         let folder = self.0.join(if project { ".sqln" } else { "sqln" });
         fs::create_dir_all(&folder).unwrap();
         fs::write(
@@ -1164,7 +1164,9 @@ fn yes_does_not_authorize_a_saved_destination_or_a_new_project_path() {
     };
     let old = home.0.join("old-project");
     fs::create_dir(&old).unwrap();
-    Trust::new(&store).confirm(&identity, Some(&old)).unwrap();
+    Trust::new(&store)
+        .confirm(&identity, Some(&old), None)
+        .unwrap();
     let before = fs::read(store.global.dir.join("trust.json")).unwrap();
     let output = home.run(&args);
     assert_eq!(output.status.code(), Some(1));
@@ -1213,7 +1215,7 @@ fn network_credentials(variable: &str) {
         global: Root::global(home.0.join("sqln")),
         project: None,
     })
-    .confirm(&identity, None)
+    .confirm(&identity, None, None)
     .unwrap();
     let password_file = home.0.join("password");
     fs::write(&password_file, format!("{}\r\n", password.expose())).unwrap();
@@ -1261,7 +1263,7 @@ fn postgres_notices_stop_on_a_full_error_stream() {
         global: Root::global(home.0.join("sqln")),
         project: None,
     })
-    .confirm(&identity, None)
+    .confirm(&identity, None, None)
     .unwrap();
     let (_reader, errors) = full_output();
     let mut child = home
@@ -1392,4 +1394,66 @@ fn connection_options_of_another_source_fail_before_the_connection() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+#[test]
+fn a_data_file_runs_as_a_view_also_with_read_only() {
+    let home = Home::new();
+    fs::write(home.0.join("sales.csv"), "region,total\nsouth,3\nnorth,5\n").unwrap();
+    let output = home.run(&[
+        "sales.csv",
+        "--read-only",
+        "--execute",
+        "SELECT region, total FROM sales ORDER BY total",
+        "--output",
+        "csv",
+    ]);
+    assert_eq!(success(&output), "region,total\nsouth,3\nnorth,5\n");
+}
+
+#[test]
+fn yes_does_not_authorize_the_command_before_a_connection() {
+    let home = Home::new();
+    let mut definition = sqln::connection::Definition::new(
+        "tunnel",
+        sqln::connection::Source::Network(parse_uri("postgres://user@127.0.0.1:1/db").unwrap()),
+    );
+    definition.pre_connect = Some("echo run > ran # $SQLN_LOCAL_PORT".into());
+    let entry = config::to_entry("g1", &definition);
+    home.config(false, serde_json::to_value(vec![entry]).unwrap());
+    let identity = Identity::of(
+        &ConnectionKey {
+            scope: Scope::Global,
+            id: "g1".into(),
+        },
+        &definition,
+    )
+    .unwrap();
+    let trust = Trust::new(&Store {
+        global: Root::global(home.0.join("sqln")),
+        project: None,
+    });
+    // The destination is known. The command is not.
+    trust.confirm(&identity, None, None).unwrap();
+    let args = [
+        "--connection",
+        "tunnel",
+        "--execute",
+        "SELECT 1",
+        "--output",
+        "csv",
+        "--yes",
+    ];
+    let output = home.run(&args);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("trust"));
+    assert!(!home.0.join("ran").exists());
+    trust
+        .confirm(&identity, None, definition.pre_connect.as_deref())
+        .unwrap();
+    let output = home.run(&args);
+    assert_eq!(output.status.code(), Some(1));
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(errors.contains("ended before"), "{errors}");
+    assert!(home.0.join("ran").exists());
 }

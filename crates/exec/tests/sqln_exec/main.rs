@@ -6,6 +6,7 @@
 mod arrange;
 mod compare_schema;
 mod complete;
+mod copy;
 mod definition;
 mod diagram;
 mod dialect;

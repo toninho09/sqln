@@ -93,6 +93,7 @@ pub const OPTIONS: &[&str] = &[
     "--script",
     "--execute",
     "--output",
+    "-c",
     "--connection",
     "--scope",
     "--single-transaction",
@@ -108,16 +109,26 @@ sqln: terminal database client
 
 Usage: sqln [options] [target]
        sqln mcp
+       sqln connections list [--project <folder>]
+       sqln completions bash|zsh|fish
 
 Assistant:
   mcp                   Serve MCP over stdio for open SQLN instances. Select an
                          instance and approve access in its terminal interface.
 
+Shell:
+  connections list      Print the name, the scope, and the kind of each saved
+  [--project <folder>]  connection. --project selects the project of a folder, as
+                         in the other commands.
+  completions <shell>   Print the completion script of bash, zsh, or fish.
+
 Target:
   A SQLite file, a DuckDB target such as duckdb:file.duckdb or duckdb: (in
-  memory), or a URI such as postgres://user@host/name. Without a password
-  in the URI, SQLN asks for it. A password in a URI stays in the shell history.
-  The connection of a target lasts for this session, and SQLN saves nothing of it.
+  memory), a CSV, TSV, JSON, or Parquet file, or a URI such as
+  postgres://user@host/name. A data file opens as a view with the name of the
+  file, in a DuckDB database in memory. Without a password in the URI, SQLN
+  asks for it. A password in a URI stays in the shell history. The connection
+  of a target lasts for this session, and SQLN saves nothing of it.
 
 Options:
   --project <folder>     Use the project in this folder. Without it, SQLN uses
@@ -130,7 +141,8 @@ Options:
   --output csv|json     Set the result format for --execute. Every result set
                          is written in order. Without it, standard output stays
                          empty and row counts go to the error stream.
-  --connection <name>   Use a saved connection instead of a target.
+  -c, --connection <name> Open the interface on a saved connection, or use it
+                         with --execute.
   --scope global|project Select the scope of a saved connection name.
   --single-transaction  Run the whole script in one transaction that rolls
                          back on any failure. Redis, Kafka, MongoDB, and

@@ -41,6 +41,7 @@ fn the_help_of_a_table_lists_its_own_keys() {
     }
     f.assert_sees("Help · Conventional · Table");
     f.code(KeyCode::Down);
+    f.code(KeyCode::Down);
     f.assert_sees("Sort by the column");
     f.assert_not_sees("Close the result");
     for _ in 0..4 {

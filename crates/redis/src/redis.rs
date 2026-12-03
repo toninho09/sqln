@@ -138,12 +138,15 @@ async fn probe(host: &str, port: u16, tls_mode: &Tls) -> Result<(), ConnectError
     }
 }
 
+/// Opens the TCP connection of `target`, whose address names `name` and `port`.
 async fn open_tcp(
-    host: &str,
+    target: &NetworkTarget,
+    name: &str,
     port: u16,
-    tls_mode: &Tls,
     auto: bool,
 ) -> Result<Stream, ConnectError> {
+    let tls_mode = &target.tls;
+    let (host, port) = target.dial(name, port);
     if auto {
         probe(host, port, tls_mode).await?;
     }
@@ -158,7 +161,7 @@ async fn open_tcp(
         return Ok(Box::new(stream));
     };
     let config = tls::client_config(files)?;
-    let name = ServerName::try_from(host.to_owned()).map_err(connect_failed)?;
+    let name = ServerName::try_from(name.to_owned()).map_err(connect_failed)?;
     let stream = TlsConnector::from(Arc::new(config))
         .connect(name, stream)
         .await
@@ -186,7 +189,7 @@ async fn open_socket(_path: &std::path::Path, _tls_mode: &Tls) -> Result<Stream,
 /// attempt of the automatic mode.
 async fn open_stream(target: &NetworkTarget, auto: bool) -> Result<Stream, ConnectError> {
     match &target.address {
-        Address::Tcp { host, port } => open_tcp(host, *port, &target.tls, auto).await,
+        Address::Tcp { host, port } => open_tcp(target, host, *port, auto).await,
         Address::Socket(path) => open_socket(path, &target.tls).await,
     }
 }

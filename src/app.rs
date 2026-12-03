@@ -52,14 +52,14 @@ use self::mouse::Drag;
 use self::run_sql::RunTarget;
 use crate::catalog::{Catalog, RelationRef};
 use crate::clipboard::SharedClipboard;
-use crate::connection::{Connection, Definition};
+use crate::connection::{Connection, ConnectionKey, Definition};
 use crate::connector::{Connector, TransactionCommand};
 use crate::console::{AfterTransaction, Console};
 use crate::creds::{Identity, PlainFile};
 use crate::definition::Target;
 use crate::editor::{DEFAULT_UNDO_LIMIT, KeyboardMode, SqlEditor};
 use crate::exec::{ConnectionId, ConsoleId, ExecEvent, Manager, Settings};
-use crate::export::ExportChoices;
+use crate::export::{CopyFormat, ExportChoices};
 use crate::form::ConnectionForm;
 use crate::generate::Template;
 use crate::grid::Budget;
@@ -137,6 +137,9 @@ pub struct Options {
     pub label: Option<String>,
     /// A `.sql` file that the command line opens as a console at the start.
     pub script: Option<PathBuf>,
+    /// The saved connection that the command line names. The start restores the tabs,
+    /// and then it opens or selects a console of this connection.
+    pub start_connection: Option<ConnectionKey>,
     pub settings: Settings,
     /// The folders of the files. Without a store, the application loads and saves nothing.
     pub store: Option<Store>,
@@ -178,6 +181,7 @@ impl Default for Options {
             connector: None,
             label: None,
             script: None,
+            start_connection: None,
             settings: Settings::default(),
             store: None,
             offer_project: None,
@@ -335,6 +339,10 @@ enum PickerKind {
         connections: Vec<ConnectionId>,
     },
     /// The rows are the SQL templates of a relation.
+    /// The formats of "Copy as".
+    CopyAs {
+        formats: Vec<CopyFormat>,
+    },
     /// The keys of a row of a table tab, after the key `F`.
     Follow {
         connection: ConnectionId,
@@ -674,7 +682,13 @@ impl App {
         for item in stored {
             app.add_stored(item);
         }
-        if let Some(connection) = app.connections.first().map(|connection| connection.id)
+        let named = options
+            .start_connection
+            .take()
+            .and_then(|key| app.connection_by_key(key.scope, &key.id))
+            .map(|connection| connection.id);
+        let first_connection = named.or_else(|| app.connections.first().map(|item| item.id));
+        if let Some(connection) = first_connection
             && !waits_for_target
         {
             app.bind_console(0, connection);
@@ -696,8 +710,11 @@ impl App {
             app.agent.directory = Some(directory);
             app.open_agent_endpoint();
         }
-        if let Some(path) = options.script.take() {
-            app.open_sql_file_path(path);
+        match (named, options.script.take()) {
+            (Some(connection), Some(path)) => app.read_sql_file(connection, path),
+            (Some(connection), None) => app.open_console(connection),
+            (None, Some(path)) => app.open_sql_file_path(path),
+            (None, None) => {}
         }
         // The choices of the configuration apply to the first frame, as in each later one.
         app.choose_theme();

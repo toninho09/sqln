@@ -17,6 +17,7 @@ mod results;
 mod structure;
 mod tls;
 mod transactions;
+mod tunnel;
 mod values;
 
 use std::cell::RefCell;

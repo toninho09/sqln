@@ -182,7 +182,14 @@ pub fn open(definition: &Definition) -> Arc<dyn Connector> {
         })),
         #[cfg(not(feature = "duckdb"))]
         Source::Duckdb(_) => Arc::new(Unavailable::new(Dialect::DuckDb, "DuckDB", "duckdb")),
-        Source::Network(target) => network_connector(target),
+        Source::Network(target) => match &definition.pre_connect {
+            Some(command) => Arc::new(tunnel::TunnelConnector::new(
+                target,
+                command.clone(),
+                network_connector,
+            )),
+            None => network_connector(target),
+        },
     }
 }
 

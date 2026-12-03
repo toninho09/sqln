@@ -2,6 +2,10 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## The key `preConnect` — 2026-12-02
+
+The command before a connection is the optional key `preConnect` of a connection in `config.json`. `version` stays 1. An older SQLN refuses a file with the key, and a `trust.json` with `commands`.
+
 ## Record limit of the import — 2026-11-28
 
 A review found that an open quote in a CSV file, or an open value in a JSON file, put the rest of the file in memory. The user chose 16 MiB and asked for a limit that can change.

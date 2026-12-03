@@ -3,12 +3,13 @@
 
 use std::fmt;
 use std::net::IpAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
+use super::duckdb::DataFormat;
 use crate::sql::Dialect;
 use crate::text;
 
@@ -502,6 +503,9 @@ pub struct NetworkTarget {
     pub databricks: DatabricksOptions,
     pub mongodb: MongoOptions,
     pub elastic: ElasticOptions,
+    /// The local port that the command before the connection forwards. Only a running
+    /// command sets it, so no file holds it.
+    pub local_port: Option<u16>,
 }
 
 /// What the command line opens.
@@ -757,8 +761,9 @@ impl ConnectionOptions {
 /// The scheme that marks a DuckDB target.
 const DUCKDB_SCHEME: &str = "duckdb:";
 
-/// Reads the target of the command line. A text with a scheme is a URI, a text with the
-/// `duckdb:` scheme is a DuckDB target, and any other text is the path of a SQLite file.
+/// Reads the target of the command line. A text with a scheme is a URI. A text with the
+/// `duckdb:` scheme, or the path of a data file, is a DuckDB target. Any other text is
+/// the path of a SQLite file.
 pub fn open_target(text: &str) -> Result<OpenTarget, String> {
     if let Some(rest) = text.strip_prefix(DUCKDB_SCHEME) {
         // `duckdb:` names the empty text, and `duckdb::memory:` keeps `:memory:`. Both
@@ -770,12 +775,24 @@ pub fn open_target(text: &str) -> Result<OpenTarget, String> {
             target: Box::new(target),
             options,
         })
+    } else if DataFormat::of(Path::new(text)).is_some() {
+        Ok(OpenTarget::Duckdb(text.to_owned()))
     } else {
         Ok(OpenTarget::File(PathBuf::from(text)))
     }
 }
 
 impl NetworkTarget {
+    /// The host and the port of the TCP connection to `host` and `port`. With a command
+    /// before the connection, the command forwards a local port. The host name stays for
+    /// TLS and for the password.
+    pub fn dial<'a>(&self, host: &'a str, port: u16) -> (&'a str, u16) {
+        match self.local_port {
+            Some(local) => ("127.0.0.1", local),
+            None => (host, port),
+        }
+    }
+
     /// Returns a name for the interface. It never holds the password.
     pub fn label(&self) -> String {
         let place = match &self.address {
@@ -1099,6 +1116,7 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         databricks,
         mongodb,
         elastic,
+        local_port: None,
     };
     Ok((target, options))
 }

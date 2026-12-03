@@ -212,6 +212,9 @@ pub struct Api {
     token: Option<Secret>,
     /// The base address of the connection.
     pub base: String,
+    /// True with a command before the connection. It forwards only this address, so a
+    /// different address of an answer has no route.
+    tunnel: bool,
 }
 
 /// The stream of a session. Without a baton, the next request opens a new stream.
@@ -231,6 +234,7 @@ impl Api {
                 .clone()
                 .filter(|token| !token.expose().is_empty()),
             base,
+            tunnel: target.local_port.is_some(),
         })
     }
 
@@ -274,6 +278,7 @@ impl Api {
             serde_json::from_slice(&bytes).map_err(|_| ExecError::new(text::LIBSQL_BAD_ANSWER))?;
         stream.baton = answer.baton;
         if let Some(base) = answer.base_url
+            && !self.tunnel
             && (base.starts_with("https://") || !stream.base.starts_with("https://"))
         {
             stream.base = base.trim_end_matches('/').to_owned();

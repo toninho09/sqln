@@ -374,3 +374,58 @@ fn declining_the_project_keeps_the_global_scope_only() {
     session.code(KeyCode::Char('a'));
     session.assert_not_sees("Scope");
 }
+
+fn two_connections(name: &str) -> (Store, PathBuf) {
+    let (store, base) = global_only(name);
+    let db = database(&base, "a", "");
+    let file = db.display().to_string();
+    write_config(
+        &store.global,
+        "{}",
+        &[
+            sqlite_entry("g1", "first", &file),
+            sqlite_entry("g2", "second", &file),
+        ],
+    );
+    (store, base)
+}
+
+fn named(store: &Store, id: &str) -> Options {
+    Options {
+        store: Some(store.clone()),
+        start_connection: Some(ConnectionKey {
+            scope: Scope::Global,
+            id: id.to_owned(),
+        }),
+        ..Options::default()
+    }
+}
+
+#[test]
+fn a_named_connection_gets_the_focus_after_the_tabs_come_back() {
+    let (store, _) = two_connections("p-named");
+    let mut session = Session::with(named(&store, "g2"));
+    let second = session.app.connections()[1].id;
+    assert_eq!(session.app.console().connection, Some(second));
+    assert_eq!(session.app.consoles().len(), 1);
+    session.write("SELECT 'kept';");
+    session.quit();
+    drop(session);
+    // The tab of the second connection comes back, and the first connection gets a
+    // new console.
+    let session = Session::with(named(&store, "g1"));
+    let first = session.app.connections()[0].id;
+    assert_eq!(session.app.console().connection, Some(first));
+    assert_eq!(session.app.consoles().len(), 2);
+}
+
+#[test]
+fn a_script_with_a_named_connection_asks_no_connection() {
+    let (store, base) = two_connections("p-named-script");
+    let script = base.join("report.sql");
+    fs::write(&script, "SELECT 1;").unwrap();
+    let mut options = named(&store, "g2");
+    options.script = Some(script);
+    let mut session = Session::with(options);
+    session.assert_sees(sqln::ui::text::OPTION_SQL_FILE_COPY);
+}

@@ -2,6 +2,15 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## TLS tests one group at a time — 2026-12-03
+
+In a Docker with 4.9 GiB of memory, the full TLS stack failed because Kafka did not become healthy. Each run of the integration script also left new volumes. The user approved the suggestions below.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| TLS on the computer of a developer | `make test-integration TLS=1` starts the TLS services of each group with the group, and creates the certificates | All services at the same time, as the CI | User choice. One group needs less memory |
+| Volumes | Each group ends with `down --volumes`, as the CI does | Keep the volumes | User choice. The volumes hold only test data |
+
 ## Maintenance checks — 2026-12-02
 
 The user approved suggestions about the build, the CI, the dialects, and the tests.

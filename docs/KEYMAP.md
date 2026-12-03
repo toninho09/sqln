@@ -190,6 +190,7 @@ Use `runSubquery` to assign its shortcut in settings. It has no default shortcut
 At startup, the application detects that feature and shows the available path in the hint bar.
 
 The palette lists the functional actions available in the current state, including editor and grid commands.
+It also lists the relations of the catalogs in memory, such as `Table: public.users — prod`, and the saved consoles. A choice opens or selects the tab, and the palette connects nothing.
 Basic cursor and view movements stay in `F1` help. The list has no duplicate local and global versions of an action.
 Stop and transaction commands come first when needed. Panel commands come before other application commands.
 Type to filter by words in the name, shortcut, action name, or technical aliases such as `EXPLAIN`, `DDL`, and `Mermaid`.
@@ -433,6 +434,7 @@ If the vault fails, the session option does not offer global storage in plain te
 | Select | `Shift`+arrows | `v` |
 | Select all | `Ctrl+A` | `ggVG` |
 | Copy as TSV | `Ctrl+C` | `y` |
+| Copy as another format | `C` | `C` |
 | Export to a file | `e` | `e` |
 | Import a file, in a table tab | `I` | `I` |
 | Edit a table cell | `F2` | `F2` |
@@ -460,6 +462,7 @@ If the vault fails, the session option does not offer global storage in plain te
 `q` and `K` act on the session under the cursor, and they ask first. A read-only connection refuses them.
 `R` serves a structure, a key, and a sessions tab. A table tab uses **Apply filters**.
 Without a selection, `Ctrl+C` copies the current cell.
+`C` opens **Copy as** with the same cells: CSV, JSON, Markdown table, SQL `INSERT`, and `IN (...)` list. Redis, Kafka, MongoDB, and Elasticsearch offer no `INSERT` and no list. A console result writes `INSERT INTO table_name`.
 The result that still receives rows does not close, and the **Messages** tab does not either.
 
 The analysis actions are `gridProfile`, `gridChart`, and `gridComparePrevious`.
@@ -586,10 +589,14 @@ In the table view, the grid also offers:
 | Load more | `m` |
 | Count the rows of the applied filter | `c` |
 | Follow a key of the current row | `F` |
+| Keep the rows with the value of the cell | `+` |
+| Leave out the rows with the value of the cell | `-` |
 | Previous and next page | `[` and `]` |
 
 `F` lists the keys of the row: `→` for a key that leaves the table, and `←` for a key of another table that reads the row. The keys of the column of the cursor come first.
 With one key, `F` goes there at once. A key with `NULL` in the row stays out. A view, a structure, and a sessions tab have no key to follow.
+
+`+` and `-` add a condition on the cell to the `WHERE` field with `AND`, and they read the table. A `NULL` cell gives `IS NULL` or `IS NOT NULL`. `-` writes `<>`, so it also leaves out the rows with `NULL`. Both serve the tables of SQL sources.
 
 ## Filter bar
 

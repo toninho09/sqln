@@ -108,20 +108,8 @@ fn resolve(options: &Options) -> Result<(Definition, Option<config::Stored>), Er
         .config
         .map_err(|error| Error::failed(error.to_string()))?;
     if let Some(name) = &options.connection {
-        let name = name.to_lowercase();
-        let mut matches = config.connections.into_iter().filter(|stored| {
-            stored.definition.name.to_lowercase() == name
-                && options.scope.is_none_or(|scope| scope == stored.scope)
-        });
-        let stored = matches
-            .next()
-            .ok_or_else(|| Error::usage("Connection not found. Check --connection and --scope."))?;
-        if matches.next().is_some() {
-            return Err(Error::usage(
-                "The connection name is ambiguous. Set --scope global or --scope project.",
-            ));
-        }
-        return Ok((stored.definition.clone(), Some(stored)));
+        let stored = config::find_connection(&config, name, options.scope).map_err(Error::usage)?;
+        return Ok((stored.definition.clone(), Some(stored.clone())));
     }
     let target = options
         .target

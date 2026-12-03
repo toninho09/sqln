@@ -92,7 +92,7 @@ impl Fixture {
             id: ID.into(),
         };
         let identity = Identity::of(&key, &definition).unwrap();
-        Trust::new(&store).confirm(&identity, None).unwrap();
+        Trust::new(&store).confirm(&identity, None, None).unwrap();
         let vault = Arc::new(MemoryVault::default());
         if let Some(stored) = stored {
             vault.write(&identity, &Secret::new(stored)).unwrap();

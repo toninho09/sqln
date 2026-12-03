@@ -23,6 +23,8 @@ pub enum Fix {
     Host,
     /// Nothing accepts connections at the port.
     Port,
+    /// The command before the connection did not open its local port.
+    PreConnect,
     /// The socket file does not exist.
     Socket,
     /// SQLN cannot open the database file.

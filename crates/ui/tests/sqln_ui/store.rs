@@ -790,6 +790,7 @@ fn a_definition_round_trips_through_an_entry_without_the_password() {
         databricks: Default::default(),
         mongodb: Default::default(),
         elastic: Default::default(),
+        local_port: None,
     };
     let mut definition = Definition::new("remote", Source::Network(network));
     definition.sql_timeout = None;
@@ -840,6 +841,7 @@ fn automatic_tls_is_an_entry_without_a_tls_object() {
         databricks: Default::default(),
         mongodb: Default::default(),
         elastic: Default::default(),
+        local_port: None,
     };
     let definition = Definition::new("auto", Source::Network(network));
     let entry = config::to_entry("id-auto", &definition);

@@ -21,7 +21,7 @@ use sqln::clipboard::MemoryClipboard;
 use sqln::complete::suggest;
 use sqln::connection::{Definition, Source};
 use sqln::connector::redis::{MAX_KEYS, keyspace_databases, reply_grid, split_words, value_page};
-use sqln::connector::target::{Engine, parse_uri};
+use sqln::connector::target::{Address, Engine, Tls, parse_uri};
 use sqln::connector::{ConnectError, Namespace, Session, network_connector};
 use sqln::editor::KeyboardMode;
 use sqln::exec::{
@@ -1325,6 +1325,55 @@ fn a_console_runs_commands_and_ignores_the_manual_mode() {
         screen.wait_for("hello-console");
         screen.wait_for("1 row");
     }
+}
+
+/// Reads the catalog through a command before the connection. Nothing but the command
+/// reaches `server`.
+fn connect_through(definition: &mut Definition, server: u16) {
+    definition.pre_connect = Some(sqln_testkit::forwarding_command(server));
+    let connector = sqln::connector::open(definition);
+    runtime().block_on(async {
+        let mut session = connector.connect().await.unwrap();
+        session.read_catalog().await.unwrap();
+    });
+}
+
+#[test]
+fn a_command_before_the_connection_carries_the_session() {
+    for uri in uris() {
+        let mut target = parse_uri(&uri).unwrap();
+        let Address::Tcp { host, port } = &mut target.address else {
+            panic!("the test server has a port");
+        };
+        let server = *port;
+        // The host does not exist. The automatic TLS mode also sends its probe to the
+        // local port, and then connects without TLS.
+        *host = "db.invalid".into();
+        assert_eq!(target.tls, Tls::Auto);
+        connect_through(
+            &mut Definition::new("tunnel", Source::Network(target)),
+            server,
+        );
+    }
+}
+
+#[test]
+fn a_command_before_the_connection_keeps_the_host_name_for_tls() {
+    let (Ok(port), Ok(folder), Ok(_)) = (
+        std::env::var("SQLN_REDIS_TLS_PORT"),
+        std::env::var("SQLN_CERTS"),
+        std::env::var("SQLN_TEST_TLS"),
+    ) else {
+        println!("skipped: SQLN_TEST_TLS is not set");
+        return;
+    };
+    // Nothing listens on port 1, and the certificate names only `localhost`.
+    let uri = format!("rediss://:spike@localhost:1/0?sslrootcert={folder}/ca.crt");
+    let target = parse_uri(&uri).unwrap();
+    connect_through(
+        &mut Definition::new("tunnel", Source::Network(target)),
+        port.parse().unwrap(),
+    );
 }
 
 #[test]

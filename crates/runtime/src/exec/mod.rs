@@ -266,10 +266,14 @@ impl Manager {
         self.connections.insert(connection, binding);
     }
 
-    /// Removes a pool. Its idle sessions close in the runtime.
+    /// Removes a pool. Its idle sessions close in the runtime, and its command before
+    /// the connection stops.
     pub fn remove_connection(&mut self, connection: ConnectionId) {
         if let Some(binding) = self.connections.remove(&connection) {
-            self.runtime.spawn(async move { binding.pool.close_idle() });
+            self.runtime.spawn(async move {
+                binding.pool.close_idle();
+                binding.pool.release().await;
+            });
         }
     }
 
@@ -642,6 +646,7 @@ impl Manager {
             while pool.has_sessions() && tokio::time::Instant::now() < deadline {
                 tokio::time::sleep(DISCONNECT_CHECK).await;
             }
+            pool.release().await;
             let _ = events.send(ExecEvent::Disconnected { connection }).await;
         });
     }

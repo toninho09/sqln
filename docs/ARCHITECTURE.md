@@ -43,7 +43,7 @@ sqln-vault                           │  sqln-duckdb, sqln-redis, sqln-kafka,
 |---|---|---|
 | `sqln-core` | `crates/core` | `catalog`, `clipboard`, `failure`, `filter_list`, `find`, `grid`, `input`, `limited`, `line_input`, `log`, `mark_list`, `message`, `progress`, `sink`, `text`, `wrap` |
 | `sqln-sql` | `crates/sql` | `sql`, `structure` |
-| `sqln-session` | `crates/session` | `connector` (the contract, connection targets, `tls`, `http` (the `reqwest` client of the HTTP connectors), `words`, the SQLite catalog queries that both SQLite drivers use, and the parts of the Kafka and Redis drivers that need no driver library), `pool`, `trace` |
+| `sqln-session` | `crates/session` | `connector` (the contract, connection targets, `tls`, `tunnel` (the command before a connection), `http` (the `reqwest` client of the HTTP connectors), `words`, the SQLite catalog queries that both SQLite drivers use, and the parts of the Kafka and Redis drivers that need no driver library), `pool`, `trace` |
 | `sqln-vault` | `crates/vault` | The system vault. `sqln-store` and `sqln-kafka` use it |
 | `sqln-postgres`, `sqln-mysql`, `sqln-sqlite`, `sqln-duckdb`, `sqln-redis`, `sqln-kafka`, `sqln-databricks`, `sqln-clickhouse`, `sqln-libsql`, `sqln-mongodb` | `crates/<driver>` | One connector each, with its driver library. `sqln-databricks` uses `reqwest` and the Arrow crates. `sqln-clickhouse` uses the HTTP interface of ClickHouse, and `sqln-libsql` uses the Hrana protocol over HTTP; both use `reqwest` only. `sqln-mongodb` uses the official `mongodb` driver, and `sqln_sql::sql::mongodb` reads its shell subset. `sqln-elasticsearch` uses the REST API with `reqwest` only, and `sqln_sql::sql::elasticsearch` reads the REST requests and the SQL statements of its console |
 | `sqln-connector` | `crates/connector` | Facade: `connector` joins the contract and the drivers at the old paths. `connector::open` opens the connector of a saved definition. Each driver is an optional feature; without one, `open` returns `connector::Unavailable`, which keeps the dialect and explains the missing feature on connect |
@@ -51,7 +51,7 @@ sqln-vault                           │  sqln-duckdb, sqln-redis, sqln-kafka,
 | `sqln-exec` | `crates/exec` | `agent`, `ai`, `analysis`, `arrange`, `command_log`, `compare`, `complete`, `connection`, `data_edit`, `definition`, `diagram`, `dialect`, `exec` (types only), `export`, `import`, `plan` |
 | `sqln-runtime` | `crates/runtime` | `exec`: the types of `sqln-exec` and `Manager`, with the console tasks and jobs |
 | `sqln-ui` | `crates/ui` | `browser`, `compare_tab`, `console`, `diagram_tab`, `edit_form`, `editor`, `export_form`, `form`, `generate`, `help`, `history`, `import_form`, `navigator`, `palette`, `parameters`, `result`, `settings`, `tab_item`, `table`, `ui` |
-| `sqln` | root, `src/` | `app`, `batch`, `mcp`, `terminal`, and the binary |
+| `sqln` | root, `src/` | `app`, `batch`, `cli`, `mcp`, `terminal`, and the binary |
 
 A change recompiles the changed crate and the crates above it in the graph:
 
@@ -82,10 +82,9 @@ Each integration test is in the lowest crate that has all its dependencies:
 - `tests/` of the `sqln` crate holds the tests that use `App` or the `sqln` binary. They form one test binary, `sqln`, with `tests/sqln.rs` as its root. Run one file with its module name, for example `cargo test --test sqln -- servers::`. A large file keeps its shared helpers and has one file per area in the folder with its name, for example `tests/servers/catalog.rs`.
 - A crate without unit tests has `test = false`, so it links no unit test binary. `scripts/check-test-files.sh` fails if such a crate has a unit test.
 - `scripts/check-unused-pub.sh` fails if no production code uses a `pub` item or builds a variant of a `pub` enum. `scripts/unused-pub-allow.txt` lists the items and the variants that only the tests use.
-- `sqln-testkit` holds the shared helpers. Its `mock` feature adds the fake connector, its `editor` feature adds the editor fixture, and its `stop` feature adds the contract of a stop before the start. The macros `temp_dir!`, `temp_db!`, and `temp_db_path!` read the folder of the calling test binary.
-- `sqln-testkit` holds the shared helpers. Its `mock` feature adds the fake connector, its `editor` feature adds the editor fixture, its `events` feature adds `next_event` and `wait_event`, the waits for an event with a deadline, its `run` feature adds `Run`, the result of an execution from its events, and its `stop` feature adds the contract of a stop before the start and includes `events`. The macros `temp_dir!`, `temp_db!`, and `temp_db_path!` read the folder of the calling test binary.
+- `sqln-testkit` holds the shared helpers. Its `mock` feature adds the fake connector, its `editor` feature adds the editor fixture, its `events` feature adds `next_event` and `wait_event`, the waits for an event with a deadline, its `run` feature adds `Run`, the result of an execution from its events, and its `stop` feature adds the contract of a stop before the start and includes `events`. `forward::forwarding_command` gives a command before a connection that forwards the local port in the database tests. The macros `temp_dir!`, `temp_db!`, and `temp_db_path!` read the folder of the calling test binary.
 
-Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unwrap_used`, `expect_used`, `dbg_macro`, and `todo`. Production code handles a missing value with `let ... else`, or with a status message when the user waits for a result. A real invariant uses `#[expect(clippy::expect_used, reason = "...")]` on the function. Test code may unwrap: `clippy.toml` allows it in `#[test]` functions, and the roots of the test binaries, the benches, and `sqln-testkit` allow it for their helpers. Each `unsafe` block has a local `#[allow(unsafe_code)]` and a `SAFETY` comment.
+Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unwrap_used`, `expect_used`, `dbg_macro`, and `todo`. Production code handles a missing value with `let ... else`, or with a status message when the user waits for a result. A real invariant uses `#[expect(clippy::expect_used, reason = "...")]` on the function. Test code may unwrap: `clippy.toml` allows it in `#[test]` functions, and the roots of the test binaries, the benches, and `sqln-testkit` allow it for their helpers. Each `unsafe` block has a local `#[allow(unsafe_code)]` or `#[expect(unsafe_code)]` and a `SAFETY` comment.
 
 | Module | Responsibility |
 |---|---|
@@ -130,13 +129,14 @@ Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unw
 | `compare` | Structure and data compare: catalog queries, model of a schema, differences, sync DDL, rows by key, and the dialog. `compare_tab` holds the state of a compare tab |
 | `line_input` | Single-line text field, used by the filter bar fields |
 | `batch` | One noninteractive instruction, saved-name resolution, terminal authorization, credentials, and CSV/JSON delivery |
+| `cli` | The commands that only write to standard output: `connections list` and `completions` |
 | `exec` | Executions, scripts, cap, and cancellation |
 | `sink` | Result sink, statement keys, and read limits |
 | `progress` | Read counts that the screen shows during a read |
 | `pool` | Limit, queue, reservation, and cleaning |
 | `connector` | Contract and PostgreSQL, MySQL, SQLite, DuckDB, Redis/Valkey, Kafka, Databricks, ClickHouse, libSQL, MongoDB, and Elasticsearch connectors, with the Schema Registry client and the field paths of a schema (`kafka/fields.rs`), which are the columns of a topic |
 | `grid` | Rows in one block each (`row`), widths, search, budget, TSV, and readable JSON shape (`json`) |
-| `export` | Export formats and temporary file. `export_form` holds the modal form |
+| `export` | Export formats and temporary file, and the text of **Copy as** (`copy`). `export_form` holds the modal form |
 | `import` | File readers, `INSERT` text, batches, and the error log. `import_form` holds the modal form |
 | `find` | Text comparison of the two searches |
 | `clipboard` | System clipboard and OSC 52 |
@@ -145,7 +145,7 @@ Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unw
 | `script_file` | Saved state of a console: hash, line ending, save wait, and write problem |
 | `creds` | Credential identities, session passwords, and the vault adapters, with `zeroize` |
 | `vault` | System vault access, without provider text in its errors |
-| `trust` | Confirmed destinations and known paths |
+| `trust` | Confirmed destinations, known paths, and confirmed commands before a connection |
 | `settings` | Form of the preferences per scope, with the autocomplete provider fields |
 | `log` | Optional event log, without SQL or values |
 
@@ -185,6 +185,8 @@ The deadline starts with the statement and stays active through the final output
 Password questions write to the controlling terminal. The terminal input uses the poll backend, including when stdin is redirected.
 SIGINT and SIGTERM feed the existing stop command. A transaction that remains open is rolled back and the execution fails.
 Batch execution writes no history, console, workspace, or preference state. Explicit trust confirmation uses the existing private atomic store.
+A command before a connection asks on `/dev/tty` before its first run, and `--yes` does not authorize it.
+`store::config::find_connection` resolves the name of `--connection` for the batch and for the interface.
 
 ### Local assistant operations
 
@@ -504,6 +506,7 @@ trait Connector: Send + Sync {
     fn dialect(&self) -> Dialect;
     fn capabilities(&self) -> Capabilities;
     async fn connect(&self) -> Result<Box<dyn Session>, ConnectError>;
+    async fn release(&self) {}
 }
 
 trait Session: Send {
@@ -526,6 +529,7 @@ trait Session: Send {
 ```
 
 The `async-trait` crate makes `Box<dyn Session>` possible.
+`release` stops what the connector keeps for its sessions. **Disconnect** and the removal of a connection call it through `Pool::release`. Only `connector::tunnel::TunnelConnector` uses it.
 `ExecError` and `ConnectError` carry an `ErrorKind`: `Syntax`, `Permission`, `Auth`, `Connection`, `Timeout`, `Canceled`, `Resource`, `Unsupported`, or `Other`. Each driver reads it from the code of its library or server (SQLSTATE, MySQL error number, SQLite and DuckDB result code, Redis error kind, Databricks error code or HTTP status), never from the message text. A `Connection` error closes the session in the runner, because its state is unknown. `ConnectError::password_refused` stays separate from `Auth`: a rule such as `pg_hba.conf` is `Auth`, but a new password does not change it.
 `ExecError` and `ConnectError` also carry `fix: Option<Fix>`, the configuration that can correct the failure. `Fix` and `Failure` (a message and its fix) live in `sqln_core::failure`, with the hint texts, and `sqln_session::connector` exports them. A driver reads the fix from a code; `connector::fix::network_fix` reads it from an `io::Error` or a `rustls` certificate error, and `AutoTls` adds the fix of an explicit TLS mode and of a host name that does not resolve, and keeps `Port` only when each address of the host refuses it. The runner adds `SqlTimeout` and decides the source of a read-only refusal. `StatementFinished` and `ExecutionFinished` carry the fix to **Messages**, the agent replies, and batch stderr. The catalog and column reads put the hint at the end of their one-line message.
 `read_foreign_keys` and `read_referencing_keys` have an empty default, so a source without keys does not write them. `Manager::load_columns` reads both lists together with the columns, and a key failure does not fail the columns. A key that reaches a relation has the shape of a key that leaves it: `columns` are the columns of the relation, and `target` is the other table.
@@ -574,6 +578,20 @@ The variant serves presentation only, such as aligning numbers.
 `Value::binary` classifies binary bytes once, before they reach the interface. The wrapper preserves the original bytes.
 A preview reads only the visible prefix. TSV encoding borrows selected values without cloning the selection.
 
+### Command before a connection
+
+`connector::open` wraps the connector of a network driver in `tunnel::TunnelConnector` when the definition has `pre_connect`.
+
+1. Nothing starts at construction. The first session chooses a free port on `127.0.0.1`.
+2. `sh -c` runs a wrapper with the command of the user, with `SQLN_LOCAL_PORT`, `SQLN_HOST`, and `SQLN_PORT`.
+3. The child calls `setsid`, so the command has no terminal and has its own process group.
+4. The wrapper holds a pipe on its standard input. The end of the pipe stops the group, also after a kill of SQLN.
+5. The connector tries the local port each 100 ms while the command runs. The connect limit of the pool ends the wait.
+6. The command stays after the first session. A failure or a cancel of that session drops it. A command that ended starts again at the next session.
+7. A release ends each connect in progress. So **Disconnect** does not wait for the connect limit of a command that opens no port.
+
+`NetworkTarget::local_port` exists only at run time, and `NetworkTarget::dial` gives the address of the TCP traffic. The host of the connection stays for TLS, trust, the password, and the vault account. PostgreSQL sends `hostaddr`. MySQL connects to the local address with the host name for TLS. Redis dials the local address. `connector::http` keeps the name in the URL and the `Host` header, resolves it to `127.0.0.1`, uses HTTP/1.1, and uses no system proxy. `connector::auto_tls` runs no probe of the real host.
+
 ### Dialects
 
 `Dialect` names the language of a source. Per-dialect behavior stays in one place, so a new dialect does not need changes in the code that uses it.
@@ -596,7 +614,7 @@ A preview reads only the visible prefix. TSV encoding borrows selected values wi
 5. Add `crates/exec/src/dialect/<name>.rs` with its `Vocabulary` and `Features`. Choose an existing `Family`, or `None`.
 6. Add the Cargo feature in `crates/connector/Cargo.toml` and the root `Cargo.toml`, and in the feature loop of the CI.
 7. Add the `kind` of `config.json` (`store::config::KindName`), the engine name of the vault account (`store::creds`), the form type (`ui::form::Kind` and its order), and the icon marks of each icon set.
-8. Add the database service to `compose.test.yaml`, its variables to `scripts/test-env.sh`, the integration tests of the driver crate, and their group in `scripts/test-integration.sh`. The CI runs the plan of all groups. Add a test with `sqln_testkit::stop::refuse_stopped`.
+8. Add the database service to `compose.test.yaml`, its variables to `scripts/test-env.sh`, the integration tests of the driver crate, and their group in `scripts/test-integration.sh`. A TLS service also goes in `tls_services()` of that script. The CI runs the plan of all groups. Add a test with `sqln_testkit::stop::refuse_stopped`.
 
 ## 5. Script execution
 
@@ -795,6 +813,7 @@ No scope receives `password`. The plain-text authorized password stays in `crede
 | `srv` | Optional, only for `mongodb`. `true` for a `mongodb+srv` host, which has SRV records and no port |
 | `mongodbOptions` | Optional, only for `mongodb`. The driver parameters `authSource`, `authMechanism`, `replicaSet`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, and `directConnection`, as an object of texts |
 | `topics` | Optional, only for `kafka`. A list of topic patterns that the catalog shows: `*` matches any text, and `!` at the start removes topics. Without the field, or with an empty list, the catalog shows all topics. Reads of other topics still run |
+| `preConnect` | Optional, only for network connections without a socket, and not for `kafka` or `mongodb`. One line: the command that runs before the connection. It must use `SQLN_LOCAL_PORT`, and an HTTP source needs a host name |
 
 The `globalPlainText` value exists only in the global scope.
 The value `sqlTimeoutSeconds: null` runs without a deadline, and the absence of the field means 30 seconds.
@@ -882,10 +901,11 @@ locks/
 A connection receives `"production": true` to show the badge and confirm the changes. The field leaves the file when it equals `false`.
 
 `trust.json` keeps the confirmed destinations and the known paths of the projects.
-The implemented format has `version: 1`, `destinations`, and `projects`.
+The implemented format has `version: 1`, `destinations`, `projects`, and the optional `commands`.
 Each destination includes engine, TCP address or socket, user, and TLS configuration, without a password.
 Each project records `connectionId` and a list of canonical `paths`.
 The path does not take part in the vault account; a new path needs a separate confirmation.
+Each entry of `commands` records `connectionId`, the canonical project folder when the connection is of a project, and the exact text of the command. A file without a confirmed command has no `commands` key.
 `Trust::required` does not create files. An invalid or unreadable file returns an error, without authorizing the destination.
 `Trust::confirm` takes `locks/trust.lock`, rereads the file, and writes with a hash check.
 The file and its temporary file have permission `0600` on Unix.

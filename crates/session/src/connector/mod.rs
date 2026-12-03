@@ -10,6 +10,7 @@ pub mod redis;
 pub mod sqlite;
 pub mod target;
 pub mod tls;
+pub mod tunnel;
 pub mod words;
 
 use std::sync::Arc;
@@ -338,6 +339,9 @@ pub trait Connector: Send + Sync {
         session.set_trace_context(trace);
         Ok(session)
     }
+    /// Stops what the connector keeps for its sessions, such as the command before a
+    /// connection. The application calls it after a disconnect.
+    async fn release(&self) {}
 }
 
 #[async_trait]

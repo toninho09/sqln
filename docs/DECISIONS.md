@@ -31,6 +31,14 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-12-03 | [TLS tests one group at a time](decisions/build-and-workspace.md#tls-tests-one-group-at-a-time--2026-12-03) | Build and workspace |
+| 2026-12-02 | [Copy as, and filter by value](decisions/results-and-grid.md#copy-as-and-filter-by-value--2026-12-02) | Results and grid |
+| 2026-12-02 | [The palette goes to tables and consoles](decisions/interface.md#the-palette-goes-to-tables-and-consoles--2026-12-02) | Interface |
+| 2026-12-02 | [A command before the connection](decisions/connectors.md#a-command-before-the-connection--2026-12-02) | Connectors and sessions |
+| 2026-12-02 | [Data files open as views](decisions/connectors.md#data-files-open-as-views--2026-12-02) | Connectors and sessions |
+| 2026-12-02 | [Connection by name on the command line](decisions/execution.md#connection-by-name-on-the-command-line--2026-12-02) | Execution |
+| 2026-12-02 | [Trust for the command before a connection](decisions/credentials.md#trust-for-the-command-before-a-connection--2026-12-02) | Credentials |
+| 2026-12-02 | [The key `preConnect`](decisions/files-and-persistence.md#the-key-preconnect--2026-12-02) | Files and persistence |
 | 2026-12-02 | [Maintenance checks](decisions/build-and-workspace.md#maintenance-checks--2026-12-02) | Build and workspace |
 | 2026-11-30 | [Removed values of saved AI settings](decisions/ai-mcp-agent.md#removed-values-of-saved-ai-settings--2026-11-30) | AI, MCP, and agent |
 | 2026-11-30 | [Kafka kinds in the MCP catalog](decisions/ai-mcp-agent.md#kafka-kinds-in-the-mcp-catalog--2026-11-30) | AI, MCP, and agent |

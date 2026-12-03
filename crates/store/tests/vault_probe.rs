@@ -54,6 +54,7 @@ fn identity() -> Identity {
             databricks: Default::default(),
             mongodb: Default::default(),
             elastic: Default::default(),
+            local_port: None,
         }),
     );
     Identity::of(&key, &definition).expect("A network definition has an identity.")

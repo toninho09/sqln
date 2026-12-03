@@ -1,6 +1,6 @@
 // Tests of the DuckDB connector. DuckDB is embedded, so these tests always run.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -635,35 +635,91 @@ fn a_write_of_one_session_reaches_another_one() {
     assert_eq!(run.statuses, success(1));
 }
 
-#[test]
-fn a_file_of_another_format_is_refused_with_the_reader() {
+fn data_folder(name: &str) -> PathBuf {
     let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(env!("CARGO_CRATE_NAME"))
-        .join("external");
+        .join(name);
     std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
 
-    for (name, reader) in [
-        ("data.csv", "read_csv"),
-        ("data.parquet", "read_parquet"),
-        ("data.json", "read_json"),
-    ] {
+/// Opens a data file as the command line does, and reads its view.
+fn read_view(path: &Path, view: &str) -> Vec<(String, String)> {
+    let mut h = Harness::with_target(DuckdbTarget::new(path), Settings::default());
+    let run = h.run(&[&format!("SELECT a, b FROM {view} ORDER BY a")]);
+    assert_eq!(run.statuses, success(1), "{view}");
+    run.rows
+        .iter()
+        .map(|row| (row.text(0).unwrap(), row.text(1).unwrap()))
+        .collect()
+}
+
+#[test]
+fn a_data_file_opens_as_a_view_with_the_name_of_the_file() {
+    let folder = data_folder("views");
+    let expected = [
+        ("1".to_owned(), "x".to_owned()),
+        ("2".to_owned(), "y".to_owned()),
+    ];
+    let files = [
+        ("it's data.csv", "a,b\n1,x\n2,y\n", "it_s_data"),
+        ("2024.tsv", "a\tb\n1\tx\n2\ty\n", "t_2024"),
+        ("rows.json", r#"[{"a":1,"b":"x"},{"a":2,"b":"y"}]"#, "rows"),
+        (
+            "lines.NDJSON",
+            "{\"a\":1,\"b\":\"x\"}\n{\"a\":2,\"b\":\"y\"}\n",
+            "lines",
+        ),
+    ];
+    for (name, content, view) in files {
         let path = folder.join(name);
-        std::fs::write(&path, "content that is not a database").unwrap();
-        let error = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(DuckdbConnector::new(DuckdbTarget::new(&path)).connect())
-            .err()
-            .unwrap_or_else(|| panic!("{name} must be refused"));
-        // The message names the statement that reads the file, and it does not start a
-        // database in memory without a word.
-        assert!(error.message.contains(reader), "{name}: {error:?}");
-        assert!(error.message.contains(name), "{name}: {error:?}");
-        assert_eq!(
-            std::fs::read(&path).unwrap(),
-            b"content that is not a database",
-            "{name}: the file must not change"
-        );
+        std::fs::write(&path, content).unwrap();
+        assert_eq!(read_view(&path, view), expected, "{name}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), content, "{name}");
     }
+    let parquet = folder.join("table.parquet");
+    let mut h = Harness::memory();
+    let copy = format!(
+        "COPY (SELECT * FROM (VALUES (1, 'x'), (2, 'y')) AS t(a, b)) TO '{}' (FORMAT parquet)",
+        parquet.display()
+    );
+    assert_eq!(h.run(&[&copy]).statuses, success(1));
+    assert_eq!(read_view(&parquet, "\"table\""), expected);
+}
+
+fn refused_data_file(path: &Path) -> String {
+    tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(DuckdbConnector::new(DuckdbTarget::new(path)).connect())
+        .err()
+        .expect("the file must not open")
+        .message
+}
+
+#[test]
+fn a_data_file_that_duckdb_cannot_read_alone_gives_the_reason() {
+    let folder = data_folder("refused");
+    let message = refused_data_file(&folder.join("none.csv"));
+    assert!(message.contains("does not exist"), "{message}");
+    assert!(message.contains("none.csv"), "{message}");
+    // `a[1].csv` as a pattern reads `a1.csv`.
+    std::fs::write(folder.join("a1.csv"), "a,b\n9,z\n").unwrap();
+    let pattern = folder.join("a[1].csv");
+    std::fs::write(&pattern, "a,b\n1,x\n").unwrap();
+    let message = refused_data_file(&pattern);
+    assert!(message.contains("as a pattern"), "{message}");
+}
+
+#[test]
+fn a_read_only_data_file_refuses_a_change() {
+    let path = data_folder("read-only").join("data.csv");
+    std::fs::write(&path, "a,b\n1,x\n").unwrap();
+    let mut target = DuckdbTarget::new(&path);
+    target.read_only = true;
+    let mut h = Harness::with_target(target, Settings::default());
+    assert_eq!(h.run(&["SELECT a FROM data"]).statuses, success(1));
+    let run = h.run(&["CREATE TABLE t(a INTEGER)"]);
+    assert_ne!(run.statuses, success(1), "{:?}", run.statuses);
 }
 
 #[test]

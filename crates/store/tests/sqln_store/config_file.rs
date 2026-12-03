@@ -187,3 +187,43 @@ fn a_kafka_entry_keeps_its_batch_and_refuses_a_zero_or_another_engine() {
         error.message
     );
 }
+
+#[test]
+fn the_command_before_a_connection_stays_in_the_file_and_bad_choices_are_refused() {
+    let dir = temp_dir!("config-pre-connect");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let load = |connection: &str| {
+        let text = format!(r#"{{"version":1,"connections":[{connection}]}}"#);
+        fs::write(store.global.config_file(), text).unwrap();
+        config::load(&store).config
+    };
+    let command = "ssh -N -L $SQLN_LOCAL_PORT:$SQLN_HOST:$SQLN_PORT bastion";
+    let config = load(&format!(
+        r#"{{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u","preConnect":"{command}"}}"#
+    ))
+    .unwrap();
+    let definition = &config.connections[0].definition;
+    assert_eq!(definition.pre_connect.as_deref(), Some(command));
+    let entry = config::to_entry("p", definition);
+    assert_eq!(entry.pre_connect.as_deref(), Some(command));
+    let plain = load(r#"{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u"}"#);
+    let entry = config::to_entry("p", &plain.unwrap().connections[0].definition);
+    assert!(
+        !serde_json::to_string(&entry)
+            .unwrap()
+            .contains("preConnect")
+    );
+    for connection in [
+        r#"{"id":"s","name":"s","kind":"sqlite","file":"a.db","preConnect":"x $SQLN_LOCAL_PORT"}"#,
+        r#"{"id":"k","name":"k","kind":"kafka","host":"b","preConnect":"x $SQLN_LOCAL_PORT"}"#,
+        r#"{"id":"p","name":"p","kind":"postgres","host":"db","username":"u","preConnect":"ssh -L 1:db:2 b"}"#,
+        r#"{"id":"c","name":"c","kind":"clickhouse","host":"10.0.0.1","username":"u","preConnect":"x $SQLN_LOCAL_PORT"}"#,
+    ] {
+        let error = load(connection).unwrap_err();
+        assert!(error.message.contains("preConnect"), "{}", error.message);
+    }
+}

@@ -7,12 +7,12 @@ use std::time::Instant;
 mod rules;
 
 use self::rules::{Ending, console_all_rows, destination_of, result_in, shown_path};
-use super::{App, DialogAction};
+use super::{App, DialogAction, Picker, PickerKind};
 use crate::console::{Phase, RunClock, Signal};
 use crate::exec::{
     ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, RunOptions, StatementStatus,
 };
-use crate::export::{ExportOptions, ExportWriter, time_stamp};
+use crate::export::{CopyFormat, ExportOptions, ExportWriter, copy_text, time_stamp};
 use crate::export_form::{AllRows, ExportForm, ExportRequest, ExportSource, RowChoice};
 use crate::input::Action;
 use crate::result::ResultTab;
@@ -127,6 +127,68 @@ impl App {
             AllRows::Available
         } else {
             console_all_rows(self.console(), result, dialect)
+        }
+    }
+
+    /// Opens the formats of "Copy as" for the selection, or for the cell at the cursor.
+    pub(super) fn open_copy_as(&mut self) {
+        let rows = self
+            .active_result()
+            .is_some_and(|result| !result.table.rows.is_empty());
+        let Some(dialect) = self.tab_connection().map(|item| item.dialect) else {
+            return;
+        };
+        if !rows {
+            return;
+        }
+        let formats = CopyFormat::offered(dialect);
+        self.modals.picker = Some(Picker {
+            items: formats
+                .iter()
+                .map(|format| text::copy_format_name(*format).to_owned())
+                .collect(),
+            kind: PickerKind::CopyAs { formats },
+            title: text::TITLE_COPY_AS.to_owned(),
+            cursor: 0,
+            loading: false,
+        });
+    }
+
+    /// Copies the selection in a format. A note tells what the text does not hold.
+    pub(super) fn copy_as(&mut self, format: CopyFormat) {
+        let (Some(source), Some(result)) = (self.export_source(), self.active_result()) else {
+            return;
+        };
+        // Only a table tab has a target for `INSERT`.
+        let placeholder = source.table.is_empty();
+        let table = if placeholder {
+            text::COPY_PLACEHOLDER_TABLE
+        } else {
+            &source.table
+        };
+        let copied = copy_text(
+            &result.table,
+            result.view.target(),
+            format,
+            table,
+            source.dialect,
+        );
+        let copied = match copied {
+            Ok(copied) => copied,
+            Err(reason) => {
+                self.status = Some(reason);
+                return;
+            }
+        };
+        self.copy(&copied.text);
+        let note = if format == CopyFormat::SqlInsert && placeholder {
+            Some(text::COPY_PLACEHOLDER_NOTICE.to_owned())
+        } else {
+            (copied.skipped_nulls > 0).then(|| text::copy_skipped_nulls(copied.skipped_nulls))
+        };
+        if let (Some(status), Some(note)) = (&mut self.status, note) {
+            status.push(' ');
+            status.push_str(&note);
         }
     }
 
@@ -418,12 +480,10 @@ impl App {
             return true;
         };
         for row in rows.by_ref() {
-            let cells = source.table.rows.get(row);
-            let Some(cells) = cells.filter(|cells| cells.columns() >= columns.end) else {
+            let Some(cells) = source.table.cells_in(row, columns) else {
                 run.failure = Some(text::EXPORT_RESULT_CLOSED.to_owned());
                 return true;
             };
-            let cells = cells.cells().skip(columns.start).take(columns.len());
             if !run.writer.write_row(cells) {
                 return true;
             }

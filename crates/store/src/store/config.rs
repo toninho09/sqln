@@ -26,7 +26,9 @@ use crate::connector::target::{
     MongoOptions, NetworkTarget, Registry, Sasl, Tls, TlsFiles, cloud_id_address, consumer_group,
     mongodb_params, topic_filter, warehouse_id,
 };
+use crate::connector::tunnel;
 use crate::input::{KeyboardMode, Keymap, SuggestionKeys};
+use crate::text;
 
 pub const VERSION: u32 = 1;
 /// The default limit of the undo history of one console, in the conventional mode.
@@ -530,6 +532,10 @@ pub struct ConnectionEntry {
     /// port, so it wins over `host` and `port`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud_id: Option<String>,
+    /// The command that runs before a network connection. It forwards the port of
+    /// `SQLN_LOCAL_PORT` to the database.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_connect: Option<String>,
 }
 
 /// The configuration of a scope that cannot load. The text names the file, and the
@@ -724,6 +730,19 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
     }
     if let Some(error) = entry.folder.as_deref().and_then(folder_error) {
         return Err(format!("folder: {error}"));
+    }
+    if let Some(command) = &entry.pre_connect {
+        let Some(engine) = entry.kind.engine() else {
+            return Err("preConnect is valid only for network connections.".to_owned());
+        };
+        let host = entry
+            .cloud_id
+            .as_deref()
+            .and_then(|cloud_id| cloud_id_address(cloud_id).ok())
+            .map(|(host, _)| host)
+            .or_else(|| entry.host.clone())
+            .unwrap_or_default();
+        tunnel::check(command, engine, &host).map_err(|error| format!("preConnect: {error}"))?;
     }
     match entry.kind.engine() {
         None => {
@@ -956,6 +975,7 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
                     api_key: entry.elastic_auth == Some(ElasticAuth::ApiKey),
                     cloud_id: entry.cloud_id.clone(),
                 },
+                local_port: None,
             })
         }
     };
@@ -973,6 +993,7 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
     definition.icon = entry.icon;
     definition.folder.clone_from(&entry.folder);
     definition.schemas.clone_from(&entry.schemas);
+    definition.pre_connect.clone_from(&entry.pre_connect);
     definition
 }
 
@@ -1019,6 +1040,7 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
         mongodb_options: BTreeMap::new(),
         elastic_auth: None,
         cloud_id: None,
+        pre_connect: definition.pre_connect.clone(),
     };
     match &definition.source {
         Source::Sqlite(target) => {
@@ -1034,7 +1056,8 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
         Source::Duckdb(target) => {
             entry.kind = KindName::Duckdb;
             entry.file = Some(match &target.source {
-                crate::connector::duckdb::DuckdbSource::File(path) => path_text(path),
+                crate::connector::duckdb::DuckdbSource::File(path)
+                | crate::connector::duckdb::DuckdbSource::Data(path) => path_text(path),
                 crate::connector::duckdb::DuckdbSource::Memory => ":memory:".to_owned(),
             });
         }
@@ -1182,6 +1205,25 @@ fn keyboard_of(preferences: &Preferences) -> Option<KeyboardMode> {
         KeyboardName::Conventional => KeyboardMode::Conventional,
         KeyboardName::Vim => KeyboardMode::Vim,
     })
+}
+
+/// Finds the saved connection with a name. The case of the name has no effect, and a
+/// scope limits the search. The error is the reason that the user reads.
+pub fn find_connection<'a>(
+    config: &'a Config,
+    name: &str,
+    scope: Option<Scope>,
+) -> Result<&'a Stored, &'static str> {
+    let name = name.to_lowercase();
+    let mut matches = config.connections.iter().filter(|stored| {
+        stored.definition.name.to_lowercase() == name
+            && scope.is_none_or(|scope| scope == stored.scope)
+    });
+    let stored = matches.next().ok_or(text::CONNECTION_NOT_FOUND)?;
+    if matches.next().is_some() {
+        return Err(text::CONNECTION_AMBIGUOUS);
+    }
+    Ok(stored)
 }
 
 /// Loads both scopes. The project declares only the values that it changes.

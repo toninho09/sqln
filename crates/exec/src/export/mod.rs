@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+mod copy;
+
+pub use copy::{Copied, CopyFormat, copy_text};
+
 use crate::clipboard::base64;
 use crate::grid::{Value, delimited_text, hex, push_cell};
 use crate::sql::literal::{is_number, plain_binary_literal};

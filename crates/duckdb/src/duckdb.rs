@@ -23,40 +23,12 @@ use crate::grid::{RowWriter, Value};
 use crate::sink::{Flow, ResultSink};
 use crate::sql::{
     Dialect, TokenKind, changes_state, changes_without_result, counts_rows, is_plain_read,
-    quote_identifier, tokenize,
+    quote_identifier, quote_literal, tokenize,
 };
 use crate::text;
 use crate::trace::{self, TraceContext};
 
 const MAIN_SCHEMA: &str = "main";
-
-/// The suffixes that DuckDB reads as a file of another format. `Connection::open` of one of
-/// them does not fail: it starts one database in memory, so a table of the session would
-/// disappear at the end without a word. The user reads these files with `read_csv`,
-/// `read_parquet`, or `read_json` from a database.
-const EXTERNAL_SUFFIXES: &[&str] = &["csv", "tsv", "parquet", "json", "jsonl", "ndjson"];
-
-/// Refuses a file of another format, and names the statement that reads it.
-fn refuse_external_file(path: &Path) -> Result<(), ConnectError> {
-    let Some(suffix) = path.extension().and_then(|suffix| suffix.to_str()) else {
-        return Ok(());
-    };
-    let suffix = suffix.to_ascii_lowercase();
-    if !EXTERNAL_SUFFIXES.contains(&suffix.as_str()) {
-        return Ok(());
-    }
-    let reader = match suffix.as_str() {
-        "parquet" => "read_parquet",
-        "json" | "jsonl" | "ndjson" => "read_json",
-        _ => "read_csv",
-    };
-    Err(ConnectError::new(format!(
-        "{} is not a DuckDB database. Open a database file, and read this file with \
-         SELECT * FROM {reader}('{}').",
-        path.display(),
-        path.display()
-    )))
-}
 
 /// Opens the one database of a connector. Every session clones this connection, so all
 /// of them share one instance: a second `Connection::open` of the same file would make an
@@ -72,7 +44,6 @@ fn open(target: &DuckdbTarget) -> Result<Connection, ConnectError> {
         .map_err(|error| ConnectError::new(error.to_string()))?;
     match &target.source {
         DuckdbSource::File(path) => {
-            refuse_external_file(path)?;
             // The driver creates a missing file, so the permission must come first.
             if !path.exists() && !target.allow_create {
                 return Err(ConnectError::new(format!(
@@ -85,6 +56,55 @@ fn open(target: &DuckdbTarget) -> Result<Connection, ConnectError> {
         }
         DuckdbSource::Memory => Connection::open_in_memory_with_flags(config)
             .map_err(|error| ConnectError::new(error.to_string())),
+        DuckdbSource::Data(path) => open_data(path),
+    }
+}
+
+/// Opens one database in memory with a view of a data file. DuckDB cannot open a database
+/// in memory read-only, so the sessions of a read-only connection refuse the changes.
+fn open_data(path: &Path) -> Result<Connection, ConnectError> {
+    let refused = |reason: &str| ConnectError::new(format!("{reason}: {}", path.display()));
+    if !path.is_file() {
+        return Err(refused("The data file does not exist"));
+    }
+    let text = path
+        .to_str()
+        .ok_or_else(|| refused("The path of the data file is not UTF-8"))?;
+    // DuckDB reads these characters as a pattern, so the view could read another file.
+    if text.contains(['*', '?', '[']) {
+        return Err(refused(
+            "DuckDB reads *, ?, and [ in a path as a pattern. Rename the file or its folder",
+        ));
+    }
+    let file = quote_literal(text, Dialect::DuckDb);
+    let read = match DataFormat::of(path) {
+        Some(DataFormat::Parquet) => format!("read_parquet({file})"),
+        Some(DataFormat::Json) => format!("read_json({file})"),
+        Some(DataFormat::Tsv) => format!("read_csv({file}, delim = '\t')"),
+        Some(DataFormat::Csv) | None => format!("read_csv({file})"),
+    };
+    let name = quote_identifier(&view_name(path), Dialect::DuckDb);
+    let failed = |error: duckdb::Error| ConnectError::new(error.to_string());
+    let connection = Connection::open_in_memory().map_err(failed)?;
+    connection
+        .execute_batch(&format!("CREATE VIEW {name} AS SELECT * FROM {read}"))
+        .map_err(failed)?;
+    Ok(connection)
+}
+
+/// Returns the name of the view of a data file: the name of the file without its suffix,
+/// with `_` for each character that a plain name cannot hold.
+fn view_name(path: &Path) -> String {
+    let stem = path.file_stem().map(|stem| stem.to_string_lossy());
+    let name: String = stem
+        .unwrap_or_default()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '_' })
+        .collect();
+    match name.chars().next() {
+        None => "data".to_owned(),
+        Some(first) if first.is_numeric() => format!("t_{name}"),
+        Some(_) => name,
     }
 }
 
@@ -265,6 +285,7 @@ impl Connector for DuckdbConnector {
             interrupt: Arc::new(Interrupt(interrupt)),
             memory,
             read_only: self.target.read_only,
+            read_only_target: self.target.read_only,
             trace,
         }))
     }
@@ -746,6 +767,9 @@ struct DuckdbSession {
     /// The read-only choice of the connection arrives at each reservation. A DuckDB
     /// connection cannot change its access mode, so a write is refused here.
     read_only: bool,
+    /// True for a read-only target. The view of a data file lives in a writable database
+    /// in memory, so only this refusal protects it.
+    read_only_target: bool,
 }
 
 impl DuckdbSession {
@@ -784,7 +808,7 @@ impl Session for DuckdbSession {
     }
 
     async fn apply_context(&mut self, context: &SessionContext) -> Result<(), ExecError> {
-        self.read_only = context.read_only;
+        self.read_only = context.read_only || self.read_only_target;
         let (reply, answer) = oneshot::channel();
         self.ask(Request::Context(context.clone(), reply), answer)
             .await

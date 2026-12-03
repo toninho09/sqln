@@ -116,6 +116,28 @@ fn a_text_without_a_scheme_is_a_file() {
 }
 
 #[test]
+fn a_data_file_is_a_duckdb_target() {
+    for name in [
+        "sales.csv",
+        "sales.TSV",
+        "a.parquet",
+        "a.json",
+        "a.jsonl",
+        "a.ndjson",
+    ] {
+        assert_eq!(
+            open_target(name),
+            Ok(OpenTarget::Duckdb(name.to_owned())),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        open_target("sales.sqlite"),
+        Ok(OpenTarget::File(PathBuf::from("sales.sqlite")))
+    );
+}
+
+#[test]
 fn a_text_with_a_scheme_is_a_uri() {
     let Ok(OpenTarget::Network { target, options }) = open_target("postgres://ana@db.example/app")
     else {

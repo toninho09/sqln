@@ -107,7 +107,8 @@ impl App {
         self.read_sql_file(connection, path);
     }
 
-    fn read_sql_file(&mut self, connection: ConnectionId, path: PathBuf) {
+    /// Reads a file for a connection, and it asks how the console keeps it.
+    pub(super) fn read_sql_file(&mut self, connection: ConnectionId, path: PathBuf) {
         match ExternalFile::read(&path) {
             Ok(read) => {
                 self.pending.sql_file = Some(PendingSqlFile {

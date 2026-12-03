@@ -181,3 +181,44 @@ fn vim_mode_and_a_custom_palette_key_offer_the_same_rows() {
     session.code(KeyCode::Enter);
     assert_eq!(session.app.form().map(|form| form.focus), Some(Field::Pool));
 }
+
+#[test]
+fn the_palette_goes_to_a_table_of_a_catalog_in_memory_and_to_a_saved_console() {
+    let (store, base) = global_only("p-palette-go");
+    let one = database(&base, "one", "CREATE TABLE fruits (v INTEGER);");
+    let two = database(&base, "two", "CREATE TABLE stones (v INTEGER);");
+    write_config(
+        &store.global,
+        "{}",
+        &[
+            sqlite_entry("g1", "one", &one.display().to_string()),
+            sqlite_entry("g2", "two", &two.display().to_string()),
+        ],
+    );
+    let mut session = Session::start(&store);
+    session.type_and_save("SELECT 'kept';");
+    // The explorer reads the catalog of the first connection only.
+    crate::common::select_row(&mut session.app, 0, &[RowKind::Table], "fruits");
+    session.prefix('l');
+    // The palette lists only the catalogs in memory, and it connects nothing.
+    palette_filter(&mut session, "table: main.");
+    session.assert_sees("Table: main.fruits — one");
+    session.assert_not_sees("stones");
+    assert!(session.app.connections()[1].catalog.is_none());
+    session.code(KeyCode::Enter);
+    session.pump_until("the table did not load", |session| {
+        session.app.table().is_some_and(|tab| !tab.is_busy())
+    });
+    palette_filter(&mut session, "table: main.fruits");
+    session.code(KeyCode::Enter);
+    assert_eq!(session.app.tables().len(), 1, "the open tab gets the focus");
+
+    palette_filter(&mut session, "console: ");
+    session.code(KeyCode::Enter);
+    assert!(session.app.table().is_none(), "the console is on screen");
+    session.prefix('c');
+    palette_filter(&mut session, "console: ");
+    session.assert_sees("— one");
+    session.code(KeyCode::Enter);
+    assert_eq!(session.app.console().editor.text(), "SELECT 'kept';");
+}

@@ -49,6 +49,7 @@ struct Inner {
     run: RunHandler,
     reset: Mutex<ResetOutcome>,
     opened: AtomicUsize,
+    released: AtomicUsize,
     /// The statements that reached the sessions, in order.
     statements: Mutex<Vec<String>>,
     capabilities: Capabilities,
@@ -83,6 +84,7 @@ impl MockConnector {
             run,
             reset: Mutex::new(ResetOutcome::Clean),
             opened: AtomicUsize::new(0),
+            released: AtomicUsize::new(0),
             statements: Mutex::new(Vec::new()),
             capabilities,
             catalog: Mutex::new(Catalog::default()),
@@ -131,6 +133,11 @@ impl MockConnector {
         self.0.opened.load(Ordering::SeqCst)
     }
 
+    /// The count of the releases.
+    pub fn released(&self) -> usize {
+        self.0.released.load(Ordering::SeqCst)
+    }
+
     /// The statements that reached the sessions, in order.
     pub fn statements(&self) -> Vec<String> {
         self.0.statements.lock().unwrap().clone()
@@ -159,6 +166,10 @@ impl Connector for MockConnector {
             inner: Arc::clone(&self.0),
             transaction: TransactionState::None,
         }))
+    }
+
+    async fn release(&self) {
+        self.0.released.fetch_add(1, Ordering::SeqCst);
     }
 }
 

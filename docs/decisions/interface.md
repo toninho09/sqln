@@ -2,6 +2,14 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## The palette goes to tables and consoles — 2026-12-02
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Items | Each relation of the catalogs in memory, also Redis keys, topics, collections, and indices, and each saved console | Load the catalog of each connection | User choice: the palette connects nothing |
+| Consoles without a connection | Not in the list | Show them | They cannot open without a choice of connection |
+| Label | The kind, `schema.name`, and the connection, as `Table: public.users — prod` | Name only | Equal names stay apart |
+
 ## Auto-refresh and transactions — 2026-11-28
 
 A review found that the repetitions of a console in manual mode run in one transaction. This entry completes "Auto-refresh of the tab on screen".

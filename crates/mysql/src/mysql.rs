@@ -160,12 +160,20 @@ fn driver_options(target: &NetworkTarget) -> Result<Opts, ConnectError> {
         .db_name(target.database.clone())
         .tcp_keepalive(Some(TCP_KEEPALIVE))
         // The driver can move to a local socket that the user did not ask for.
-        .prefer_socket(false)
-        .ssl_opts(ssl_options(&target.tls)?);
+        .prefer_socket(false);
+    let mut ssl = ssl_options(&target.tls)?;
     builder = match &target.address {
-        Address::Tcp { host, port } => builder.ip_or_hostname(host.clone()).tcp_port(*port),
+        Address::Tcp { host, port } => {
+            let (dial, dial_port) = target.dial(host, *port);
+            if target.local_port.is_some() {
+                // The certificate must still name the host of the connection.
+                ssl = ssl.map(|ssl| ssl.with_danger_tls_hostname_override(Some(host.clone())));
+            }
+            builder.ip_or_hostname(dial.to_owned()).tcp_port(dial_port)
+        }
         Address::Socket(path) => builder.socket(Some(path.display().to_string())),
     };
+    builder = builder.ssl_opts(ssl);
     Ok(builder.into())
 }
 
@@ -954,6 +962,7 @@ mod tests {
             databricks: DatabricksOptions::default(),
             mongodb: Default::default(),
             elastic: Default::default(),
+            local_port: None,
         }
     }
 

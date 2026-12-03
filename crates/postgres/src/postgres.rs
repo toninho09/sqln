@@ -6,6 +6,7 @@ mod text_io;
 
 use std::future::poll_fn;
 use std::io;
+use std::net::{IpAddr, Ipv4Addr};
 use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -176,7 +177,12 @@ fn config(target: &NetworkTarget) -> Config {
     }
     match &target.address {
         Address::Tcp { host, port } => {
-            config.host(host).port(*port);
+            config.host(host);
+            match target.local_port {
+                // The host name stays for TLS. The TCP connection goes to the local port.
+                Some(local) => config.hostaddr(IpAddr::V4(Ipv4Addr::LOCALHOST)).port(local),
+                None => config.port(*port),
+            };
         }
         Address::Socket(path) => {
             config.host_path(path);
@@ -343,7 +349,7 @@ async fn connect_once(target: NetworkTarget) -> Result<PostgresSession, ConnectE
     let client = if matches!(target.tls, Tls::Disabled) {
         match &target.address {
             Address::Tcp { host, port } => {
-                let socket = TcpStream::connect((host.as_str(), *port))
+                let socket = TcpStream::connect(target.dial(host, *port))
                     .await
                     .map_err(|error| socket_error(&error, &target.address))?;
                 socket
@@ -397,7 +403,7 @@ async fn connect_once(target: NetworkTarget) -> Result<PostgresSession, ConnectE
     enabled.store(true, Ordering::SeqCst);
     let canceller = Arc::new(PostgresCanceller {
         token: client.cancel_token(),
-        address: target.address.clone(),
+        target: target.clone(),
         tls,
     });
     Ok(PostgresSession {
@@ -486,7 +492,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for UntilClosed<S> {
 
 struct PostgresCanceller {
     token: CancelToken,
-    address: Address,
+    target: NetworkTarget,
     tls: MakeRustlsConnect,
 }
 
@@ -518,9 +524,9 @@ impl PostgresCanceller {
     }
 
     async fn send(&self, trace: Option<crate::trace::TraceContext>) -> Result<(), String> {
-        match &self.address {
+        match &self.target.address {
             Address::Tcp { host, port } => {
-                let stream = TcpStream::connect((host.as_str(), *port))
+                let stream = TcpStream::connect(self.target.dial(host, *port))
                     .await
                     .map_err(|error| error.to_string())?;
                 self.send_on(stream, host, trace).await

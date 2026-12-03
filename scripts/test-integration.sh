@@ -1,18 +1,23 @@
 #!/bin/sh
 # Run the database tests with the Docker databases, one group at a time.
-# Usage: scripts/test-integration.sh [group ...]
+# Usage: scripts/test-integration.sh [--tls] [group ...]
 #        scripts/test-integration.sh --running
 #
 # Groups: sql, redis, kafka, http, mongodb, search. Without a group, all groups run.
 # The script builds the tests before it starts a database. Each group starts
-# only its services, runs only the tests that use them, and stops the services.
+# only its services, runs only the tests that use them, and removes the services
+# with their volumes.
 # The variables of the other groups are not set, so their tests skip. Any other
 # skip fails the run, and so does a filter of plan() that matches no test.
+# With --tls, the script creates the test certificates, each group also starts its
+# TLS services, and the TLS tests cannot skip. One group at a time needs less memory
+# than the full TLS stack.
 # With --running, the script runs the plan of all groups one time and starts no
 # service. The caller starts all services first. With SQLN_TEST_TLS=1, no test can
 # skip. The CI uses this form.
 # The tests without a database are not in a group: make test runs them.
-# When you add a database test, add its target or module to plan().
+# When you add a database test, add its target or module to plan(). A new TLS
+# service goes in tls_services().
 
 compose="docker compose -f compose.test.yaml"
 all_groups="sql redis kafka http mongodb search"
@@ -25,6 +30,16 @@ services() {
     http) echo "clickhouse libsql" ;;
     mongodb) echo "mongodb" ;;
     search) echo "elasticsearch opensearch" ;;
+  esac
+}
+
+# The services that --tls adds to a group.
+tls_services() {
+  case "$1" in
+    sql) echo "postgres-tls mysql-tls" ;;
+    redis) echo "redis-tls" ;;
+    mongodb) echo "mongodb-tls" ;;
+    search) echo "elasticsearch-tls" ;;
   esac
 }
 
@@ -84,6 +99,13 @@ if [ "$1" = "--running" ]; then
     ${CI:+--locked} $(printf '%s\n' "$test_plan" | awk '{ print "--test", $1 }')
 fi
 
+tls=""
+if [ "$1" = "--tls" ]; then
+  tls=1
+  compose="$compose --profile tls"
+  shift
+fi
+
 groups="${*:-$all_groups}"
 for group in $groups; do
   if [ -z "$(services "$group")" ]; then
@@ -99,15 +121,26 @@ cargo test --workspace --tests --no-run --quiet || exit 1
 . scripts/test-env.sh
 db_vars="$(grep -o 'SQLN_TEST_[A-Z_]*' scripts/test-env.sh | sort -u)"
 
-trap '$compose down >/dev/null 2>&1' EXIT
+if [ -n "$tls" ]; then
+  scripts/test-certs.sh || exit 1
+  export SQLN_TEST_TLS=1
+  tls_skip=""
+else
+  # No TLS service runs, so the TLS tests skip.
+  unset SQLN_TEST_TLS
+  tls_skip="SQLN_TEST_TLS"
+fi
+
+# The volumes hold only test data. Without --volumes, each run leaves new ones.
+trap '$compose down --volumes >/dev/null 2>&1' EXIT
 trap 'exit 130' INT TERM
 
 status=0
 for group in $groups; do
-  echo "== $group: $(services "$group")"
-  # The TLS services are not in a group, so the TLS tests skip.
-  unset_args="-u SQLN_TEST_TLS"
-  skips="SQLN_TEST_TLS"
+  up="$(services "$group")${tls:+ $(tls_services "$group")}"
+  echo "== $group: $up"
+  unset_args=""
+  skips="$tls_skip"
   for var in $db_vars; do
     case " $(vars "$group") " in
       *" $var "*) ;;
@@ -118,15 +151,15 @@ for group in $groups; do
     esac
   done
   # shellcheck disable=SC2046,SC2086 # The lists are words without spaces.
-  if $compose up -d --wait $(services "$group"); then
+  if $compose up -d --wait $up; then
     env $unset_args SQLN_TEST_PLAN="$(plan "$group")" \
       SQLN_TEST_ALLOWED_SKIPS="$skips" scripts/test-summary.sh --tests || status=1
   else
-    $compose logs --no-color --tail 50 $(services "$group")
+    $compose logs --no-color --tail 50 $up
     echo "the services of group $group did not start; see the logs above" >&2
     status=1
   fi
-  $compose down
+  $compose down --volumes
 done
 
 exit "$status"

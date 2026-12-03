@@ -773,6 +773,46 @@ impl App {
         self.dialect_of(tab.connection)
     }
 
+    /// Returns the dialect of the table on screen, or the reason that its `WHERE` field
+    /// cannot take the value of a cell.
+    pub(super) fn value_filter_dialect(&self) -> Result<Dialect, &'static str> {
+        let tab = self
+            .table()
+            .filter(|tab| tab.filters && tab.structure.is_none())
+            .ok_or(text::VALUE_FILTER_REFUSED)?;
+        let dialect = self
+            .dialect_of(tab.connection)
+            .ok_or(text::VALUE_FILTER_REFUSED)?;
+        if dialect.language() == Language::Sql {
+            Ok(dialect)
+        } else {
+            Err(text::VALUE_FILTER_NOT_SQL)
+        }
+    }
+
+    /// Adds the value of the cell at the cursor to the `WHERE` field, and it reads the
+    /// table again. With `exclude`, the table loses the rows with the value.
+    fn filter_by_value(&mut self, exclude: bool) {
+        let dialect = match self.value_filter_dialect() {
+            Ok(dialect) => dialect,
+            Err(reason) => {
+                self.status = Some(reason.to_owned());
+                return;
+            }
+        };
+        if self.ready_table().is_none() {
+            return;
+        }
+        let Some(tab) = self.table_mut() else { return };
+        match tab.value_filter(dialect, exclude) {
+            Ok(filter) => {
+                tab.filter.set(&filter);
+                self.apply_table();
+            }
+            Err(reason) => self.status = Some(reason.to_owned()),
+        }
+    }
+
     /// Applies the fields: a new query from the first page.
     pub(super) fn apply_table(&mut self) {
         let Some(dialect) = self.ready_table() else {
@@ -998,6 +1038,8 @@ impl App {
                 self.apply_table();
             }
             Action::GridFollowKey | Action::FollowKey => self.follow_key(),
+            Action::GridFilterValue => self.filter_by_value(false),
+            Action::GridExcludeValue => self.filter_by_value(true),
             Action::GridCancelQuery => self.ask_session_signal(SessionSignal::CancelQuery),
             Action::GridEndSession => self.ask_session_signal(SessionSignal::EndSession),
             Action::Stop => self.stop_table(),

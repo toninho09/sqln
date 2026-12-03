@@ -653,6 +653,7 @@ pub(super) const DEFAULTS: &[Item] = &[
         &["ctrl+c"],
         &["y"],
     ),
+    both(Action::GridCopyAs, Region::Grid, "gridCopyAs", &["C"], &[]),
     both(
         Action::GridOpenValue,
         Region::Grid,
@@ -815,6 +816,22 @@ pub(super) const DEFAULTS: &[Item] = &[
         Region::Grid,
         "gridFollowKey",
         &["F"],
+        &[],
+    )
+    .only(Grids::TABLE),
+    both(
+        Action::GridFilterValue,
+        Region::Grid,
+        "gridFilterValue",
+        &["+"],
+        &[],
+    )
+    .only(Grids::TABLE),
+    both(
+        Action::GridExcludeValue,
+        Region::Grid,
+        "gridExcludeValue",
+        &["-"],
         &[],
     )
     .only(Grids::TABLE),

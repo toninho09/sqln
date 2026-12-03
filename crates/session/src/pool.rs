@@ -279,6 +279,11 @@ impl Pool {
         drop(idle);
     }
 
+    /// Stops what the connector keeps for its sessions.
+    pub async fn release(&self) {
+        self.inner.connector.release().await;
+    }
+
     /// Waits for a place without a time limit. A drop of this future cancels the wait.
     pub async fn acquire(&self) -> Result<Lease, ConnectError> {
         self.acquire_traced(None).await

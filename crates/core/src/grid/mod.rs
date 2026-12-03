@@ -193,6 +193,20 @@ impl ResultTable {
         }
     }
 
+    /// Returns the cells of a row inside a range of columns. It returns `None` for a row
+    /// that the table does not have, and for a row without its last values.
+    pub fn cells_in<'a>(
+        &'a self,
+        row: usize,
+        columns: &std::ops::Range<usize>,
+    ) -> Option<impl Iterator<Item = Value<'a>> + use<'a>> {
+        let row = self
+            .rows
+            .get(row)
+            .filter(|row| row.columns() >= columns.end)?;
+        Some(row.cells().skip(columns.start).take(columns.len()))
+    }
+
     pub fn width(&self, column: usize) -> usize {
         self.manual[column].unwrap_or(self.natural[column])
     }

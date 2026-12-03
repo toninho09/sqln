@@ -35,6 +35,11 @@ impl AutoTls {
             Err(mut error) => {
                 if error.kind == ErrorKind::Connection {
                     error.fix = match error.fix {
+                        // The traffic goes to the local port of the command, so a check
+                        // of the host of the connection tells nothing.
+                        None | Some(Fix::Port | Fix::Host) if target.local_port.is_some() => {
+                            Some(Fix::PreConnect)
+                        }
                         None => host_fix(&target.address).await,
                         // Another address of the host can accept the port.
                         Some(Fix::Port) if !port_closed(&target.address).await => None,
@@ -159,6 +164,7 @@ mod tests {
             databricks: DatabricksOptions::default(),
             mongodb: Default::default(),
             elastic: Default::default(),
+            local_port: None,
         }
     }
 

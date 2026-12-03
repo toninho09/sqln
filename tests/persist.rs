@@ -34,7 +34,7 @@ use ratatui::backend::TestBackend;
 use ratatui::style::Color;
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
-use sqln::connection::Source;
+use sqln::connection::{ConnectionKey, Source};
 use sqln::editor::DEFAULT_UNDO_LIMIT;
 use sqln::export::{Delimiter, ExportChoices, ExportFormat};
 use sqln::form::{Field, FormNote};

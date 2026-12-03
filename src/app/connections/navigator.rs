@@ -319,7 +319,7 @@ impl App {
     }
 
     /// Selects a console of the connection, or it asks for one.
-    pub(super) fn open_console(&mut self, id: ConnectionId) {
+    pub(in crate::app) fn open_console(&mut self, id: ConnectionId) {
         match self
             .tabs
             .consoles

@@ -13,6 +13,7 @@ mod auth;
 mod auto_refresh;
 mod batch;
 mod bell;
+mod cli;
 mod command_log;
 mod commands;
 mod compare_tab;

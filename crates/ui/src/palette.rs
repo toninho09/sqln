@@ -1,18 +1,20 @@
-//! The command palette: the actions of the application, the settings, and the help
-//! pages, with a filter.
+//! The command palette: the actions of the application, the settings, the relations, the
+//! saved consoles, and the help pages, with a filter.
 
 use crossterm::event::KeyEvent;
 
+use crate::catalog::RelationRef;
 use crate::exec::ConnectionId;
 use crate::filter_list::{FilterList, ListRequest};
 use crate::form;
 use crate::input::Action;
 use crate::line_input::LineInput;
 use crate::settings;
+use crate::store::scripts::ScriptEntry;
 use crate::ui::text;
 
 /// What a row of the palette opens.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Action(Action),
     /// A page of the help, as an index of its sidebar.
@@ -21,6 +23,14 @@ pub enum Target {
     ConnectionField(ConnectionId, form::Field),
     /// A field of the settings dialog.
     Setting(settings::Field),
+    /// The tab of a relation of a catalog.
+    Relation {
+        connection: ConnectionId,
+        relation: RelationRef,
+        view: bool,
+    },
+    /// A saved console.
+    Console(Box<ScriptEntry>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,7 +44,7 @@ pub struct Command {
 }
 
 /// What a key asks from the application.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaletteRequest {
     None,
     Cancel,
@@ -45,6 +55,14 @@ pub enum PaletteRequest {
     ConnectionField(ConnectionId, form::Field),
     /// Opens the settings dialog with the focus on the field.
     Setting(settings::Field),
+    /// Opens the tab of a relation, or it selects the tab that shows it.
+    Relation {
+        connection: ConnectionId,
+        relation: RelationRef,
+        view: bool,
+    },
+    /// Opens a saved console, or it selects the tab that shows it.
+    Console(Box<ScriptEntry>),
 }
 
 #[derive(Clone, Debug)]
@@ -108,13 +126,21 @@ impl Palette {
 
     /// Returns the request for a row of the list.
     pub fn choose(&mut self, index: usize) -> PaletteRequest {
-        match self.list.row(index) {
-            Some(command) => match command.target {
-                Target::Action(action) => PaletteRequest::Run(action),
-                Target::Help(page) => PaletteRequest::Help(page),
-                Target::ConnectionField(id, field) => PaletteRequest::ConnectionField(id, field),
-                Target::Setting(field) => PaletteRequest::Setting(field),
+        match self.list.row(index).map(|command| command.target.clone()) {
+            Some(Target::Action(action)) => PaletteRequest::Run(action),
+            Some(Target::Help(page)) => PaletteRequest::Help(page),
+            Some(Target::ConnectionField(id, field)) => PaletteRequest::ConnectionField(id, field),
+            Some(Target::Setting(field)) => PaletteRequest::Setting(field),
+            Some(Target::Relation {
+                connection,
+                relation,
+                view,
+            }) => PaletteRequest::Relation {
+                connection,
+                relation,
+                view,
             },
+            Some(Target::Console(script)) => PaletteRequest::Console(script),
             None => PaletteRequest::None,
         }
     }

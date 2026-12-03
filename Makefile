@@ -33,9 +33,10 @@ test:
 	exit "$$status"
 
 # Run the database tests, one group of Docker databases at a time. DB selects
-# groups, for example DB="sql mongodb". Slow; run only for integration changes.
+# groups, for example DB="sql mongodb". TLS=1 adds the TLS services of each group.
+# Slow; run only for integration changes.
 test-integration:
-	@scripts/test-integration.sh $(DB)
+	@scripts/test-integration.sh $(if $(TLS),--tls) $(DB)
 
 # Print the performance and memory reports, then run the tests in tests/latency.rs (release build). Slow; run only on request.
 bench:

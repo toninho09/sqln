@@ -174,6 +174,11 @@ impl App {
                     self.picked_sql_file_connection(connection, path);
                 }
             }
+            PickerKind::CopyAs { formats } => {
+                if let Some(format) = formats.get(cursor) {
+                    self.copy_as(*format);
+                }
+            }
             PickerKind::Follow {
                 connection,
                 mut choices,

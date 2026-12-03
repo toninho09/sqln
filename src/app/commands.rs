@@ -142,22 +142,7 @@ impl App {
         let columns = result.is_some_and(|result| !result.table.columns.is_empty());
         let tab = self.table();
         let pending = tab.is_some_and(|tab| !tab.result.edits.is_empty() || tab.edit_uncertain);
-        if pending
-            && matches!(
-                action,
-                GridCopy
-                    | GridExport
-                    | GridImport
-                    | GridApply
-                    | GridClearFilters
-                    | GridSortColumn
-                    | GridLoadMore
-                    | GridPreviousResult
-                    | GridNextResult
-                    | GridReload
-                    | GridFollowKey
-            )
-        {
+        if pending && waits_for_edits(action) {
             return false;
         }
         match action {
@@ -174,8 +159,9 @@ impl App {
             GridOpenValue if tab.is_some_and(|tab| tab.pending) => {
                 tab.is_some_and(|tab| !tab.is_busy())
             }
-            GridOpenValue | GridOpenRow | GridCopy | GridFind | GridSelectAll
+            GridOpenValue | GridOpenRow | GridCopy | GridCopyAs | GridFind | GridSelectAll
             | GridToggleSelection => rows,
+            GridFilterValue | GridExcludeValue => rows && self.value_filter_dialect().is_ok(),
             GridClearSelection => result.is_some_and(|result| result.view.anchor.is_some()),
             GridNarrow | GridWiden | GridAutoWidth => columns,
             GridCloseResult => {
@@ -437,6 +423,30 @@ impl App {
     }
 }
 
+/// Returns true for an action that waits while a table has pending changes, because it
+/// reads the rows again or it takes their values.
+pub(super) fn waits_for_edits(action: Action) -> bool {
+    use Action::*;
+    matches!(
+        action,
+        GridCopy
+            | GridCopyAs
+            | GridExport
+            | GridImport
+            | GridApply
+            | GridClearFilters
+            | GridSortColumn
+            | GridLoadMore
+            | GridPreviousResult
+            | GridNextResult
+            | GridReload
+            | GridFollowKey
+            | FollowKey
+            | GridFilterValue
+            | GridExcludeValue
+    )
+}
+
 fn command_priority(action: Action) -> u8 {
     use Action::*;
     match action {
@@ -448,14 +458,14 @@ fn command_priority(action: Action) -> u8 {
         RunScript | RunSubquery | NavigatorNewConsole | DiagramStructure | CompareCopy => 5,
         GridEditCell | GridNewRow | GridDeleteRow => 5,
         GridSaveEdits | GridReviewEdits | GridDiscardEdits => 3,
-        GridCopy => 6,
+        GridCopy | GridCopyAs => 6,
         GridOpenValue => 7,
         GridFind => 8,
         GridFocusFilter => 9,
         GridSortColumn => 10,
         GridOpenRow => 11,
         GridProfile | GridChart | GridComparePrevious => 14,
-        GridFollowKey => 12,
+        GridFollowKey | GridFilterValue | GridExcludeValue => 12,
         GridLoadMore => 13,
         NavigatorStructure => 7,
         NavigatorExpand | NavigatorCollapse => 8,

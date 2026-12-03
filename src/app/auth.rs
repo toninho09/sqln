@@ -468,40 +468,31 @@ impl App {
             }
             let reply = match step {
                 Step::Trust | Step::Confirm => {
+                    let command = target.definition.pre_connect.as_deref();
                     let result = match target.store.as_ref() {
-                        None => Ok(Required {
-                            destination: false,
-                            project_path: false,
-                        }),
+                        None => Ok(Required::NONE),
                         Some(store) => {
                             let trust = Trust::new(store);
+                            let identity = target.identity();
+                            let project = target.project.as_deref();
                             if matches!(step, Step::Confirm) {
                                 trust
-                                    .confirm(&target.identity(), target.project.as_deref())
-                                    .map(|()| Required {
-                                        destination: false,
-                                        project_path: false,
-                                    })
+                                    .confirm(&identity, project, command)
+                                    .map(|()| Required::NONE)
                             } else {
-                                trust
-                                    .required(&target.identity(), target.project.as_deref())
-                                    .and_then(|mut required| {
+                                trust.required(&identity, project, command).and_then(
+                                    |mut required| {
                                         if target.local {
                                             required.destination = false;
                                             if !required.project_path || target.new_identity {
-                                                return trust
-                                                    .confirm(
-                                                        &target.identity(),
-                                                        target.project.as_deref(),
-                                                    )
-                                                    .map(|()| Required {
-                                                        destination: false,
-                                                        project_path: false,
-                                                    });
+                                                // A command always needs a confirmation.
+                                                trust.confirm(&identity, project, None)?;
+                                                required.project_path = false;
                                             }
                                         }
                                         Ok(required)
-                                    })
+                                    },
+                                )
                             }
                         }
                     };
@@ -613,27 +604,38 @@ impl App {
                             printable(&path.display().to_string())
                         )
                     });
+                    let command =
+                        target
+                            .definition
+                            .pre_connect
+                            .as_ref()
+                            .map_or(String::new(), |command| {
+                                format!(
+                                    "\n{}\n{}: {}",
+                                    text::AUTH_COMMAND_BODY,
+                                    text::AUTH_COMMAND_LABEL,
+                                    printable(command)
+                                )
+                            });
                     let body = format!(
-                        "{}\n{}\n{}{}",
+                        "{}\n{}\n{}{path}{command}",
                         printable(&target.definition.name),
                         printable(&target.definition.summary()),
                         text::AUTH_TRUST_BODY,
-                        path
                     );
-                    let title = if required.project_path && !required.destination {
-                        text::TITLE_PROJECT_TRUST
+                    let (title, confirm) = if required.command {
+                        (text::TITLE_COMMAND_TRUST, text::OPTION_CONFIRM_COMMAND)
+                    } else if required.project_path && !required.destination {
+                        (text::TITLE_PROJECT_TRUST, text::OPTION_CONFIRM_DESTINATION)
                     } else {
-                        text::TITLE_TRUST
+                        (text::TITLE_TRUST, text::OPTION_CONFIRM_DESTINATION)
                     };
                     self.show_dialog(
                         title,
                         body,
                         vec![
                             (text::OPTION_CANCEL, DialogAction::AuthCancel(token)),
-                            (
-                                text::OPTION_CONFIRM_DESTINATION,
-                                DialogAction::AuthConfirm(token),
-                            ),
+                            (confirm, DialogAction::AuthConfirm(token)),
                         ],
                     );
                 }

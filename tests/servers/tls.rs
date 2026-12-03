@@ -59,13 +59,13 @@ fn a_silent_server_ends_at_the_connection_time_limit() {
     }
 }
 
-struct TlsServer {
-    scheme: &'static str,
-    port: u16,
+pub(super) struct TlsServer {
+    pub(super) scheme: &'static str,
+    pub(super) port: u16,
     user_key: &'static str,
 }
 
-fn tls_servers() -> Vec<TlsServer> {
+pub(super) fn tls_servers() -> Vec<TlsServer> {
     let port = |name: &str| {
         std::env::var(name)
             .ok()
@@ -89,7 +89,7 @@ fn tls_servers() -> Vec<TlsServer> {
     found
 }
 
-fn certs() -> Option<std::path::PathBuf> {
+pub(super) fn certs() -> Option<std::path::PathBuf> {
     let folder = std::env::var("SQLN_CERTS")
         .ok()
         .map(std::path::PathBuf::from);
@@ -104,7 +104,7 @@ fn try_connect(uri: &str) -> Result<Box<dyn Session>, String> {
     })
 }
 
-fn user_of(server: &TlsServer) -> &'static str {
+pub(super) fn user_of(server: &TlsServer) -> &'static str {
     if server.scheme == "postgres" {
         "postgres"
     } else {

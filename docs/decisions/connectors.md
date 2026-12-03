@@ -2,6 +2,34 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## A command before the connection — 2026-12-02
+
+The user asks for access through `ssh`, `kubectl`, or a cloud proxy. This entry reopens the SSH tunnel that the [initial plan](../INITIAL_PLAN.md) left out.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Form of the tunnel | One command of the user, with a free local port in `SQLN_LOCAL_PORT`, and the address of the connection in `SQLN_HOST` and `SQLN_PORT`. The command must use `SQLN_LOCAL_PORT` and stay in the foreground | An own SSH client; SSH fields | One field covers `ssh`, `kubectl`, and proxies, with the configuration of the user |
+| Names | TLS, trust, and the password use the host of the connection. Only the TCP traffic goes to `127.0.0.1` | Write `127.0.0.1` as the host | User choice. The certificate check stays complete |
+| Sources | PostgreSQL, MySQL, Redis, ClickHouse, libSQL, Elasticsearch, and Databricks. Kafka and MongoDB refuse the command | All network sources | User choice. Their brokers and members give their own addresses |
+| Refused | A socket, an HTTP source with an IP address as host, a text of several lines, and a text without `SQLN_LOCAL_PORT` | Try anyway | The traffic would not reach the local port |
+| Life | The command starts at the first session. One command serves a connection. A command that ended starts again at the next session. It stops on **Disconnect**, on a change of the connection, and at the end of SQLN | Start with the application | Nothing starts before a use |
+| Process | `sh -c`, in its own session without a terminal. A pipe on its standard input stops each process of the command, also after a kill of SQLN | A process group only | A password question of `ssh` cannot draw on the screen, and no process stays |
+| Command line | No flag for a URI target | `--pre-connect` | User choice |
+
+Implementation notes: `sqln_session::connector::tunnel` wraps the connector of the driver. `NetworkTarget::local_port` exists only at run time. The HTTP sources keep the name in the URL and in the `Host` header, and they use HTTP/1.1. libSQL ignores the `base_url` of an answer, because the command forwards one address. The tail of the standard error (2 KiB) goes to the failure message, never to a log. One `unsafe` block calls `setsid` in the child.
+
+## Data files open as views — 2026-12-02
+
+This entry replaces the refusal of a `CSV`, `Parquet`, or `JSON` file by DuckDB. It also changes one rule of the early DuckDB record: a bare path of a data file is now a DuckDB target, not a SQLite file.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Open | `sqln sales.csv`, `duckdb:sales.csv`, or a saved DuckDB connection opens a database in memory with a view of the file. CSV, TSV, JSON, JSONL, NDJSON, and Parquet | Refuse with the reader | User choice |
+| Features | The `parquet` and `json` features of DuckDB are in the build | CSV only | User choice |
+| View name | The file name without its suffix. Another character becomes `_`, and a leading digit gets `t_` | A fixed name | The name tells the source |
+| Pattern characters | A path with `*`, `?`, or `[` is refused with the reason | Pass it to DuckDB | DuckDB would read other files |
+| Read only | The sessions refuse a change | The access mode of the database | A database in memory cannot open read only |
+
 ## Stop before the start of a statement — 2026-11-28
 
 A stop could get lost between the request of the user and the start of the statement. The user approved one rule for all the drivers.

@@ -65,22 +65,26 @@ pub(super) fn authenticate(
             .filter(|_| identity.scope() == Scope::Project)
             .map(|root| root.base.as_path());
         let trust = Trust::new(&options.store);
+        let command = definition.pre_connect.as_deref();
         if trust
-            .required(identity, project)
+            .required(identity, project, command)
             .map_err(|error| Error::failed(error.to_string()))?
             .any()
         {
+            let runs = command.map_or_else(String::new, |command| {
+                format!(". SQLN runs this command first: {command}")
+            });
             confirm(
                 &format!(
-                    "Trust connection {} at {}? Project: {}",
+                    "Trust connection {} at {}? Project: {}{runs}",
                     definition.name,
                     definition.summary(),
                     project.map_or_else(|| "global".to_owned(), |path| path.display().to_string())
                 ),
-                "Open this saved connection interactively to confirm its destination and project. --yes does not authorize trust.",
+                "Open this saved connection interactively to confirm its destination, project, and command. --yes does not authorize trust.",
             )?;
             trust
-                .confirm(identity, project)
+                .confirm(identity, project, command)
                 .map_err(|error| Error::failed(error.to_string()))?;
         }
     }

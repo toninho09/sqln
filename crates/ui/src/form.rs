@@ -81,6 +81,8 @@ pub enum Field {
     ConnectTimeout,
     SqlTimeout,
     IdleTimeout,
+    /// The command that runs before the connection, such as `ssh -L`.
+    PreConnect,
     Theme,
     Icon,
     Test,
@@ -415,6 +417,10 @@ impl ConnectionForm {
         let idle_seconds = definition.idle_timeout.map_or(0, |time| time.as_secs());
         form.set(Field::IdleTimeout, idle_seconds.to_string());
         form.set(Field::Schemas, definition.schemas.join(", "));
+        form.set(
+            Field::PreConnect,
+            definition.pre_connect.clone().unwrap_or_default(),
+        );
         match &definition.source {
             Source::Sqlite(target) => {
                 form.kind = Kind::Sqlite;
@@ -623,6 +629,9 @@ impl ConnectionForm {
         if !self.kind.is_file() {
             fields.push(Field::ConnectTimeout);
         }
+        if self.has_pre_connect() {
+            fields.push(Field::PreConnect);
+        }
         fields.extend([
             Field::SqlTimeout,
             Field::IdleTimeout,
@@ -633,6 +642,13 @@ impl ConnectionForm {
             Field::Cancel,
         ]);
         fields
+    }
+
+    /// Returns true for a source that can run a command before its connection.
+    fn has_pre_connect(&self) -> bool {
+        self.kind
+            .engine()
+            .is_some_and(|engine| !matches!(engine, Engine::Kafka | Engine::Mongodb))
     }
 
     /// Returns true when the explorer of the source can hide schemas. SQLite, libSQL,
@@ -1122,6 +1138,7 @@ impl ConnectionForm {
                 MongoOptions::default()
             },
             elastic,
+            local_port: None,
         })
     }
 
@@ -1270,6 +1287,24 @@ impl ConnectionForm {
         }
     }
 
+    /// Returns the command before the connection. An empty field gives no command.
+    fn pre_connect(&self, source: &Source) -> Result<Option<String>, Invalid> {
+        let command = self.trimmed(Field::PreConnect);
+        let Source::Network(target) = source else {
+            return Ok(None);
+        };
+        if command.is_empty() || !self.has_pre_connect() {
+            return Ok(None);
+        }
+        let host = match &target.address {
+            Address::Tcp { host, .. } => host.clone(),
+            Address::Socket(path) => path.display().to_string(),
+        };
+        crate::connector::tunnel::check(command, target.engine, &host)
+            .map_err(|message| invalid(Field::PreConnect, message))?;
+        Ok(Some(command.to_owned()))
+    }
+
     /// Builds the definition. The error names the field and holds no input, because a
     /// connection text can hold a password.
     pub fn definition(&self) -> Result<Definition, Invalid> {
@@ -1283,11 +1318,13 @@ impl ConnectionForm {
             Some(engine) if self.use_uri => Source::Network(self.uri_target(engine)?),
             Some(engine) => Source::Network(self.network_target(engine)?),
         };
+        let pre_connect = self.pre_connect(&source)?;
         let limit = self.number(Field::Pool, text::FIELD_POOL)?;
         if limit == 0 {
             return Err(invalid(Field::Pool, text::FORM_POOL_ZERO));
         }
         let mut definition = Definition::new(name, source);
+        definition.pre_connect = pre_connect;
         definition.read_only = self.read_only;
         definition.production = self.production;
         definition.theme = self.theme.clone();
