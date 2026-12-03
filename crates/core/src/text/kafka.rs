@@ -21,6 +21,7 @@ pub fn agent_default_scan(scan: u64) -> String {
 }
 pub const AGENT_MONGODB_GUIDE_SENT: &str = "The MongoDB guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
 pub const AGENT_ELASTIC_GUIDE_SENT: &str = "The Elasticsearch guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
+pub const AGENT_CASSANDRA_GUIDE_SENT: &str = "The Cassandra guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
 pub const AGENT_KAFKA_GUIDE_SENT: &str = "The Kafka guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
 pub const KAFKA_BAD_TOPICS: &str = "Separate the topic patterns with commas, such as orders.*, !*.dlq. A pattern cannot hold a space or a control character, and ! needs a pattern.";
 pub const FORM_REGISTRY_URL: &str =

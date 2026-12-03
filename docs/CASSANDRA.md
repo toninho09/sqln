@@ -110,7 +110,9 @@ CQL has no cancel request. **Stop** ends the wait of the statement, and the sess
 
 ## AI completion and MCP
 
-AI completion writes CQL. An agent runs only `SELECT`, `DESCRIBE`, `DESC`, and `LIST`. It cannot run `USE`; it names the keyspace in each table name.
+AI completion writes CQL. AI completion and MCP get a short CQL guide for a Cassandra or ScyllaDB connection. An agent runs only `SELECT`, `DESCRIBE`, `DESC`, and `LIST`. It cannot run `USE`; it names the keyspace in each table name.
+
+Without the interface, `sqln help cassandra` prints the same guide.
 
 ## Limits
 

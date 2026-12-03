@@ -2,6 +2,15 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Cassandra help topic and shorter README — 2026-12-03
+
+The user asks for `sqln help cassandra` and for a shorter README.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Cassandra guide | `sqln help cassandra` prints `crates/sql/src/sql/cql/guide.md`. AI completion and MCP of a Cassandra or ScyllaDB connection also read it, as with Kafka | Keep the one CQL line for AI completion and MCP; send the guide without such a connection | User choice |
+| Long README sections | New guides hold the details: `docs/GETTING_STARTED.md`, `docs/CONNECTIONS.md`, `docs/CONSOLES.md`, `docs/DATA.md`, `docs/SETTINGS.md`, `docs/CLI.md` (the command line), and `docs/SECURITY.md` (credentials and TLS). The Kafka language stays in `docs/KAFKA.md`. The README links to each guide | Keep them in the README | The README stays a short start |
+
 ## Command line for scripts and agents — 2026-12-03
 
 The user asks for the commands that developers and agents miss on the command line, and approves the points below.
@@ -21,7 +30,7 @@ Rules that follow the current behavior:
 - `describe` takes `--read-only`, `--connect-timeout`, `--sql-timeout`, and `--registry-user` of the connection options, and refuses the others: they change nothing in a read.
 - A Kafka consumer group has the kind `group` in the list of `describe`.
 - Both commands use the password and trust rules of `--execute`. `--yes` never gives trust.
-- `sqln help [topic]`, `sqln <command> --help`, and `sqln version` print and leave. The topics `kafka`, `mongodb`, and `elasticsearch` are the syntax guides of the AI completion and MCP.
+- `sqln help [topic]`, `sqln <command> --help`, and `sqln version` print and leave. The topics `kafka`, `mongodb`, `elasticsearch`, and `cassandra` are the syntax guides of the AI completion and MCP.
 - A usage error prints the reason and `Run sqln --help for the usage.`, without the help.
 - A file named `help`, `version`, or `describe` needs `./`.
 - Exit statuses: `0` success, `1` failure or refusal, `2` invalid arguments.

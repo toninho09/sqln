@@ -98,7 +98,20 @@ fn each_dialect_has_its_language_in_the_system_message() {
     assert!(!sqlite_system.contains("SQLN Kafka language"));
     for dialect in [Dialect::Postgres, Dialect::MySql, Dialect::DuckDb] {
         assert!(!ai::instruction(dialect).contains("SQLN Kafka language"));
+        assert!(!ai::instruction(dialect).contains("SQLN CQL language"));
     }
+    assert!(ai::instruction(Dialect::Cassandra).ends_with(sqln::sql::cql::GUIDE));
+}
+
+#[test]
+fn the_cassandra_system_message_fits_the_ai_request() {
+    let system = ai::instruction(Dialect::Cassandra);
+    assert!(system.ends_with(sqln::sql::cql::GUIDE));
+    assert!(
+        system.len() <= 8192,
+        "the system message has {} bytes",
+        system.len()
+    );
 }
 
 #[test]

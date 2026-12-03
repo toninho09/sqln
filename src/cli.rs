@@ -14,11 +14,11 @@ use crate::ui::text;
 /// Returns the syntax guide of a query language of SQLN.
 pub fn guide(language: Language) -> Option<&'static str> {
     match language {
-        // CQL looks like SQL, so the line of `ai_language` is its guide.
-        Language::Sql | Language::Cql | Language::Redis => None,
+        Language::Sql | Language::Redis => None,
         Language::Kafka => Some(crate::connector::kafka::GUIDE),
         Language::Mongodb => Some(crate::sql::mongodb::GUIDE),
         Language::Elasticsearch => Some(crate::sql::elasticsearch::GUIDE),
+        Language::Cql => Some(crate::sql::cql::GUIDE),
     }
 }
 
@@ -33,6 +33,7 @@ pub fn help(topic: &str) -> Option<&'static str> {
         "kafka" => guide(Language::Kafka),
         "mongodb" => guide(Language::Mongodb),
         "elasticsearch" => guide(Language::Elasticsearch),
+        "cassandra" => guide(Language::Cql),
         _ => None,
     }
 }

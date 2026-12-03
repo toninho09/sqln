@@ -282,16 +282,17 @@ impl App {
             "tabs_total": tabs["total"],
             "pending_proposals": proposals,
         });
-        // A Kafka, MongoDB, or Elasticsearch connection does not accept standard SQL, so
-        // the agent gets its guide: the first time, or when it asks again. Later replies only name the guide.
+        // A Kafka, MongoDB, Elasticsearch, or Cassandra connection does not accept standard
+        // SQL, so the agent gets its guide: the first time, or when it asks again. Later replies only name the guide.
         // Each page of connections looks at all connections, so the guide never depends on
         // the page.
         let guides = crate::sql::Dialect::ALL.into_iter().filter_map(|dialect| {
             let sent = match dialect.language() {
-                Language::Sql | Language::Cql | Language::Redis => return None,
+                Language::Sql | Language::Redis => return None,
                 Language::Kafka => crate::ui::text::AGENT_KAFKA_GUIDE_SENT,
                 Language::Mongodb => crate::ui::text::AGENT_MONGODB_GUIDE_SENT,
                 Language::Elasticsearch => crate::ui::text::AGENT_ELASTIC_GUIDE_SENT,
+                Language::Cql => crate::ui::text::AGENT_CASSANDRA_GUIDE_SENT,
             };
             Some((dialect, crate::cli::guide(dialect.language())?, sent))
         });

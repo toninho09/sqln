@@ -1,5 +1,6 @@
 //! Assistant behavior through the private IPC, input events, and the existing executor.
 
+mod cassandra;
 mod kafka;
 
 use crossterm::event::{Event, KeyCode};

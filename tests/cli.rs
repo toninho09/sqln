@@ -192,6 +192,7 @@ fn each_help_form_prints_its_text_and_creates_no_file() {
         (&["help", "kafka"], "CONSUME"),
         (&["help", "mongodb"], "find"),
         (&["help", "elasticsearch"], "_search"),
+        (&["help", "cassandra"], "ALLOW FILTERING"),
     ] {
         let text = stdout(&home.run(args));
         assert!(text.contains(expected), "{args:?}: {text}");

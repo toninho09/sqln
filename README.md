@@ -16,8 +16,24 @@ Use familiar editor keys or Vim mode. Keep scripts with a project, or use global
 
 *Write SQL, browse the catalog, and inspect results in one terminal.*
 
+## User guide
+
+Start here if SQLN is new to you.
+
+| Guide | Content |
+|---|---|
+| [Getting started](docs/GETTING_STARTED.md) | A first session, step by step, with screenshots |
+| [Connections](docs/CONNECTIONS.md) | Each field of the connection form, its default, and its rules |
+| [Consoles and execution](docs/CONSOLES.md) | Editor, runs, parameters, history, plans, and transactions |
+| [Data](docs/DATA.md) | Tables, grid edits, copy, analysis, export, and import |
+| [Settings](docs/SETTINGS.md) | Each preference, theme, shortcut, and file |
+| [Command line](docs/CLI.md) | Options, connection texts, scripts, and CI |
+| [Security](docs/SECURITY.md) | Passwords, TLS, and the command before a connection |
+| [Keyboard reference](docs/KEYMAP.md) | All keys |
+
 ## Contents
 
+- [User guide](#user-guide)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Installation](#installation)
@@ -78,9 +94,21 @@ A virtual terminal captures the running application. Font appearance can differ 
 
 ### Table browsing
 
-Browse rows in a table tab, set the sort order, and load the next page without changing your SQL console.
+Browse rows in a table tab, filter and sort them, and load the next page without changing your SQL console.
 
-![SQLN table browser showing orders sorted by total, with page controls and database objects in the navigator](docs/images/table-browser.png)
+![SQLN table browser showing the orders table, with filter fields and database objects in the navigator](docs/images/table-browser.png)
+
+### Autocomplete
+
+![SQLN autocomplete list with the columns of the customers table](docs/images/autocomplete.png)
+
+### Review table changes
+
+![SQLN review window with the pending update and delete statements](docs/images/review-changes.png)
+
+### ER diagram
+
+![SQLN ER diagram with three tables and their foreign keys](docs/images/er-diagram.png)
 
 ### Export
 
@@ -145,7 +173,7 @@ For a missing SQLite file, SQLN asks before allowing creation. Cancel leaves the
 
 #### Build with selected drivers
 
-Each database driver is a Cargo feature: `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, and `elasticsearch`. All are on by default. A build with fewer drivers compiles faster and is smaller. DuckDB and Kafka take the most time to compile.
+Each database driver is a Cargo feature: `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `elasticsearch`, and `cassandra`. All are on by default. A build with fewer drivers compiles faster and is smaller. DuckDB and Kafka take the most time to compile.
 
 ```sh
 cargo install --path . --locked --no-default-features --features postgres,sqlite
@@ -212,45 +240,11 @@ sqln 'mongodb+srv://alice@cluster0.example.mongodb.net/my_database'
 sqln 'scylladb://alice@localhost/my_keyspace'
 ```
 
-For PostgreSQL and MySQL, SQLN asks for a password when the URI omits it in an interactive terminal.
-For password-protected Redis, Valkey, or Kafka with SASL, use the connection form to enter the password without shell-history exposure.
-For Databricks, type a personal access token in the **Token** field of the form. The path of the connection text is the start catalog, and `warehouse=<id>` is the SQL warehouse.
-ClickHouse uses its HTTP interface. The default port is 8123; ClickHouse Cloud uses 8443, so write the port in the connection text. The path is the start database.
-For Turso, type the database token in the **Token** field of the form. A connection text has no database path, because each libSQL database has its own URL. A local `sqld` runs without a token, for example `libsql://127.0.0.1:8080`.
-MongoDB uses port 27017. The path is the start database of the consoles, `test` without a path, and also the authentication database without `authSource`. Write one host: for a replica set, add `replicaSet=<name>`, or use `mongodb+srv://`, which uses TLS unless the text has `tls=false`. The connection text also accepts `authSource`, `authMechanism`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, `directConnection`, and `tls=true|false`. The **SRV record** field of the form is the `+srv` form.
-Elasticsearch and OpenSearch use port 9200, with `elasticsearch://` or `opensearch://`. A user is optional. `auth=apikey` reads the password as an API key, and `cloud_id=<id>` gives the host of an Elastic Cloud deployment, always with TLS.
-Cassandra and ScyllaDB use port 9042, with `cassandra://` or `scylladb://`. A user is optional. The path is the keyspace of the consoles, and it keeps the case that you write. SQLN uses each node of the cluster.
+SQLN asks for a missing PostgreSQL or MySQL password in an interactive terminal.
+Each database has its own address rules, such as a default port or a token. See [connection texts](docs/CLI.md#connection-texts).
 
 A command-line connection lasts for the session only. It does not create a saved connection or saved consoles for that target.
-
-A command-line target also takes the options of the connection form, as flags or as URI parameters:
-
-```sh
-sqln app.db --read-only --busy-timeout 10 --foreign-keys on
-sqln 'postgres://alice@db.example.com/app' --production --pool 2 --sql-timeout 0
-sqln 'mysql://alice@db.example.com/app?read_only=true&connect_timeout=5'
-sqln 'kafkas://kafka.example.com:9093?registry=https://registry.example.com' --registry-user reader --max-scan 5000
-```
-
-| Flag | URI parameter | Applies to |
-|---|---|---|
-| `--read-only` | `read_only=true` | All, except Kafka |
-| `--production` | `production=true` | All |
-| `--pool <n>` | `pool=<n>` | All |
-| `--connect-timeout <s>` | `connect_timeout=<s>` | Network connections |
-| `--sql-timeout <s>` (0 removes the limit) | `sql_timeout=<s>` | All |
-| `--idle-timeout <s>` (0 keeps sessions open) | `idle_timeout=<s>` | All |
-| `--foreign-keys on\|off` | — | SQLite |
-| `--busy-timeout <s>` | — | SQLite |
-| `--registry-user <user>` | `registry_user=<user>` | Kafka with `registry=` |
-| `--max-scan <n>` | `max_scan=<n>` | Kafka, not with `--execute` or `describe` |
-| `--batch-messages <n>` | `batch_messages=<n>` | Kafka, not with `describe` |
-| `--batch-bytes <n>` | `batch_bytes=<n>` | Kafka, not with `describe` |
-
-Set each option in the URI or in its flag, not in both. The options need a target: a saved connection keeps the options of its form.
-The exception is `--read-only`: `sqln --connection production --read-only` keeps that connection read-only for this start, and saves nothing. The form shows the saved value.
-With `--registry-user`, SQLN asks for the Schema Registry password on the terminal.
-The URI field of the connection form refuses these parameters; use the form fields there.
+A target also takes the options of the connection form, such as `--read-only` or `--pool 2`. See [options of a target](docs/CLI.md#options-of-a-target).
 To save a connection, start `sqln` and add it through the navigator.
 
 **Do not place passwords in shell commands.** A URI password can appear in shell history and process arguments.
@@ -275,6 +269,10 @@ sqln -c app
 SQLN opens the tabs of the last session, and then opens or selects a console of `app`. No SQL runs.
 
 Use `Tab` to move through form fields. Passwords stay in the session unless you explicitly select storage.
+
+![Options section of the connection form](docs/images/connection-options.png)
+
+See [Connections](docs/CONNECTIONS.md) for each field, its default, and its rules.
 
 The home screen groups connection tasks and saved work. It shows your effective shortcuts.
 Use the **Open a SQL file** command through the palette, or assign it a shortcut.
@@ -335,73 +333,24 @@ SELECT * FROM shop.orders WHERE customer_id = 42;
 
 See the [Cassandra and ScyllaDB guide](docs/CASSANDRA.md).
 
-Kafka accepts a read-only SELECT subset. It does not need a SQL server or ksqlDB:
+Kafka accepts a read-only SELECT subset and native commands. It does not need a SQL server or ksqlDB:
 
 ```sql
 SELECT *
 FROM orders
-START AT EARLIEST
 WHERE value.status = 'failed'
-LIMIT 100
-SCAN 50000;
-
-SELECT timestamp, key, value.customer.id AS customer_id
-FROM orders
-EMIT CHANGES;
-
-SELECT key, value.items[*].sku AS skus, SIZE(value.items) AS count
-FROM orders
-WHERE 'vip' IN value.tags;
-
-SELECT key.id AS id, value.price * value.qty AS total, COALESCE(value.nick, value.name) AS name
-FROM orders
-WHERE ANY i IN value.items SATISFIES i.sku = 'a' AND i.qty > 2 END
-  AND headers.source IN ('web', 'app')
-  AND timestamp >= '2026-11-10T12:00:00Z';
+LIMIT 100;
 ```
 
-- Plain SELECT uses a finite read, as CONSUME. It starts at EARLIEST by default.
-- EMIT CHANGES uses a continuous read, as TAIL. It starts at LATEST by default and waits until **Stop**.
-- Use `START AT OFFSET 1500` or `START AT TIMESTAMP '2026-11-10T12:00:00Z'` for another start. `PARTITION 2` restricts the read to one partition.
-- LIMIT caps matching rows. SCAN caps examined messages. EMIT CHANGES accepts neither; its live row cap removes the oldest rows.
-- Select `*` or a list of values, each with an optional `AS alias`. A value is a message column, a field such as `value.customer.id`, `key.id`, or `headers.trace`, a literal, arithmetic, or a function. Missing paths, tombstones, and values without JSON return NULL. Whole columns keep bytes and NULL unchanged.
-- A path reads list items: `value.items[0]`, `value.items[-1]` (the last item), and `value.items[*].sku`. A column with `[*]` shows a JSON list of the found values.
-- SELECT can span lines. End it with `;` before another statement. A final SELECT can omit `;`. Use `#` at the start of a line for comments.
-- A name with spaces, dots, or brackets goes between double quotes after the dot: `value."order id"`.
-- Filters still run locally. Joins, aggregates, and ORDER BY are not supported. Reads have no global order across partitions.
-
-The native commands remain available, one per line. Each command only reads:
-
-```text
-TOPICS
-PARTITIONS orders
-CONSUME orders FROM earliest WHERE value.customer.id = 42 AND key CONTAINS 'eu' LIMIT 100
-CONSUME orders PARTITION 2 FROM @2026-11-10T12:00:00Z SCAN 50000
-TAIL orders WHERE value.status = 'failed'
-GROUPS
-GROUP billing
-```
-
-- `CONSUME` reads to the last message of each partition at its start. `TAIL` waits for new messages until **Stop**.
-- `FROM` takes `earliest`, `latest`, an offset, or `@` and a UTC time.
-- Both SELECT and the native commands use the same filter in SQLN, after the decoding. A condition compares two values with `=`, `!=`, `<`, `<=`, `>`, or `>=`, such as `value.paid < value.total` or `key = 'a'`. Use `AND`, `OR`, `NOT`, and parentheses.
-- Other conditions: `IS [NOT] NULL` (absent or null), `IS [NOT] MISSING` (absent), `[NOT] IN ('a', 'b')`, `'vip' IN value.tags`, `[NOT] BETWEEN 1 AND 5`, `[NOT] LIKE 'a%'`, `[NOT] ILIKE 'a%'` (without case), `CONTAINS 'text'` (without case), and `MATCHES 'regex'`.
-- `ANY i IN value.items SATISFIES <condition> END` is true when one item matches all of the condition. `EVERY … END` needs all items.
-- Values: `partition`, `offset`, `timestamp` (compare it with a UTC time in quotes), `key`, `value`, `headers`, `schema`, fields, `+ - * / %` with spaces, `||` for texts, `CAST(x AS NUMBER|TEXT|BOOLEAN)`, and `CASE WHEN … THEN … ELSE … END`.
-- Functions, with the rules of Postgres: `LOWER`, `UPPER`, `LENGTH`, `SIZE`, `COALESCE`, `TYPEOF`, `SPLIT_PART`, `SUBSTRING`, `LEFT`, `RIGHT`, `TRIM`, `LTRIM`, `RTRIM`, `REPLACE`, `REGEXP_REPLACE`, `CONCAT`, `CONCAT_WS`, `OCTET_LENGTH`, `ABS`, `ROUND`, `FLOOR`, `CEIL`, `GREATEST`, `LEAST`, `NULLIF`, `KEYS`, and `ARRAY_TO_STRING`.
-- Time: `NOW()`, `INTERVAL '1 hour'`, `TO_TIMESTAMP` (seconds), `TO_TIMESTAMP_MS`, `EPOCH`, `EPOCH_MS`, and `TO_CHAR`, such as `timestamp >= NOW() - INTERVAL '1 hour'`. A time column shows UTC text; an interval shows milliseconds.
-- For lists, `value.items[*].sku = 'a'` is true when one item matches, `value.items[0:2]` reads a slice, `'vip' IN value.tags` finds an item, and `SIZE(value.items) > 2` counts the items.
-- Expressions generate values on demand. Large list combinations remain available, with Stop and the normal statement timeout. Generated text buffers use the configured memory limit, including live reads, export, and streaming. An oversized projection fails without a partial row; reduce it or increase the limit.
-- With a Schema Registry, Avro, JSON Schema, and Protobuf values become JSON. A value that does not decode stays as bytes, with a note in **Messages**.
-- SQLN never joins a consumer group and never commits an offset. `GROUP <id>` shows the committed offsets and the lag.
-- The explorer lists `topics` and `groups`. `Enter` on a topic opens its last 500 messages, newest first, with a filter field.
-
-See the [Kafka guide](docs/KAFKA.md) for a full walk-through with more examples.
+SQLN never joins a consumer group and never commits an offset.
+See the [Kafka guide](docs/KAFKA.md) for live reads, filters, functions, the Schema Registry, and consumer groups.
 
 Press `Ctrl+P` for the command palette or `F1` for help in the main panels.
 The palette also finds each field of the current connection and of the Settings dialog: type `pool limit` and press `Enter` to open the field.
 
 ## Keyboard guide
+
+See [Consoles and execution](docs/CONSOLES.md) for parameters, query history, and confirmations.
 
 `Ctrl+W e` means: press `Ctrl+W`, release it, then press `e`.
 The prefix menu shows the available second keys. Press `Esc` to cancel it.
@@ -504,6 +453,7 @@ The [full key map](docs/KEYMAP.md) covers forms, dialogs, export, mouse controls
 ## Tables and results
 
 Press `Enter` on a table or view to open its table tab.
+See [Data](docs/DATA.md) for screenshots and the fields of export and import.
 
 - Press `f` for the `WHERE` field, or `o` for `ORDER BY`.
 - Enter a SQL expression in `WHERE`, without the `WHERE` keyword.
@@ -634,7 +584,7 @@ The import only adds rows to an existing table.
 The log holds the rows of the file in plain text.
 A connection marked as production asks before the import.
 
-For a `.sql` file, use **Open a SQL file as a console** in the command palette or start SQLN with `--script <file>`. Opening the file does not run it; review it and use `Shift+F5` or `Ctrl+W S` to run the script.
+For a `.sql` file, use **Open a SQL file as a console** in the command palette or start SQLN with `--script <file>`. Opening the file does not run it; review it and use `Shift+F5` or `Ctrl+W s` to run the script.
 
 ### Query plans
 
@@ -726,6 +676,8 @@ These checks are aids, not a security boundary. Use database permissions and bac
 
 ## Configuration and saved work
 
+See [Settings](docs/SETTINGS.md) for each preference, its default, and its `config.json` key.
+
 ### Global and project scopes
 
 | Scope | Folder | Use |
@@ -804,89 +756,13 @@ Select `nerd` icons only if the terminal uses a Nerd Font.
 
 ## Credentials and connection security
 
-### Password storage
+- Passwords stay in the session. Saving one in the Keychain or in the Secret Service is an explicit choice.
+- A remote address uses verified TLS. SQLN never uses an unverified TLS connection.
+- A command such as `ssh` or `kubectl` can run before a connection.
+- A new destination, project path, or command needs your trust before use.
 
-Passwords stay in the session by default. Saving requires an explicit choice.
-
-- **macOS:** system Keychain.
-- **Linux:** Secret Service, such as GNOME Keyring, in the user session.
-- **No supported vault:** SQLN can offer a global plain-text fallback after explicit confirmation.
-
-A vault error does not silently enable plain-text storage. SQLN offers retry, session use, or cancellation.
-A real Linux desktop unlock dialog still needs manual validation; container tests do not cover that dialog.
-
-Imported destinations and new project paths require trust confirmation before stored-credential access.
-Use `p` in the navigator to remove a saved password. Removing a connection asks about password deletion separately.
-
-### TLS
-
-Without a TLS choice, SQLN uses the automatic mode:
-
-- A remote address uses TLS with certificate and hostname verification. When the server answers that it has no TLS, SQLN connects without TLS and writes a notice in **Messages** (stderr in batch mode).
-- `localhost`, loopback IP addresses, and Unix sockets start without TLS. When the server refuses a connection without TLS, SQLN connects with verified TLS.
-- A certificate or hostname error never causes a connection without TLS.
-- Kafka, Databricks, ClickHouse, libSQL, Cassandra, and ScyllaDB do not retry: a remote address uses verified TLS, and a local address uses no TLS.
-
-The automatic mode applies when the connection text has no `sslmode` and no TLS files, when the form TLS field is **Automatic**, and when `config.json` has no `tls` object.
-Use `sslmode=verify-full` to require verified TLS explicitly, including for a local endpoint:
-
-```sh
-sqln 'postgres://alice@db.example.com/app?sslmode=verify-full'
-sqln 'mysql://alice@db.example.com/app?sslmode=verify-full&sslrootcert=/path/to/ca.crt'
-sqln 'rediss://redis.example.com/0'
-sqln 'valkeys://valkey.example.com/0'
-```
-
-The form also accepts CA files and client certificates.
-URI parameters include `sslrootcert`, `sslcert`, and `sslkey`; a client certificate requires both certificate and key.
-MySQL client keys can use PKCS#1, PKCS#8, or SEC1 format. PostgreSQL client keys use PKCS#8 in the test setup.
-
-SQLN does not use an unverified TLS connection. Even `sslmode=require` and `verify-ca` use full verification, and they never fall back to no TLS.
-`sslmode=prefer` and `allow` are refused, because they fall back after any TLS error; omit `sslmode` for the automatic mode.
-An explicit `sslmode=disable` removes TLS; use it only when the connection environment permits unencrypted traffic.
-`rediss`, `valkeys`, and `kafkas` always require verified TLS.
-Kafka takes `sasl=plain`, `sasl=scram-sha-256`, or `sasl=scram-sha-512` (the default) for a user, and `registry=<url>` for the Schema Registry.
-Kafka takes `group=<id>` for the consumer group id of the reads, such as a group with the prefix that the cluster permits. The form has the same **Consumer group** field. Without it, the reads use `sqln-read`. SQLN never joins the group and never commits. The **Max scan** field (`maxScan` in `config.json`) sets the `SCAN` that SQLN adds to a read without its own `SCAN`, from a console or an MCP agent. Empty uses **Kafka max scan** of Settings, 100000 by default.
-Kafka takes `topics=<patterns>` to show only some topics in the catalog, such as `topics=orders.*,!*.dlq`. The form has the same **Topics** field. Reads of other topics still run.
-A read with a filter or with selected columns examines its messages in batches, and one task for blocking work examines each batch. **Batch messages** and **Batch bytes** in Settings (global or project; 256 and 1048576 by default) bound a batch, `batchMessages` and `batchBytes` of a connection in `config.json` replace them for that connection, and `--batch-messages <n>` and `--batch-bytes <n>` (or `batch_messages=` and `batch_bytes=` in the connection text) replace them on the command line. One message or one byte is the least. The connection form has no field for them. A larger batch pays the handoff of the task fewer times; a smaller one holds fewer messages in memory at once. A change reaches the connections that open after it. Stop still answers within one message.
-Without a CA file, Kafka and MongoDB verify with the system roots only.
-MongoDB reads the client certificate and its key from one PEM file: give that file as the certificate and as the key.
-
-### Command before a connection
-
-The **Run before connecting** field of a network connection holds one command. SQLN runs it before the first session, to reach a database behind a bastion host or a cluster:
-
-```sh
-ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -L $SQLN_LOCAL_PORT:$SQLN_HOST:$SQLN_PORT user@bastion.example.com
-kubectl port-forward service/postgres $SQLN_LOCAL_PORT:5432
-```
-
-SQLN chooses a free local port and runs the command with `sh -c`. The command gets these variables:
-
-| Variable | Value |
-|---|---|
-| `SQLN_LOCAL_PORT` | The free port on `127.0.0.1` that the command must open |
-| `SQLN_HOST` | The host of the connection |
-| `SQLN_PORT` | The port of the connection |
-
-Keep the host and the port of the real database in the connection. Only the TCP traffic goes to `127.0.0.1`. TLS checks the certificate for the real host name, and the password belongs to that host.
-
-- The command must use `SQLN_LOCAL_PORT` and stay in the foreground. Do not use `ssh -f`.
-- The command has no terminal, so it cannot ask for a password. Use an SSH key or an agent.
-- SQLN waits until the local port accepts a connection, inside the connect limit.
-- SQLN shows the command and asks for confirmation before its first run, and again when its text or the project folder changes. In batch mode, `--yes` does not give this confirmation.
-- One command serves all sessions of a connection. It stops on **Disconnect**, on a change of the connection, and at the end of SQLN. A command that ended starts again at the next session.
-- PostgreSQL, MySQL, Redis, Valkey, ClickHouse, libSQL, Elasticsearch, OpenSearch, and Databricks accept the command. Kafka, MongoDB, Cassandra, ScyllaDB, and sockets do not. An HTTP source needs a host name, not an IP address.
-
-In `config.json`, the command is the `preConnect` field of the connection. An older SQLN refuses a configuration with this field.
-
-### Local data and diagnostics
-
-Query history is on by default. SQLN filters recognized secret-bearing statements, but SQL literals can still contain sensitive data.
-Disable **Query history** when needed. This does not remove old history or saved console text.
-
-`--log` records event kinds without SQL, result values, or passwords.
-Before sharing any diagnostic file, inspect it for private paths and connection details.
+Read [Security](docs/SECURITY.md) for [password storage](docs/SECURITY.md#password-storage), [TLS](docs/SECURITY.md#tls),
+[the command before a connection](docs/SECURITY.md#command-before-a-connection), and [local data](docs/SECURITY.md#local-data-and-diagnostics).
 
 ## Local MCP assistant
 
@@ -901,156 +777,23 @@ See [MCP setup, tools, and security](docs/MCP.md) for global Claude Code and Ope
 
 ## Command-line reference
 
-```text
-sqln [options] [target]
-sqln <target> --execute <SQL> [--output csv|json]
-sqln describe <target> [<object>] [options]
-sqln connections list [--project <folder>] [--output json]
-sqln connections test <name> [options]
-sqln completions bash|zsh|fish
-sqln mcp
-sqln help [topic]
-sqln version
-```
+SQLN also works without the terminal interface:
 
-`target` is one SQLite file path, one DuckDB target with the `duckdb:` scheme, one data file, or one connection URI. SQLN asks before creating a missing database file.
-Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `redis`, `rediss`, `valkey`, `valkeys`, `kafka`, `kafkas`, `databricks`, `clickhouse`, `libsql`, `mongodb`, and `mongodb+srv`.
-
-| Option | Purpose |
-|---|---|
-| `--project <folder>` | Select the project root |
-| `--script <file>` | Open a `.sql` file as a console at the start; it needs a target or a saved connection |
-| `--execute <SQL>` | Run SQL without the terminal interface; `-` reads the script from standard input |
-| `--output csv\|json` | Set the result format for `--execute` and `describe`; optional |
-| `-c <name>`, `--connection <name>` | Open the interface on a saved connection, or select it for `--execute` or `describe` instead of a target |
-| `--scope global\|project` | Select the scope when a saved connection name is ambiguous |
-| `--schema <name>` | Read only this schema with `describe` |
-| `--ddl` | Write the DDL of one object with `describe` |
-| `--single-transaction` | Run the whole script in one transaction that rolls back on any failure |
-| `--continue-on-error` | Keep running after a failed instruction and report every failure |
-| `--yes` | Authorize protected execution and missing database creation; it does not authorize trust |
-| `--password-file <file>` | Read the password of a command without the interface from a UTF-8 file |
-| `--log <file>` | Write the event log |
-| `-h`, `--help` | Show command-line help; after a command, show its topic |
-| `-V`, `--version` | Show the version |
-| `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `mongodb`, `elasticsearch`, or `cassandra` for an unconnected console; development option |
-
-`sqln help` prints the command-line help, and `sqln <command> --help` prints the topic of a command.
-`sqln help [topic]` prints the topic `describe`, `execute`, `connections`, `completions`, or `mcp`.
-`sqln help kafka`, `sqln help mongodb`, and `sqln help elasticsearch` print the syntax guide of that query language, so a script or an agent can read it.
-An invalid command line prints the reason and the line `Run sqln --help for the usage.`
-A start of the interface without a terminal fails and names the commands that need none.
-
-### Saved connections and shell completions
-
-`-c` opens the interface on a saved connection. Do not combine it with a target. With `--script`, the file opens on that connection.
-
-`sqln connections list` writes one line for each saved connection: the name, the scope, and the kind, with a tab between them. It writes no address and no password.
-`--output json` writes one array with `name`, `scope`, `kind`, `readOnly`, and `production`.
-It reads the global scope and the project of the current folder. `--project <folder>` selects the project of another folder, as in the other commands.
-The shell completions call it from the current folder, so they list the project of that folder.
-A file with the name of a command, such as `connections`, `describe`, `help`, or `version`, needs a path, such as `./describe`.
-
-`sqln connections test <name>` opens one session of a saved connection inside its connect limit, and closes it. It runs no SQL and creates no database.
-It uses the password and the trust rules of `--execute`. In a terminal, it asks for the trust of a new destination, project, or command, so run it one time before a script or CI uses the connection.
-It takes `--scope`, `--project`, `--password-file`, and `--log`.
-
-Install the completions of your shell. They complete the commands, the options, the help topics, and the names of the saved connections.
-
-```bash
-# bash: add to ~/.bashrc
-eval "$(sqln completions bash)"
-```
-
-```zsh
-# zsh: add to ~/.zshrc, after compinit
-source <(sqln completions zsh)
-```
-
-```fish
-# fish
-sqln completions fish > ~/.config/fish/completions/sqln.fish
-```
-
-### Schema without the terminal interface
-
-```bash
-sqln describe app.db
-sqln describe app.db users --output json
-sqln describe -c shop --schema public
-sqln describe -c shop users --ddl
-```
-
-`sqln describe` without an object writes one row for each relation and object, with the columns `schema`, `name`, `kind`, and `detail`.
-A saved connection with visible schemas gives those schemas and the current schema. `--schema` reads one schema.
-
-With an object, `describe` writes the sections of the structure view, one result set for each section: columns, indexes, foreign keys, and statistics.
-A source without a section leaves it out, and standard error names each section. A Kafka topic gives its field paths and types, and a consumer group has the kind `group`. Redis and MongoDB have no structure of an object.
-`--ddl` writes the DDL of a table, a view, or another object, such as each overload of a function. PostgreSQL, MySQL, SQLite, and libSQL give it.
-
-The default output is TSV with a header. `--output csv|json` selects another format.
-`describe` opens a read-only session and creates no database. It uses the password and the trust rules of `--execute`, and it takes the same exit statuses.
-Of the connection options, `describe` takes `--read-only`, `--connect-timeout`, `--sql-timeout`, and `--registry-user`; it refuses the others, because they change nothing in a read.
-
-### Execution without the terminal interface
-
-```bash
+```sh
 sqln app.db --execute "SELECT * FROM users" --output csv > users.csv
-sqln --connection production --execute "SELECT count(*) FROM users" --output json
-sqln --connection production --read-only --execute "SELECT * FROM users" --output csv
-sqln --connection staging --execute "DELETE FROM logs" --output json --yes
-SQLN_PASSWORD="$DB_PASSWORD" sqln --connection app --execute "SELECT 1" --output json
-sqln --connection app --password-file /run/secrets/db-password --execute "SELECT 1" --output csv
-sqln app.db --execute - --output csv < migration.sql
-sqln app.db --execute - --single-transaction --continue-on-error < migration.sql
+sqln describe app.db users --output json
+sqln connections list
+sqln connections test production
+sqln help kafka
 ```
 
-`--execute` runs one instruction or a script of several instructions, in order, on one session.
-It accepts a final semicolon, comments, and the `DELIMITER` rule. Use `-` to read the SQL from standard input,
-up to 10 MiB; an empty input is an invalid argument. Do not combine `--execute` with `--script` or `--dialect`.
-Supply exactly one target or `--connection`. Names ignore case. Use `--scope global` or `--scope project` for an ambiguous name.
-A saved connection takes one connection option, `--read-only`, for this command. It saves nothing. Kafka refuses it.
-Relative paths of saved connections keep their configured base folder.
-
-Standard output contains only CSV or JSON, and it stays empty without `--output`. CSV has a header, a comma delimiter, UTF-8, and no BOM.
-JSON is one array of objects per result set, one set per line, and uses the existing export rules for numbers, binary values, and repeated names.
-Several result sets are written in order: CSV repeats the header for each set.
-An empty result writes the CSV header or `[]`. A command without columns leaves standard output empty and reports affected rows on standard error.
-Without `--output`, every result set reports its row count on standard error.
-Database notices and failures also go to standard error. Export dialog preferences do not change these formats.
-CSV preserves control bytes and formula-like text. Redirect output to a file or pipe when values are untrusted.
-
-Execution streams all rows, without the grid cap or an added `LIMIT`. The connection SQL timeout still applies.
-On Unix, the statement deadline stays active through the final output flush, including blocked output after the query returns.
-Notices and affected-row messages on standard error also stop after cancellation or timeout.
-The default stops the script at the first failed instruction. `--continue-on-error` runs the rest and reports every failure with its number.
-`--single-transaction` opens one transaction, commits when every instruction succeeds, and rolls back on any failure or signal; Redis, Kafka, MongoDB, and Elasticsearch refuse the flag.
-SQLN finishes and flushes result output before the final `COMMIT`; a failure during that flush triggers rollback.
-Output can reach the consumer before `COMMIT`, even when `COMMIT` later fails. A successful flush does not guarantee consumer storage.
-A script that ends its own transaction makes the final `COMMIT` fail. On PostgreSQL, a failure inside the transaction can make later instructions fail with the server message.
-An instruction outside `--single-transaction` that leaves a transaction open fails and SQLN rolls it back.
-
-Without `--yes`, protected execution and missing database creation need a terminal confirmation. The default answer is No.
-The question uses the controlling terminal, so redirected input and output stay separate.
-Without a terminal, SQLN refuses the operation and reports the required authorization.
-`--yes` does not remove read-only or TLS protection. Trust for a saved network connection remains a separate terminal confirmation.
-For CI, first confirm the saved destination and project interactively on that machine.
-
-Password priority is `--password-file`, then `SQLN_PASSWORD`, then the saved credential or URI password, then a hidden terminal question.
-The file is UTF-8. SQLN removes one final LF or CRLF and preserves other whitespace.
-A file read failure does not fall back to another source. SQLN does not save passwords from these sources.
-Without a credential or terminal, password-free authentication remains available. A missing referenced credential fails with instructions.
-A URI password remains visible in shell history and process arguments. SQL text in `--execute` can also appear there.
-
-SIGINT and SIGTERM request cancellation. A broken pipe or output failure also stops execution.
-An error can leave partial or invalid output. Database changes can already be committed when output fails or cancellation arrives.
-A full or broken standard error stream can prevent the final error message from appearing. The exit status still reports failure.
-Always check the exit status: `0` means success, `1` means an operational failure or refusal, and `2` means invalid arguments.
-SQLN does not restore tabs, start MCP, or write workspace, console, history, or export-preference files in this mode.
-
-The terminal interface does not read SQL scripts from standard input.
-`sqln mcp` uses standard input and output only for MCP. It does not accept raw SQL.
-A positional `.sql` path is not a script-opening argument; a positional file target is a SQLite database, except a data file. Use `--script` to open a `.sql` file as a console.
+| Topic | Section of [the command-line guide](docs/CLI.md) |
+|---|---|
+| All commands and options | [Commands and options](docs/CLI.md#commands-and-options) |
+| Connection texts and their options | [Connection texts](docs/CLI.md#connection-texts) |
+| Saved connections and shell completions | [Saved connections](docs/CLI.md#saved-connections-and-shell-completions) |
+| Schema without the interface | [Schema](docs/CLI.md#schema-without-the-terminal-interface) |
+| Scripts, CI, passwords, and exit statuses | [Execution](docs/CLI.md#execution-without-the-terminal-interface) |
 
 ## Troubleshooting
 
@@ -1087,7 +830,7 @@ A positional `.sql` path is not a script-opening argument; a positional file tar
 - libSQL connections use the SQLite rules: transactions, grid editing, query parameters, `EXPLAIN QUERY PLAN`, ER diagram, and schema compare. The server cannot stop a statement: **Stop** ends the wait, and SQLN closes the session. A result arrives in one answer, inside the memory limit. The server closes an idle session after a short time; an open transaction then ends without a commit, and SQLN shows the reason. `sqld` refuses temporary tables and many `PRAGMA` statements. A read-only libSQL connection refuses a write in the connector, because the server has no read-only session.
 - Grid editing changes, inserts, and deletes rows of keyed table tabs. Use SQL for binary values or other grids.
 - A console linked to an external `.sql` file lives in the session only: closing SQLN closes it, and the file keeps its text. The file must be UTF-8, and the link has no autosave: `Ctrl+S` and the close questions write it.
-- There is no integrated SSH client, IAM authentication, or Kerberos authentication. Use a [command before the connection](#command-before-a-connection) for `ssh` or a proxy.
+- There is no integrated SSH client, IAM authentication, or Kerberos authentication. Use a [command before the connection](docs/SECURITY.md#command-before-a-connection) for `ssh` or a proxy.
 - With a command before the connection, Databricks downloads large results from cloud storage without that command. The HTTP sources use HTTP/1.1 and no system proxy, and libSQL ignores a `base_url` of the server.
 - MariaDB has no tree plan, so `Ctrl+W E` shows the error of the server. MySQL has no tree plan for a write on one table.
 - CockroachDB has no JSON plan, and TiDB has no tree plan, so `Ctrl+W E` shows the error of the server. A manual `EXPLAIN` in a console still works.
@@ -1149,6 +892,8 @@ rustc-wrapper = "sccache"
 
 sccache does not cache incremental builds, so it helps clean and release builds more than edit-and-test cycles.
 The `cc` crate follows the Rust wrapper for the bundled DuckDB. Set `CMAKE_C_COMPILER_LAUNCHER=sccache` and `CMAKE_CXX_COMPILER_LAUNCHER=sccache` to cache the librdkafka build too.
+
+`make screenshots` writes the images of the documentation again, and `S=settings` writes only one group. It needs macOS and one font. See [Screenshots of the documentation](scripts/screenshots/README.md).
 
 ### Database integration
 
@@ -1246,6 +991,13 @@ Report the OS, terminal, SQLN version, and reproduction steps for a defect. Remo
 
 The rendered documentation site lives at <https://toninho09.github.io/sqln/>.
 
+- [Getting started](docs/GETTING_STARTED.md): a first session with screenshots.
+- [Connections](docs/CONNECTIONS.md): the connection form, field by field.
+- [Consoles and execution](docs/CONSOLES.md): editor, runs, parameters, history, and transactions.
+- [Data](docs/DATA.md): tables, edits, copy, analysis, export, and import.
+- [Settings](docs/SETTINGS.md): preferences, themes, shortcuts, and files.
+- [Command line](docs/CLI.md): options, connection texts, and execution without the interface.
+- [Security](docs/SECURITY.md): passwords, TLS, and the command before a connection.
 - [Feature map](docs/FEATURE-MAP.md): features and their source files.
 - [Keyboard reference](docs/KEYMAP.md): complete navigation and shortcut guide.
 - [Architecture](docs/ARCHITECTURE.md): execution, storage, credentials, and module rules.

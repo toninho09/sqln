@@ -1,0 +1,208 @@
+"""Runs SQLN in a pseudo-terminal and draws the screen of that terminal into a PNG file."""
+
+import fcntl
+import os
+import pty
+import re
+import select
+import signal
+import struct
+import termios
+import time
+from pathlib import Path
+
+import pyte
+from fontTools.ttLib import TTFont
+from PIL import Image, ImageDraw, ImageFont
+
+SIZE = 26
+LINE = 34
+PAD = 16
+BACKGROUND = (27, 29, 35)
+FOREGROUND = (170, 176, 190)
+NAMED = dict(
+    black="000000", red="cd3131", green="0dbc79", brown="e5e510",
+    blue="2472c8", magenta="bc3fbc", cyan="11a8cd", white="e5e5e5",
+)
+KEYS = dict(
+    enter="\r", esc="\x1b", tab="\t", backtab="\x1b[Z", up="\x1b[A", down="\x1b[B",
+    right="\x1b[C", left="\x1b[D", f1="\x1bOP", f2="\x1bOQ", f5="\x1b[15~",
+    ctrl_space="\x00",
+)
+# Texts that change with the clock. Each image shows the fixed text, so a new run changes
+# only the images of the screens that changed. A fixed text has the length of the match.
+CLOCK = (
+    # The duration of a run, such as 0.005s.
+    (re.compile(r"\d+\.\d{3}s"), lambda found: re.sub(r"\d", "0", found[0])[:-2] + "1s"),
+    # The date and time in the name of an export file.
+    (re.compile(r"\d{4}-\d{2}-\d{2}-\d{4}(?=\.)"), lambda found: "2026-01-01-1200"),
+)
+# A screen is complete when SQLN writes nothing for this time. The time is longer than
+# the 400 ms after which the editor shows a syntax warning.
+QUIET = 0.6
+# The time between two keys. SQLN must read an Esc alone, not as a part of the next key.
+KEY_QUIET = 0.15
+# The longest wait for a text or for a complete screen.
+LIMIT = 20
+MAIN_FONT = "~/Library/Fonts/JetBrainsMonoNLNerdFontMono-{}.ttf"
+# Fonts of macOS for the symbols that the main font does not have.
+OTHER_FONTS = (
+    "/System/Library/Fonts/Menlo.ttc",
+    "/System/Library/Fonts/Apple Symbols.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+    "/System/Library/Fonts/Supplemental/STIXTwoMath.otf",
+)
+
+
+def load(path):
+    """Returns the font and the characters that it has."""
+    if not os.path.exists(path):
+        raise SystemExit(f"The font {path} is missing. See scripts/screenshots/README.md.")
+    return ImageFont.truetype(path, SIZE), TTFont(path, fontNumber=0, lazy=True).getBestCmap()
+
+
+class Painter:
+    def __init__(self):
+        main = os.path.expanduser(MAIN_FONT)
+        self.regular = load(main.format("Regular"))
+        self.bold = load(main.format("Bold"))
+        self.others = [load(path) for path in OTHER_FONTS]
+        self.width = int(round(self.regular[0].getlength("M")))
+
+    def font(self, glyph, bold):
+        first = self.bold if bold else self.regular
+        for font, characters in [first, *self.others]:
+            if ord(glyph[0]) in characters:
+                return font
+        raise SystemExit(f"No font has the character U+{ord(glyph[0]):04X}.")
+
+    def draw(self, screen, path):
+        size = (screen.columns * self.width + 2 * PAD, screen.lines * LINE + 2 * PAD)
+        image = Image.new("RGB", size, BACKGROUND)
+        draw = ImageDraw.Draw(image)
+        for row in range(screen.lines):
+            for column in range(screen.columns):
+                cell = screen.buffer[row][column]
+                fg, bg = color(cell.fg, FOREGROUND), color(cell.bg, BACKGROUND)
+                if cell.reverse:
+                    fg, bg = bg, fg
+                x, y = PAD + column * self.width, PAD + row * LINE
+                right, bottom = x + self.width - 1, y + LINE - 1
+                draw.rectangle([x, y, right, bottom], fill=bg)
+                glyph = cell.data
+                # Lines fill the whole cell, so a border has no gaps.
+                if glyph in ("│", "┃"):
+                    middle = x + self.width // 2
+                    draw.rectangle([middle - 1, y, middle, bottom], fill=fg)
+                    continue
+                if glyph == "─":
+                    draw.rectangle([x, y + LINE // 2 - 1, right, y + LINE // 2], fill=fg)
+                    continue
+                if glyph.strip():
+                    draw.text((x, y + 2), glyph, font=self.font(glyph, cell.bold), fill=fg)
+                if cell.underscore:
+                    draw.line([x, bottom - 3, right, bottom - 3], fill=fg, width=2)
+        image.quantize(256).save(path, optimize=True)
+
+
+def fix_clock(screen):
+    for row in range(screen.lines):
+        cells = screen.buffer[row]
+        # One character for each cell, so a position of the text is a column.
+        line = "".join(cells[column].data[:1] or " " for column in range(screen.columns))
+        for pattern, fixed in CLOCK:
+            for found in pattern.finditer(line):
+                for column, character in enumerate(fixed(found), found.start()):
+                    cells[column] = cells[column]._replace(data=character)
+
+
+def color(value, default):
+    if value == "default":
+        return default
+    value = NAMED.get(value, value)
+    try:
+        return tuple(int(value[i : i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return default
+
+
+class Terminal:
+    """One run of SQLN in `folder`, with `env` as its whole environment."""
+
+    def __init__(self, binary, folder, env, painter, output, rows):
+        self.painter, self.output = painter, output
+        self.screen = pyte.Screen(110, rows)
+        self.stream = pyte.ByteStream(self.screen)
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            # The size before the exec, so SQLN reads the final size at its start.
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 110, 0, 0))
+            os.chdir(folder)
+            os.execve(binary, [str(binary)], env)
+        self.screen.write_process_input = lambda data: os.write(self.fd, data.encode())
+        self.until("EXPLORER")
+
+    def read(self, seconds):
+        """Reads the output of SQLN for `seconds` at most. Returns false without output."""
+        ready, _, _ = select.select([self.fd], [], [], seconds)
+        if not ready:
+            return False
+        try:
+            data = os.read(self.fd, 65536)
+        except OSError:
+            self.fail("SQLN ended.")
+        # SQLN asks for the device attributes of the terminal.
+        if b"\x1b[c" in data:
+            os.write(self.fd, b"\x1b[?62;c")
+        self.stream.feed(data)
+        return True
+
+    def settle(self, quiet=QUIET):
+        """Waits until SQLN writes nothing for `quiet` seconds."""
+        end = time.time() + LIMIT
+        while self.read(quiet):
+            if time.time() > end:
+                self.fail(f"The screen still changes after {LIMIT} seconds.")
+
+    def until(self, text):
+        """Waits until the screen shows `text` and is complete."""
+        end = time.time() + LIMIT
+        while text not in self.text():
+            if time.time() > end:
+                self.fail(f"The screen does not show {text!r}.")
+            self.read(0.05)
+        self.settle()
+
+    def fail(self, reason):
+        raise SystemExit(f"{reason}\n{self.text()}")
+
+    def key(self, *keys):
+        """Sends each key: a name of `KEYS`, `^x` for Ctrl+X, or one character."""
+        for key in keys:
+            if len(key) == 2 and key.startswith("^"):
+                text = chr(ord(key[1].lower()) - 96)
+            else:
+                text = KEYS.get(key, key)
+            os.write(self.fd, text.encode())
+            self.settle(KEY_QUIET)
+        self.settle()
+
+    def paste(self, text):
+        text = text.replace("\n", "\r")
+        os.write(self.fd, f"\x1b[200~{text}\x1b[201~".encode())
+        self.settle()
+
+    def text(self):
+        return "\n".join(self.screen.display)
+
+    def shot(self, name, expect):
+        """Writes `name`.png when the screen shows `expect`."""
+        self.until(expect)
+        fix_clock(self.screen)
+        self.painter.draw(self.screen, Path(self.output) / f"{name}.png")
+        print(name, flush=True)
+
+    def close(self):
+        os.kill(self.pid, signal.SIGKILL)
+        os.waitpid(self.pid, 0)
+        os.close(self.fd)

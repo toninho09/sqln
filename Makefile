@@ -2,7 +2,7 @@
 
 Q = --quiet
 
-.PHONY: fmt lint test test-integration bench check audit coverage docs docs-serve
+.PHONY: fmt lint test test-integration bench check audit coverage docs docs-serve screenshots
 
 # Format all source files.
 fmt:
@@ -49,6 +49,14 @@ bench:
 # Delivery gate: linters plus the full test suite. Slow; run once, at task end.
 check: lint
 	@scripts/test-summary.sh
+
+# Write the images of the documentation into docs/images. Needs macOS, python3, and
+# the font in scripts/screenshots/README.md. S selects scenarios, for example S=settings.
+screenshots:
+	@cargo build $(Q)
+	@test -x target/screenshots/venv/bin/python || python3 -m venv target/screenshots/venv
+	@target/screenshots/venv/bin/pip install --quiet --disable-pip-version-check -r scripts/screenshots/requirements.txt
+	@target/screenshots/venv/bin/python -B scripts/screenshots/run.py $(S)
 
 # Check the dependencies against the RustSec advisories. The exceptions are in
 # deny.toml. Needs cargo-deny and the network.

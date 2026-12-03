@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 # The oldest Rust that reads this manifest. Cargo 1.98 refuses it.
 rust-version = "1.99"

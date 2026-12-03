@@ -4,6 +4,9 @@
 use super::Dialect;
 use super::classify::{first_keyword, is_any};
 
+/// The syntax of CQL, for `sqln help cassandra`, the AI completion, and the MCP agent.
+pub const GUIDE: &str = include_str!("cql/guide.md");
+
 /// The first word of the text of a table page. It is not a CQL statement.
 pub const PAGE: &str = "SQLN.PAGE";
 

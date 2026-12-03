@@ -136,7 +136,7 @@ Each agent tab has an **Access: level** button (`agentSession`). It opens the sa
 |---|---|
 | `list_instances` | Lists open SQLN instances. |
 | `request_access` | Asks for access and waits for the decision. A second call reads the state. |
-| `get_context` | Reads the access level, the active tab, the connections, the open tabs, and this session's pending proposals. Each connection has its `dialect` (`Postgres`, `MySql`, `Sqlite`, `DuckDb`, `Redis`, `Kafka`, `Databricks`, `ClickHouse`, `MongoDB`, `Elasticsearch`, or `Cassandra`; a libSQL connection has `Sqlite`), `production`, `read_only`, and `default_schema`. With a Kafka, MongoDB, or Elasticsearch connection, the first reply of the session adds `syntax.Kafka`, `syntax.MongoDB`, or `syntax.Elasticsearch`. |
+| `get_context` | Reads the access level, the active tab, the connections, the open tabs, and this session's pending proposals. Each connection has its `dialect` (`Postgres`, `MySql`, `Sqlite`, `DuckDb`, `Redis`, `Kafka`, `Databricks`, `ClickHouse`, `MongoDB`, `Elasticsearch`, or `Cassandra`; a libSQL connection has `Sqlite`), `production`, `read_only`, and `default_schema`. With a Kafka, MongoDB, Elasticsearch, or Cassandra connection, the first reply of the session adds `syntax.Kafka`, `syntax.MongoDB`, `syntax.Elasticsearch`, or `syntax.Cassandra`. |
 | `read_console` | Reads console text and its revision. `messages: true` adds the console Messages. |
 | `read_result` | Reads loaded rows. With `row` and `column`, it reads one large cell in blocks. |
 | `query` | Executes SQL on a connection, in the session's agent console, and returns the results. |
@@ -177,8 +177,8 @@ The bridge does not retain more than 64 tasks per session. It evicts completed t
 
 The agent writes SQL in the dialect of the connection: `get_context` gives the `dialect` of each connection.
 A Kafka connection does not accept standard SQL. When `get_context` lists a Kafka connection, the first reply of the session holds `syntax.Kafka`: the Kafka syntax guide in `crates/session/src/connector/kafka/guide.md`, the same text that the AI completion sends.
-A MongoDB connection gets `syntax.MongoDB` in the same way: the guide of its shell subset in `crates/sql/src/sql/mongodb/guide.md`. An Elasticsearch connection gets `syntax.Elasticsearch`: the guide of its REST requests and SQL in `crates/sql/src/sql/elasticsearch/guide.md`.
-Later replies hold a short note in `syntax.Kafka`, `syntax.MongoDB`, or `syntax.Elasticsearch`. `get_context` with `include_syntax: true` sends the guide again, for example after the client shortened its context.
+A MongoDB connection gets `syntax.MongoDB` in the same way: the guide of its shell subset in `crates/sql/src/sql/mongodb/guide.md`. An Elasticsearch connection gets `syntax.Elasticsearch`: the guide of its REST requests and SQL in `crates/sql/src/sql/elasticsearch/guide.md`. A Cassandra or ScyllaDB connection gets `syntax.Cassandra`: the CQL guide in `crates/sql/src/sql/cql/guide.md`.
+Later replies hold a short note in `syntax.Kafka`, `syntax.MongoDB`, `syntax.Elasticsearch`, or `syntax.Cassandra`. `get_context` with `include_syntax: true` sends the guide again, for example after the client shortened its context.
 The server instructions tell the agent to follow that guide, to bind each Kafka read with `LIMIT`, `SCAN`, or `START AT`, and to call `describe` before it writes SQL.
 A Kafka read of `query` or `run_console` without its own `SCAN` gets `SCAN 100000` at its end, at each access level. `LIMIT` counts only the matches, and `START AT` (`FROM` for `CONSUME`) does not end the read, so these reads get the `SCAN` too. **Kafka max scan** in Settings and the **Max scan** field of the connection change the number. See [Kafka](KAFKA.md). The reply holds `default_scan`, and the agent Messages say that SQLN added it.
 When `describe` gives a topic no fields, the reply tells the agent to read a few messages with `LIMIT 5` to learn the paths.

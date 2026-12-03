@@ -36,9 +36,9 @@ pub const COMMANDS: [&str; 6] = [
     "version",
 ];
 
-/// The topics of `sqln help <topic>`. The last three are the query languages that are
-/// not SQL.
-pub const HELP_TOPICS: [&str; 8] = [
+/// The topics of `sqln help <topic>`. The last four are the guides of the query
+/// languages of SQLN.
+pub const HELP_TOPICS: [&str; 9] = [
     "describe",
     "execute",
     "connections",
@@ -47,6 +47,7 @@ pub const HELP_TOPICS: [&str; 8] = [
     "kafka",
     "mongodb",
     "elasticsearch",
+    "cassandra",
 ];
 
 pub const HELP: &str = "\
@@ -72,8 +73,8 @@ Commands:
   mcp                   Serve MCP over stdio for open SQLN instances. Select an
                          instance and approve access in its terminal interface.
   help [topic]          Show this text, or a topic: describe, execute,
-                         connections, completions, mcp, kafka, mongodb, or
-                         elasticsearch.
+                         connections, completions, mcp, kafka, mongodb,
+                         elasticsearch, or cassandra.
   version               Show the version.
 
 Target:
@@ -153,8 +154,9 @@ Scripts and agents:
   Without a terminal, SQLN refuses each question. A saved network connection
   asks for trust one time, and --yes does not give it. Run
   sqln connections test <name> in a terminal before a script or CI uses it.
-  Kafka, MongoDB, and Elasticsearch have their own query language. Read it with
-  sqln help kafka, sqln help mongodb, or sqln help elasticsearch.
+  Kafka, MongoDB, Elasticsearch, and Cassandra have their own query language.
+  Read it with sqln help kafka, sqln help mongodb, sqln help elasticsearch, or
+  sqln help cassandra.
 
 Environment:
   SQLN_PASSWORD         The password of a command without the interface, after

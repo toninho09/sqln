@@ -34,8 +34,8 @@ Read the row of the change, not the whole document. `docs/FEATURE-MAP.md` lists 
 | The editor, find, or the Vim mode | `crates/ui/src/editor/` | `docs/decisions/editor.md`, then "Editor" in `docs/KEYMAP.md` |
 | Autocomplete, AI completion, MCP, or the agent | `crates/exec/src/complete/`, `crates/exec/src/ai/`, `crates/exec/src/agent/`, `src/mcp.rs` | `docs/decisions/ai-mcp-agent.md`, then `docs/AI_COMPLETION.md` or `docs/MCP.md` |
 | A saved file, a setting, or a console file | `crates/store/src/store/config.rs`, `crates/store/src/store/file.rs`, `crates/store/src/script_file.rs` | "8. Files" in `docs/ARCHITECTURE.md`, then `docs/decisions/files-and-persistence.md` |
-| A password, the vault, or trust | `crates/vault/src/lib.rs`, `crates/store/src/creds.rs`, `crates/store/src/trust.rs`, `src/app/auth/` | "9. Credential reference" in `docs/ARCHITECTURE.md`, then `docs/decisions/credentials.md` |
-| The command line or the commands without the interface | `src/main.rs`, `src/batch.rs`, `src/batch/` | "Commands without the interface" in `docs/ARCHITECTURE.md`, then "Command-line reference" in `README.md` |
+| A password, the vault, or trust | `crates/vault/src/lib.rs`, `crates/store/src/creds.rs`, `crates/store/src/trust.rs`, `src/app/auth/` | "9. Credential reference" in `docs/ARCHITECTURE.md`, then `docs/decisions/credentials.md` and `docs/SECURITY.md` |
+| The command line or the commands without the interface | `src/main.rs`, `src/batch.rs`, `src/batch/` | "Commands without the interface" in `docs/ARCHITECTURE.md`, then `docs/CLI.md` |
 | A test | The test file next to the code: `tests/<name>.rs` for the application, `crates/<crate>/tests/sqln_<crate>/` for a crate. The shared helpers are in `crates/testkit/src/` and `tests/common/mod.rs`. | "Integration tests" in this file |
 | What a feature must do | The row of the feature in `docs/FEATURE-MAP.md` | The matching section of `docs/INITIAL_PLAN.md`, then the area file in `docs/decisions/` |
 
@@ -129,11 +129,11 @@ Keep detailed key maps and feature rules out of this file.
 | A new module, or a change in how a feature works | The row of the feature in `docs/FEATURE-MAP.md`. The module list of "Module map" here, or of section 2 of `docs/ARCHITECTURE.md`. |
 | A new database | Each place of "Add a database" in `docs/ARCHITECTURE.md`. A guide in `docs/<NAME>.md`, with its lines in `scripts/build-docs.sh`, in `book/src/SUMMARY.md` and in the "Documentation" list of `README.md`. |
 | A key, a command, or a hint | `docs/KEYMAP.md`. |
-| A screen, a dialog, or a flow | The matching sketch in `docs/UI.md`. |
-| A feature that the user sees | The matching section of `README.md`. The guide of the area: `docs/KAFKA.md`, `docs/MONGODB.md`, `docs/ELASTICSEARCH.md`, `docs/AI_COMPLETION.md` or `docs/MCP.md`. |
+| A screen, a dialog, or a flow | The matching sketch in `docs/UI.md`. The images: run `make screenshots`. |
+| A feature that the user sees | The matching section of `README.md`. The guide of the area: `docs/CONNECTIONS.md`, `docs/CONSOLES.md`, `docs/DATA.md`, `docs/SETTINGS.md`, `docs/CLI.md`, `docs/SECURITY.md`, `docs/KAFKA.md`, `docs/MONGODB.md`, `docs/ELASTICSEARCH.md`, `docs/AI_COMPLETION.md` or `docs/MCP.md`. |
 | A step or a key of a topic of the `F1` guide | The topic in `src/app/key_help.rs`. |
-| The Kafka, MongoDB, or Elasticsearch language | Its `guide.md` in the crate. The AI completion and the MCP agent read it. |
-| The version | `Cargo.toml`, `Cargo.lock`, and the version in the sketches of `docs/UI.md`. |
+| The Kafka, MongoDB, Elasticsearch, or Cassandra language | Its `guide.md` in the crate. The AI completion and the MCP agent read it. |
+| The version | `Cargo.toml`, `Cargo.lock`, and the version in the sketches of `docs/UI.md`. Then run `make screenshots`: the start screen shows the version. |
 
 `scripts/build-docs.sh` lists the documents of the public site. `docs/DECISIONS.md`, `docs/decisions/` and `docs/INITIAL_PLAN.md` stay in the repository.
 The release workflow generates the release notes. The repository has no change log file.
@@ -146,6 +146,7 @@ The release workflow generates the release notes. The repository has no change l
 - `make test-integration`: builds the tests, then runs the database tests one database group at a time. Each group starts its Docker databases, runs its tests, and removes the databases with their volumes. `DB="sql mongodb"` selects groups. `TLS=1` adds the TLS services of each group, creates the test certificates, and lets no TLS test skip. It fails when a filter of the plan matches no test, and when a test skips without a planned reason. `scripts/test-integration.sh --running` runs all groups on services that already run, as the CI does. See `scripts/test-integration.sh`.
 - `make audit`: checks the dependencies against the RustSec advisories with `cargo-deny`. The exceptions and their reasons are in `deny.toml`. The CI runs the same check.
 - `make bench`: runs performance and memory reports, then release-mode latency tests.
+- `make screenshots`: writes the images of `docs/images` again from the running application. Run it when a change makes an image stale, then read each image that it lists as changed. `S` selects scenarios, for example `S=settings`. See `scripts/screenshots/README.md`.
 - `make docs`: builds the documentation site into `book/book`.
 - `make docs-serve`: serves the documentation site locally.
 - `make check`: runs `make lint` and the full test suite.

@@ -5,6 +5,7 @@ use super::{Engine, Family, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::plan::PlanSyntax;
+use crate::sql::cql::GUIDE;
 use crate::sql::{Dialect, Statement};
 
 pub struct Cassandra;
@@ -185,9 +186,7 @@ impl Features for Cassandra {
     }
 
     fn ai_language(&self) -> &'static str {
-        "Write CQL of Cassandra and ScyllaDB. Name a table as keyspace.table. CQL has no \
-         joins, no subqueries, and no OFFSET. A WHERE clause on a column outside the \
-         primary key needs ALLOW FILTERING."
+        GUIDE
     }
 
     fn ai_comments_sql(&self, _: &str) -> Option<String> {

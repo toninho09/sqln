@@ -2,6 +2,18 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Screenshot generator in the repository — 2026-12-03
+
+The user asks to keep the generator of the documentation images, so that an agent can run it again.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Place and command | `scripts/screenshots/` and `make screenshots`, documented in `AGENTS.md` | A script outside the repository | User choice |
+| Clock | The generator replaces the texts of the clock before it draws the screen | A fake clock in the application | A fake clock changes the product only for the images |
+| Check and selection | Each run writes sheets of the images. `S` selects scenarios | Always run all scenarios | User choice |
+
+Implementation notes: the generator runs the debug binary in a pseudo-terminal and draws the screen with Python packages in `target/screenshots/venv`. It needs the fonts of macOS. The CI does not run it.
+
 ## aws-lc-rs in the build for ScyllaDB — 2026-12-03
 
 The `rustls-023` feature of the `scylla` driver turns on the default features of `rustls`, and those include `aws-lc-rs`. The driver has no TLS feature without them. This entry is an exception to the **TLS provider** row of "Libraries".
