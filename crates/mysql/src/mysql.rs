@@ -75,6 +75,8 @@ fn ssl_options(tls_mode: &Tls) -> Result<Option<SslOpts>, ConnectError> {
     let Tls::Verify(files) = tls_mode else {
         return Ok(None);
     };
+    // The driver makes its own TLS configuration with the provider of the process.
+    tls::install_ring();
     let mut options = SslOpts::default();
     options = match &files.ca {
         Some(ca) => {

@@ -2,6 +2,41 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Cassandra and ScyllaDB connector — 2026-12-03
+
+The user asks for Cassandra and ScyllaDB. The two speak the same protocol, so one type, **Cassandra/ScyllaDB**, serves both, as **Redis/Valkey** does.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Scope | Read and run, with named parameters. No transactions, grid edit, plan, diagram, compare, or import | Read only; the full set | User choice |
+| Pages of a table tab | CQL has no `OFFSET`. Page N runs the read again and drops the rows of the earlier pages, as the value pages of Redis | The paging state of the driver; one page only | User choice. A page keeps its place after a sort or a filter |
+| Topology | The whole cluster: the driver finds and uses each node. The command before the connection is refused, as for Kafka and MongoDB | One node only | User choice. The nodes give their own addresses |
+| Schemes | `cassandra://` and `scylladb://`, port 9042 | One scheme | User choice |
+| Keyspace case | The keyspace of a connection keeps the text of the user. The server refuses a name that it does not store | Fold the name to lowercase, as `cqlsh` does for a name without quotes | User choice. The field cannot tell a quoted name from a name that `cqlsh` folds |
+
+Implementation choices, without a new business rule:
+
+| Point | Decision | Reason |
+|---|---|---|
+| Driver | `scylla` 1.x, which serves Cassandra and ScyllaDB, with its `rustls-023` feature | The driver of ScyllaDB is the maintained driver for Rust. See "aws-lc-rs in the build for ScyllaDB" in the build decisions |
+| Sessions | One driver session for each SQLN session, with one connection for each node and without the schema data of the driver | `USE` and the keyspace selector of the console stay in the session, as in SQL |
+| Cleanup | The session returns to the keyspace of the connection. Without one, a session after a `USE` closes | As MySQL. CQL cannot leave a keyspace |
+| Language | `Language::Cql`: a command-line dialect. Each statement completes as SQL. `BEGIN … APPLY BATCH` is one statement, and `//` starts a comment | Formatting, subqueries, `INSERT` export, diagram, compare, and import stay off |
+| Read only | A fixed list of reads on the client: `SELECT`, `DESCRIBE`, `DESC`, and `LIST`. `USE` changes the session only. The agents use the same list | The server has no read-only session |
+| Stop | The stop ends the wait of the statement, and the session stays clean | CQL has no cancel request |
+| TLS | Automatic TLS tries one mode only. The driver checks the certificate against the address of each node. SQLN also accepts the host name of the connection for that check | Certificates name hosts, and the driver knows only addresses |
+| Socket | Refused | The protocol has no socket |
+
+Known limits:
+
+- A write that a stop ends can still happen on the server.
+- The count of a table tab is `SELECT count(*)`, which reads the table. A large table can reach the timeout of the server; the error shows.
+- The structure of the connection includes the system keyspaces, because CQL has no condition that leaves them out.
+- The commands of `cqlsh`, such as `CONSISTENCY`, `COPY`, and `SOURCE`, are not CQL and the server refuses them.
+- The driver opens its pool at the address that each node gives. Behind a NAT or a port forward, that address must be reachable from SQLN.
+
+Implementation notes: the crate is `sqln-cassandra`. The text of a table page is `SQLN.PAGE <offset> <count>`, then the `SELECT` on the next line (`sqln_sql::sql::cql`). Only the connector reads it. A parameter becomes `?`, and the connector converts each text to the type of its marker in the prepared statement. The errors take their kind from the code of the server.
+
 ## A command before the connection — 2026-12-02
 
 The user asks for access through `ssh`, `kubectl`, or a cloud proxy. This entry reopens the SSH tunnel that the [initial plan](../INITIAL_PLAN.md) left out.

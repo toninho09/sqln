@@ -660,7 +660,7 @@ fn main() -> ExitCode {
                     return ExitCode::from(2);
                 }
                 Err(StartError::Failed(message)) => {
-                    eprintln!("sqln: {message}");
+                    eprintln!("sqln: {}", printable(&message));
                     return ExitCode::FAILURE;
                 }
             };

@@ -77,6 +77,7 @@ const VOCABULARY: Vocabulary = Vocabulary {
     integer_key_autoincrement: true,
     nulls_order: true,
     join_extra: "FULL JOIN",
+    query_end: &[],
 };
 
 impl Features for Sqlite {

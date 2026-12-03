@@ -32,9 +32,9 @@ fn percent(text: &str) -> String {
 /// also the authentication database without `authSource`, as in `mongosh`.
 fn connection_text(target: &NetworkTarget) -> Result<String, ConnectError> {
     let Address::Tcp { host, port } = &target.address else {
-        return Err(ConnectError::new(
-            "A MongoDB connection needs a host, not a socket.",
-        ));
+        return Err(ConnectError::new(crate::text::socket_refused(
+            target.engine.label(),
+        )));
     };
     let options = &target.mongodb;
     let mut text = if options.srv {

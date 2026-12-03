@@ -341,7 +341,6 @@ enum PickerKind {
         path: Option<std::path::PathBuf>,
         connections: Vec<ConnectionId>,
     },
-    /// The rows are the SQL templates of a relation.
     /// The formats of "Copy as".
     CopyAs {
         formats: Vec<CopyFormat>,

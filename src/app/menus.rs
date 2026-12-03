@@ -752,7 +752,7 @@ impl App {
 fn relation_word(language: Language, schema: &str, view: bool) -> &'static str {
     match language {
         _ if view => text::ROW_VIEW,
-        Language::Sql => text::ROW_TABLE,
+        Language::Sql | Language::Cql => text::ROW_TABLE,
         Language::Redis => text::ROW_KEY,
         Language::Kafka if schema == crate::connector::kafka::GROUPS => text::ROW_GROUP,
         Language::Kafka => text::ROW_TOPIC,

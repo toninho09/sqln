@@ -2,8 +2,6 @@
 
 pub const FORM_REDIS_DATABASE: &str = "The Redis database must be a number.";
 pub const FORM_REDIS_SCHEMAS: &str = "Each Redis database must be a number.";
-pub const FORM_DATABRICKS_SOCKET: &str =
-    "A Databricks connection needs the host name of the workspace, not a socket.";
 pub const DATABRICKS_BAD_WAREHOUSE: &str =
     "The warehouse id must have only letters and digits. Copy it from the SQL warehouse page.";
 pub const DATABRICKS_READ_ONLY: &str = "This connection is read only. Databricks keeps no session state, so SQLN refuses the write here.";
@@ -39,7 +37,8 @@ pub const CLICKHOUSE_BAD_ANSWER: &str = "ClickHouse sent an answer that SQLN can
 pub fn clickhouse_status(status: u16) -> String {
     format!("ClickHouse answered with HTTP status {status}.")
 }
-pub fn form_http_socket(source: &str) -> String {
+/// The refusal of a socket for a source that `Engine::accepts_socket` refuses.
+pub fn socket_refused(source: &str) -> String {
     format!("A {source} connection needs a host name, not a socket.")
 }
 pub const LIBSQL_NO_DATABASE: &str =
@@ -127,6 +126,26 @@ pub const WRITE_STOPPED: &str =
 pub const MONGODB_NO_SORT_CLICK: &str = "Write a sort document in Order, such as {age: -1}.";
 pub const MONGODB_NO_ROOTS: &str =
     "SQLN found no system root certificates for MongoDB. Give the CA file of the server.";
+
+pub const CASSANDRA_BAD_KEYSPACE: &str =
+    "The keyspace name must have 1 to 48 ASCII letters, digits, or underscores.";
+pub const CASSANDRA_REFUSED: &str =
+    "Cassandra refused the user or the password. Check them and try again.";
+pub const CASSANDRA_NO_TRANSACTIONS: &str =
+    "Cassandra connections do not support transactions. Use a BATCH statement.";
+pub const CASSANDRA_READ_ONLY: &str = "This connection is read only, and this CQL statement can write. SQLN runs only the known reads here.";
+pub const CASSANDRA_CANCELED: &str = "SQLN stopped the wait. The server can still complete the statement, because CQL has no cancel.";
+pub fn cassandra_no_parameter_type(kind: &str) -> String {
+    format!(
+        "SQLN cannot send a parameter of the CQL type {kind}. Write the value in the statement."
+    )
+}
+pub fn cassandra_bad_parameter(name: &str, kind: &str) -> String {
+    format!("The parameter :{name} is not a valid {kind} value.")
+}
+pub fn cassandra_parameter_count(markers: usize, values: usize) -> String {
+    format!("The statement has {markers} markers, but {values} parameters have values.")
+}
 
 pub const ELASTIC_NO_DATABASE: &str =
     "An Elasticsearch connection has no database. Write the index in the console.";

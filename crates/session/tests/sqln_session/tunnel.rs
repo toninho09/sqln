@@ -225,6 +225,7 @@ fn a_command_that_cannot_work_is_refused() {
     for (command, engine, host) in [
         (command, Engine::Kafka, "db"),
         (command, Engine::Mongodb, "db"),
+        (command, Engine::Cassandra, "db"),
         (command, Engine::Postgres, "/var/run/postgresql"),
         (command, Engine::ClickHouse, "10.0.0.5"),
         (command, Engine::Elasticsearch, "[::1]"),

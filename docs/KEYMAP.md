@@ -462,7 +462,7 @@ If the vault fails, the session option does not offer global storage in plain te
 `q` and `K` act on the session under the cursor, and they ask first. A read-only connection refuses them.
 `R` serves a structure, a key, and a sessions tab. A table tab uses **Apply filters**.
 Without a selection, `Ctrl+C` copies the current cell.
-`C` opens **Copy as** with the same cells: CSV, JSON, Markdown table, SQL `INSERT`, and `IN (...)` list. Redis, Kafka, MongoDB, and Elasticsearch offer no `INSERT` and no list. A console result writes `INSERT INTO table_name`.
+`C` opens **Copy as** with the same cells: CSV, JSON, Markdown table, SQL `INSERT`, and `IN (...)` list. Redis, Kafka, MongoDB, Elasticsearch, and Cassandra/ScyllaDB offer no `INSERT` and no list. A console result writes `INSERT INTO table_name`.
 The result that still receives rows does not close, and the **Messages** tab does not either.
 
 The analysis actions are `gridProfile`, `gridChart`, and `gridComparePrevious`.

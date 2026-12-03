@@ -24,6 +24,7 @@ sqln-clickhouse = { workspace = true, optional = true }
 sqln-libsql = { workspace = true, optional = true }
 sqln-mongodb = { workspace = true, optional = true }
 sqln-elasticsearch = { workspace = true, optional = true }
+sqln-cassandra = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio.workspace = true
@@ -43,6 +44,7 @@ default = [
     "libsql",
     "mongodb",
     "elasticsearch",
+    "cassandra",
 ]
 postgres = ["dep:sqln-postgres"]
 mysql = ["dep:sqln-mysql"]
@@ -55,6 +57,7 @@ clickhouse = ["dep:sqln-clickhouse"]
 libsql = ["dep:sqln-libsql"]
 mongodb = ["dep:sqln-mongodb"]
 elasticsearch = ["dep:sqln-elasticsearch"]
+cassandra = ["dep:sqln-cassandra"]
 
 [lints]
 workspace = true

@@ -41,10 +41,12 @@ pub const FIELD_HOST: &str = "Host or socket";
 pub const FIELD_PORT: &str = "Port";
 pub const FIELD_DATABASE: &str = "Database";
 pub const FIELD_CATALOG: &str = "Catalog";
+pub const FIELD_KEYSPACE: &str = "Keyspace";
 pub const FIELD_WAREHOUSE: &str = "Warehouse";
 pub const FIELD_TOKEN: &str = "Token";
 pub const FIELD_SCHEMAS: &str = "Schemas";
 pub const FIELD_DATABASES: &str = "Databases";
+pub const FIELD_KEYSPACES: &str = "Keyspaces";
 pub const FIELD_USER: &str = "User";
 pub const FIELD_PASSWORD: &str = "Password";
 pub const FIELD_CREDENTIAL: &str = "Credential";
@@ -140,6 +142,7 @@ pub const VALUE_CLICKHOUSE: &str = "ClickHouse";
 pub const VALUE_LIBSQL: &str = "libSQL/Turso";
 pub const VALUE_MONGODB: &str = "MongoDB";
 pub const VALUE_ELASTICSEARCH: &str = "Elasticsearch/OpenSearch";
+pub const VALUE_CASSANDRA: &str = "Cassandra/ScyllaDB";
 pub const CONNECTION_NOT_FOUND: &str = "Connection not found. Check --connection and --scope.";
 pub const CONNECTION_AMBIGUOUS: &str =
     "The connection name is ambiguous. Set --scope global or --scope project.";
@@ -228,7 +231,7 @@ pub const VALUE_NULL: &str = "NULL";
 
 pub const CONNECT_LIMIT_ENDED: &str = "The connection time limit ended.";
 
-pub const PRE_CONNECT_ENGINE: &str = "Kafka and MongoDB cannot use a command before the connection: the server gives its own addresses.";
+pub const PRE_CONNECT_ENGINE: &str = "Kafka, MongoDB, and Cassandra cannot use a command before the connection: the server gives its own addresses.";
 pub const PRE_CONNECT_SOCKET: &str = "A command before the connection needs a host, not a socket.";
 pub const PRE_CONNECT_LINE: &str =
     "The command before the connection must be one line without control characters.";

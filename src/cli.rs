@@ -14,7 +14,8 @@ use crate::ui::text;
 /// Returns the syntax guide of a query language of SQLN.
 pub fn guide(language: Language) -> Option<&'static str> {
     match language {
-        Language::Sql | Language::Redis => None,
+        // CQL looks like SQL, so the line of `ai_language` is its guide.
+        Language::Sql | Language::Cql | Language::Redis => None,
         Language::Kafka => Some(crate::connector::kafka::GUIDE),
         Language::Mongodb => Some(crate::sql::mongodb::GUIDE),
         Language::Elasticsearch => Some(crate::sql::elasticsearch::GUIDE),

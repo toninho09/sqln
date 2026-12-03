@@ -23,7 +23,7 @@ use crate::line_input::{Edit, LineInput};
 use crate::result::ResultTab;
 use crate::sql::dialect::Language;
 use crate::sql::literal::value_literal;
-use crate::sql::{Dialect, TokenKind, quote_identifier, split, tokenize};
+use crate::sql::{Dialect, TokenKind, cql, quote_identifier, split, tokenize};
 use crate::structure::{Scope, Section, SessionSignal, Structure, signal_sql, structure_sql};
 use crate::ui::text;
 
@@ -181,7 +181,7 @@ pub fn count_sql(dialect: Dialect, relation: &RelationRef, filter: &str) -> Opti
         Language::Mongodb => crate::sql::mongodb::collection_count(relation, filter),
         Language::Elasticsearch => Some(crate::sql::elasticsearch::index_count(relation, filter)),
         // A Redis or Kafka tab never counts, and its text is not one SQL statement.
-        Language::Sql | Language::Redis | Language::Kafka => {
+        Language::Sql | Language::Cql | Language::Redis | Language::Kafka => {
             let sql = format!("SELECT COUNT(*){}", from_where(dialect, relation, filter));
             is_one_statement(&sql, dialect).then_some(sql)
         }
@@ -232,6 +232,15 @@ pub fn page_sql(
             sql.push_str(&limit_clause(page_size, offset));
             if is_one_statement(&sql, dialect) {
                 Ok(sql)
+            } else {
+                Err(text::TABLE_TEXT_REFUSED.to_owned())
+            }
+        }
+        // CQL has no `OFFSET`, so the connector skips the rows of the earlier pages.
+        Language::Cql => {
+            let sql = select_sql(dialect, relation, filter, order);
+            if is_one_statement(&sql, dialect) {
+                Ok(cql::page_text(&sql, offset, count))
             } else {
                 Err(text::TABLE_TEXT_REFUSED.to_owned())
             }
@@ -607,6 +616,10 @@ impl TableTab {
     /// Builds the query of one page of this tab.
     fn page_sql(&self, dialect: Dialect, offset: usize) -> Result<String, String> {
         match &self.structure {
+            Some(_) if dialect.language() == Language::Cql => self
+                .read_sql(dialect)
+                .map(|sql| cql::page_text(&sql, offset, self.page_size.saturating_add(1)))
+                .ok_or_else(|| text::STRUCTURE_REFUSED.to_owned()),
             // A request of a command-line source has no `LIMIT`, so its structure has
             // one page.
             Some(_) if dialect.is_command_line() && offset > 0 => {
@@ -691,7 +704,7 @@ impl TableTab {
             Language::Mongodb => Some(text::MONGODB_NO_SORT_CLICK),
             // An index tab shows `_source` as one column, so the order needs field names.
             Language::Elasticsearch => Some(text::ELASTIC_NO_SORT_CLICK),
-            Language::Sql | Language::Redis | Language::Kafka => None,
+            Language::Sql | Language::Cql | Language::Redis | Language::Kafka => None,
         };
         if let Some(refusal) = refusal {
             self.message = Some(Message::info(refusal));

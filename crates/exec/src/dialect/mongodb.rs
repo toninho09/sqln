@@ -32,6 +32,7 @@ const VOCABULARY: Vocabulary = Vocabulary {
     integer_key_autoincrement: false,
     nulls_order: false,
     join_extra: "",
+    query_end: &[],
 };
 
 impl Features for Mongodb {

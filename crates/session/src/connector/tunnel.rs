@@ -39,8 +39,7 @@ const MESSAGE_LIMIT: Duration = Duration::from_secs(1);
 /// Refuses a command that cannot work with the source. `host` is the host of the
 /// connection.
 pub fn check(command: &str, engine: Engine, host: &str) -> Result<(), &'static str> {
-    if matches!(engine, Engine::Kafka | Engine::Mongodb) {
-        // Their brokers and members give their own addresses to the client.
+    if !engine.accepts_pre_connect() {
         return Err(text::PRE_CONNECT_ENGINE);
     }
     if host.starts_with('/') {

@@ -354,6 +354,7 @@ pub enum KindName {
     Libsql,
     Mongodb,
     Elasticsearch,
+    Cassandra,
 }
 
 /// How an Elasticsearch connection sends its secret.
@@ -380,6 +381,7 @@ impl KindName {
             KindName::Libsql => Some(Engine::Libsql),
             KindName::Mongodb => Some(Engine::Mongodb),
             KindName::Elasticsearch => Some(Engine::Elasticsearch),
+            KindName::Cassandra => Some(Engine::Cassandra),
             KindName::Sqlite | KindName::Duckdb => None,
         }
     }
@@ -832,16 +834,13 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
                     return Err(format!("topics: {}", crate::text::KAFKA_BAD_TOPICS));
                 }
             }
-            if (matches!(engine, Engine::Kafka | Engine::Mongodb) || engine.uses_http())
+            if !engine.accepts_socket()
                 && entry
                     .host
                     .as_deref()
                     .is_some_and(|host| host.starts_with('/'))
             {
-                return Err(format!(
-                    "A {} connection needs a host name, not a socket.",
-                    engine.label()
-                ));
+                return Err(crate::text::socket_refused(engine.label()));
             }
             if let Some(registry) = &entry.schema_registry
                 && !registry.url.starts_with("http://")
@@ -1072,6 +1071,7 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
                 Engine::Libsql => KindName::Libsql,
                 Engine::Mongodb => KindName::Mongodb,
                 Engine::Elasticsearch => KindName::Elasticsearch,
+                Engine::Cassandra => KindName::Cassandra,
             };
             if target.engine == Engine::Elasticsearch {
                 entry.elastic_auth = target.elastic.api_key.then_some(ElasticAuth::ApiKey);

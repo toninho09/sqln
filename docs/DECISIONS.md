@@ -31,6 +31,8 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-12-03 | [Cassandra and ScyllaDB connector](decisions/connectors.md#cassandra-and-scylladb-connector--2026-12-03) | Connectors and sessions |
+| 2026-12-03 | [aws-lc-rs in the build for ScyllaDB](decisions/build-and-workspace.md#aws-lc-rs-in-the-build-for-scylladb--2026-12-03) | Build and workspace |
 | 2026-12-03 | [Command line for scripts and agents](decisions/execution.md#command-line-for-scripts-and-agents--2026-12-03) | Execution |
 | 2026-12-03 | [TLS tests one group at a time](decisions/build-and-workspace.md#tls-tests-one-group-at-a-time--2026-12-03) | Build and workspace |
 | 2026-12-02 | [Copy as, and filter by value](decisions/results-and-grid.md#copy-as-and-filter-by-value--2026-12-02) | Results and grid |

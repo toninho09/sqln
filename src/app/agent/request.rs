@@ -288,7 +288,7 @@ impl App {
         // the page.
         let guides = crate::sql::Dialect::ALL.into_iter().filter_map(|dialect| {
             let sent = match dialect.language() {
-                Language::Sql | Language::Redis => return None,
+                Language::Sql | Language::Cql | Language::Redis => return None,
                 Language::Kafka => crate::ui::text::AGENT_KAFKA_GUIDE_SENT,
                 Language::Mongodb => crate::ui::text::AGENT_MONGODB_GUIDE_SENT,
                 Language::Elasticsearch => crate::ui::text::AGENT_ELASTIC_GUIDE_SENT,

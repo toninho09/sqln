@@ -201,6 +201,7 @@ pub enum Kind {
     Libsql,
     Mongodb,
     Elasticsearch,
+    Cassandra,
 }
 
 impl Kind {
@@ -216,6 +217,7 @@ impl Kind {
             Kind::Libsql => Some(Engine::Libsql),
             Kind::Mongodb => Some(Engine::Mongodb),
             Kind::Elasticsearch => Some(Engine::Elasticsearch),
+            Kind::Cassandra => Some(Engine::Cassandra),
             Kind::Sqlite | Kind::Duckdb => None,
         }
     }
@@ -456,6 +458,7 @@ impl ConnectionForm {
             Engine::Libsql => Kind::Libsql,
             Engine::Mongodb => Kind::Mongodb,
             Engine::Elasticsearch => Kind::Elasticsearch,
+            Engine::Cassandra => Kind::Cassandra,
         };
         self.srv = target.mongodb.srv;
         self.api_key = target.elastic.api_key;
@@ -646,9 +649,7 @@ impl ConnectionForm {
 
     /// Returns true for a source that can run a command before its connection.
     fn has_pre_connect(&self) -> bool {
-        self.kind
-            .engine()
-            .is_some_and(|engine| !matches!(engine, Engine::Kafka | Engine::Mongodb))
+        self.kind.engine().is_some_and(Engine::accepts_pre_connect)
     }
 
     /// Returns true when the explorer of the source can hide schemas. SQLite, libSQL,
@@ -754,6 +755,7 @@ impl ConnectionForm {
                     Kind::Redis,
                     Kind::Mongodb,
                     Kind::Elasticsearch,
+                    Kind::Cassandra,
                     Kind::Duckdb,
                     Kind::Kafka,
                 ];
@@ -1105,20 +1107,11 @@ impl ConnectionForm {
         if database.is_some_and(|name| !engine.accepts_database(name)) {
             return Err(invalid(Field::Database, engine.database_error()));
         }
-        if engine == Engine::Mongodb && host.starts_with('/') {
-            return Err(invalid(Field::Host, text::form_http_socket(engine.label())));
+        if !engine.accepts_socket() && host.starts_with('/') {
+            return Err(invalid(Field::Host, text::socket_refused(engine.label())));
         }
         if engine == Engine::Mongodb && host.contains(',') {
             return Err(invalid(Field::Host, text::MONGODB_ONE_HOST));
-        }
-        if engine == Engine::Kafka && host.starts_with('/') {
-            return Err(invalid(Field::Host, text::FORM_KAFKA_SOCKET));
-        }
-        if engine == Engine::Databricks && host.starts_with('/') {
-            return Err(invalid(Field::Host, text::FORM_DATABRICKS_SOCKET));
-        }
-        if engine.uses_http() && host.starts_with('/') {
-            return Err(invalid(Field::Host, text::form_http_socket(engine.label())));
         }
         Ok(NetworkTarget {
             engine,

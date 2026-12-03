@@ -1384,6 +1384,53 @@ fn mysql_describe_reads_the_sections_and_the_ddl() {
     describe_server("SQLN_TEST_MYSQL", None);
 }
 
+/// Creates a keyspace and a table on each CQL server, lists them and reads the sections
+/// with `describe`, and drops them. CQL has no DDL of an object, so `--ddl` refuses.
+#[test]
+fn cassandra_describe_lists_the_tables_and_reads_the_sections() {
+    for variable in ["SQLN_TEST_CASSANDRA", "SQLN_TEST_SCYLLA"] {
+        let Some(uri) = server(variable) else {
+            continue;
+        };
+        let home = Home::new();
+        let keyspace = format!("sqln_describe_{}", uuid::Uuid::new_v4().simple());
+        let execute = |sql: &str| success(&home.run(&[&uri, "--yes", "--execute", sql]));
+        execute(&format!(
+            "CREATE KEYSPACE {keyspace} WITH replication = \
+             {{'class': 'NetworkTopologyStrategy', 'replication_factor': 1}}"
+        ));
+        execute(&format!(
+            "CREATE TABLE {keyspace}.orders (id int PRIMARY KEY, label text)"
+        ));
+        let list = home.run(&["describe", &uri, "--schema", &keyspace, "--output", "json"]);
+        let sections = home.run(&[
+            "describe", &uri, "orders", "--schema", &keyspace, "--output", "csv",
+        ]);
+        let ddl = home.run(&["describe", &uri, "orders", "--schema", &keyspace, "--ddl"]);
+        execute(&format!("DROP TABLE {keyspace}.orders"));
+        execute(&format!("DROP KEYSPACE {keyspace}"));
+        let list: Value = serde_json::from_str(&success(&list)).unwrap();
+        assert_eq!(
+            list[0],
+            json!({"schema": keyspace, "name": "orders", "kind": "table", "detail": null}),
+            "{uri}"
+        );
+        let text = success(&sections);
+        assert!(
+            text.starts_with("name,type,key,position\n"),
+            "{uri}: {text}"
+        );
+        assert!(text.contains("label,text,regular,"), "{uri}: {text}");
+        let errors = String::from_utf8_lossy(&sections.stderr);
+        assert!(errors.contains("sqln: Columns"), "{uri}: {errors}");
+        assert!(errors.contains("sqln: Indexes"), "{uri}: {errors}");
+        assert!(!errors.contains("Statistics"), "{uri}: {errors}");
+        let errors = String::from_utf8_lossy(&ddl.stderr);
+        assert_eq!(ddl.status.code(), Some(2), "{uri}: {errors}");
+        assert!(errors.contains("no DDL"), "{uri}: {errors}");
+    }
+}
+
 #[test]
 fn read_only_on_the_command_line_refuses_a_write() {
     let home = Home::new();

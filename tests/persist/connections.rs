@@ -12,10 +12,7 @@ fn a_new_connection_goes_to_the_project_file_by_default_without_a_password() {
     session.code(KeyCode::Char('a'));
     session.assert_sees("Scope");
     session.assert_sees("Project");
-    // `Right` goes from PostgreSQL through MySQL, Databricks, and ClickHouse to SQLite.
-    for _ in 0..4 {
-        session.code(KeyCode::Right);
-    }
+    crate::common::select_form_kind(&mut session.app, sqln::form::Kind::Sqlite);
     session.focus_form(Field::Name);
     session.write("saved");
     session.focus_form(Field::File);
@@ -71,9 +68,7 @@ fn two_scopes_can_use_the_same_name_and_one_scope_cannot() {
         session.press(ctrl('w'));
         session.code(KeyCode::Char('h'));
         session.code(KeyCode::Char('a'));
-        for _ in 0..4 {
-            session.code(KeyCode::Right);
-        }
+        crate::common::select_form_kind(&mut session.app, sqln::form::Kind::Sqlite);
         session.focus_form(Field::Name);
         session.write("SAME");
         session.focus_form(Field::Scope);

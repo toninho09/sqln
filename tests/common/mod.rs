@@ -119,6 +119,19 @@ pub fn select_row(
     panic!("{name} is not in the navigator");
 }
 
+/// Chooses a type in the connection form with the keys of a user. `Right` goes through
+/// the types until it reaches `kind`, so a new type does not change the test.
+pub fn select_form_kind(app: &mut App, kind: sqln::form::Kind) {
+    focus_form_field(app, sqln::form::Field::Kind);
+    for _ in 0..40 {
+        if app.form().expect("the form is open").kind == kind {
+            return;
+        }
+        app.on_event(Event::Key(key(KeyCode::Right)));
+    }
+    panic!("the form has no type {kind:?}");
+}
+
 /// Moves the focus of the connection form to a field with the keys of a user. A field of
 /// another section first opens that section from the sidebar.
 pub fn focus_form_field(app: &mut App, field: sqln::form::Field) {

@@ -308,11 +308,7 @@ impl Session {
     fn fill_sqlite_form(&mut self, name: &str, file: &str) {
         self.prefix('h');
         self.code(KeyCode::Char('a'));
-        // `Left` goes backwards through the kinds from PostgreSQL: Kafka, DuckDB,
-        // Elasticsearch, MongoDB, Redis, libSQL, SQLite.
-        for _ in 0..7 {
-            self.code(KeyCode::Left);
-        }
+        crate::common::select_form_kind(&mut self.app, sqln::form::Kind::Sqlite);
         self.focus_form(Field::Name);
         for letter in name.chars() {
             self.code(KeyCode::Char(letter));

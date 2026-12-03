@@ -34,6 +34,7 @@ sqln-clickhouse = { path = "crates/clickhouse" }
 sqln-libsql = { path = "crates/libsql" }
 sqln-mongodb = { path = "crates/mongodb" }
 sqln-elasticsearch = { path = "crates/elasticsearch" }
+sqln-cassandra = { path = "crates/cassandra" }
 sqln-connector = { path = "crates/connector" }
 sqln-store = { path = "crates/store" }
 sqln-exec = { path = "crates/exec" }
@@ -72,6 +73,9 @@ schemars = "1.2"
 similar = "3.2"
 sqlparser = { version = "0.64", features = ["visitor"] }
 base64 = "0.23"
+# The rustls feature also turns on the default features of rustls, so aws-lc-rs is in the
+# build. SQLN gives the driver its own ClientConfig, with ring. See docs/decisions.
+scylla = { version = "1.10", default-features = false, features = ["rustls-023"] }
 rusqlite = { version = "0.43", features = ["bundled", "column_decltype"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8"
@@ -152,6 +156,7 @@ default = [
     "libsql",
     "mongodb",
     "elasticsearch",
+    "cassandra",
 ]
 postgres = ["sqln-connector/postgres"]
 mysql = ["sqln-connector/mysql"]
@@ -164,6 +169,7 @@ clickhouse = ["sqln-connector/clickhouse"]
 libsql = ["sqln-connector/libsql"]
 mongodb = ["sqln-connector/mongodb"]
 elasticsearch = ["sqln-connector/elasticsearch"]
+cassandra = ["sqln-connector/cassandra"]
 
 [target.'cfg(unix)'.dependencies]
 signal-hook.workspace = true

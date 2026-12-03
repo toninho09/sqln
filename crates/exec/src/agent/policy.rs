@@ -71,6 +71,12 @@ pub fn validate(statements: &[String], dialect: Dialect) -> Result<(), Error> {
                     return Err(refused());
                 }
             }
+            Language::Cql => {
+                // The server has no read-only session, so only the known reads run.
+                if !crate::sql::cql::is_known_read(sql) {
+                    return Err(refused());
+                }
+            }
             Language::Redis => {
                 // The connector also checks the server's readonly flag at execution time.
                 if !crate::sql::is_known_redis_read(sql) {

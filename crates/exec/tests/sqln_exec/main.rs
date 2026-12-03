@@ -4,6 +4,7 @@
 // Each file in this folder is a mod below; scripts/check-test-files.sh enforces it.
 
 mod arrange;
+mod cassandra;
 mod compare_schema;
 mod complete;
 mod copy;

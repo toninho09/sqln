@@ -2,6 +2,16 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## aws-lc-rs in the build for ScyllaDB — 2026-12-03
+
+The `rustls-023` feature of the `scylla` driver turns on the default features of `rustls`, and those include `aws-lc-rs`. The driver has no TLS feature without them. This entry is an exception to the **TLS provider** row of "Libraries".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| `aws-lc-rs` in the build | Accept it. The connector gives the driver a `ClientConfig` of `sqln_session::connector::tls`, with `ring` | A fork of the driver; the OpenSSL feature of the driver; no TLS for Cassandra | User choice. The runtime keeps one provider |
+
+Implementation notes: with two providers in `rustls`, `ClientConfig::builder()` fails without a process provider. No code of SQLN calls it, and the `reqwest` clients use `tls_backend_preconfigured`. `mysql_async` calls it, so the MySQL connector calls `tls::install_ring` before a TLS connection.
+
 ## TLS tests one group at a time — 2026-12-03
 
 In a Docker with 4.9 GiB of memory, the full TLS stack failed because Kafka did not become healthy. Each run of the integration script also left new volumes. The user approved the suggestions below.

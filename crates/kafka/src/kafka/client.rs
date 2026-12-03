@@ -72,7 +72,9 @@ fn path_text(path: &std::path::Path) -> Result<String, ConnectError> {
 /// never creates it.
 pub fn config(target: &NetworkTarget, group: &str) -> Result<ClientConfig, ConnectError> {
     let Address::Tcp { host, port } = &target.address else {
-        return Err(ConnectError::new(text::FORM_KAFKA_SOCKET));
+        return Err(ConnectError::new(text::socket_refused(
+            target.engine.label(),
+        )));
     };
     let place = if host.contains(':') {
         format!("[{host}]:{port}")

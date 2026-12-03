@@ -47,6 +47,8 @@ pub enum Engine {
     Mongodb,
     /// Elasticsearch and OpenSearch, over their REST API.
     Elasticsearch,
+    /// Cassandra and ScyllaDB, over the CQL native protocol.
+    Cassandra,
 }
 
 impl Engine {
@@ -62,6 +64,7 @@ impl Engine {
             Engine::Libsql => Dialect::Sqlite,
             Engine::Mongodb => Dialect::Mongodb,
             Engine::Elasticsearch => Dialect::Elasticsearch,
+            Engine::Cassandra => Dialect::Cassandra,
         }
     }
 
@@ -77,6 +80,7 @@ impl Engine {
             Engine::Libsql => text::VALUE_LIBSQL,
             Engine::Mongodb => text::VALUE_MONGODB,
             Engine::Elasticsearch => text::VALUE_ELASTICSEARCH,
+            Engine::Cassandra => text::VALUE_CASSANDRA,
         }
     }
 
@@ -90,12 +94,14 @@ impl Engine {
             Engine::ClickHouse => 8123,
             Engine::Mongodb => 27017,
             Engine::Elasticsearch => 9200,
+            Engine::Cassandra => 9042,
         }
     }
 
     /// Returns false for a source that works without a user name. Databricks and libSQL
     /// read only the token, in the password. A MongoDB server can run without accounts.
-    /// An Elasticsearch server can run without security, or take an API key.
+    /// An Elasticsearch server can run without security, or take an API key. A Cassandra
+    /// server can run without authentication.
     pub fn needs_user(self) -> bool {
         !matches!(
             self,
@@ -105,6 +111,7 @@ impl Engine {
                 | Engine::Libsql
                 | Engine::Mongodb
                 | Engine::Elasticsearch
+                | Engine::Cassandra
         )
     }
 
@@ -113,7 +120,20 @@ impl Engine {
         matches!(self, Engine::Databricks | Engine::Libsql)
     }
 
-    /// Returns true for a source that speaks HTTP, which needs a host and not a socket.
+    /// Returns true for a source that can connect through a Unix socket. The others need
+    /// a host name.
+    pub fn accepts_socket(self) -> bool {
+        matches!(self, Engine::Postgres | Engine::MySql | Engine::Redis)
+    }
+
+    /// Returns true for a source that can use a command before its connection. Kafka,
+    /// MongoDB, and Cassandra cannot: their brokers, members, and nodes give their own
+    /// addresses to the client.
+    pub fn accepts_pre_connect(self) -> bool {
+        !matches!(self, Engine::Kafka | Engine::Mongodb | Engine::Cassandra)
+    }
+
+    /// Returns true for a source that speaks HTTP.
     pub fn uses_http(self) -> bool {
         matches!(
             self,
@@ -134,6 +154,7 @@ impl Engine {
             Engine::Redis => name.parse::<u32>().is_ok(),
             Engine::Kafka | Engine::Libsql | Engine::Elasticsearch => false,
             Engine::Mongodb => mongodb_database(name),
+            Engine::Cassandra => cassandra_keyspace(name),
             Engine::Postgres | Engine::MySql | Engine::Databricks | Engine::ClickHouse => true,
         }
     }
@@ -146,6 +167,7 @@ impl Engine {
             Engine::Elasticsearch => text::ELASTIC_NO_DATABASE,
             Engine::Redis => "The Redis database must be a number.",
             Engine::Mongodb => text::MONGODB_BAD_DATABASE,
+            Engine::Cassandra => text::CASSANDRA_BAD_KEYSPACE,
             Engine::Postgres | Engine::MySql | Engine::Databricks | Engine::ClickHouse => {
                 "The database name is not valid."
             }
@@ -161,6 +183,14 @@ fn mongodb_database(name: &str) -> bool {
         && !name
             .chars()
             .any(|c| c.is_control() || "/\\. \"$*<>:|?".contains(c))
+}
+
+/// Returns true for a valid keyspace name: 1 to 48 ASCII letters, digits, and `_`.
+fn cassandra_keyspace(name: &str) -> bool {
+    (1..=48).contains(&name.len())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
 /// The parameters of a MongoDB connection text that SQLN gives to the driver.
@@ -1020,10 +1050,12 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         "libsql" => Engine::Libsql,
         "mongodb" | "mongodb+srv" => Engine::Mongodb,
         "elasticsearch" | "opensearch" => Engine::Elasticsearch,
+        "cassandra" | "scylladb" => Engine::Cassandra,
         _ => {
             return Err(
                 "The scheme must be postgres, mysql, redis, kafka, databricks, \
-                 clickhouse, libsql, mongodb, mongodb+srv, elasticsearch, or opensearch."
+                 clickhouse, libsql, mongodb, mongodb+srv, elasticsearch, opensearch, \
+                 cassandra, or scylladb."
                     .to_owned(),
             );
         }
@@ -1064,8 +1096,8 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
     {
         return Err("sasl, registry, group, and topics are valid only for kafka.".to_owned());
     }
-    if engine == Engine::Kafka && parameters.socket.is_some() {
-        return Err("A Kafka connection needs a host, not a socket.".to_owned());
+    if parameters.socket.is_some() && !engine.accepts_socket() {
+        return Err(text::socket_refused(engine.label()));
     }
     let databricks = match (engine, parameters.warehouse.take()) {
         (Engine::Databricks, Some(warehouse)) => DatabricksOptions { warehouse },
@@ -1073,12 +1105,6 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         (_, Some(_)) => return Err("warehouse is valid only for databricks.".to_owned()),
         (_, None) => DatabricksOptions::default(),
     };
-    if engine.uses_http() && parameters.socket.is_some() {
-        return Err(format!(
-            "A {} connection needs a host, not a socket.",
-            engine.label()
-        ));
-    }
     let mongodb = mongodb_options(engine, srv, place, &mut parameters)?;
     let (elastic, place) = elastic_options(engine, place, &mut parameters)?;
     let place = place.as_str();
@@ -1196,9 +1222,6 @@ fn mongodb_options(
     }
     if place.contains(',') {
         return Err(text::MONGODB_ONE_HOST.to_owned());
-    }
-    if parameters.socket.is_some() {
-        return Err("A MongoDB connection needs a host, not a socket.".to_owned());
     }
     if srv && split_port(place)?.1.is_some() {
         return Err("A mongodb+srv text has no port.".to_owned());

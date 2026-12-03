@@ -49,11 +49,11 @@ pub struct Occurrence {
     pub range: Range<usize>,
 }
 
-/// Returns true for a dialect whose text can hold `:name` parameters: a SQL dialect, and
-/// Elasticsearch, whose SQL statements take them.
+/// Returns true for a dialect whose text can hold `:name` parameters: a SQL dialect, CQL,
+/// and Elasticsearch, whose SQL statements take them.
 pub fn accepts(dialect: Dialect) -> bool {
     match dialect.language() {
-        Language::Sql | Language::Elasticsearch => true,
+        Language::Sql | Language::Elasticsearch | Language::Cql => true,
         Language::Redis | Language::Kafka | Language::Mongodb => false,
     }
 }

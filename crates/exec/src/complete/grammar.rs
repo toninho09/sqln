@@ -417,6 +417,15 @@ fn query(tokens: &[Token], text: &str, dialect: Dialect, fallback: &Position) ->
     if is_word(text, Some(token), &["LIMIT"]) {
         result.push("OFFSET");
     }
+    // The words at the end of a query, such as `ALLOW FILTERING` in CQL, come after a
+    // clause that follows the table. They never come in the list of `SELECT` or in a join.
+    if is_word(
+        text,
+        Some(token),
+        &["FROM", "WHERE", "GROUP", "ORDER", "LIMIT"],
+    ) {
+        result.extend(features(dialect).vocabulary().query_end);
+    }
     if !is_word(text, Some(token), &["OFFSET"]) {
         result.extend(["UNION", "UNION ALL", "INTERSECT", "EXCEPT"]);
     }

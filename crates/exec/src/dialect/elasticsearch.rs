@@ -44,6 +44,7 @@ const VOCABULARY: Vocabulary = Vocabulary {
     integer_key_autoincrement: false,
     nulls_order: true,
     join_extra: "",
+    query_end: &[],
 };
 
 impl Features for Elasticsearch {

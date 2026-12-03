@@ -136,7 +136,7 @@ Each agent tab has an **Access: level** button (`agentSession`). It opens the sa
 |---|---|
 | `list_instances` | Lists open SQLN instances. |
 | `request_access` | Asks for access and waits for the decision. A second call reads the state. |
-| `get_context` | Reads the access level, the active tab, the connections, the open tabs, and this session's pending proposals. Each connection has its `dialect` (`Postgres`, `MySql`, `Sqlite`, `DuckDb`, `Redis`, `Kafka`, `Databricks`, `ClickHouse`, `MongoDB`, or `Elasticsearch`; a libSQL connection has `Sqlite`), `production`, `read_only`, and `default_schema`. With a Kafka, MongoDB, or Elasticsearch connection, the first reply of the session adds `syntax.Kafka`, `syntax.MongoDB`, or `syntax.Elasticsearch`. |
+| `get_context` | Reads the access level, the active tab, the connections, the open tabs, and this session's pending proposals. Each connection has its `dialect` (`Postgres`, `MySql`, `Sqlite`, `DuckDb`, `Redis`, `Kafka`, `Databricks`, `ClickHouse`, `MongoDB`, `Elasticsearch`, or `Cassandra`; a libSQL connection has `Sqlite`), `production`, `read_only`, and `default_schema`. With a Kafka, MongoDB, or Elasticsearch connection, the first reply of the session adds `syntax.Kafka`, `syntax.MongoDB`, or `syntax.Elasticsearch`. |
 | `read_console` | Reads console text and its revision. `messages: true` adds the console Messages. |
 | `read_result` | Reads loaded rows. With `row` and `column`, it reads one large cell in blocks. |
 | `query` | Executes SQL on a connection, in the session's agent console, and returns the results. |
@@ -243,6 +243,7 @@ Native session protection also applies:
 | DuckDB, Databricks | None. The read policy alone protects these sources |
 | Kafka | Known command only: SELECT, `CONSUME`, `TOPICS`, `PARTITIONS`, `GROUPS`, and `GROUP`. Each one only reads. A statement that does not parse refuses with `invalid_sql`, its reason, its byte position, and a pointer to `syntax.Kafka`. `TAIL` and `EMIT CHANGES` refuse in every access level, because they do not end |
 | MongoDB | Known read only: `find`, `findOne`, `aggregate` without `$out` or `$merge`, `countDocuments`, `estimatedDocumentCount`, `distinct`, `getIndexes`, `show`, `getCollectionNames`, and the read commands of `runCommand`. A statement that does not parse refuses with `invalid_sql`, its reason, its byte position, and a pointer to `syntax.MongoDB`. `watch()` and `$changeStream` refuse in every access level, because they do not end |
+| Cassandra/ScyllaDB | Known read only: CQL that starts with `SELECT`, `DESCRIBE`, `DESC`, or `LIST`. `USE` is refused. A read-only session of the connector checks the same list, and also accepts `USE` |
 | Elasticsearch | Known read only: `GET`, `HEAD`, the `POST` paths of the list in [Elasticsearch](ELASTICSEARCH.md#read-only-connections), each as a whole path, so `_count/_bulk` is a write, `POST` to the SQL endpoints with a SQL read, and SQL that starts with `SELECT`, `SHOW`, `DESCRIBE`, `DESC`, `WITH`, or `EXPLAIN`. The connector checks the same list in a read-only session. A statement that does not parse refuses with `invalid_sql`, its reason, its byte position, and a pointer to `syntax.Elasticsearch` |
 
 These restrictions belong to each agent execution. They do not change saved connection settings.

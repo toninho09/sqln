@@ -101,8 +101,8 @@ Options:
   --schema <name>       Read only this schema with describe.
   --ddl                 Write the DDL of one object with describe.
   --single-transaction  Run the whole script in one transaction that rolls
-                         back on any failure. Redis, Kafka, MongoDB, and
-                         Elasticsearch have no support.
+                         back on any failure. Redis, Kafka, MongoDB,
+                         Elasticsearch, and Cassandra have no support.
   --continue-on-error   Keep running after a failed instruction and report
                          every failure. The exit code still marks a failure.
   --yes                 Authorize protected execution and database creation.
@@ -139,8 +139,8 @@ Connection options (they need a target and last for this session):
 
 Development options:
   --dialect <name>       Use postgres, mysql, sqlite, duckdb, redis, kafka,
-                         databricks, clickhouse, mongodb, or elasticsearch for
-                         a console without a connection.
+                         databricks, clickhouse, mongodb, elasticsearch, or
+                         cassandra for a console without a connection.
 
 Examples:
   sqln app.db --execute \"SELECT * FROM users\" --output json

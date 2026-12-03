@@ -85,7 +85,7 @@ impl<'a> Lexer<'a> {
             Language::Mongodb => return self.read_mongodb_token(start),
             Language::Elasticsearch => return self.read_elasticsearch_token(start),
             Language::Redis | Language::Kafka => return self.read_command_token(start),
-            Language::Sql => {}
+            Language::Sql | Language::Cql => {}
         }
         if bytes[start..].starts_with(b"--")
             && (!syntax.dash_comment_needs_space
@@ -94,6 +94,9 @@ impl<'a> Lexer<'a> {
             return (Comment, skip_line(bytes, start), false);
         }
         if syntax.hash_comment && byte == b'#' {
+            return (Comment, skip_line(bytes, start), false);
+        }
+        if syntax.slash_comment && bytes[start..].starts_with(b"//") {
             return (Comment, skip_line(bytes, start), false);
         }
         if bytes[start..].starts_with(b"/*") {

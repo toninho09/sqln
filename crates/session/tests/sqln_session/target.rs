@@ -553,3 +553,61 @@ fn a_cloud_id_gives_the_host_and_always_uses_tls() {
     assert!(parse_uri("elasticsearch://h?cloud_id=my-deployment:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2").is_err());
     assert!(parse_uri("elasticsearch://?cloud_id=my-deployment:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2&sslmode=disable").is_err());
 }
+
+#[test]
+fn both_cql_schemes_open_cassandra_with_an_optional_user_and_a_keyspace() {
+    for uri in ["cassandra://127.0.0.1", "scylladb://nodes.example.test"] {
+        let target = parse_uri(uri).unwrap();
+        assert_eq!(target.engine, Engine::Cassandra);
+        assert!(matches!(target.address, Address::Tcp { port: 9042, .. }));
+        assert_eq!(target.user, "");
+    }
+    let target = parse_uri("scylladb://sqln:secret@h:19042/shop_1").unwrap();
+    assert_eq!(target.user, "sqln");
+    assert_eq!(target.password, Some(Secret::new("secret")));
+    assert_eq!(target.database.as_deref(), Some("shop_1"));
+    assert!(matches!(target.address, Address::Tcp { port: 19042, .. }));
+    assert!(
+        parse_uri("cassandra://h/bad-name").is_err(),
+        "a bad keyspace"
+    );
+    assert!(
+        parse_uri(&format!("cassandra://h/{}", "k".repeat(49))).is_err(),
+        "a keyspace of more than 48 characters"
+    );
+    assert!(
+        parse_uri("cassandra://h?socket=/tmp/s").is_err(),
+        "no socket"
+    );
+}
+
+#[test]
+fn only_some_engines_take_a_socket_or_a_command_before_the_connection() {
+    for (engine, socket, pre_connect) in [
+        (Engine::Postgres, true, true),
+        (Engine::MySql, true, true),
+        (Engine::Redis, true, true),
+        (Engine::Kafka, false, false),
+        (Engine::Databricks, false, true),
+        (Engine::ClickHouse, false, true),
+        (Engine::Libsql, false, true),
+        (Engine::Mongodb, false, false),
+        (Engine::Elasticsearch, false, true),
+        (Engine::Cassandra, false, false),
+    ] {
+        assert_eq!(engine.accepts_socket(), socket, "{engine:?}");
+        assert_eq!(engine.accepts_pre_connect(), pre_connect, "{engine:?}");
+    }
+    for uri in [
+        "kafka://h?socket=/tmp/s",
+        "mongodb://h?socket=/tmp/s",
+        "clickhouse://u@h?socket=/tmp/s",
+    ] {
+        let error = parse_uri(uri).unwrap_err();
+        assert!(
+            error.ends_with("needs a host name, not a socket."),
+            "{error}"
+        );
+    }
+    assert!(parse_uri("postgres://u@/d?host=/tmp").is_ok());
+}

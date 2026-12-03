@@ -20,6 +20,10 @@ export SQLN_MONGODB_TLS_PORT=27019
 export SQLN_TEST_ELASTICSEARCH='elasticsearch://elastic:spike@127.0.0.1:19200'
 export SQLN_TEST_OPENSEARCH='opensearch://127.0.0.1:19201'
 export SQLN_ELASTIC_TLS_PORT=19202
+# crates/cassandra/tests uses these connection texts.
+export SQLN_TEST_CASSANDRA='cassandra://127.0.0.1:19042'
+export SQLN_TEST_SCYLLA='scylladb://cassandra:cassandra@127.0.0.1:19043'
+export SQLN_SCYLLA_TLS_PORT=19044
 # tests/redis.rs uses these connection texts.
 export SQLN_TEST_REDIS='redis://:spike@127.0.0.1:63799/0'
 export SQLN_TEST_REDIS_OPEN='redis://127.0.0.1:63801/0'

@@ -34,6 +34,7 @@ use crate::clipboard::{CopyOutcome, EditorClipboard, SharedClipboard};
 use crate::complete::{Completion, suggest_in};
 pub use crate::input::KeyboardMode;
 use crate::input::{Action, SuggestionKeys};
+use crate::sql::dialect::Language;
 use crate::sql::{Dialect, format_statement};
 use crate::ui::text;
 use crate::ui::theme::Theme;
@@ -637,10 +638,10 @@ impl SqlEditor {
             Some((start, end)) => (start.row, end.row),
             None => (cursor.row, cursor.row),
         };
-        let marker = if self.dialect.is_command_line() {
-            "#"
-        } else {
-            "--"
+        // CQL is a command-line dialect, but `#` is not one of its comments.
+        let marker = match self.dialect.language() {
+            Language::Sql | Language::Cql => "--",
+            Language::Redis | Language::Kafka | Language::Mongodb | Language::Elasticsearch => "#",
         };
         let lines = &self.state.lines;
         let Some(comment) = toggle_comment(lines, first, last, marker) else {

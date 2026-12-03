@@ -3,6 +3,7 @@
 //! dialect has one file here, and `features` is the only `match` that chooses it. The
 //! lexical rules are in `sqln_sql::sql::dialect`.
 
+mod cassandra;
 mod clickhouse;
 mod databricks;
 mod duckdb;
@@ -117,6 +118,7 @@ pub enum Engine {
     ClickHouse,
     Mongodb,
     Elasticsearch,
+    Cassandra,
 }
 
 /// How a dialect loads the rows of a file into a table.
@@ -159,6 +161,10 @@ pub struct Vocabulary {
     pub nulls_order: bool,
     /// The join that completion adds after the common joins.
     pub join_extra: &'static str,
+    /// The words that end a query after its other clauses, such as `ALLOW FILTERING` in
+    /// CQL. Completion offers them after `FROM`, `WHERE`, `GROUP BY`, `ORDER BY`, and
+    /// `LIMIT`, and never in the list of `SELECT`.
+    pub query_end: &'static [&'static str],
 }
 
 /// The features of one dialect. It has no default methods, so a new dialect must decide
@@ -222,5 +228,6 @@ pub fn features(dialect: Dialect) -> &'static dyn Features {
         Dialect::ClickHouse => &clickhouse::ClickHouse,
         Dialect::Mongodb => &mongodb::Mongodb,
         Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
+        Dialect::Cassandra => &cassandra::Cassandra,
     }
 }

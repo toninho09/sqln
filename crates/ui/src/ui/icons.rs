@@ -56,6 +56,7 @@ pub struct Icons {
     pub clickhouse: &'static str,
     pub mongodb: &'static str,
     pub elasticsearch: &'static str,
+    pub cassandra: &'static str,
     /// The marks of a key column in a diagram box. A column in both keys shows the first.
     pub primary_key: &'static str,
     pub foreign_key: &'static str,
@@ -131,6 +132,7 @@ impl Icons {
             clickhouse: "ch",
             mongodb: "mg",
             elasticsearch: "es",
+            cassandra: "cs",
             primary_key: "PK",
             foreign_key: "FK",
             arrow_left: "<",
@@ -182,6 +184,7 @@ impl Icons {
             clickhouse: "ch",
             mongodb: "mg",
             elasticsearch: "es",
+            cassandra: "cs",
             primary_key: "◆",
             foreign_key: "◇",
             arrow_left: "◀",
@@ -238,6 +241,9 @@ impl Icons {
             // The dev set of Nerd Fonts has no Elasticsearch logo, so the database symbol
             // stands in.
             elasticsearch: "\u{f1c0}",
+            // The dev set of Nerd Fonts has no Cassandra logo, so the database symbol
+            // stands in.
+            cassandra: "\u{f1c0}",
             primary_key: "\u{f084}",
             foreign_key: "\u{f0c1}",
             arrow_left: "◀",
@@ -273,11 +279,12 @@ impl Icons {
             Engine::ClickHouse => self.clickhouse,
             Engine::Mongodb => self.mongodb,
             Engine::Elasticsearch => self.elasticsearch,
+            Engine::Cassandra => self.cassandra,
         }
     }
 
     /// Returns each symbol of the set, for the checks of the column width.
-    pub fn all(&self) -> [&'static str; 47] {
+    pub fn all(&self) -> [&'static str; 48] {
         [
             self.run,
             self.script,
@@ -322,6 +329,7 @@ impl Icons {
             self.clickhouse,
             self.mongodb,
             self.elasticsearch,
+            self.cassandra,
             self.primary_key,
             self.foreign_key,
             self.arrow_left,

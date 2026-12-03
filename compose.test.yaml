@@ -149,6 +149,51 @@ services:
       timeout: 5s
       retries: 120
 
+  # Cassandra without authentication. A small heap keeps the memory of the stack low.
+  # The driver opens its pool at the address that a node gives, so each node gives
+  # 127.0.0.1, the address of its port on the host.
+  cassandra:
+    image: cassandra:5.0
+    environment:
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 128M
+      CASSANDRA_BROADCAST_RPC_ADDRESS: 127.0.0.1
+    ports:
+      - "127.0.0.1:19042:9042"
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT release_version FROM system.local'"]
+      interval: 2s
+      timeout: 10s
+      retries: 150
+
+  # ScyllaDB with authentication: the image makes the user cassandra. One shard and
+  # developer mode keep the memory of the stack low.
+  scylla:
+    image: scylladb/scylla:2025.1
+    command:
+      - --smp
+      - "1"
+      - --memory
+      - 750M
+      - --overprovisioned
+      - "1"
+      - --developer-mode
+      - "1"
+      - --authenticator
+      - PasswordAuthenticator
+      - --broadcast-rpc-address
+      - 127.0.0.1
+      # The default of this port is 19042, the port of Cassandra on the host.
+      - --native-shard-aware-transport-port
+      - "19045"
+    ports:
+      - "127.0.0.1:19043:9042"
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -u cassandra -p cassandra -e 'SELECT release_version FROM system.local'"]
+      interval: 2s
+      timeout: 10s
+      retries: 150
+
   redis:
     image: redis:8
     command: ["redis-server", "--requirepass", "spike", "--save", "", "--appendonly", "no"]
@@ -369,3 +414,28 @@ services:
       interval: 1s
       timeout: 3s
       retries: 120
+
+  # ScyllaDB with TLS on its own port. 9042 stays plain text for the health check.
+  scylla-tls:
+    profiles: [tls]
+    image: scylladb/scylla:2025.1
+    entrypoint:
+      - bash
+      - -c
+      - >-
+        printf 'native_transport_port_ssl: 9142\nclient_encryption_options:\n  enabled: true\n'
+        >> /etc/scylla/scylla.yaml &&
+        printf '  certificate: /certs/server.crt\n  keyfile: /certs/server.key\n'
+        >> /etc/scylla/scylla.yaml &&
+        exec /docker-entrypoint.py --smp 1 --memory 750M --overprovisioned 1
+        --developer-mode 1 --broadcast-rpc-address 127.0.0.1
+        --native-shard-aware-transport-port 19045
+    ports:
+      - "127.0.0.1:19044:9142"
+    volumes:
+      - ./.test-certs:/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT release_version FROM system.local'"]
+      interval: 2s
+      timeout: 10s
+      retries: 150

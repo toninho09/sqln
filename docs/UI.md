@@ -904,18 +904,19 @@ The form has a sidebar, as the Settings dialog has. Each section shows its own f
 | Address | Host, Port, and Database; or the URI; or the SQLite file |
 | Credentials | User, Password, and Credential |
 | Security | TLS, CA file, client certificate, and client key |
-| Options | Schemas (Databases in MySQL, ClickHouse, and Redis), SQLite foreign keys and busy limit, Kafka consumer group and topics, Pool, Read only (not in Kafka), Production, Connect limit, Run before connecting, Statement limit, Idle limit, Theme, and Icon |
+| Options | Schemas (Databases in MySQL, ClickHouse, and Redis; Keyspaces in Cassandra/ScyllaDB), SQLite foreign keys and busy limit, Kafka consumer group and topics, Pool, Read only (not in Kafka), Production, Connect limit, Run before connecting, Statement limit, Idle limit, Theme, and Icon |
 
 A section without fields stays out of the sidebar, so SQLite has no Credentials and no Security. DuckDB shows File and Schemas, and it has no busy timeout or foreign keys.
 Databricks shows Catalog and Warehouse in Address, and Token in place of User and Password. The Schemas field holds `catalog.schema` names.
 ClickHouse shows the fields of MySQL: its databases are the schemas of the explorer. libSQL shows Host and Port in Address, and Token in place of User and Password; it has no Database and no Schemas field.
-The **Type** choice has this order: PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, DuckDB, and Kafka. MongoDB adds the **SRV record** flag after **Host**, and the flag hides **Port**.
+The **Type** choice has this order: PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, DuckDB, and Kafka. MongoDB adds the **SRV record** flag after **Host**, and the flag hides **Port**.
 Elasticsearch/OpenSearch adds **Cloud ID** before **Host**, and a Cloud ID hides **Host** and **Port**. It has no **Database**. **Sign in with** chooses **User and password** or **API key**; **API key** hides **User** and names the password field **API key**.
+Cassandra/ScyllaDB names **Database** as **Keyspace**. Its **User** is optional.
 The buttons stay at the bottom of each section.
 All sections keep the height of the largest section, so the window does not move. The width starts at 76 columns, grows to 140 columns on a larger screen, and leaves 8 columns free.
 The form of a connected connection also has the sidebar: General holds the name, and Options holds the schemas, the theme, the icon, and the production mark.
 A save or a test with a bad value opens the section of the field and puts the focus on it.
-**Run before connecting** holds one command, such as `ssh -N -o BatchMode=yes -L $SQLN_LOCAL_PORT:$SQLN_HOST:$SQLN_PORT bastion`. The field is not on files, sockets, Kafka, and MongoDB. A save or a test refuses a command without `SQLN_LOCAL_PORT`.
+**Run before connecting** holds one command, such as `ssh -N -o BatchMode=yes -L $SQLN_LOCAL_PORT:$SQLN_HOST:$SQLN_PORT bastion`. The field is not on files, sockets, Kafka, MongoDB, and Cassandra/ScyllaDB. A save or a test refuses a command without `SQLN_LOCAL_PORT`.
 **Idle limit** closes a session that waits in the pool for that time, with 300 seconds as the default and 0 for no limit. A console with an open transaction keeps its session.
 **Schemas** holds the schemas, or the databases, that the connection shows, with commas between them. Empty shows all. `Ctrl+O` or the `...` button reads the names from the server and opens a list with a mark on each row. The current schema always appears. A connection with a list shows `(filtered)` in the explorer.
 

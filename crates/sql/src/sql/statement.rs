@@ -62,19 +62,21 @@ fn is_any(word: &str, list: &[&str]) -> bool {
     list.iter().any(|item| word.eq_ignore_ascii_case(item))
 }
 
-/// Tracks `BEGIN ... END` bodies, in which a delimiter does not end the statement.
+/// Tracks `BEGIN ... END` bodies, in which a delimiter does not end the statement. In
+/// CQL it tracks a `BEGIN BATCH ... APPLY BATCH` block, whose statements end with `;`.
 #[derive(Default)]
 struct Compound {
     words_seen: usize,
     is_create: bool,
     is_routine: bool,
+    is_batch: bool,
     depth: usize,
 }
 
 impl Compound {
     /// Returns false when no later word of the statement can change this state.
     fn reads_words(&self) -> bool {
-        self.words_seen == 0 || self.is_create
+        self.words_seen == 0 || self.is_create || self.is_batch
     }
 
     /// Returns true when the caller must skip the next word.
@@ -82,6 +84,17 @@ impl Compound {
         self.words_seen += 1;
         if self.words_seen == 1 {
             self.is_create = word.eq_ignore_ascii_case("CREATE");
+            if dialect.language() == Language::Cql && word.eq_ignore_ascii_case("BEGIN") {
+                self.is_batch = true;
+                self.depth = 1;
+            }
+            return false;
+        }
+        if self.is_batch {
+            if word.eq_ignore_ascii_case("APPLY") && next_word.eq_ignore_ascii_case("BATCH") {
+                self.depth = 0;
+                return true;
+            }
             return false;
         }
         if self.is_create
@@ -283,7 +296,7 @@ fn split_source(sql: &str, dialect: Dialect, source: &mut impl TokenSource) -> V
         Language::Elasticsearch => return split_elasticsearch(sql, source),
         Language::Kafka => return split_kafka(sql, source),
         Language::Redis => return split_lines(sql, source),
-        Language::Sql => {}
+        Language::Sql | Language::Cql => {}
     }
     let mut statements = Vec::new();
     let mut delimiter = ";";

@@ -26,6 +26,7 @@ const VOCABULARY: Vocabulary = Vocabulary {
     integer_key_autoincrement: false,
     nulls_order: true,
     join_extra: "FULL JOIN",
+    query_end: &[],
 };
 
 impl Features for DuckDb {

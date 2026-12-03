@@ -5,7 +5,6 @@ use crate::progress::ProgressSnapshot;
 use crate::progress::ReadEnd;
 
 pub const FORM_REGISTRY: &str = "Schema Registry";
-pub const FORM_KAFKA_SOCKET: &str = "A Kafka connection needs a host name, not a socket.";
 pub const KAFKA_EVAL_MEMORY: &str = "The Kafka expression exceeds the temporary memory limit. Reduce the projection or increase the memory limit.";
 pub const KAFKA_EVAL_STOPPED: &str =
     "The Kafka expression stops because the execution is canceled.";

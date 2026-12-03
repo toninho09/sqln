@@ -70,6 +70,11 @@ pub mod elasticsearch {
     pub use sqln_elasticsearch::*;
 }
 
+#[cfg(feature = "cassandra")]
+pub mod cassandra {
+    pub use sqln_cassandra::*;
+}
+
 /// The connector of a source whose driver is not in this build. It keeps the dialect of
 /// the source, so the connection stays visible and editable, and each connection
 /// attempt explains the missing feature.
@@ -162,6 +167,14 @@ pub fn network_connector(target: NetworkTarget) -> Arc<dyn Connector> {
             Dialect::Elasticsearch,
             "Elasticsearch",
             "elasticsearch",
+        )),
+        #[cfg(feature = "cassandra")]
+        Engine::Cassandra => Arc::new(cassandra::CassandraConnector::new(target)),
+        #[cfg(not(feature = "cassandra"))]
+        Engine::Cassandra => Arc::new(Unavailable::new(
+            Dialect::Cassandra,
+            "Cassandra",
+            "cassandra",
         )),
     }
 }

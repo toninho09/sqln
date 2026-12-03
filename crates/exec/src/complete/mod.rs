@@ -93,8 +93,8 @@ pub fn suggest_in(
 }
 
 /// Completes SQL text. A command-line dialect with SQL statements, such as
-/// Elasticsearch, calls it for those statements.
-fn suggest_sql(
+/// Elasticsearch and CQL, calls it for those statements.
+pub(crate) fn suggest_sql(
     sql: &str,
     statements: &[Statement],
     cursor: usize,

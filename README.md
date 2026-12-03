@@ -5,7 +5,7 @@ A terminal database client with several connections, SQL consoles, and table tab
 SQLN brings an editor, a database navigator, and a results grid into one terminal.
 Use familiar editor keys or Vim mode. Keep scripts with a project, or use global connections across projects.
 
-**Databases:** SQLite, DuckDB, PostgreSQL, MySQL, Redis, Valkey, Kafka with the Schema Registry, Databricks SQL warehouses, ClickHouse, libSQL (Turso and `sqld`), MongoDB, and Elasticsearch or OpenSearch.
+**Databases:** SQLite, DuckDB, PostgreSQL, MySQL, Redis, Valkey, Kafka with the Schema Registry, Databricks SQL warehouses, ClickHouse, libSQL (Turso and `sqld`), MongoDB, Elasticsearch or OpenSearch, and Cassandra or ScyllaDB.
 
 **Compatible servers, best effort:** CockroachDB and YugabyteDB with the PostgreSQL type, and MariaDB and TiDB with the MySQL type. Use their `postgresql://` or `mysql://` connection text. Neon, Supabase, AlloyDB, and TimescaleDB run PostgreSQL, so they use the PostgreSQL type. See the [known limitations](#known-limitations).
 
@@ -209,6 +209,7 @@ sqln 'clickhouse://default@localhost/my_database'
 sqln 'libsql://my-db-my-org.turso.io'
 sqln 'mongodb://alice@localhost/my_database'
 sqln 'mongodb+srv://alice@cluster0.example.mongodb.net/my_database'
+sqln 'scylladb://alice@localhost/my_keyspace'
 ```
 
 For PostgreSQL and MySQL, SQLN asks for a password when the URI omits it in an interactive terminal.
@@ -218,6 +219,7 @@ ClickHouse uses its HTTP interface. The default port is 8123; ClickHouse Cloud u
 For Turso, type the database token in the **Token** field of the form. A connection text has no database path, because each libSQL database has its own URL. A local `sqld` runs without a token, for example `libsql://127.0.0.1:8080`.
 MongoDB uses port 27017. The path is the start database of the consoles, `test` without a path, and also the authentication database without `authSource`. Write one host: for a replica set, add `replicaSet=<name>`, or use `mongodb+srv://`, which uses TLS unless the text has `tls=false`. The connection text also accepts `authSource`, `authMechanism`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, `directConnection`, and `tls=true|false`. The **SRV record** field of the form is the `+srv` form.
 Elasticsearch and OpenSearch use port 9200, with `elasticsearch://` or `opensearch://`. A user is optional. `auth=apikey` reads the password as an API key, and `cloud_id=<id>` gives the host of an Elastic Cloud deployment, always with TLS.
+Cassandra and ScyllaDB use port 9042, with `cassandra://` or `scylladb://`. A user is optional. The path is the keyspace of the consoles, and it keeps the case that you write. SQLN uses each node of the cluster.
 
 A command-line connection lasts for the session only. It does not create a saved connection or saved consoles for that target.
 
@@ -324,6 +326,14 @@ SELECT status, COUNT(*) FROM orders GROUP BY status;
 ```
 
 A search shows the columns `_index`, `_id`, and `_source`. See the [Elasticsearch guide](docs/ELASTICSEARCH.md).
+
+Cassandra and ScyllaDB run CQL. `BEGIN BATCH … APPLY BATCH` is one statement:
+
+```sql
+SELECT * FROM shop.orders WHERE customer_id = 42;
+```
+
+See the [Cassandra and ScyllaDB guide](docs/CASSANDRA.md).
 
 Kafka accepts a read-only SELECT subset. It does not need a SQL server or ksqlDB:
 
@@ -815,7 +825,7 @@ Without a TLS choice, SQLN uses the automatic mode:
 - A remote address uses TLS with certificate and hostname verification. When the server answers that it has no TLS, SQLN connects without TLS and writes a notice in **Messages** (stderr in batch mode).
 - `localhost`, loopback IP addresses, and Unix sockets start without TLS. When the server refuses a connection without TLS, SQLN connects with verified TLS.
 - A certificate or hostname error never causes a connection without TLS.
-- Kafka, Databricks, ClickHouse, and libSQL do not retry: a remote address uses verified TLS, and a local address uses no TLS.
+- Kafka, Databricks, ClickHouse, libSQL, Cassandra, and ScyllaDB do not retry: a remote address uses verified TLS, and a local address uses no TLS.
 
 The automatic mode applies when the connection text has no `sslmode` and no TLS files, when the form TLS field is **Automatic**, and when `config.json` has no `tls` object.
 Use `sslmode=verify-full` to require verified TLS explicitly, including for a local endpoint:
@@ -866,7 +876,7 @@ Keep the host and the port of the real database in the connection. Only the TCP 
 - SQLN waits until the local port accepts a connection, inside the connect limit.
 - SQLN shows the command and asks for confirmation before its first run, and again when its text or the project folder changes. In batch mode, `--yes` does not give this confirmation.
 - One command serves all sessions of a connection. It stops on **Disconnect**, on a change of the connection, and at the end of SQLN. A command that ended starts again at the next session.
-- PostgreSQL, MySQL, Redis, Valkey, ClickHouse, libSQL, Elasticsearch, OpenSearch, and Databricks accept the command. Kafka, MongoDB, and sockets do not. An HTTP source needs a host name, not an IP address.
+- PostgreSQL, MySQL, Redis, Valkey, ClickHouse, libSQL, Elasticsearch, OpenSearch, and Databricks accept the command. Kafka, MongoDB, Cassandra, ScyllaDB, and sockets do not. An HTTP source needs a host name, not an IP address.
 
 In `config.json`, the command is the `preConnect` field of the connection. An older SQLN refuses a configuration with this field.
 
@@ -923,7 +933,7 @@ Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `red
 | `--log <file>` | Write the event log |
 | `-h`, `--help` | Show command-line help; after a command, show its topic |
 | `-V`, `--version` | Show the version |
-| `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `mongodb`, or `elasticsearch` for an unconnected console; development option |
+| `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `mongodb`, `elasticsearch`, or `cassandra` for an unconnected console; development option |
 
 `sqln help` prints the command-line help, and `sqln <command> --help` prints the topic of a command.
 `sqln help [topic]` prints the topic `describe`, `execute`, `connections`, `completions`, or `mcp`.
@@ -1073,6 +1083,7 @@ A positional `.sql` path is not a script-opening argument; a positional file tar
 - ClickHouse connections read and run SQL only: they have no transactions, grid editing, query parameters, `EXPLAIN`, ER diagram, or schema compare. The structure tab shows only the columns. A session keeps `SET` and temporary tables between its statements, but ClickHouse ends an idle session after its `session_timeout` (60 seconds by default), and the pool cleanup starts a new one. A statement with its own `FORMAT` clause shows each line of the answer in one `result` column. A statement without a result shows no count of changed rows.
 - MongoDB connections run a subset of the `mongosh` syntax, without JavaScript. They have no transactions, grid editing, query parameters, ER diagram, schema compare, or import. A collection tab shows one `document` column; **Filter** takes a filter document and **Order** a sort document. `use` is refused: choose the database in the console selector. A connection has one host. See the [MongoDB guide](docs/MONGODB.md#limits).
 - Elasticsearch and OpenSearch connections take REST requests and SQL. They have no transactions, grid editing, plan, ER diagram, schema compare, or export of all rows. An import uses `_bulk` without **All or nothing**. A structure tab has one page, and a comment cannot stand on the line of a method. There is no AWS SigV4. See the [Elasticsearch guide](docs/ELASTICSEARCH.md#limits).
+- Cassandra and ScyllaDB connections run CQL. They have no transactions, grid editing, `EXPLAIN`, ER diagram, schema compare, or import. A read-only connection runs only `SELECT`, `DESCRIBE`, `LIST`, and `USE`. CQL has no `OFFSET`, so a late page of a table tab reads the earlier rows again. **Stop** ends the wait only. See the [Cassandra and ScyllaDB guide](docs/CASSANDRA.md#limits).
 - libSQL connections use the SQLite rules: transactions, grid editing, query parameters, `EXPLAIN QUERY PLAN`, ER diagram, and schema compare. The server cannot stop a statement: **Stop** ends the wait, and SQLN closes the session. A result arrives in one answer, inside the memory limit. The server closes an idle session after a short time; an open transaction then ends without a commit, and SQLN shows the reason. `sqld` refuses temporary tables and many `PRAGMA` statements. A read-only libSQL connection refuses a write in the connector, because the server has no read-only session.
 - Grid editing changes, inserts, and deletes rows of keyed table tabs. Use SQL for binary values or other grids.
 - A console linked to an external `.sql` file lives in the session only: closing SQLN closes it, and the file keeps its text. The file must be UTF-8, and the link has no autosave: `Ctrl+S` and the close questions write it.
@@ -1150,15 +1161,15 @@ make test-integration TLS=1
 ```
 
 The command builds the tests first. Then it runs one group of databases at a time: it starts the databases of the group, runs only the tests that use them, and removes the databases with their volumes.
-The groups are `sql` (PostgreSQL, MySQL, CockroachDB, TiDB), `redis` (Redis, Valkey), `kafka` (Kafka, Schema Registry), `http` (ClickHouse, libSQL), `mongodb`, and `search` (Elasticsearch, OpenSearch). `DB` selects groups; without it, all groups run.
+The groups are `sql` (PostgreSQL, MySQL, CockroachDB, TiDB), `redis` (Redis, Valkey), `kafka` (Kafka, Schema Registry), `http` (ClickHouse, libSQL), `mongodb`, `search` (Elasticsearch, OpenSearch), and `cql` (Cassandra, ScyllaDB). `DB` selects groups; without it, all groups run.
 The command does not run the tests without a database. `make test` runs them.
 When you add a database test, add its target or module to the group plan in `scripts/test-integration.sh`.
 The command fails when a filter of the plan matches no test. It also fails when a test skips, unless the group leaves out its variable on purpose, such as the variable of another group, or `SQLN_TEST_TLS` without `TLS=1`. A test that skips must print `skipped: ` with the name of its variable.
 The stack includes CockroachDB and TiDB for the compatible servers. YugabyteDB has no service, because its image is large; check it manually.
-It also includes ClickHouse, a libSQL server (`sqld`), MongoDB, Elasticsearch, and OpenSearch. Turso has no service; check it manually.
+It also includes ClickHouse, a libSQL server (`sqld`), MongoDB, Elasticsearch, OpenSearch, Cassandra, and ScyllaDB. Turso has no service; check it manually.
 
 `TLS=1` gives the TLS coverage. It creates disposable test certificates, starts the TLS services of each group with the group, and sets `SQLN_TEST_TLS=1`, so no TLS test skips.
-The TLS services are PostgreSQL, MySQL, Redis, MongoDB, and Elasticsearch endpoints. One group runs at a time, so a Docker with little memory can run them.
+The TLS services are PostgreSQL, MySQL, Redis, MongoDB, Elasticsearch, and ScyllaDB endpoints. One group runs at a time, so a Docker with little memory can run them.
 The certificate script replaces `.test-certs/` with disposable test certificates. Never use them outside the test stack.
 
 The CI starts all services at the same time. Then `scripts/test-integration.sh --running` runs the plan of all groups one time on the services that already run.
@@ -1169,7 +1180,7 @@ The CI starts all services at the same time. Then `scripts/test-integration.sh -
 
 - Formatting, Clippy, and the default test suite on Linux and macOS.
 - The dependency audit of `make audit`.
-- Database integration on Linux, with PostgreSQL, MySQL, Redis, Valkey, Kafka, the Schema Registry, ClickHouse, libSQL, MongoDB, Elasticsearch, OpenSearch, and TLS endpoints.
+- Database integration on Linux, with PostgreSQL, MySQL, Redis, Valkey, Kafka, the Schema Registry, ClickHouse, libSQL, MongoDB, Elasticsearch, OpenSearch, Cassandra, ScyllaDB, and TLS endpoints.
 - Database logs on failure and stack cleanup after the integration job.
 - sccache on every job, which keeps the Rust and C compiler outputs in the GitHub Actions cache.
 
@@ -1243,6 +1254,7 @@ The rendered documentation site lives at <https://toninho09.github.io/sqln/>.
 - [Kafka guide](docs/KAFKA.md): Kafka reads, filters, and examples.
 - [MongoDB guide](docs/MONGODB.md): the shell subset, the grid, and the limits.
 - [Elasticsearch guide](docs/ELASTICSEARCH.md): REST requests, SQL, index tabs, the import, and the limits.
+- [Cassandra and ScyllaDB guide](docs/CASSANDRA.md): CQL, keyspaces, parameters, table pages, and the limits.
 - [AI completion](docs/AI_COMPLETION.md): setup, providers, limits, and consent.
 - [Local MCP assistant](docs/MCP.md): client setup, tools, and security.
 - [Consolidated plan](docs/INITIAL_PLAN.md): scope, implementation state, and pending release checks.

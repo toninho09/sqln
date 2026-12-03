@@ -92,6 +92,7 @@ impl Identity {
             Engine::Libsql => "libsql",
             Engine::Mongodb => "mongodb",
             Engine::Elasticsearch => "elasticsearch",
+            Engine::Cassandra => "cassandra",
         };
         let address =
             serde_json::to_string(&self.destination.address).map_err(|_| VaultError::Failed)?;

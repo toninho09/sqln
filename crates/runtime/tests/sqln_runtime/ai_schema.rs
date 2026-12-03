@@ -176,3 +176,50 @@ fn mongodb_snapshot_has_the_names_of_the_collections() {
     );
     manager.shutdown();
 }
+
+#[test]
+fn cassandra_snapshot_has_the_names_of_the_tables() {
+    let Ok(uri) = std::env::var("SQLN_TEST_CASSANDRA") else {
+        eprintln!("skipped: SQLN_TEST_CASSANDRA is not set");
+        return;
+    };
+    let (mut manager, mut events) = Manager::new(Arc::new(Budget::new(64 * 1024 * 1024))).unwrap();
+    let connection = manager.add_connection(
+        network_connector(parse_uri(&uri).unwrap()),
+        Settings::default(),
+    );
+    let console = manager.open_console(connection).unwrap();
+    let keyspace = "sqln_ai_schema";
+    run(
+        &manager,
+        &mut events,
+        console,
+        vec![
+            format!(
+                "CREATE KEYSPACE IF NOT EXISTS {keyspace} WITH replication = \
+                 {{'class': 'NetworkTopologyStrategy', 'replication_factor': 1}}"
+            ),
+            format!(
+                "CREATE TABLE IF NOT EXISTS {keyspace}.orders \
+                     (id int PRIMARY KEY, secret text)"
+            ),
+            format!(
+                "INSERT INTO {keyspace}.orders (id, secret) VALUES (1, 'never_send_this_record')"
+            ),
+        ],
+    );
+    let snapshot = read(&manager, connection, vec![keyspace.into()]);
+    let found = snapshot.objects.iter().find(|o| o.name == "orders");
+    let data = serde_json::to_string(found.unwrap()).unwrap();
+    assert!(!data.contains("never_send_this_record"));
+    run(
+        &manager,
+        &mut events,
+        console,
+        vec![
+            format!("DROP TABLE IF EXISTS {keyspace}.orders"),
+            format!("DROP KEYSPACE IF EXISTS {keyspace}"),
+        ],
+    );
+    manager.shutdown();
+}

@@ -222,8 +222,52 @@ fn the_command_before_a_connection_stays_in_the_file_and_bad_choices_are_refused
         r#"{"id":"k","name":"k","kind":"kafka","host":"b","preConnect":"x $SQLN_LOCAL_PORT"}"#,
         r#"{"id":"p","name":"p","kind":"postgres","host":"db","username":"u","preConnect":"ssh -L 1:db:2 b"}"#,
         r#"{"id":"c","name":"c","kind":"clickhouse","host":"10.0.0.1","username":"u","preConnect":"x $SQLN_LOCAL_PORT"}"#,
+        r#"{"id":"q","name":"q","kind":"cassandra","host":"db","preConnect":"x $SQLN_LOCAL_PORT"}"#,
     ] {
         let error = load(connection).unwrap_err();
         assert!(error.message.contains("preConnect"), "{}", error.message);
+    }
+}
+
+#[test]
+fn a_cassandra_entry_keeps_its_keyspace_and_refuses_a_socket() {
+    use sqln_session::connector::target::{Address, Engine};
+    use sqln_store::store::connection::Source;
+
+    let dir = temp_dir!("config-cassandra");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let load = |connection: &str| {
+        let text = format!(r#"{{"version":1,"connections":[{connection}]}}"#);
+        fs::write(store.global.config_file(), text).unwrap();
+        config::load(&store).config
+    };
+    let config =
+        load(r#"{"id":"q","name":"cluster","kind":"cassandra","host":"db","database":"shop"}"#)
+            .unwrap();
+    let definition = &config.connections[0].definition;
+    let Source::Network(target) = &definition.source else {
+        panic!("network")
+    };
+    assert_eq!(target.engine, Engine::Cassandra);
+    assert_eq!(target.database.as_deref(), Some("shop"));
+    assert_eq!(
+        target.address,
+        Address::Tcp {
+            host: "db".into(),
+            port: 9042
+        }
+    );
+    let saved = serde_json::to_string(&config::to_entry("q", definition)).unwrap();
+    assert!(saved.contains("\"kind\":\"cassandra\""), "{saved}");
+    assert!(saved.contains("\"database\":\"shop\""), "{saved}");
+    for connection in [
+        r#"{"id":"q","name":"q","kind":"cassandra","host":"/tmp/socket"}"#,
+        r#"{"id":"q","name":"q","kind":"cassandra","host":"db","database":"bad-name"}"#,
+    ] {
+        assert!(load(connection).is_err(), "{connection}");
     }
 }

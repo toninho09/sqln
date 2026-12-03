@@ -2,6 +2,7 @@
 //! only `match` that chooses it. Code outside this module reads these rules and does not
 //! compare `Dialect` values, so a new dialect needs only a new file and a new arm.
 
+mod cassandra;
 mod clickhouse;
 mod databricks;
 mod duckdb;
@@ -34,6 +35,8 @@ pub enum BinaryLiteral {
     XQuote,
     /// A text literal of `\x00ff`, as in PostgreSQL `bytea`.
     HexText,
+    /// `0x00ff`, as in CQL.
+    ZeroX,
 }
 
 /// The lexical rules of a dialect, and the rules that SQLN uses to write its SQL.
@@ -43,6 +46,8 @@ pub struct Syntax {
     pub dash_comment_needs_space: bool,
     /// `#` starts a line comment.
     pub hash_comment: bool,
+    /// `//` starts a line comment, as in CQL.
+    pub slash_comment: bool,
     /// `/* /* */ */` is one comment.
     pub nested_block_comment: bool,
     pub string_backslash: Backslash,
@@ -91,6 +96,9 @@ pub enum Language {
     Kafka,
     Mongodb,
     Elasticsearch,
+    /// CQL of Cassandra and ScyllaDB. It uses the lexer of SQL, keeps a `BATCH` block as
+    /// one statement, and has no `OFFSET`.
+    Cql,
 }
 
 /// The behavior of one dialect. It has no default methods, so a new dialect must decide
@@ -131,6 +139,7 @@ impl Dialect {
             Dialect::ClickHouse => &clickhouse::ClickHouse,
             Dialect::Mongodb => &mongodb::Mongodb,
             Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
+            Dialect::Cassandra => &cassandra::Cassandra,
         }
     }
 
@@ -150,6 +159,7 @@ impl Dialect {
 const BASE: Syntax = Syntax {
     dash_comment_needs_space: false,
     hash_comment: false,
+    slash_comment: false,
     nested_block_comment: false,
     string_backslash: Backslash::Never,
     double_quote_string: false,

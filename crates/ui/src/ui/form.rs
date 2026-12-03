@@ -60,6 +60,7 @@ pub struct FormLayout {
 fn label(kind: Kind, field: Field) -> &'static str {
     match field {
         Field::Schemas if matches!(kind, Kind::Postgres | Kind::Databricks) => text::FIELD_SCHEMAS,
+        Field::Schemas if kind == Kind::Cassandra => text::FIELD_KEYSPACES,
         Field::Schemas => text::FIELD_DATABASES,
         Field::Kind => text::FIELD_KIND,
         Field::Name => text::FIELD_NAME,
@@ -71,6 +72,7 @@ fn label(kind: Kind, field: Field) -> &'static str {
         Field::Srv => text::FIELD_SRV,
         Field::Port => text::FIELD_PORT,
         Field::Database if kind == Kind::Databricks => text::FIELD_CATALOG,
+        Field::Database if kind == Kind::Cassandra => text::FIELD_KEYSPACE,
         Field::Database => text::FIELD_DATABASE,
         Field::User => text::FIELD_USER,
         Field::Password if matches!(kind, Kind::Databricks | Kind::Libsql) => text::FIELD_TOKEN,
@@ -124,6 +126,7 @@ fn choice(form: &ConnectionForm, field: Field) -> &'static str {
             Kind::Libsql => text::VALUE_LIBSQL,
             Kind::Mongodb => text::VALUE_MONGODB,
             Kind::Elasticsearch => text::VALUE_ELASTICSEARCH,
+            Kind::Cassandra => text::VALUE_CASSANDRA,
         },
         Field::ElasticAuth if form.api_key => text::VALUE_AUTH_API_KEY,
         Field::ElasticAuth => text::VALUE_AUTH_PASSWORD,

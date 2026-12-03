@@ -301,6 +301,7 @@ fn the_kind_field_names_each_source() {
         "Redis/Valkey",
         "MongoDB",
         "Elasticsearch/OpenSearch",
+        "Cassandra/ScyllaDB",
         "DuckDB",
         "Kafka",
     ];
@@ -1563,12 +1564,7 @@ fn the_sidebar_shows_only_the_sections_with_fields() {
         shown.contains("Credentials") && shown.contains("Security"),
         "{shown}"
     );
-    // `Left` goes backwards through the kinds from PostgreSQL: Kafka, DuckDB,
-    // Elasticsearch, MongoDB, Redis, libSQL, SQLite.
-    for _ in 0..7 {
-        screen.code(KeyCode::Left);
-    }
-    assert_eq!(screen.app.form().unwrap().kind, sqln::form::Kind::Sqlite);
+    crate::common::select_form_kind(&mut screen.app, sqln::form::Kind::Sqlite);
     let shown = screen.screen(100, 30);
     assert!(!shown.contains("Credentials"), "{shown}");
     assert!(!shown.contains("Security"), "{shown}");
@@ -1671,12 +1667,7 @@ fn a_click_selects_a_field_in_each_placement() {
 #[test]
 fn the_mongodb_form_shows_the_srv_flag_and_hides_the_port_with_it() {
     let mut screen = form_screen("form-mongodb", Theme::plain());
-    // `Right` goes from PostgreSQL through MySQL, Databricks, ClickHouse, SQLite, libSQL,
-    // and Redis to MongoDB.
-    for _ in 0..7 {
-        screen.code(KeyCode::Right);
-    }
-    assert_eq!(screen.app.form().unwrap().kind, sqln::form::Kind::Mongodb);
+    crate::common::select_form_kind(&mut screen.app, sqln::form::Kind::Mongodb);
     focus_field(&mut screen, Field::Host);
     let shown = screen.screen(80, 24);
     assert!(shown.contains("SRV record"), "{shown}");
@@ -1691,15 +1682,7 @@ fn the_mongodb_form_shows_the_srv_flag_and_hides_the_port_with_it() {
 #[test]
 fn the_elasticsearch_form_shows_the_cloud_id_and_the_api_key_choice() {
     let mut screen = form_screen("form-elasticsearch", Theme::plain());
-    // `Right` goes from PostgreSQL through MySQL, Databricks, ClickHouse, SQLite, libSQL,
-    // Redis, and MongoDB to Elasticsearch.
-    for _ in 0..8 {
-        screen.code(KeyCode::Right);
-    }
-    assert_eq!(
-        screen.app.form().unwrap().kind,
-        sqln::form::Kind::Elasticsearch
-    );
+    crate::common::select_form_kind(&mut screen.app, sqln::form::Kind::Elasticsearch);
     focus_field(&mut screen, Field::Host);
     let shown = screen.screen(80, 24);
     assert!(
@@ -1723,10 +1706,7 @@ fn the_elasticsearch_form_shows_the_cloud_id_and_the_api_key_choice() {
 /// Opens the form of a new SQLite connection, with the focus on its file.
 fn sqlite_form_screen(name: &str) -> Screen {
     let mut screen = form_screen(name, Theme::plain());
-    // `Right` goes from PostgreSQL through MySQL, Databricks, and ClickHouse to SQLite.
-    for _ in 0..4 {
-        screen.code(KeyCode::Right);
-    }
+    crate::common::select_form_kind(&mut screen.app, sqln::form::Kind::Sqlite);
     focus_field(&mut screen, Field::File);
     screen
 }
@@ -1999,11 +1979,7 @@ fn a_working_connection_gives_a_success_note_and_a_test_in_progress_does_not() {
         .unwrap();
     let theme = Theme::astrodark();
     let mut screen = form_screen("form-success-start", theme);
-    // `Left` goes backwards through the kinds from PostgreSQL: Kafka, DuckDB,
-    // Elasticsearch, MongoDB, Redis, libSQL, SQLite.
-    for _ in 0..7 {
-        screen.code(KeyCode::Left);
-    }
+    crate::common::select_form_kind(&mut screen.app, sqln::form::Kind::Sqlite);
     focus_field(&mut screen, Field::Name);
     screen.type_text("checked");
     focus_field(&mut screen, Field::File);

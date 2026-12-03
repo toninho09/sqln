@@ -5,6 +5,7 @@
 mod ai_editor;
 mod analysis;
 mod browser;
+mod cassandra;
 mod compare_data;
 mod complete_syntax;
 mod connection_form;
