@@ -200,6 +200,20 @@ const SECRET_WORDS: &[&str] = &[
 /// Redis commands that can hold a password. `MIGRATE` takes one after `AUTH` or `AUTH2`.
 const SECRET_COMMANDS: &[&str] = &["AUTH", "ACL", "HELLO", "MIGRATE"];
 
+/// The functions that the structure queries of SQLite and DuckDB call. A read-only
+/// connection of libSQL or DuckDB refuses a statement with another function call.
+const CATALOG_FUNCTIONS: &[&str] = &[
+    "DUCKDB_COLUMNS",
+    "DUCKDB_CONSTRAINTS",
+    "DUCKDB_INDEXES",
+    "LIST_AGGREGATE",
+    "LIST_CONTAINS",
+    "PRAGMA_FOREIGN_KEY_LIST",
+    "PRAGMA_INDEX_INFO",
+    "PRAGMA_INDEX_LIST",
+    "PRAGMA_TABLE_XINFO",
+];
+
 /// Common functions of the two network databases that change no data.
 const PURE_FUNCTIONS: &[&str] = &[
     "ABS",
@@ -498,7 +512,8 @@ pub fn is_plain_read(sql: &str, dialect: Dialect) -> bool {
             continue;
         }
         let qualified = index > 0 && word(index - 1) == ".";
-        let known = is_any(text, SYNTAX_WORDS) || (is_any(text, PURE_FUNCTIONS) && !qualified);
+        let function = is_any(text, PURE_FUNCTIONS) || is_any(text, CATALOG_FUNCTIONS);
+        let known = is_any(text, SYNTAX_WORDS) || (function && !qualified);
         let name = matches!(token.kind, TokenKind::Word | TokenKind::QuotedIdentifier);
         if name && (token.kind == TokenKind::QuotedIdentifier || !known) {
             return false;

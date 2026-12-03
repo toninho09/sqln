@@ -131,6 +131,8 @@ Each request carries `X-Opaque-Id: sqln-<uuid>`. **Stop** finds the task of the 
 
 The AI completion and the MCP agents get a short guide of this syntax (`syntax.Elasticsearch` of `get_context`). Without full access, an agent runs only the reads of the list above.
 
+Without the interface, `sqln help elasticsearch` prints the same guide, `sqln describe <target>` lists the indices, and `sqln describe <target> <index>` writes the sections of the index.
+
 ## Limits
 
 - No transactions, grid editing, `EXPLAIN` plan, ER diagram, schema compare, or export of all rows.

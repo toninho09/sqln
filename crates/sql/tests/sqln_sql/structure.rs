@@ -4,7 +4,7 @@
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
 use sqln_core::catalog::RelationRef;
-use sqln_sql::sql::Dialect;
+use sqln_sql::sql::{Dialect, changes_state};
 use sqln_sql::structure::{
     Scope, Section, SessionSignal, Structure, has_locks, signal_sql, structure_sql,
 };
@@ -34,6 +34,22 @@ fn relation(schema: &str, table: &str) -> RelationRef {
     RelationRef {
         schema: schema.to_owned(),
         relation: table.to_owned(),
+    }
+}
+
+/// A read-only connection of libSQL or DuckDB refuses a statement that the check reads
+/// as a change, so each structure query must pass it.
+#[test]
+fn each_structure_query_of_sqlite_and_duckdb_reads() {
+    for dialect in [Dialect::Sqlite, Dialect::DuckDb] {
+        for scope in [Scope::Relation, Scope::Schema, Scope::Connection] {
+            for section in Section::ALL {
+                let relation = relation("main", "users");
+                if let Some(sql) = structure_sql(dialect, scope, &relation, section) {
+                    assert!(!changes_state(&sql, dialect), "{sql}");
+                }
+            }
+        }
     }
 }
 

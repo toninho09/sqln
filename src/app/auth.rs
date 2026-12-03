@@ -878,12 +878,9 @@ impl App {
                     self.next_auth();
                     return;
                 }
+                let settings = self.connection_settings(Some(id), Some(&definition));
                 if let Some(manager) = &mut self.manager {
-                    manager.replace_connection(
-                        id,
-                        crate::connector::open(&definition),
-                        definition.settings(&self.settings),
-                    );
+                    manager.replace_connection(id, crate::connector::open(&definition), settings);
                 }
                 if let Some(connection) = self.connection_mut(id) {
                     connection.definition = Some(definition);

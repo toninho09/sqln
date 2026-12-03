@@ -241,11 +241,12 @@ sqln 'kafkas://kafka.example.com:9093?registry=https://registry.example.com' --r
 | `--foreign-keys on\|off` | — | SQLite |
 | `--busy-timeout <s>` | — | SQLite |
 | `--registry-user <user>` | `registry_user=<user>` | Kafka with `registry=` |
-| `--max-scan <n>` | `max_scan=<n>` | Kafka, not with `--execute` |
-| `--batch-messages <n>` | `batch_messages=<n>` | Kafka |
-| `--batch-bytes <n>` | `batch_bytes=<n>` | Kafka |
+| `--max-scan <n>` | `max_scan=<n>` | Kafka, not with `--execute` or `describe` |
+| `--batch-messages <n>` | `batch_messages=<n>` | Kafka, not with `describe` |
+| `--batch-bytes <n>` | `batch_bytes=<n>` | Kafka, not with `describe` |
 
 Set each option in the URI or in its flag, not in both. The options need a target: a saved connection keeps the options of its form.
+The exception is `--read-only`: `sqln --connection production --read-only` keeps that connection read-only for this start, and saves nothing. The form shows the saved value.
 With `--registry-user`, SQLN asks for the Schema Registry password on the terminal.
 The URI field of the connection form refuses these parameters; use the form fields there.
 To save a connection, start `sqln` and add it through the navigator.
@@ -892,9 +893,14 @@ See [MCP setup, tools, and security](docs/MCP.md) for global Claude Code and Ope
 
 ```text
 sqln [options] [target]
-sqln mcp
-sqln connections list [--project <folder>]
+sqln <target> --execute <SQL> [--output csv|json]
+sqln describe <target> [<object>] [options]
+sqln connections list [--project <folder>] [--output json]
+sqln connections test <name> [options]
 sqln completions bash|zsh|fish
+sqln mcp
+sqln help [topic]
+sqln version
 ```
 
 `target` is one SQLite file path, one DuckDB target with the `duckdb:` scheme, one data file, or one connection URI. SQLN asks before creating a missing database file.
@@ -905,28 +911,41 @@ Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `red
 | `--project <folder>` | Select the project root |
 | `--script <file>` | Open a `.sql` file as a console at the start; it needs a target or a saved connection |
 | `--execute <SQL>` | Run SQL without the terminal interface; `-` reads the script from standard input |
-| `--output csv\|json` | Set the result format for `--execute`; optional |
-| `-c <name>`, `--connection <name>` | Open the interface on a saved connection, or select it for `--execute` instead of a target |
+| `--output csv\|json` | Set the result format for `--execute` and `describe`; optional |
+| `-c <name>`, `--connection <name>` | Open the interface on a saved connection, or select it for `--execute` or `describe` instead of a target |
 | `--scope global\|project` | Select the scope when a saved connection name is ambiguous |
+| `--schema <name>` | Read only this schema with `describe` |
+| `--ddl` | Write the DDL of one object with `describe` |
 | `--single-transaction` | Run the whole script in one transaction that rolls back on any failure |
 | `--continue-on-error` | Keep running after a failed instruction and report every failure |
 | `--yes` | Authorize protected execution and missing database creation; it does not authorize trust |
-| `--password-file <file>` | Read the batch password from a UTF-8 file |
+| `--password-file <file>` | Read the password of a command without the interface from a UTF-8 file |
 | `--log <file>` | Write the event log |
-| `-h`, `--help` | Show command-line help |
+| `-h`, `--help` | Show command-line help; after a command, show its topic |
 | `-V`, `--version` | Show the version |
 | `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `mongodb`, or `elasticsearch` for an unconnected console; development option |
+
+`sqln help` prints the command-line help, and `sqln <command> --help` prints the topic of a command.
+`sqln help [topic]` prints the topic `describe`, `execute`, `connections`, `completions`, or `mcp`.
+`sqln help kafka`, `sqln help mongodb`, and `sqln help elasticsearch` print the syntax guide of that query language, so a script or an agent can read it.
+An invalid command line prints the reason and the line `Run sqln --help for the usage.`
+A start of the interface without a terminal fails and names the commands that need none.
 
 ### Saved connections and shell completions
 
 `-c` opens the interface on a saved connection. Do not combine it with a target. With `--script`, the file opens on that connection.
 
 `sqln connections list` writes one line for each saved connection: the name, the scope, and the kind, with a tab between them. It writes no address and no password.
+`--output json` writes one array with `name`, `scope`, `kind`, `readOnly`, and `production`.
 It reads the global scope and the project of the current folder. `--project <folder>` selects the project of another folder, as in the other commands.
 The shell completions call it from the current folder, so they list the project of that folder.
-A file with the name `connections` or `completions` needs a path, such as `./connections`.
+A file with the name of a command, such as `connections`, `describe`, `help`, or `version`, needs a path, such as `./describe`.
 
-Install the completions of your shell. They complete the options and the names of the saved connections.
+`sqln connections test <name>` opens one session of a saved connection inside its connect limit, and closes it. It runs no SQL and creates no database.
+It uses the password and the trust rules of `--execute`. In a terminal, it asks for the trust of a new destination, project, or command, so run it one time before a script or CI uses the connection.
+It takes `--scope`, `--project`, `--password-file`, and `--log`.
+
+Install the completions of your shell. They complete the commands, the options, the help topics, and the names of the saved connections.
 
 ```bash
 # bash: add to ~/.bashrc
@@ -943,11 +962,32 @@ source <(sqln completions zsh)
 sqln completions fish > ~/.config/fish/completions/sqln.fish
 ```
 
+### Schema without the terminal interface
+
+```bash
+sqln describe app.db
+sqln describe app.db users --output json
+sqln describe -c shop --schema public
+sqln describe -c shop users --ddl
+```
+
+`sqln describe` without an object writes one row for each relation and object, with the columns `schema`, `name`, `kind`, and `detail`.
+A saved connection with visible schemas gives those schemas and the current schema. `--schema` reads one schema.
+
+With an object, `describe` writes the sections of the structure view, one result set for each section: columns, indexes, foreign keys, and statistics.
+A source without a section leaves it out, and standard error names each section. A Kafka topic gives its field paths and types, and a consumer group has the kind `group`. Redis and MongoDB have no structure of an object.
+`--ddl` writes the DDL of a table, a view, or another object, such as each overload of a function. PostgreSQL, MySQL, SQLite, and libSQL give it.
+
+The default output is TSV with a header. `--output csv|json` selects another format.
+`describe` opens a read-only session and creates no database. It uses the password and the trust rules of `--execute`, and it takes the same exit statuses.
+Of the connection options, `describe` takes `--read-only`, `--connect-timeout`, `--sql-timeout`, and `--registry-user`; it refuses the others, because they change nothing in a read.
+
 ### Execution without the terminal interface
 
 ```bash
 sqln app.db --execute "SELECT * FROM users" --output csv > users.csv
 sqln --connection production --execute "SELECT count(*) FROM users" --output json
+sqln --connection production --read-only --execute "SELECT * FROM users" --output csv
 sqln --connection staging --execute "DELETE FROM logs" --output json --yes
 SQLN_PASSWORD="$DB_PASSWORD" sqln --connection app --execute "SELECT 1" --output json
 sqln --connection app --password-file /run/secrets/db-password --execute "SELECT 1" --output csv
@@ -959,6 +999,7 @@ sqln app.db --execute - --single-transaction --continue-on-error < migration.sql
 It accepts a final semicolon, comments, and the `DELIMITER` rule. Use `-` to read the SQL from standard input,
 up to 10 MiB; an empty input is an invalid argument. Do not combine `--execute` with `--script` or `--dialect`.
 Supply exactly one target or `--connection`. Names ignore case. Use `--scope global` or `--scope project` for an ambiguous name.
+A saved connection takes one connection option, `--read-only`, for this command. It saves nothing. Kafka refuses it.
 Relative paths of saved connections keep their configured base folder.
 
 Standard output contains only CSV or JSON, and it stays empty without `--output`. CSV has a header, a comma delimiter, UTF-8, and no BOM.

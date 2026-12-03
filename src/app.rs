@@ -140,6 +140,8 @@ pub struct Options {
     /// The saved connection that the command line names. The start restores the tabs,
     /// and then it opens or selects a console of this connection.
     pub start_connection: Option<ConnectionKey>,
+    /// True when `--read-only` keeps `start_connection` read-only in this session.
+    pub start_read_only: bool,
     pub settings: Settings,
     /// The folders of the files. Without a store, the application loads and saves nothing.
     pub store: Option<Store>,
@@ -182,6 +184,7 @@ impl Default for Options {
             label: None,
             script: None,
             start_connection: None,
+            start_read_only: false,
             settings: Settings::default(),
             store: None,
             offer_project: None,
@@ -474,6 +477,9 @@ pub struct App {
     persist: Option<persist::Persist>,
     auth: auth::Auth,
     agent: agent::State,
+    /// The saved connection that `--read-only` keeps read-only. Its definition does
+    /// not change, so no save writes the option.
+    session_read_only: Option<ConnectionKey>,
     /// The SQL rules of a console that has no connection.
     fallback_dialect: Dialect,
     exiting: bool,
@@ -658,6 +664,10 @@ impl App {
             persist,
             auth: auth::Auth::new(options.vault.take(), plain),
             agent: agent::State::default(),
+            session_read_only: options
+                .start_connection
+                .clone()
+                .filter(|_| options.start_read_only),
             fallback_dialect: options.dialect,
             exiting: false,
             quit: false,
@@ -722,6 +732,7 @@ impl App {
         if !options.theme_notes.is_empty() {
             app.status = Some(options.theme_notes.join(" "));
         }
+        app.note_session_read_only(named);
         app
     }
 

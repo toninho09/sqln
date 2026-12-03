@@ -67,7 +67,7 @@ impl Home {
         .unwrap();
     }
 
-    fn database(&self) -> PathBuf {
+    pub(crate) fn database(&self) -> PathBuf {
         let path = self.0.join("one.db");
         let connection = rusqlite::Connection::open(&path).unwrap();
         connection
@@ -1322,6 +1322,66 @@ fn mysql_multiple_results_write_every_set() {
 #[test]
 fn mysql_batch_credentials() {
     network_credentials("SQLN_TEST_MYSQL");
+}
+
+/// Creates a table, reads it with `describe`, and drops it. `extra` creates two
+/// functions with the name of the second argument.
+fn describe_server(variable: &str, extra: Option<fn(&str) -> [String; 2]>) {
+    let Some(uri) = server(variable) else { return };
+    let home = Home::new();
+    let table = format!("sqln_describe_{}", uuid::Uuid::new_v4().simple());
+    let function = format!("{table}_f");
+    let execute = |sql: &str| success(&home.run(&[&uri, "--yes", "--execute", sql]));
+    execute(&format!(
+        "CREATE TABLE {table} (id INTEGER PRIMARY KEY, label VARCHAR(20))"
+    ));
+    let functions = extra.map(|extra| extra(&function));
+    for sql in functions.iter().flatten() {
+        execute(sql);
+    }
+    let list = home.run(&["describe", &uri, "--output", "json"]);
+    let sections = home.run(&["describe", &uri, &table, "--output", "csv"]);
+    let ddl = home.run(&["describe", &uri, &table, "--ddl"]);
+    let overloads = functions
+        .is_some()
+        .then(|| home.run(&["describe", &uri, &function, "--ddl"]));
+    execute(&format!("DROP TABLE {table}"));
+    if overloads.is_some() {
+        execute(&format!("DROP FUNCTION {function}(INTEGER)"));
+        execute(&format!("DROP FUNCTION {function}(TEXT)"));
+    }
+    assert!(success(&list).contains(&table));
+    let text = success(&sections);
+    assert!(text.starts_with("name,type,"), "{text}");
+    assert!(text.contains("label"), "{text}");
+    let errors = String::from_utf8_lossy(&sections.stderr);
+    assert!(errors.contains("Statistics"), "{errors}");
+    let text = success(&ddl);
+    assert!(text.contains("CREATE TABLE"), "{text}");
+    assert!(text.contains("label"), "{text}");
+    if let Some(output) = overloads {
+        let text = success(&output);
+        assert_eq!(text.matches("FUNCTION").count(), 2, "{text}");
+    }
+}
+
+#[test]
+fn postgres_describe_reads_the_sections_and_the_ddl() {
+    describe_server(
+        "SQLN_TEST_POSTGRES",
+        Some(|name| {
+            ["INTEGER", "TEXT"].map(|kind| {
+                format!(
+                    "CREATE FUNCTION {name}(a {kind}) RETURNS {kind} LANGUAGE sql AS 'SELECT a'"
+                )
+            })
+        }),
+    );
+}
+
+#[test]
+fn mysql_describe_reads_the_sections_and_the_ddl() {
+    describe_server("SQLN_TEST_MYSQL", None);
 }
 
 #[test]

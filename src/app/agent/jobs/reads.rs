@@ -444,10 +444,7 @@ pub(super) fn catalog_value(
                     };
                     json!({
                         "name": relation.name,
-                        "kind": kafka_kind.map_or_else(
-                            || format!("{:?}", relation.kind).to_ascii_lowercase(),
-                            str::to_owned,
-                        ),
+                        "kind": kafka_kind.unwrap_or_else(|| relation.kind.name()),
                         "columns_loaded": columns.is_some(),
                         "columns": columns,
                     })
@@ -458,7 +455,7 @@ pub(super) fn catalog_value(
                 .iter()
                 .map(|object| json!({
                     "name": object.name,
-                    "kind": format!("{:?}", object.kind).to_ascii_lowercase(),
+                    "kind": object.kind.name(),
                     "detail": object.detail,
                 }))
                 .collect();

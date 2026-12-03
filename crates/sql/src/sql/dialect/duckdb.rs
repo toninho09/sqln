@@ -132,7 +132,8 @@ fn foreign_keys(table: &str, namespace: &str) -> String {
          NULL AS on_update, NULL AS on_delete \
          FROM duckdb_constraints() \
          WHERE constraint_type = 'FOREIGN KEY' AND table_name = {table}{namespace} \
-         GROUP BY constraint_name, referenced_table, referenced_column_names \
+         GROUP BY constraint_name, constraint_column_names, referenced_table, \
+           referenced_column_names \
          ORDER BY constraint_name"
     )
 }

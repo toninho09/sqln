@@ -2,6 +2,34 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Command line for scripts and agents — 2026-12-03
+
+The user asks for the commands that developers and agents miss on the command line, and approves the points below.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| `connections list` | `--output json` writes one array with `name`, `scope`, `kind`, `readOnly`, and `production`. TSV stays the default | TSV only | User choice. An agent sees the protections before it uses a connection |
+| `--read-only` with `-c` | Valid with `--execute` and in the interface, for this start only. Nothing of it is saved, and the form shows the saved value. SQLN still refuses the other connection options | `--execute` only; refuse it | User choice. A script or a session protects a writable connection without a change of the file |
+| `describe <object>` | All sections of the structure view, one result set for each section | Columns only | User choice |
+| Format of `describe` | TSV with a header. `--output csv\|json` selects another format | JSON by default; no default | User choice |
+
+Rules that follow the current behavior:
+
+- `sqln describe (<target> | -c <name>) [<object>] [--schema <name>] [--ddl]` reads in a read-only session and creates no database. Without an object, it lists the visible schemas of a saved connection and the current schema.
+- `describe` gives the fields of a Kafka topic. It refuses an object of Redis or MongoDB, and `--ddl` on a source without DDL.
+- `sqln connections test <name>` opens one session inside the connect limit and runs no SQL.
+- `describe` takes `--read-only`, `--connect-timeout`, `--sql-timeout`, and `--registry-user` of the connection options, and refuses the others: they change nothing in a read.
+- A Kafka consumer group has the kind `group` in the list of `describe`.
+- Both commands use the password and trust rules of `--execute`. `--yes` never gives trust.
+- `sqln help [topic]`, `sqln <command> --help`, and `sqln version` print and leave. The topics `kafka`, `mongodb`, and `elasticsearch` are the syntax guides of the AI completion and MCP.
+- A usage error prints the reason and `Run sqln --help for the usage.`, without the help.
+- A file named `help`, `version`, or `describe` needs `./`.
+- Exit statuses: `0` success, `1` failure or refusal, `2` invalid arguments.
+
+Implementation notes: the structure queries of DuckDB and libSQL are reads of the read-only check. The foreign key query of DuckDB groups each selected column.
+
+This entry changes the "`connections list`" point of [Connection by name on the command line](#connection-by-name-on-the-command-line--2026-12-02) and the "Target" point of [Connection options on the command line](#connection-options-on-the-command-line--2026-11-27).
+
 ## Connection by name on the command line — 2026-12-02
 
 | Point | Approved decision | Rejected | Reason |

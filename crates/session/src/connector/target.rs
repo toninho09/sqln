@@ -693,6 +693,17 @@ impl ConnectionOptions {
         *self == Self::default()
     }
 
+    /// Returns true when `read_only` is the only option with a value. A saved
+    /// connection takes this option for one start or one command.
+    pub fn is_only_read_only(&self) -> bool {
+        self.read_only.is_some()
+            && *self
+                == Self {
+                    read_only: self.read_only,
+                    ..Self::default()
+                }
+    }
+
     /// Sets one option from its text. `label` is the flag or the parameter that the user
     /// typed. The error never holds the value.
     pub fn set(&mut self, name: OptionName, value: &str, label: &str) -> Result<(), String> {

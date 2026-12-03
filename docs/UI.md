@@ -176,6 +176,7 @@ The **Reopen tabs** option of the Settings dialog (`reopenTabs` in `config.json`
 In that case, the saved tabs do not open, the **Create project** question does not appear, and nothing goes to the files.
 A data file (CSV, TSV, JSON, JSON Lines, or Parquet) opens a DuckDB database in memory with a view of the file.
 `sqln -c <name>` opens the saved tabs, and then opens or selects a console of the connection, as `Enter` in the explorer does. It runs no SQL.
+With `--read-only`, the status bar starts with `<name> is read-only in this session. Start without --read-only to write.` The connection form keeps the saved value.
 The project uses the list of its `workspace.json`. Without a project, the application uses the global list.
 No tab runs SQL or opens a connection at startup.
 A console without text does not come back, because it has no file. A tab whose connection left the form also does not come back.

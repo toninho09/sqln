@@ -1,6 +1,9 @@
-//! One command without the terminal interface.
+//! The commands without the terminal interface: `--execute`, `describe`, and
+//! `connections test`.
 
 mod auth;
+mod check;
+mod describe;
 #[cfg(unix)]
 mod output;
 
@@ -8,6 +11,12 @@ use std::io::{self, BufWriter, IsTerminal, Read, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use tokio::sync::mpsc::{Receiver, error::TryRecvError};
+
+pub use check::test_connection;
+pub use describe::{Describe, describe};
 
 use crate::connection::{Definition, Source};
 use crate::connector::Failure;
@@ -15,7 +24,8 @@ use crate::connector::duckdb::{DuckdbTarget, file_source as duckdb_source};
 use crate::connector::sqlite::{SqliteTarget, file_source as sqlite_source};
 use crate::connector::target::{ConnectionOptions, OpenTarget, open_target};
 use crate::exec::{
-    ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, StatementStatus, StreamControl,
+    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings,
+    StatementStatus, StreamControl,
 };
 use crate::export::{Encoder, ExportFormat, ExportOptions};
 use crate::grid::{Budget, Row, printable};
@@ -24,12 +34,25 @@ use crate::store::{Scope, Store, config};
 
 /// The largest script that `--execute -` reads from standard input.
 const STDIN_LIMIT: usize = 10 * 1024 * 1024;
+/// The time between two checks of a signal while a command waits for one answer.
+const SIGNAL_CHECK: Duration = Duration::from_millis(10);
+const STOPPED: &str = "The execution stops after a signal. Output can be incomplete.";
+const EXECUTOR_CLOSED: &str = "The executor closed before completion.";
 
-pub struct Options {
+/// What a command without the interface needs to reach one database.
+pub struct Access {
     pub store: Store,
     pub target: Option<String>,
     pub connection: Option<String>,
     pub scope: Option<Scope>,
+    pub password_file: Option<PathBuf>,
+    /// The connection options of the flags. A saved connection takes only `read_only`.
+    pub connection_options: ConnectionOptions,
+}
+
+/// The options of `--execute`.
+pub struct Options {
+    pub access: Access,
     pub sql: String,
     /// `None` keeps standard output empty; row counts go to the error stream.
     pub output: Option<ExportFormat>,
@@ -38,9 +61,6 @@ pub struct Options {
     /// True keeps running after a failed instruction.
     pub continue_on_error: bool,
     pub yes: bool,
-    pub password_file: Option<PathBuf>,
-    /// The connection options of the flags. They need a target.
-    pub connection_options: ConnectionOptions,
 }
 
 #[derive(Debug)]
@@ -103,19 +123,21 @@ impl From<io::Error> for Error {
 }
 
 /// Resolves a target without opening a database or asking for credentials.
-fn resolve(options: &Options) -> Result<(Definition, Option<config::Stored>), Error> {
-    let config = config::load(&options.store)
+fn resolve(access: &Access) -> Result<(Definition, Option<config::Stored>), Error> {
+    let config = config::load(&access.store)
         .config
         .map_err(|error| Error::failed(error.to_string()))?;
-    if let Some(name) = &options.connection {
-        let stored = config::find_connection(&config, name, options.scope).map_err(Error::usage)?;
-        return Ok((stored.definition.clone(), Some(stored.clone())));
+    let flags = access.connection_options.clone();
+    if let Some(name) = &access.connection {
+        let stored = config::find_connection(&config, name, access.scope).map_err(Error::usage)?;
+        let mut definition = stored.definition.clone();
+        definition.apply(&flags).map_err(Error::usage)?;
+        return Ok((definition, Some(stored.clone())));
     }
-    let target = options
+    let target = access
         .target
         .as_deref()
-        .ok_or_else(|| Error::usage("--execute needs a target or --connection <name>."))?;
-    let flags = options.connection_options.clone();
+        .ok_or_else(|| Error::usage("Give a target or --connection <name>."))?;
     let (mut definition, connection_options) = match open_target(target).map_err(Error::usage)? {
         OpenTarget::File(path) => (
             Definition::sqlite(SqliteTarget {
@@ -139,7 +161,7 @@ fn resolve(options: &Options) -> Result<(Definition, Option<config::Stored>), Er
     };
     if connection_options.max_scan.is_some() {
         return Err(Error::usage(
-            "Max scan has no effect with --execute, because a batch read reads all messages.",
+            "Max scan has no effect with --execute or describe, because they read all messages.",
         ));
     }
     definition
@@ -205,14 +227,83 @@ pub fn read_standard_input() -> Result<String, Error> {
     String::from_utf8(bytes).map_err(|_| Error::failed("Standard input is not valid UTF-8."))
 }
 
-/// Runs without restoring or changing consoles, workspace, or export preferences.
-pub fn run(options: Options) -> Result<(), Error> {
-    let (mut definition, stored) = resolve(&options)?;
-    let dialect = match &definition.source {
+fn dialect_of(definition: &Definition) -> Dialect {
+    match &definition.source {
         Source::Sqlite(_) => Dialect::Sqlite,
         Source::Duckdb(_) => Dialect::DuckDb,
         Source::Network(target) => target.engine.dialect(),
-    };
+    }
+}
+
+/// The executor of one command. A signal stops its work.
+struct Executor {
+    manager: Manager,
+    events: Receiver<ExecEvent>,
+    signals: Signals,
+    stream_stopped: Arc<StreamControl>,
+}
+
+impl Executor {
+    fn new() -> Result<Self, Error> {
+        let signals = Signals::new()?;
+        let budget = Arc::new(Budget::new(Settings::default().budget_bytes));
+        let stream_stopped = Arc::new(StreamControl::default());
+        let (manager, events) = Manager::new_streaming(budget, stream_stopped.clone())?;
+        Ok(Self {
+            manager,
+            events,
+            signals,
+            stream_stopped,
+        })
+    }
+
+    /// Adds the pool of a connection. A command reads all rows of each result.
+    fn add(&mut self, definition: &Definition, read_only: bool) -> ConnectionId {
+        let settings = definition.settings(&Settings {
+            read_only,
+            row_cap: usize::MAX,
+            cap_in_sql: false,
+            ..Settings::default()
+        });
+        self.manager
+            .add_connection(crate::connector::open(definition), settings)
+    }
+
+    /// Opens a console that a signal stops.
+    fn console(&mut self, connection: ConnectionId) -> Result<ConsoleId, Error> {
+        let Some(console) = self.manager.open_console(connection) else {
+            return Err(Error::failed(
+                "The batch connection did not open a console.",
+            ));
+        };
+        self.manager
+            .stop_when(console, self.signals.stopped.clone());
+        Ok(console)
+    }
+
+    /// Waits for the answer of a read outside a console. A signal ends the wait.
+    fn answer<T>(&mut self, mut take: impl FnMut(ExecEvent) -> Option<T>) -> Result<T, Error> {
+        loop {
+            if self.signals.stopped.load(Ordering::Relaxed) {
+                return Err(Error::failed(STOPPED));
+            }
+            match self.events.try_recv() {
+                Ok(event) => {
+                    if let Some(answer) = take(event) {
+                        return Ok(answer);
+                    }
+                }
+                Err(TryRecvError::Empty) => std::thread::sleep(SIGNAL_CHECK),
+                Err(TryRecvError::Disconnected) => return Err(Error::failed(EXECUTOR_CLOSED)),
+            }
+        }
+    }
+}
+
+/// Runs without restoring or changing consoles, workspace, or export preferences.
+pub fn run(options: Options) -> Result<(), Error> {
+    let (mut definition, stored) = resolve(&options.access)?;
+    let dialect = dialect_of(&definition);
     let statements: Vec<String> = sql::split(&options.sql, dialect)
         .iter()
         .map(|statement| statement.text(&options.sql).to_owned())
@@ -251,39 +342,27 @@ pub fn run(options: Options) -> Result<(), Error> {
         )?;
     }
     allow_create(&mut definition, options.yes)?;
-    auth::authenticate(&mut definition, stored.as_ref(), &options)?;
-    if stored.is_none() {
-        auth::ask_registry_password(&mut definition)?;
-    }
+    auth::authenticate(&mut definition, stored.as_ref(), &options.access)?;
 
-    let signals = Signals::new()?;
-    let budget = Arc::new(Budget::new(Settings::default().budget_bytes));
-    let stream_stopped = Arc::new(StreamControl::default());
-    let (mut manager, mut events) = Manager::new_streaming(budget, stream_stopped.clone())?;
-    let settings = definition.settings(&Settings {
-        row_cap: usize::MAX,
-        cap_in_sql: false,
-        ..Settings::default()
-    });
-    let connection = manager.add_connection(crate::connector::open(&definition), settings);
-    let Some(console) = manager.open_console(connection) else {
-        return Err(Error::failed(
-            "The batch connection did not open a console.",
-        ));
-    };
-    manager.stop_when(console, signals.stopped.clone());
-    let mut sinks = Sinks::new(options.output, &signals.stopped, &stream_stopped)?;
+    let mut executor = Executor::new()?;
+    let connection = executor.add(&definition, false);
+    let console = executor.console(connection)?;
+    let mut sinks = Sinks::new(
+        options.output,
+        &executor.signals.stopped,
+        &executor.stream_stopped,
+    )?;
     let mut context = Drain {
-        manager: &manager,
-        events: &mut events,
+        manager: &executor.manager,
+        events: &mut executor.events,
         console,
-        stopped: &signals.stopped,
+        stopped: &executor.signals.stopped,
     };
     crate::log::event("batch started");
     let result = execute(&mut context, &statements, &options, &mut sinks);
-    manager.close_console(console);
-    manager.remove_connection(connection);
-    manager.shutdown();
+    executor.manager.close_console(console);
+    executor.manager.remove_connection(connection);
+    executor.manager.shutdown();
     result
 }
 
@@ -316,9 +395,7 @@ fn execute(
     );
     let mut summary = drain(context, execution, true, options.continue_on_error, sinks)?;
     if summary.signal {
-        return Err(Error::failed(
-            "The execution stops after a signal. Output can be incomplete.",
-        ));
+        return Err(Error::failed(STOPPED));
     }
     if !options.single_transaction {
         return finish(&summary, statements.len(), options.continue_on_error, sinks);
@@ -350,7 +427,7 @@ fn execute(
     if closing.failed() {
         return Err(Error::failed(format!(
             "The {kind} failed: {}",
-            describe(&closing, 1, false)
+            explain(&closing, 1, false)
         )));
     }
     Ok(())
@@ -364,14 +441,14 @@ fn finish(
     sinks: &mut Sinks<'_>,
 ) -> Result<(), Error> {
     if summary.failed() {
-        return Err(describe(summary, total, continue_on_error).into());
+        return Err(explain(summary, total, continue_on_error).into());
     }
     sinks.finish()?;
     Ok(())
 }
 
 /// One text line that explains a failed run, and the fix of its cause.
-fn describe(summary: &Summary, total: usize, continue_on_error: bool) -> Failure {
+fn explain(summary: &Summary, total: usize, continue_on_error: bool) -> Failure {
     if let Some(output) = &summary.output_failed {
         return output.clone().into();
     }
@@ -388,6 +465,11 @@ fn describe(summary: &Summary, total: usize, continue_on_error: bool) -> Failure
             return message.into();
         }
         let (index, failure) = &summary.failures[0];
+        // Zero marks a read without numbers, such as a section of `describe`, so its
+        // message carries no number.
+        if *index == 0 {
+            return failure.clone();
+        }
         return Failure::new(format!("[{index}] {}", failure.message), failure.fix);
     }
     format!("The execution did not complete: {:?}.", summary.end).into()
@@ -398,7 +480,8 @@ fn describe(summary: &Summary, total: usize, continue_on_error: bool) -> Failure
 struct Summary {
     end: Option<ExecutionEnd>,
     run_message: Option<Failure>,
-    /// Instruction failures: the one-based number and the failure.
+    /// Instruction failures: the one-based number of the instruction for the user
+    /// script, zero for a read without numbers, and the failure.
     failures: Vec<(usize, Failure)>,
     output_failed: Option<String>,
     signal: bool,
@@ -445,7 +528,7 @@ fn drain(
         let event = match context.events.blocking_recv() {
             Some(event) => event,
             None => {
-                return Err(Error::failed("The executor closed before completion."));
+                return Err(Error::failed(EXECUTOR_CLOSED));
             }
         };
         if event.console() != Some(console) || event.execution().is_some_and(|id| id != execution) {
@@ -453,7 +536,7 @@ fn drain(
         }
         let written = match event {
             ExecEvent::Columns { columns, .. } => sinks.start_set(&columns),
-            ExecEvent::Rows { rows, .. } => sinks.rows(&rows),
+            ExecEvent::Rows { key, rows, .. } => sinks.rows(key.index, &rows),
             ExecEvent::ResultDone { key, rows, .. } => {
                 sinks.returned(usize::from(numbered) * (key.index + 1), rows)
             }
@@ -525,6 +608,8 @@ struct Sinks<'a> {
     /// True when at least one result set arrived. Without a set, standard output
     /// stays empty: no format writes its empty form.
     started: bool,
+    /// The rows of each statement of a read whose text SQLN writes, such as a DDL.
+    kept: Option<Vec<Vec<Row>>>,
 }
 
 #[cfg(unix)]
@@ -546,29 +631,10 @@ impl<'a> Sinks<'a> {
         #[cfg(unix)]
         let errors = output::Output::new(io::stderr(), stopped, stream_stopped)?;
         #[cfg(not(unix))]
-        {
-            let _ = (stopped, stream_stopped);
-            let errors = io::stderr();
-            let encoder = match format {
-                Some(format) => Some(Encoder::new(
-                    BufWriter::new(io::stdout()),
-                    ExportOptions {
-                        format,
-                        ..ExportOptions::default()
-                    },
-                )),
-                None => None,
-            };
-            return Ok(Self {
-                errors,
-                encoder,
-                started: false,
-            });
-        }
-        #[cfg(unix)]
+        let errors = io::stderr();
         let encoder = match format {
             Some(format) => Some(Encoder::new(
-                BufWriter::new(output::Output::new(io::stdout(), stopped, stream_stopped)?),
+                stdout_sink(stopped, stream_stopped)?,
                 ExportOptions {
                     format,
                     ..ExportOptions::default()
@@ -576,11 +642,11 @@ impl<'a> Sinks<'a> {
             )),
             None => None,
         };
-        #[cfg(unix)]
         Ok(Self {
             errors,
             encoder,
             started: false,
+            kept: None,
         })
     }
 
@@ -593,7 +659,13 @@ impl<'a> Sinks<'a> {
         }
     }
 
-    fn rows(&mut self, rows: &[Row]) -> io::Result<()> {
+    fn rows(&mut self, statement: usize, rows: &[Row]) -> io::Result<()> {
+        if let Some(kept) = &mut self.kept {
+            if kept.len() <= statement {
+                kept.resize_with(statement + 1, Vec::new);
+            }
+            kept[statement].extend_from_slice(rows);
+        }
         match &mut self.encoder {
             Some(encoder) => rows.iter().try_for_each(|row| encoder.row(row.cells())),
             None => Ok(()),
@@ -638,6 +710,23 @@ impl<'a> Sinks<'a> {
             (Some(encoder), true) => encoder.finish(),
             _ => Ok(()),
         }
+    }
+}
+
+fn stdout_sink<'a>(
+    stopped: &'a AtomicBool,
+    stream_stopped: &'a StreamControl,
+) -> io::Result<StdoutSink<'a>> {
+    #[cfg(unix)]
+    return Ok(BufWriter::new(output::Output::new(
+        io::stdout(),
+        stopped,
+        stream_stopped,
+    )?));
+    #[cfg(not(unix))]
+    {
+        let _ = (stopped, stream_stopped);
+        Ok(BufWriter::new(io::stdout()))
     }
 }
 

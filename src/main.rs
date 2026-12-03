@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use sqln::app::{Options, run};
+use sqln::batch;
 use sqln::cli::Shell;
 use sqln::connection::{ConnectionKey, Definition, Source};
 use sqln::connector::duckdb::{DuckdbTarget, file_source as duckdb_source};
@@ -14,24 +15,49 @@ use sqln::sql::Dialect;
 use sqln::store::Scope;
 use sqln::store::{self, Root, Store};
 use sqln::terminal::read_password;
-use sqln::ui::text::{self, HELP};
+use sqln::ui::text;
 
 enum Command {
     Mcp,
     /// `sqln connections list`. `project` is the folder of `--project`.
     Connections {
         project: Option<PathBuf>,
+        json: bool,
     },
     /// `sqln completions <shell>`.
     Completions(Shell),
-    /// Boxed, because the options make it much larger than the other commands.
+    /// The interface, `--execute`, `describe`, or `connections test`. Boxed, because
+    /// the options make it much larger than the other commands.
     Run(Box<Cli>),
-    Help,
+    /// The text of the help or of one of its topics.
+    Help(&'static str),
     Version,
+}
+
+/// The command that reads the options.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Mode {
+    /// The interface, or `--execute`.
+    #[default]
+    Open,
+    Describe,
+    /// `sqln connections test`.
+    Test,
+}
+
+impl Mode {
+    fn help(self) -> &'static str {
+        match self {
+            Self::Open => text::HELP,
+            Self::Describe => text::CLI_TOPIC_DESCRIBE,
+            Self::Test => text::CLI_TOPIC_CONNECTIONS,
+        }
+    }
 }
 
 #[derive(Default)]
 struct Cli {
+    mode: Mode,
     project: Option<PathBuf>,
     dialect: Option<Dialect>,
     log: Option<PathBuf>,
@@ -47,34 +73,71 @@ struct Cli {
     continue_on_error: bool,
     yes: bool,
     password_file: Option<PathBuf>,
-    /// The connection options of the flags. They need a target.
+    /// The connection options of the flags. They need a target. A saved connection
+    /// takes only `--read-only`.
     connection_options: ConnectionOptions,
+    /// The object of `describe`.
+    object: Option<String>,
+    schema: Option<String>,
+    ddl: bool,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let mut args = args.peekable();
-    if args.peek().is_some_and(|arg| arg == "mcp") {
-        args.next();
-        let next = args.next();
-        return if next.is_none() {
-            Ok(Command::Mcp)
-        } else if matches!(next.as_deref(), Some("--help" | "-h")) && args.next().is_none() {
-            Ok(Command::Help)
-        } else {
-            Err("sqln mcp takes no arguments. Select the instance with list_instances.".into())
-        };
+    let command = args.next_if(|word| text::COMMANDS.contains(&word.as_str()));
+    match command.as_deref() {
+        Some("mcp") => alone(
+            args,
+            Command::Mcp,
+            text::CLI_TOPIC_MCP,
+            "sqln mcp takes no arguments. Select the instance with list_instances.",
+        ),
+        Some("version") => alone(args, Command::Version, text::HELP, "Use sqln version."),
+        Some("connections") => connections(args),
+        Some("completions") => completions(args),
+        Some("help") => help(args),
+        Some(_) => options(args, Mode::Describe),
+        None => options(args, Mode::Open),
     }
-    if args.peek().is_some_and(|arg| arg == "connections") {
-        args.next();
-        return connections(args);
+}
+
+/// Reads a command that takes no argument, or only a request for its help.
+fn alone(
+    mut args: impl Iterator<Item = String>,
+    command: Command,
+    help: &'static str,
+    refusal: &str,
+) -> Result<Command, String> {
+    match (args.next().as_deref(), args.next()) {
+        (None, _) => Ok(command),
+        (Some("--help" | "-h"), None) => Ok(Command::Help(help)),
+        _ => Err(refusal.to_owned()),
     }
-    if args.peek().is_some_and(|arg| arg == "completions") {
-        args.next();
-        return subcommand(args, "sqln completions bash|zsh|fish", |word| {
-            Shell::parse(word).map(Command::Completions)
-        });
+}
+
+/// Reads `sqln help`, with its optional topic.
+fn help(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let topic = args.next();
+    if args.next().is_some() {
+        return Err("Use sqln help [topic].".into());
     }
-    let mut cli = Cli::default();
+    match topic.as_deref() {
+        None | Some("--help" | "-h") => Ok(Command::Help(text::HELP)),
+        Some(topic) => sqln::cli::help(topic)
+            .map(Command::Help)
+            .ok_or_else(|| text::help_unknown_topic(topic)),
+    }
+}
+
+/// Reads the options of the interface, of `--execute`, of `describe`, and of
+/// `connections test`.
+fn options(mut args: impl Iterator<Item = String>, mode: Mode) -> Result<Command, String> {
+    let mut cli = Cli {
+        mode,
+        ..Cli::default()
+    };
+    // The arguments that are not options: a target, an object, or a name.
+    let mut words = Vec::new();
     while let Some(arg) = args.next() {
         // `OPTIONS` and `OptionName` are the whole list: an option that is in neither
         // has no arm below, so the help and the parser stay equal.
@@ -85,7 +148,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
             return Err(format!("Unknown option: {arg}"));
         }
         match arg.as_str() {
-            "-h" | "--help" => return Ok(Command::Help),
+            "-h" | "--help" => return Ok(Command::Help(mode.help())),
             "-V" | "--version" => return Ok(Command::Version),
             "--project" => {
                 let folder = args.next().ok_or("--project needs a folder.")?;
@@ -137,6 +200,16 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
                     return Err("Use --scope only once.".into());
                 }
             }
+            "--schema" => {
+                if cli
+                    .schema
+                    .replace(args.next().ok_or("--schema needs a name.")?)
+                    .is_some()
+                {
+                    return Err("Use --schema only once.".into());
+                }
+            }
+            "--ddl" => cli.ddl = true,
             "--yes" => cli.yes = true,
             "--single-transaction" => cli.single_transaction = true,
             "--continue-on-error" => cli.continue_on_error = true,
@@ -160,79 +233,166 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
                 };
                 cli.connection_options.set(name, &value, flag)?;
             }
-            _ if cli.target.is_some() => return Err(text::ONE_TARGET.to_owned()),
-            other => cli.target = Some(other.to_owned()),
+            other => words.push(other.to_owned()),
         }
     }
-    if !cli.connection_options.is_empty() && cli.target.is_none() {
+    check(&mut cli, words)?;
+    Ok(Command::Run(Box::new(cli)))
+}
+
+/// Gives the words their places, and refuses the options that do not work together.
+fn check(cli: &mut Cli, mut words: Vec<String>) -> Result<(), String> {
+    let writes = cli.script.is_some()
+        || cli.dialect.is_some()
+        || cli.execute.is_some()
+        || cli.yes
+        || cli.single_transaction
+        || cli.continue_on_error;
+    match cli.mode {
+        Mode::Open => {
+            if words.len() > 1 {
+                return Err(text::ONE_TARGET.to_owned());
+            }
+            cli.target = words.pop();
+        }
+        Mode::Describe => {
+            if writes {
+                return Err("sqln describe takes no --execute, --script, --dialect, --yes, --single-transaction, or --continue-on-error.".into());
+            }
+            // A read changes nothing, so an option of a write or of a pool has no effect.
+            // `--max-scan` keeps its own refusal in `batch::resolve`.
+            const READ_OPTIONS: &[OptionName] = &[
+                OptionName::ReadOnly,
+                OptionName::ConnectTimeout,
+                OptionName::SqlTimeout,
+                OptionName::RegistryUser,
+            ];
+            let refused = OptionName::ALL.into_iter().find(|name| {
+                cli.connection_options.has(*name)
+                    && *name != OptionName::MaxScan
+                    && !READ_OPTIONS.contains(name)
+            });
+            if let Some(name) = refused {
+                let accepted: Vec<&str> = READ_OPTIONS.iter().map(|name| name.flag()).collect();
+                return Err(format!(
+                    "sqln describe takes {} of the connection options. {} changes nothing in a read.",
+                    accepted.join(", "),
+                    name.flag()
+                ));
+            }
+            let mut words = words.into_iter();
+            if cli.connection.is_none() {
+                cli.target = Some(
+                    words
+                        .next()
+                        .ok_or("sqln describe needs a target or --connection <name>.")?,
+                );
+            }
+            cli.object = words.next();
+            if words.next().is_some() {
+                return Err("sqln describe takes one object.".into());
+            }
+        }
+        Mode::Test => {
+            let others = writes
+                || cli.connection.is_some()
+                || cli.output.is_some()
+                || cli.schema.is_some()
+                || cli.ddl
+                || !cli.connection_options.is_empty();
+            match <[String; 1]>::try_from(words) {
+                Ok([name]) if !others => cli.connection = Some(name),
+                _ => return Err("Use sqln connections test <name>, with --scope, --project, --password-file, or --log.".into()),
+            }
+        }
+    }
+    let saved_read_only = cli.connection.is_some() && cli.connection_options.is_only_read_only();
+    if !cli.connection_options.is_empty() && cli.target.is_none() && !saved_read_only {
         return Err(text::OPTIONS_NEED_TARGET.into());
     }
     if cli.scope.is_some() && cli.connection.is_none() {
         return Err("--scope needs --connection.".into());
     }
-    if cli.execute.is_some() {
-        if cli.script.is_some() || cli.dialect.is_some() {
-            return Err("--execute cannot be combined with --script or --dialect.".into());
-        }
-        if cli.target.is_some() == cli.connection.is_some() {
-            return Err("--execute needs exactly one target or --connection <name>.".into());
-        }
-    } else if cli.target.is_some() && cli.connection.is_some() {
-        return Err("Give a target or --connection, not both.".into());
-    } else if cli.output.is_some()
-        || cli.yes
-        || cli.password_file.is_some()
-        || cli.single_transaction
-        || cli.continue_on_error
-    {
-        return Err(
-            "--output, --yes, --password-file, --single-transaction, and --continue-on-error need --execute."
-                .into(),
-        );
+    if cli.mode != Mode::Describe && (cli.schema.is_some() || cli.ddl) {
+        return Err("--schema and --ddl need sqln describe.".into());
     }
-    Ok(Command::Run(Box::new(cli)))
+    match cli.mode {
+        Mode::Test => {}
+        Mode::Describe => {
+            if cli.ddl && cli.object.is_none() {
+                return Err("--ddl needs an object.".into());
+            }
+            if cli.ddl && cli.output.is_some() {
+                return Err("--ddl writes SQL text. Remove --output.".into());
+            }
+        }
+        Mode::Open if cli.execute.is_some() => {
+            if cli.script.is_some() || cli.dialect.is_some() {
+                return Err("--execute cannot be combined with --script or --dialect.".into());
+            }
+            if cli.target.is_some() == cli.connection.is_some() {
+                return Err("--execute needs exactly one target or --connection <name>.".into());
+            }
+        }
+        Mode::Open => {
+            if cli.target.is_some() && cli.connection.is_some() {
+                return Err("Give a target or --connection, not both.".into());
+            }
+            if cli.output.is_some()
+                || cli.yes
+                || cli.password_file.is_some()
+                || cli.single_transaction
+                || cli.continue_on_error
+            {
+                return Err(
+                    "--output, --yes, --password-file, --single-transaction, and --continue-on-error need --execute."
+                        .into(),
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
-const CONNECTIONS_USAGE: &str = "sqln connections list [--project <folder>]";
-
-/// Reads `sqln connections list`, with its optional `--project <folder>`.
+/// Reads `sqln connections list` and `sqln connections test`.
 fn connections(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
-    let usage = || Err(format!("Use {CONNECTIONS_USAGE}."));
-    let word = args.next().unwrap_or_default();
-    if matches!(word.as_str(), "--help" | "-h") {
-        return Ok(Command::Help);
-    }
-    if word != "list" {
-        return usage();
-    }
-    let project = match args.next().as_deref() {
-        None => None,
-        Some("--project") => Some(PathBuf::from(
-            args.next().ok_or("--project needs a folder.")?,
-        )),
-        Some(_) => return usage(),
-    };
-    match args.next() {
-        None => Ok(Command::Connections { project }),
-        Some(_) => usage(),
+    match args.next().as_deref() {
+        Some("--help" | "-h") => Ok(Command::Help(text::CLI_TOPIC_CONNECTIONS)),
+        Some("list") => list(args),
+        Some("test") => options(args, Mode::Test),
+        _ => Err("Use sqln connections list or sqln connections test <name>.".into()),
     }
 }
 
-/// Reads the one word of a subcommand that takes no option.
-fn subcommand(
-    mut args: impl Iterator<Item = String>,
-    usage: &str,
-    command: impl Fn(&str) -> Option<Command>,
-) -> Result<Command, String> {
+/// Reads the options of `sqln connections list`.
+fn list(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let usage = "Use sqln connections list [--project <folder>] [--output json].";
+    let (mut project, mut json) = (None, false);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(Command::Help(text::CLI_TOPIC_CONNECTIONS)),
+            "--project" if project.is_none() => {
+                let folder = args.next().ok_or("--project needs a folder.")?;
+                project = Some(PathBuf::from(folder));
+            }
+            "--output" if !json && args.next().as_deref() == Some("json") => json = true,
+            _ => return Err(usage.into()),
+        }
+    }
+    Ok(Command::Connections { project, json })
+}
+
+/// Reads the shell of `sqln completions`.
+fn completions(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
     let word = args.next().unwrap_or_default();
     let found = if matches!(word.as_str(), "--help" | "-h") {
-        Some(Command::Help)
+        Some(Command::Help(text::CLI_TOPIC_COMPLETIONS))
     } else {
-        command(&word)
+        Shell::parse(&word).map(Command::Completions)
     };
     match found {
         Some(command) if args.next().is_none() => Ok(command),
-        _ => Err(format!("Use {usage}.")),
+        _ => Err("Use sqln completions bash|zsh|fish.".into()),
     }
 }
 
@@ -327,16 +487,17 @@ fn named_connection(
     store: &Store,
     name: &str,
     scope: Option<Scope>,
-) -> Result<ConnectionKey, StartError> {
+) -> Result<(ConnectionKey, Definition), StartError> {
     let config = store::config::load(store)
         .config
         .map_err(|error| StartError::Failed(error.to_string()))?;
     let stored = store::config::find_connection(&config, name, scope)
         .map_err(|reason| StartError::Usage(reason.to_owned()))?;
-    Ok(ConnectionKey {
+    let key = ConnectionKey {
         scope: stored.scope,
         id: stored.id.clone(),
-    })
+    };
+    Ok((key, stored.definition.clone()))
 }
 
 fn options_of(cli: Cli) -> Result<Options, StartError> {
@@ -354,7 +515,14 @@ fn options_of(cli: Cli) -> Result<Options, StartError> {
     if let Some(name) = &cli.connection
         && let Some(store) = &options.store
     {
-        options.start_connection = Some(named_connection(store, name, cli.scope)?);
+        let (key, mut definition) = named_connection(store, name, cli.scope)?;
+        // The only option of a saved connection is `--read-only`. The check runs on a
+        // copy, because the saved definition stays as it is.
+        definition
+            .apply(&cli.connection_options)
+            .map_err(StartError::Usage)?;
+        options.start_read_only = !cli.connection_options.is_empty();
+        options.start_connection = Some(key);
     }
     if let Some(script) = &cli.script {
         if !script.is_file() {
@@ -386,6 +554,72 @@ fn print_all(text: &str) {
     let _ = stdout().write_all(text.as_bytes());
 }
 
+/// Runs `--execute`, `describe`, or `connections test`.
+fn without_interface(cli: Cli) -> ExitCode {
+    let store = match store_of(cli.project.as_deref()) {
+        Ok((store, _)) => store,
+        Err(message) => {
+            batch::report_error(&message);
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Some(file) = &cli.log
+        && let Err(error) = sqln::log::open(file)
+    {
+        batch::report_error(&error.to_string());
+        return ExitCode::FAILURE;
+    }
+    let access = batch::Access {
+        store,
+        target: cli.target,
+        connection: cli.connection,
+        scope: cli.scope,
+        password_file: cli.password_file,
+        connection_options: cli.connection_options,
+    };
+    let result = match cli.mode {
+        Mode::Test => batch::test_connection(access),
+        Mode::Describe => batch::describe(
+            access,
+            batch::Describe {
+                object: cli.object,
+                schema: cli.schema,
+                ddl: cli.ddl,
+                output: cli.output,
+            },
+        ),
+        Mode::Open => {
+            // `check` sends `Open` without `--execute` to the interface.
+            let Some(execute) = cli.execute else {
+                unreachable!("Open without --execute opens the interface.");
+            };
+            // The dash reads the script before SQLN resolves a connection, so no
+            // password question comes before an input failure.
+            let sql = match execute {
+                dash if dash == "-" => batch::read_standard_input(),
+                sql => Ok(sql),
+            };
+            sql.and_then(|sql| {
+                batch::run(batch::Options {
+                    access,
+                    sql,
+                    output: cli.output,
+                    single_transaction: cli.single_transaction,
+                    continue_on_error: cli.continue_on_error,
+                    yes: cli.yes,
+                })
+            })
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            batch::report_failure(&error.message, error.hint.as_deref());
+            ExitCode::from(if error.usage { 2 } else { 1 })
+        }
+    }
+}
+
 fn main() -> ExitCode {
     match parse(std::env::args().skip(1)) {
         Ok(Command::Mcp) => {
@@ -394,14 +628,19 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
-        Ok(Command::Help) => print!("{HELP}"),
+        Ok(Command::Help(help)) => print_all(help),
         Ok(Command::Completions(shell)) => print_all(&shell.script()),
-        Ok(Command::Connections { project }) => {
-            let lines = store_of(project.as_deref()).and_then(|(store, _)| {
-                sqln::cli::connection_lines(&store).map_err(|error| error.to_string())
+        Ok(Command::Connections { project, json }) => {
+            let output = store_of(project.as_deref()).and_then(|(store, _)| {
+                let read = if json {
+                    sqln::cli::connection_json(&store)
+                } else {
+                    sqln::cli::connection_lines(&store)
+                };
+                read.map_err(|error| error.to_string())
             });
-            match lines {
-                Ok(lines) => print_all(&lines),
+            match output {
+                Ok(output) => print_all(&output),
                 Err(message) => {
                     eprintln!("sqln: {}", printable(&message));
                     return ExitCode::FAILURE;
@@ -409,50 +648,8 @@ fn main() -> ExitCode {
             }
         }
         Ok(Command::Version) => println!("sqln {}", env!("CARGO_PKG_VERSION")),
-        Ok(Command::Run(cli)) if cli.execute.is_some() => {
-            let store = match store_of(cli.project.as_deref()) {
-                Ok((store, _)) => store,
-                Err(message) => {
-                    sqln::batch::report_error(&message);
-                    return ExitCode::FAILURE;
-                }
-            };
-            if let Some(file) = &cli.log
-                && let Err(error) = sqln::log::open(file)
-            {
-                sqln::batch::report_error(&error.to_string());
-                return ExitCode::FAILURE;
-            }
-            // The dash reads the script before SQLN resolves a connection, so no
-            // password question comes before an input failure.
-            let sql = match cli.execute.as_deref() {
-                Some("-") => match sqln::batch::read_standard_input() {
-                    Ok(text) => text,
-                    Err(error) => {
-                        sqln::batch::report_error(&error.message);
-                        return ExitCode::from(if error.usage { 2 } else { 1 });
-                    }
-                },
-                Some(sql) => sql.to_owned(),
-                _ => unreachable!("The match checks --execute."),
-            };
-            let options = sqln::batch::Options {
-                store,
-                target: cli.target,
-                connection: cli.connection,
-                scope: cli.scope,
-                sql,
-                output: cli.output,
-                single_transaction: cli.single_transaction,
-                continue_on_error: cli.continue_on_error,
-                yes: cli.yes,
-                password_file: cli.password_file,
-                connection_options: cli.connection_options,
-            };
-            if let Err(error) = sqln::batch::run(options) {
-                sqln::batch::report_failure(&error.message, error.hint.as_deref());
-                return ExitCode::from(if error.usage { 2 } else { 1 });
-            }
+        Ok(Command::Run(cli)) if cli.mode != Mode::Open || cli.execute.is_some() => {
+            return without_interface(*cli);
         }
         Ok(Command::Run(cli)) => {
             let log = cli.log.clone();
@@ -477,11 +674,14 @@ fn main() -> ExitCode {
                 // The write can fail when the terminal closed. A failed write must not
                 // stop the exit with an error of the print.
                 let _ = writeln!(stderr(), "sqln: {error}");
+                if !(stdin().is_terminal() && stdout().is_terminal()) {
+                    let _ = writeln!(stderr(), "sqln: {}", text::NEEDS_TERMINAL);
+                }
                 return ExitCode::FAILURE;
             }
         }
         Err(message) => {
-            eprintln!("sqln: {}\n\n{HELP}", printable(&message));
+            eprintln!("sqln: {}\nsqln: {}", printable(&message), text::USAGE_HINT);
             return ExitCode::from(2);
         }
     }

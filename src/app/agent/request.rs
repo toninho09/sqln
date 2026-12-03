@@ -287,22 +287,13 @@ impl App {
         // Each page of connections looks at all connections, so the guide never depends on
         // the page.
         let guides = crate::sql::Dialect::ALL.into_iter().filter_map(|dialect| {
-            let (guide, sent) = match dialect.language() {
+            let sent = match dialect.language() {
                 Language::Sql | Language::Redis => return None,
-                Language::Kafka => (
-                    crate::connector::kafka::GUIDE,
-                    crate::ui::text::AGENT_KAFKA_GUIDE_SENT,
-                ),
-                Language::Mongodb => (
-                    crate::sql::mongodb::GUIDE,
-                    crate::ui::text::AGENT_MONGODB_GUIDE_SENT,
-                ),
-                Language::Elasticsearch => (
-                    crate::sql::elasticsearch::GUIDE,
-                    crate::ui::text::AGENT_ELASTIC_GUIDE_SENT,
-                ),
+                Language::Kafka => crate::ui::text::AGENT_KAFKA_GUIDE_SENT,
+                Language::Mongodb => crate::ui::text::AGENT_MONGODB_GUIDE_SENT,
+                Language::Elasticsearch => crate::ui::text::AGENT_ELASTIC_GUIDE_SENT,
             };
-            Some((dialect, guide, sent))
+            Some((dialect, crate::cli::guide(dialect.language())?, sent))
         });
         let mut syntax = serde_json::Map::new();
         for (dialect, guide, sent) in guides {

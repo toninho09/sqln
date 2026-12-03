@@ -35,7 +35,7 @@ Read the row of the change, not the whole document. `docs/FEATURE-MAP.md` lists 
 | Autocomplete, AI completion, MCP, or the agent | `crates/exec/src/complete/`, `crates/exec/src/ai/`, `crates/exec/src/agent/`, `src/mcp.rs` | `docs/decisions/ai-mcp-agent.md`, then `docs/AI_COMPLETION.md` or `docs/MCP.md` |
 | A saved file, a setting, or a console file | `crates/store/src/store/config.rs`, `crates/store/src/store/file.rs`, `crates/store/src/script_file.rs` | "8. Files" in `docs/ARCHITECTURE.md`, then `docs/decisions/files-and-persistence.md` |
 | A password, the vault, or trust | `crates/vault/src/lib.rs`, `crates/store/src/creds.rs`, `crates/store/src/trust.rs`, `src/app/auth/` | "9. Credential reference" in `docs/ARCHITECTURE.md`, then `docs/decisions/credentials.md` |
-| The command line or the batch execution | `src/main.rs`, `src/batch.rs`, `src/batch/` | "Batch execution" in `docs/ARCHITECTURE.md`, then "Command-line reference" in `README.md` |
+| The command line or the commands without the interface | `src/main.rs`, `src/batch.rs`, `src/batch/` | "Commands without the interface" in `docs/ARCHITECTURE.md`, then "Command-line reference" in `README.md` |
 | A test | The test file next to the code: `tests/<name>.rs` for the application, `crates/<crate>/tests/sqln_<crate>/` for a crate. The shared helpers are in `crates/testkit/src/` and `tests/common/mod.rs`. | "Integration tests" in this file |
 | What a feature must do | The row of the feature in `docs/FEATURE-MAP.md` | The matching section of `docs/INITIAL_PLAN.md`, then the area file in `docs/decisions/` |
 

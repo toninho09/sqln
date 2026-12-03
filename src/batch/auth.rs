@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 
 use zeroize::Zeroizing;
 
-use super::{Error, Options};
+use super::{Access, Error};
 use crate::connection::{ConnectionKey, Definition, Source};
 use crate::connector::target::Secret;
 use crate::creds::{Credentials, Identity, Lookup, PlainFile, SystemVault};
@@ -40,10 +40,23 @@ pub(super) fn confirm(question: &str, next: &str) -> Result<(), Error> {
     }
 }
 
+/// Checks the trust of the connection, then gives it its passwords.
 pub(super) fn authenticate(
     definition: &mut Definition,
     stored: Option<&config::Stored>,
-    options: &Options,
+    access: &Access,
+) -> Result<(), Error> {
+    password(definition, stored, access)?;
+    if stored.is_none() {
+        ask_registry_password(definition)?;
+    }
+    Ok(())
+}
+
+fn password(
+    definition: &mut Definition,
+    stored: Option<&config::Stored>,
+    access: &Access,
 ) -> Result<(), Error> {
     if !matches!(definition.source, Source::Network(_)) {
         return Ok(());
@@ -58,13 +71,13 @@ pub(super) fn authenticate(
         )
     });
     if let Some(identity) = &identity {
-        let project = options
+        let project = access
             .store
             .project
             .as_ref()
             .filter(|_| identity.scope() == Scope::Project)
             .map(|root| root.base.as_path());
-        let trust = Trust::new(&options.store);
+        let trust = Trust::new(&access.store);
         let command = definition.pre_connect.as_deref();
         if trust
             .required(identity, project, command)
@@ -91,7 +104,7 @@ pub(super) fn authenticate(
     let Source::Network(target) = &mut definition.source else {
         unreachable!()
     };
-    let explicit = if let Some(path) = &options.password_file {
+    let explicit = if let Some(path) = &access.password_file {
         let mut text = Zeroizing::new(std::fs::read_to_string(path)
             .map_err(|_| Error::failed("SQLN cannot read the password file. Check its path, permissions, and UTF-8 encoding."))?);
         if text.ends_with('\n') {
@@ -121,7 +134,7 @@ pub(super) fn authenticate(
     let reference = stored.is_some_and(|stored| stored.credential != config::CredentialName::None);
     if reference && let Some(identity) = &identity {
         let mut credentials = Credentials::new(SystemVault::new())
-            .with_plain(Some(PlainFile::new(&options.store.global)));
+            .with_plain(Some(PlainFile::new(&access.store.global)));
         match credentials.lookup(
             identity,
             stored.is_some_and(|stored| stored.credential == config::CredentialName::Vault),
@@ -174,7 +187,7 @@ fn controlling_terminal() -> Option<std::fs::File> {
 /// Asks for the Schema Registry password of a command-line target with a registry user.
 /// Only the terminal gives it, so the password does not go to the shell history. Without
 /// a terminal, the connector reads the system vault, as for a saved connection.
-pub(super) fn ask_registry_password(definition: &mut Definition) -> Result<(), Error> {
+fn ask_registry_password(definition: &mut Definition) -> Result<(), Error> {
     let Source::Network(target) = &mut definition.source else {
         return Ok(());
     };

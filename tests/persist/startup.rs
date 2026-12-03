@@ -429,3 +429,48 @@ fn a_script_with_a_named_connection_asks_no_connection() {
     let mut session = Session::with(options);
     session.assert_sees(sqln::ui::text::OPTION_SQL_FILE_COPY);
 }
+
+#[test]
+fn a_start_with_read_only_protects_the_connection_and_saves_nothing_of_it() {
+    let (store, base) = global_only("p-start-read-only");
+    let db = database(
+        &base,
+        "r",
+        "CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO items VALUES (1, 'a');",
+    );
+    write_config(
+        &store.global,
+        "{}",
+        &[sqlite_entry("g1", "shop", &db.display().to_string())],
+    );
+    let mut options = named(&store, "g1");
+    options.start_read_only = true;
+    let mut session = Session::with(options);
+    session.assert_sees_wrapped(&sqln::ui::text::session_read_only("shop"));
+    // A save of the form and a reload write no `readOnly`, and the rule stays.
+    session.go_to_connection("shop");
+    session.code(KeyCode::Char('e'));
+    erase_name(&mut session);
+    session.write("store");
+    session.press_form_button(Field::Save);
+    assert!(session.app.form().is_none(), "{}", session.screen());
+    session.prefix('r');
+    let saved = config::load(&store).config.unwrap();
+    assert_eq!(saved.connections[0].definition.name, "store");
+    assert!(!saved.connections[0].definition.read_only);
+
+    crate::common::open_table(&mut session.app, 0, "items");
+    session.pump_sees("1 row loaded");
+    session.code(KeyCode::Right);
+    session.code(KeyCode::F(2));
+    session.assert_sees_wrapped(sqln::ui::text::EDIT_UNAVAILABLE);
+    session.prefix('p');
+    session.write("DELETE FROM items");
+    session.code(KeyCode::F(5));
+    session.pump_sees("attempt to write a readonly database");
+    let rows: i64 = rusqlite::Connection::open(&db)
+        .unwrap()
+        .query_row("SELECT count(*) FROM items", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 1);
+}

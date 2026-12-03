@@ -317,6 +317,10 @@ impl App {
         }
         crate::arrange::sort_by_scope(&mut self.connections);
         refresh_labels(&mut self.connections);
+        // The key tells whether `--read-only` applies, so the limits come after it.
+        if self.is_session_read_only(id) {
+            self.update_connection_settings();
+        }
         Some(id)
     }
 

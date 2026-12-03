@@ -62,7 +62,7 @@ impl App {
         if !self.ensure_manager() {
             return None;
         }
-        let settings = self.connection_settings(definition.as_ref());
+        let settings = self.connection_settings(None, definition.as_ref());
         let manager = self.manager.as_mut()?;
         let id = manager.add_connection(connector.clone(), settings);
         self.connections
@@ -71,11 +71,19 @@ impl App {
     }
 
     /// Returns the limits of a connection: its definition on top of the settings.
-    fn connection_settings(&self, definition: Option<&Definition>) -> Settings {
-        definition.map_or_else(
+    /// `--read-only` keeps its saved connection read-only. A new connection has no
+    /// `id` yet.
+    pub(super) fn connection_settings(
+        &self,
+        id: Option<ConnectionId>,
+        definition: Option<&Definition>,
+    ) -> Settings {
+        let mut settings = definition.map_or_else(
             || self.settings.clone(),
             |definition| definition.settings(&self.settings),
-        )
+        );
+        settings.read_only |= id.is_some_and(|id| self.is_session_read_only(id));
+        settings
     }
 
     /// Gives the saved settings to each connection. A running execution keeps its values.
@@ -84,7 +92,8 @@ impl App {
             return;
         };
         for connection in &self.connections {
-            let settings = self.connection_settings(connection.definition.as_ref());
+            let settings =
+                self.connection_settings(Some(connection.id), connection.definition.as_ref());
             manager.update_settings(connection.id, settings);
         }
     }

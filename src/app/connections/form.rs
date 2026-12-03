@@ -570,7 +570,7 @@ impl App {
             return;
         }
         let connector = crate::connector::open(&definition);
-        let settings = definition.settings(&self.settings);
+        let settings = self.connection_settings(Some(id), Some(&definition));
         if let Some(manager) = &mut self.manager {
             manager.replace_connection(id, connector.clone(), settings);
         }

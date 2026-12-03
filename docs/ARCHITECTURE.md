@@ -128,8 +128,8 @@ Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unw
 | `diagram` | ER diagram: catalog queries, model, layout of boxes and lines, Mermaid text. `diagram_tab` holds the state of a diagram tab |
 | `compare` | Structure and data compare: catalog queries, model of a schema, differences, sync DDL, rows by key, and the dialog. `compare_tab` holds the state of a compare tab |
 | `line_input` | Single-line text field, used by the filter bar fields |
-| `batch` | One noninteractive instruction, saved-name resolution, terminal authorization, credentials, and CSV/JSON delivery |
-| `cli` | The commands that only write to standard output: `connections list` and `completions` |
+| `batch` | The commands without the interface: `--execute`, `describe`, and `connections test`; saved-name resolution, terminal authorization, credentials, and result delivery |
+| `cli` | The commands that only write to standard output: `help`, `connections list`, and `completions` |
 | `exec` | Executions, scripts, cap, and cancellation |
 | `sink` | Result sink, statement keys, and read limits |
 | `progress` | Read counts that the screen shows during a read |
@@ -165,9 +165,10 @@ A feature can keep its decisions in a `rules` module that reads plain data (conn
 `store` keeps the folders and files. It does not depend on `app` or `ui`.
 Its configuration reader uses driver-independent connector target types.
 
-### Batch execution
+### Commands without the interface
 
-`main` selects `batch` for `--execute` before it creates application or terminal state.
+`main` selects `batch` for `--execute`, `describe`, and `connections test` before it creates application or terminal state.
+The three commands share `batch::Access`, so they resolve a connection, check its trust, and get its password in the same way.
 `batch` loads the same configuration and connection definitions, then uses `exec::Manager` and the existing pools.
 `sql::run_risk` supplies the risk analysis for both `app::guard` and `batch`.
 Terminal questions use `/dev/tty`, not the SQL input or the data output. Trust remains separate from `--yes`.
@@ -184,9 +185,14 @@ The executor shares cancellation and the statement deadline with the output adap
 The deadline starts with the statement and stays active through the final output flush, even after the database returns.
 Password questions write to the controlling terminal. The terminal input uses the poll backend, including when stdin is redirected.
 SIGINT and SIGTERM feed the existing stop command. A transaction that remains open is rolled back and the execution fails.
-Batch execution writes no history, console, workspace, or preference state. Explicit trust confirmation uses the existing private atomic store.
+The three commands write no history, console, workspace, or preference state. Explicit trust confirmation uses the existing private atomic store.
 A command before a connection asks on `/dev/tty` before its first run, and `--yes` does not authorize it.
 `store::config::find_connection` resolves the name of `--connection` for the batch and for the interface.
+`--read-only` with a saved connection changes a copy of the definition. The interface keeps the key of that connection, and `App::connection_settings` and `App::is_read_only` apply the rule, so no save writes it.
+
+`batch::describe` opens a read-only session. It reads the catalog with `Manager::load_catalog`, the sections of an object with `structure_sql`, the fields of a Kafka topic with `Manager::load_columns`, and a DDL with `definition::definition_sql`.
+A read outside a console waits for one event and watches the signals. `batch::check` uses `Manager::test_connection`.
+The help topics of the query languages are the `guide.md` files, which `cli::guide` also gives to the MCP agent.
 
 ### Local assistant operations
 

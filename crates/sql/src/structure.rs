@@ -3,6 +3,7 @@
 
 use crate::catalog::RelationRef;
 use crate::sql::{Dialect, escape_literal, quote_literal};
+use crate::text;
 
 /// What a structure tab shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +62,16 @@ impl Section {
             .iter()
             .position(|section| *section == self)
             .unwrap_or(0)
+    }
+
+    /// Returns the name that the section shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Columns => text::SECTION_COLUMNS,
+            Self::Indexes => text::SECTION_INDEXES,
+            Self::ForeignKeys => text::SECTION_FOREIGN_KEYS,
+            Self::Statistics => text::SECTION_STATISTICS,
+        }
     }
 
     /// Returns the sections that a source can show, in order. The list is a prefix of

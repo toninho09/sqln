@@ -161,6 +161,8 @@ SQLN refuses `watch()` and `$changeStream` in all execution modes because they d
 
 The AI completion and the MCP agents get a short guide of this syntax (`syntax.MongoDB` of `get_context`). Without full access, an agent runs only the reads of the list above.
 
+Without the interface, `sqln help mongodb` prints the same guide, and `sqln describe <target>` lists the collections.
+
 ## Limits
 
 - No transactions, grid editing, query parameters, ER diagram, schema compare, or import.

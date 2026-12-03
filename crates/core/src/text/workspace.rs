@@ -67,8 +67,11 @@ pub fn registry_password_prompt(user: &str) -> String {
 pub const READ_ONLY_NO_FILE: &str =
     "The database file does not exist. A read-only connection cannot create it.";
 /// The refusal of connection options without a target.
-pub const OPTIONS_NEED_TARGET: &str =
-    "Connection options need a target. Change the options of a saved connection in its form.";
+pub const OPTIONS_NEED_TARGET: &str = "Connection options need a target. With --connection, only --read-only works. Change the other options in the connection form.";
+/// The note of a start with `--connection` and `--read-only`.
+pub fn session_read_only(name: &str) -> String {
+    format!("{name} is read-only in this session. Start without --read-only to write.")
+}
 
 // Files: the configuration, the project, and the saved consoles.
 pub const TITLE_CREATE_PROJECT: &str = "Create project";
