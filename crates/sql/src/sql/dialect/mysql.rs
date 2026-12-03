@@ -1,4 +1,4 @@
-use super::{BASE, Backslash, SqlDialect, Syntax};
+use super::{BASE, Backslash, Language, SqlDialect, Syntax};
 use crate::catalog::RelationRef;
 use crate::grid::hex;
 use crate::sql::Dialect;
@@ -35,6 +35,10 @@ const SYNTAX: Syntax = Syntax {
 };
 
 impl SqlDialect for MySql {
+    fn language(&self) -> Language {
+        Language::Sql
+    }
+
     fn syntax(&self) -> &'static Syntax {
         &SYNTAX
     }

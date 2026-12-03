@@ -81,9 +81,22 @@ pub struct Syntax {
     pub file_names: bool,
 }
 
+/// The language of the text that a source takes. The code that reads or splits a
+/// statement matches on it, so a new language needs a new arm in each `match`, and the
+/// compiler shows each one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Language {
+    Sql,
+    Redis,
+    Kafka,
+    Mongodb,
+    Elasticsearch,
+}
+
 /// The behavior of one dialect. It has no default methods, so a new dialect must decide
 /// each item.
 pub trait SqlDialect: Sync {
+    fn language(&self) -> Language;
     fn syntax(&self) -> &'static Syntax;
     /// The parser of `sqlparser`, or `None` for a source that is not SQL.
     fn parser(&self) -> Option<&'static dyn sqlparser::dialect::Dialect>;
@@ -119,6 +132,11 @@ impl Dialect {
             Dialect::Mongodb => &mongodb::Mongodb,
             Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
         }
+    }
+
+    /// Returns the language of the dialect.
+    pub fn language(self) -> Language {
+        self.sql().language()
     }
 
     /// Returns the lexical rules of the dialect.

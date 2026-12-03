@@ -9,6 +9,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::common::ctrl;
+use crate::common::wait_event;
+use crate::common::{Run, texts};
 use crossterm::event::{Event, KeyCode};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -26,7 +28,7 @@ use sqln::exec::{
     ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, StatementStatus,
 };
 use sqln::form::{ConnectionForm, Field, Kind};
-use sqln::grid::{Budget, Row, Value};
+use sqln::grid::{Budget, Value};
 use sqln::sql::{Dialect, split};
 use sqln::store::config::{KindName, to_definition, to_entry};
 use sqln::table::TableFocus;
@@ -189,16 +191,6 @@ fn a_key_page_keeps_any_name() {
             "{line}"
         );
     }
-}
-
-fn texts(row: &Row) -> Vec<String> {
-    row.cells()
-        .map(|value| match value {
-            Value::Null => "NULL".to_owned(),
-            Value::Text(text) | Value::Number(text) => text.to_string(),
-            Value::Binary(_) => "BINARY".to_owned(),
-        })
-        .collect()
 }
 
 fn bulk(text: &str) -> Reply {
@@ -395,32 +387,6 @@ fn try_connect(uri: &str) -> Result<Box<dyn Session>, ConnectError> {
     runtime().block_on(connector.connect())
 }
 
-#[derive(Debug, Default)]
-struct Run {
-    columns: Vec<Vec<String>>,
-    rows: Vec<Row>,
-    statuses: Vec<StatementStatus>,
-    end: Option<ExecutionEnd>,
-    message: Option<String>,
-    commands: Vec<String>,
-}
-
-impl Run {
-    fn grid(&self) -> Vec<Vec<String>> {
-        self.rows.iter().map(texts).collect()
-    }
-
-    fn error(&self) -> &str {
-        self.statuses
-            .iter()
-            .find_map(|status| match status {
-                StatementStatus::Error(message) => Some(message.as_str()),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("no error: {self:?}"))
-    }
-}
-
 struct Harness {
     manager: Manager,
     events: Receiver<ExecEvent>,
@@ -442,14 +408,13 @@ impl Harness {
     }
 
     fn next(&mut self) -> ExecEvent {
+        self.wait_event(Some)
+    }
+
+    /// Reads events until `wanted` returns a value.
+    fn wait_event<R>(&mut self, wanted: impl FnMut(ExecEvent) -> Option<R>) -> R {
         let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            if let Ok(event) = self.events.try_recv() {
-                return event;
-            }
-            assert!(Instant::now() < deadline, "no event arrived");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        wait_event(&mut self.events, deadline, wanted)
     }
 
     fn start(&mut self, statements: &[&str]) -> u64 {
@@ -459,29 +424,7 @@ impl Harness {
     }
 
     fn collect(&mut self, execution: u64) -> Run {
-        let mut run = Run::default();
-        loop {
-            match self.next() {
-                ExecEvent::CommandLog {
-                    event: sqln::command_log::LogEvent::Started { text, .. },
-                    ..
-                } => run.commands.push(text),
-                ExecEvent::Columns { columns, .. } => run.columns.push(columns),
-                ExecEvent::Rows { rows, .. } => run.rows.extend(rows),
-                ExecEvent::StatementFinished { status, .. } => run.statuses.push(status),
-                ExecEvent::ExecutionFinished {
-                    execution: finished,
-                    end,
-                    message,
-                    ..
-                } if finished == execution => {
-                    run.end = Some(end);
-                    run.message = message;
-                    return run;
-                }
-                _ => {}
-            }
-        }
+        Run::collect(execution, || self.next())
     }
 
     fn run(&mut self, statements: &[&str]) -> Run {
@@ -499,10 +442,6 @@ impl Harness {
         run
     }
 
-    fn wait_started(&mut self) {
-        while !matches!(self.next(), ExecEvent::StatementStarted { .. }) {}
-    }
-
     /// Starts a run as a console does, so a continuous command is accepted.
     fn start_live(&mut self, statements: &[&str]) -> u64 {
         let statements = statements.iter().map(|text| (*text).to_owned()).collect();
@@ -516,32 +455,24 @@ impl Harness {
     /// Waits for the columns of a live result. They arrive after the server accepted the
     /// command.
     fn wait_columns(&mut self) -> (Vec<String>, Option<usize>) {
-        loop {
-            match self.next() {
-                ExecEvent::Columns { columns, live, .. } => return (columns, live),
-                ExecEvent::ExecutionFinished { end, message, .. } => {
-                    panic!("the run ended: {end:?} {message:?}")
-                }
-                _ => {}
+        self.wait_event(|event| match event {
+            ExecEvent::Columns { columns, live, .. } => Some((columns, live)),
+            ExecEvent::ExecutionFinished { end, message, .. } => {
+                panic!("the run ended: {end:?} {message:?}")
             }
-        }
+            _ => None,
+        })
     }
 
     /// Waits for rows until one of them matches.
     fn wait_row(&mut self, found: impl Fn(&[String]) -> bool) -> Vec<String> {
-        loop {
-            match self.next() {
-                ExecEvent::Rows { rows, .. } => {
-                    if let Some(row) = rows.iter().map(texts).find(|row| found(row)) {
-                        return row;
-                    }
-                }
-                ExecEvent::ExecutionFinished { end, message, .. } => {
-                    panic!("the run ended: {end:?} {message:?}")
-                }
-                _ => {}
+        self.wait_event(|event| match event {
+            ExecEvent::Rows { rows, .. } => rows.iter().map(texts).find(|row| found(row)),
+            ExecEvent::ExecutionFinished { end, message, .. } => {
+                panic!("the run ended: {end:?} {message:?}")
             }
-        }
+            _ => None,
+        })
     }
 
     /// Stops the live run and returns its end.
@@ -918,13 +849,28 @@ fn the_cleanup_removes_the_client_state_between_executions() {
     }
 }
 
+/// Waits until the server shows that the client `id` is blocked in a command.
+fn wait_for_block(uri: &str, id: &str) {
+    let mut reader = open(uri);
+    let command = format!("CLIENT LIST ID {id}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let list = reader.run_ok(&[&command]).grid();
+        if list[0][0].contains("cmd=blpop") && list[0][0].contains("flags=b") {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{list:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn stop_ends_a_blocking_command_and_the_session_stays() {
     for uri in uris() {
         let mut h = open(&uri);
+        let id = h.run_ok(&["CLIENT ID"]).grid()[0][0].clone();
         let execution = h.start(&["BLPOP stop:none 0"]);
-        h.wait_started();
-        std::thread::sleep(Duration::from_millis(100));
+        wait_for_block(&uri, &id);
         h.manager.stop(h.console);
         let run = h.collect(execution);
         assert_eq!(run.end, Some(ExecutionEnd::Stopped), "{run:?}");

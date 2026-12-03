@@ -3,6 +3,7 @@ name = "sqln-testkit"
 description = "Shared helpers for the integration tests of SQLN"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 
@@ -14,6 +15,7 @@ doctest = false
 [dependencies]
 sqln-core.workspace = true
 sqln-sql.workspace = true
+sqln-exec = { workspace = true, optional = true }
 sqln-session = { workspace = true, optional = true }
 sqln-ui = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }
@@ -28,8 +30,12 @@ mock = ["dep:sqln-session", "dep:async-trait", "dep:futures-util"]
 editor = ["dep:sqln-ui"]
 # The fake HTTP server.
 http = []
-# The contract of a stop before the start.
-stop = ["dep:sqln-session", "dep:tokio"]
+# The waits for an event of a channel.
+events = ["dep:tokio"]
+# The result of an execution. Includes `events`.
+run = ["events", "dep:sqln-exec", "dep:sqln-session"]
+# The contract of a stop before the start. Includes `events`.
+stop = ["events", "dep:sqln-session"]
 
 [lints]
 workspace = true

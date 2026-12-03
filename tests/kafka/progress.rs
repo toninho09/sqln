@@ -348,15 +348,13 @@ fn tail_keeps_a_known_lag_after_it_reads_the_high_offsets_again() {
     );
     let mut h = Harness::open(&uri);
     let execution = h.start_live(&format!("TAIL {topic} FROM earliest"));
-    let progress = loop {
-        match h.next() {
-            ExecEvent::Columns { progress, .. } => break progress.expect("counts"),
-            ExecEvent::ExecutionFinished { end, message, .. } => {
-                panic!("the run ended: {end:?} {message:?}")
-            }
-            _ => {}
+    let progress = h.wait_event(|event| match event {
+        ExecEvent::Columns { progress, .. } => Some(progress.expect("counts")),
+        ExecEvent::ExecutionFinished { end, message, .. } => {
+            panic!("the run ended: {end:?} {message:?}")
         }
-    };
+        _ => None,
+    });
     wait_until(&progress, |counts| {
         counts.scanned == 3 && counts.lag == Some(0)
     });

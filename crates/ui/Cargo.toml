@@ -3,6 +3,7 @@ name = "sqln-ui"
 description = "Drawing, themes, editor, and the screen states of SQLN"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 

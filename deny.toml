@@ -1,0 +1,7 @@
+# The dependency audit of `make audit` and of the CI. It checks the advisories of the
+# RustSec database. Give each exception its reason and the condition that removes it.
+
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, without a known vulnerability. SQLN and the arrow crates use it. Remove this line when SQLN and arrow use another crate." },
+]

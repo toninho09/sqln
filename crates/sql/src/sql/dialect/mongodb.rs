@@ -1,7 +1,7 @@
 //! The MongoDB shell subset of SQLN. This text is not SQL, so the lexer and the splitter
 //! use their MongoDB paths, and most rules here are not read.
 
-use super::{BASE, SqlDialect, Syntax};
+use super::{BASE, Language, SqlDialect, Syntax};
 use crate::catalog::RelationRef;
 use crate::sql::mongodb::json_string;
 use crate::sql::parameters::Parameter;
@@ -10,6 +10,10 @@ use crate::structure::{Scope, Section, SessionSignal};
 pub struct Mongodb;
 
 impl SqlDialect for Mongodb {
+    fn language(&self) -> Language {
+        Language::Mongodb
+    }
+
     fn syntax(&self) -> &'static Syntax {
         &BASE
     }

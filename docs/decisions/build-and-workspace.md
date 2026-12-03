@@ -2,6 +2,19 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Maintenance checks — 2026-12-02
+
+The user approved suggestions about the build, the CI, the dialects, and the tests.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Dependency audit | `cargo-deny` checks the advisories, locally with `make audit` and in the CI | No audit | User choice |
+| `RUSTSEC-2026-0543` | An exception in `deny.toml`. SQLN moves from `chrono` to `jiff` or `time` in a later change | A migration in the same change | The advisory reports no vulnerability. The arrow crates also use `chrono`, so the exception stays while they do |
+| Minimum Rust version | Each manifest declares 1.99 | No declared version | An old toolchain fails with a clear message |
+| Pull requests | The jobs run on a pull request only for a fork | A run for each pull request | A branch of this repository already has the run of its push |
+| Dialect checks | Code outside the dialect modules matches on `Dialect::language` | Comparisons of `Dialect` values | The compiler makes a new language handle each place |
+| Large test files | One folder for each large file of `tests/`, with one file for each area, in the same test target | New test targets | A test is easier to find, and the link time stays |
+| Waits in tests | A test waits for a condition. A fixed time stays where the test proves that nothing happens, or where no signal exists | Fixed waits for an event | A slow machine does not make the test fail |
 ## Check of unused public items — 2026-11-30
 
 The compiler does not report a `pub` item that no other crate uses, or a variant of a `pub` enum that no code builds. Removed features left such code behind. The user approved a check with a list of exceptions for the tests, and then its extension to enum variants.

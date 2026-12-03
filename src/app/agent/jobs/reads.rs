@@ -1,6 +1,7 @@
 //! Agent reads: definitions, fields, catalogs, DDL, diagrams, and comparisons.
 
 use super::*;
+use crate::sql::dialect::Language;
 
 impl App {
     /// The DDL text is small, as in the user viewer, so the interface thread writes it.
@@ -156,7 +157,7 @@ impl App {
         identity: Option<&str>,
     ) -> Reply {
         let item = self.connection(connection).ok_or_else(missing)?;
-        if item.dialect == Dialect::Kafka {
+        if item.dialect.language() == Language::Kafka {
             // `topic` is the form of the catalog, with any schema: a topic has no schema of
             // its own. `table` in the schema `topics` also stays valid.
             let topic =
@@ -428,7 +429,7 @@ pub(super) fn catalog_value(
         .into_iter()
         .map(|schema| {
             let kafka_kind = match schema.name.as_str() {
-                _ if dialect != Dialect::Kafka => None,
+                _ if dialect.language() != Language::Kafka => None,
                 crate::connector::kafka::TOPICS => Some("topic"),
                 crate::connector::kafka::GROUPS => Some("group"),
                 _ => None,

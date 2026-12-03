@@ -1,6 +1,7 @@
 //! Statement classes that change how a connector reads a result.
 
 use super::Dialect;
+use super::dialect::Language;
 use super::lexer::{TokenKind, tokenize};
 
 const READ_STARTS: &[&str] = &[
@@ -376,32 +377,40 @@ pub fn is_known_kafka_read(sql: &str) -> bool {
 /// such commands adds its rule here. In Redis, `XREAD` and `XREADGROUP` with `BLOCK`
 /// before `STREAMS` read again after each answer. In Kafka, `TAIL` waits for messages.
 pub fn is_continuous(sql: &str, dialect: Dialect) -> bool {
-    if dialect == Dialect::Kafka {
-        let tokens = tokenize(sql, dialect);
-        let mut code: Vec<_> = tokens
-            .iter()
-            .filter(|token| token.kind != TokenKind::Comment)
-            .collect();
-        let is_word = |token: &&super::Token, word: &str| {
-            token.kind == TokenKind::Word
-                && sql[token.start()..token.end()].eq_ignore_ascii_case(word)
-        };
-        if code.first().is_some_and(|token| is_word(token, "TAIL")) {
-            return true;
-        }
-        if code.last().is_some_and(|token| {
-            token.kind == TokenKind::Punctuation && &sql[token.start()..token.end()] == ";"
-        }) {
-            code.pop();
-        }
-        return code.len() >= 3
-            && is_word(&code[0], "SELECT")
-            && is_word(&code[code.len() - 2], "EMIT")
-            && is_word(&code[code.len() - 1], "CHANGES");
+    match dialect.language() {
+        Language::Redis => is_continuous_redis(sql),
+        Language::Kafka => is_continuous_kafka(sql),
+        // The agent and the connector of MongoDB find a command without an end.
+        Language::Sql | Language::Mongodb | Language::Elasticsearch => false,
     }
-    if dialect != Dialect::Redis {
-        return false;
+}
+
+fn is_continuous_kafka(sql: &str) -> bool {
+    let dialect = Dialect::Kafka;
+    let tokens = tokenize(sql, dialect);
+    let mut code: Vec<_> = tokens
+        .iter()
+        .filter(|token| token.kind != TokenKind::Comment)
+        .collect();
+    let is_word = |token: &&super::Token, word: &str| {
+        token.kind == TokenKind::Word && sql[token.start()..token.end()].eq_ignore_ascii_case(word)
+    };
+    if code.first().is_some_and(|token| is_word(token, "TAIL")) {
+        return true;
     }
+    if code.last().is_some_and(|token| {
+        token.kind == TokenKind::Punctuation && &sql[token.start()..token.end()] == ";"
+    }) {
+        code.pop();
+    }
+    code.len() >= 3
+        && is_word(&code[0], "SELECT")
+        && is_word(&code[code.len() - 2], "EMIT")
+        && is_word(&code[code.len() - 1], "CHANGES")
+}
+
+fn is_continuous_redis(sql: &str) -> bool {
+    let dialect = Dialect::Redis;
     let tokens = tokenize(sql, dialect);
     let mut words = tokens
         .iter()
@@ -433,23 +442,31 @@ pub fn is_continuous(sql: &str, dialect: Dialect) -> bool {
 /// Returns true for a statement that a production connection confirms: it is not a
 /// plain read and it does not control the session.
 pub fn changes_state(sql: &str, dialect: Dialect) -> bool {
-    if dialect == Dialect::Redis {
-        return redis_changes_state(sql);
+    match dialect.language() {
+        Language::Redis => redis_changes_state(sql),
+        Language::Kafka | Language::Mongodb | Language::Elasticsearch => {
+            !is_known_read(sql, dialect)
+        }
+        Language::Sql => {
+            let words = top_level_words(sql, dialect);
+            !is_plain_read(sql, dialect)
+                && !words
+                    .first()
+                    .is_some_and(|word| is_any(word, SESSION_WORDS))
+        }
     }
-    if dialect == Dialect::Kafka {
-        return !is_known_kafka_read(sql);
+}
+
+/// Returns true only for a statement that is known to read: a known command of a
+/// command-line source, or a plain read of SQL.
+pub fn is_known_read(sql: &str, dialect: Dialect) -> bool {
+    match dialect.language() {
+        Language::Redis => is_known_redis_read(sql),
+        Language::Kafka => is_known_kafka_read(sql),
+        Language::Mongodb => super::mongodb::is_known_read(sql),
+        Language::Elasticsearch => super::elasticsearch::is_known_read(sql),
+        Language::Sql => is_plain_read(sql, dialect),
     }
-    if dialect == Dialect::Mongodb {
-        return !super::mongodb::is_known_read(sql);
-    }
-    if dialect == Dialect::Elasticsearch {
-        return !super::elasticsearch::is_known_read(sql);
-    }
-    let words = top_level_words(sql, dialect);
-    !is_plain_read(sql, dialect)
-        && !words
-            .first()
-            .is_some_and(|word| is_any(word, SESSION_WORDS))
 }
 
 /// Returns true when the end of the statement at the row cap can use a cancellation.
@@ -513,19 +530,19 @@ pub fn with_row_limit(sql: &str, dialect: Dialect, rows: usize) -> Option<String
 /// Returns true for a statement that can hold a secret. The check reads words, so a
 /// secret inside a string does not count.
 pub fn is_secret(sql: &str, dialect: Dialect) -> bool {
-    if dialect == Dialect::Mongodb {
-        return super::mongodb::is_secret(sql);
-    }
-    if dialect == Dialect::Elasticsearch {
-        return super::elasticsearch::is_secret(sql);
-    }
+    let commands: &[&str] = match dialect.language() {
+        Language::Mongodb => return super::mongodb::is_secret(sql),
+        Language::Elasticsearch => return super::elasticsearch::is_secret(sql),
+        Language::Redis => SECRET_COMMANDS,
+        Language::Sql | Language::Kafka => &[],
+    };
     let tokens = tokenize(sql, dialect);
     let mut words = tokens
         .iter()
         .filter(|token| token.kind == TokenKind::Word)
         .map(|token| &sql[token.start()..token.end()]);
     let command = words.next().unwrap_or("");
-    (dialect == Dialect::Redis && is_any(command, SECRET_COMMANDS))
+    is_any(command, commands)
         || is_any(command, SECRET_WORDS)
         || words.any(|word| is_any(word, SECRET_WORDS))
 }

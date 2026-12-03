@@ -1,4 +1,5 @@
 use super::Dialect;
+use super::dialect::Language;
 use super::lexer::{Lexer, Token, TokenKind, is_word_byte};
 
 /// A sequence of tokens that the splitter can move forward.
@@ -277,17 +278,12 @@ fn split_mongodb(sql: &str, source: &mut impl TokenSource) -> Vec<Statement> {
 }
 
 fn split_source(sql: &str, dialect: Dialect, source: &mut impl TokenSource) -> Vec<Statement> {
-    if dialect == Dialect::Mongodb {
-        return split_mongodb(sql, source);
-    }
-    if dialect == Dialect::Elasticsearch {
-        return split_elasticsearch(sql, source);
-    }
-    if dialect == Dialect::Kafka {
-        return split_kafka(sql, source);
-    }
-    if dialect.is_command_line() {
-        return split_lines(sql, source);
+    match dialect.language() {
+        Language::Mongodb => return split_mongodb(sql, source),
+        Language::Elasticsearch => return split_elasticsearch(sql, source),
+        Language::Kafka => return split_kafka(sql, source),
+        Language::Redis => return split_lines(sql, source),
+        Language::Sql => {}
     }
     let mut statements = Vec::new();
     let mut delimiter = ";";

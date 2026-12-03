@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::common::wait_event;
 use crate::common::{ctrl, key};
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode};
@@ -195,14 +196,13 @@ fn harness(fake: &Arc<Fake>) -> Harness {
 
 impl Harness {
     fn next(&mut self) -> ExecEvent {
+        self.wait_event(Some)
+    }
+
+    /// Reads events until `wanted` returns a value.
+    fn wait_event<R>(&mut self, wanted: impl FnMut(ExecEvent) -> Option<R>) -> R {
         let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            if let Ok(event) = self.events.try_recv() {
-                return event;
-            }
-            assert!(Instant::now() < deadline, "no event arrived");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        wait_event(&mut self.events, deadline, wanted)
     }
 
     fn start(&self, statements: &[&str]) -> u64 {
@@ -349,11 +349,7 @@ fn with_a_transaction_the_close_needs_a_confirmation() {
     h.start(&["UPDATE slow"]);
     h.wait_running(2);
     h.manager.stop(h.console);
-    loop {
-        if matches!(h.next(), ExecEvent::ConfirmClose { .. }) {
-            break;
-        }
-    }
+    h.wait_event(|event| matches!(event, ExecEvent::ConfirmClose { .. }).then_some(()));
 
     h.manager.confirm_close(h.console, false);
     std::thread::sleep(GRACE * 2);
@@ -380,11 +376,7 @@ fn after_a_refusal_the_answer_of_the_database_ends_the_statement() {
     h.start(&["UPDATE slow"]);
     h.wait_running(2);
     h.manager.stop(h.console);
-    loop {
-        if matches!(h.next(), ExecEvent::ConfirmClose { .. }) {
-            break;
-        }
-    }
+    h.wait_event(|event| matches!(event, ExecEvent::ConfirmClose { .. }).then_some(()));
     h.manager.confirm_close(h.console, false);
     fake.release.notify_one();
     let (statuses, end, _, _) = h.finish();

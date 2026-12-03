@@ -1,6 +1,7 @@
 //! The requests of agent clients: dispatch, context, and the targets of a request.
 
 use super::*;
+use crate::sql::dialect::Language;
 
 impl App {
     pub(super) fn agent_request(&mut self, request: &Envelope) -> Reply {
@@ -37,7 +38,7 @@ impl App {
                         alive: request.alive.clone(),
                         requested: Instant::now(),
                         level: granted.unwrap_or(Level::Propose),
-                        guides_sent: [false; 3],
+                        guides_sent: Vec::new(),
                     },
                 );
                 if let Some(level) = granted {
@@ -285,25 +286,26 @@ impl App {
         // the agent gets its guide: the first time, or when it asks again. Later replies only name the guide.
         // Each page of connections looks at all connections, so the guide never depends on
         // the page.
-        let guides = [
-            (
-                crate::sql::Dialect::Kafka,
-                crate::connector::kafka::GUIDE,
-                crate::ui::text::AGENT_KAFKA_GUIDE_SENT,
-            ),
-            (
-                crate::sql::Dialect::Mongodb,
-                crate::sql::mongodb::GUIDE,
-                crate::ui::text::AGENT_MONGODB_GUIDE_SENT,
-            ),
-            (
-                crate::sql::Dialect::Elasticsearch,
-                crate::sql::elasticsearch::GUIDE,
-                crate::ui::text::AGENT_ELASTIC_GUIDE_SENT,
-            ),
-        ];
+        let guides = crate::sql::Dialect::ALL.into_iter().filter_map(|dialect| {
+            let (guide, sent) = match dialect.language() {
+                Language::Sql | Language::Redis => return None,
+                Language::Kafka => (
+                    crate::connector::kafka::GUIDE,
+                    crate::ui::text::AGENT_KAFKA_GUIDE_SENT,
+                ),
+                Language::Mongodb => (
+                    crate::sql::mongodb::GUIDE,
+                    crate::ui::text::AGENT_MONGODB_GUIDE_SENT,
+                ),
+                Language::Elasticsearch => (
+                    crate::sql::elasticsearch::GUIDE,
+                    crate::ui::text::AGENT_ELASTIC_GUIDE_SENT,
+                ),
+            };
+            Some((dialect, guide, sent))
+        });
         let mut syntax = serde_json::Map::new();
-        for (index, (dialect, guide, sent)) in guides.into_iter().enumerate() {
+        for (dialect, guide, sent) in guides {
             if !self
                 .connections
                 .iter()
@@ -315,8 +317,11 @@ impl App {
                 continue;
             };
             let name = crate::dialect::features(dialect).agent_name();
-            if include_syntax || !item.guides_sent[index] {
-                item.guides_sent[index] = true;
+            let first = !item.guides_sent.contains(&dialect);
+            if first {
+                item.guides_sent.push(dialect);
+            }
+            if include_syntax || first {
                 syntax.insert(name.to_owned(), json!(guide));
             } else {
                 syntax.insert(name.to_owned(), json!(sent));

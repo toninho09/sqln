@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use super::Dialect;
+use super::dialect::Language;
 use super::lexer::{TokenKind, tokenize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -51,12 +52,15 @@ pub struct Occurrence {
 /// Returns true for a dialect whose text can hold `:name` parameters: a SQL dialect, and
 /// Elasticsearch, whose SQL statements take them.
 pub fn accepts(dialect: Dialect) -> bool {
-    !dialect.is_command_line() || dialect == Dialect::Elasticsearch
+    match dialect.language() {
+        Language::Sql | Language::Elasticsearch => true,
+        Language::Redis | Language::Kafka | Language::Mongodb => false,
+    }
 }
 
 /// Accepts ASCII names with a letter or underscore first. Quotes and comments are opaque.
 pub fn occurrences(sql: &str, dialect: Dialect) -> Vec<Occurrence> {
-    if dialect == Dialect::Elasticsearch {
+    if dialect.language() == Language::Elasticsearch {
         return sql_statement_occurrences(sql);
     }
     if !accepts(dialect) {

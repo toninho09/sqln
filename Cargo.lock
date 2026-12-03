@@ -4994,6 +4994,7 @@ dependencies = [
  "crossterm",
  "futures-util",
  "sqln-core",
+ "sqln-exec",
  "sqln-session",
  "sqln-sql",
  "sqln-ui",

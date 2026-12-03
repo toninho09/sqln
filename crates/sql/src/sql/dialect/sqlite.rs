@@ -1,4 +1,4 @@
-use super::{BASE, SqlDialect, Syntax};
+use super::{BASE, Language, SqlDialect, Syntax};
 use crate::catalog::RelationRef;
 use crate::sql::Dialect;
 use crate::sql::parameters::{Kind, Parameter};
@@ -14,6 +14,10 @@ const SYNTAX: Syntax = Syntax {
 };
 
 impl SqlDialect for Sqlite {
+    fn language(&self) -> Language {
+        Language::Sql
+    }
+
     fn syntax(&self) -> &'static Syntax {
         &SYNTAX
     }

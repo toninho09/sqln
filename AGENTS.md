@@ -44,7 +44,7 @@ Read the row of the change, not the whole document. `docs/FEATURE-MAP.md` lists 
 Each file read enters the context. Read the part that answers the question.
 
 - The long documents are `docs/INITIAL_PLAN.md`, `docs/UI.md`, `docs/ARCHITECTURE.md` and `README.md`. To read one, 1. find the heading with grep, 2. read only that range.
-- The files of `tests/` form one test target and are long. To find a test, grep its name in `tests/`, then read around the match.
+- The files of `tests/` form one test target and are long. To find a test, grep its name in `tests/`, then read around the match. `persist`, `servers`, and `table` have one file per area in their folders.
 - Read `README.md` only in the section that you edit. It is the user guide.
 - Read `docs/RESULTS.md`, `docs/TOOLS.md` and `docs/PAGINATION-VALIDATION.md` only when the task is about them. They are historical records.
 - Do not search inside `target/`. It holds build artifacts.
@@ -78,7 +78,7 @@ crates/exec/       sqln-exec: jobs, completion, models, and execution event type
 crates/runtime/    sqln-runtime: execution manager, console tasks, and pools in use. ← exec
 crates/ui/         sqln-ui: drawing, themes, editor, and screen states. ← exec
 src/               sqln: application state, commands, coordination, and the binary. ← all
-crates/testkit/    sqln-testkit: shared test helpers (keys, temporary paths, fake connector, editor fixture).
+crates/testkit/    sqln-testkit: shared test helpers (keys, temporary paths, event waits, execution results, fake connector, editor fixture).
 tests/             Tests that need `sqln` (application or binary). Every file is a `[[test]]` target or a `mod` of a root file.
 ```
 
@@ -98,7 +98,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the detailed module respons
 - Reject stale execution events. Preserve pool, cancellation, timeout, and memory-budget contracts.
 - Drop sessions whose state or cleanup is unknown.
 - Reuse shared SQL identifier and literal helpers per dialect.
-- Put per-dialect behavior in `sqln_sql::sql::dialect` and `sqln_exec::dialect`. Do not compare `Dialect` values outside them, except on the command-line paths of Redis, Kafka, MongoDB, and Elasticsearch. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#dialects).
+- Put per-dialect behavior in `sqln_sql::sql::dialect` and `sqln_exec::dialect`. Do not compare `Dialect` values outside them. A command-line path of Redis, Kafka, MongoDB, or Elasticsearch matches on `Dialect::language`. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#dialects).
 - Use connector `Capabilities` to control which features the interface offers.
 
 ## Security and persistence
@@ -144,6 +144,7 @@ The release workflow generates the release notes. The repository has no change l
 - `make lint [P=<package>]`: runs `cargo fmt --all --check`, `scripts/check-test-files.sh`, `scripts/check-unused-pub.sh`, and `cargo clippy`. `P` limits Clippy to one package, for example `P=sqln-ui`.
 - `make test [P=<package>] [T=<target>] [F=<name>]`: runs the tests of all workspace crates and prints one summary line. Database tests skip when their databases are unavailable. With `P`, `T`, or `F`, `cargo test` runs only that package, that test target, or the tests whose name contains `F`. The target fails when no test matched. `T` is a test target name: `sqln` for `tests/`, `sqln_<crate>` for `crates/<crate>/tests/`.
 - `make test-integration`: builds the tests, then runs the database tests one database group at a time. Each group starts its Docker databases, runs its tests, and stops the databases. `DB="sql mongodb"` selects groups. It fails when a filter of the plan matches no test, and when a test skips without a planned reason. `scripts/test-integration.sh --running` runs all groups on services that already run, as the CI does. See `scripts/test-integration.sh`.
+- `make audit`: checks the dependencies against the RustSec advisories with `cargo-deny`. The exceptions and their reasons are in `deny.toml`. The CI runs the same check.
 - `make bench`: runs performance and memory reports, then release-mode latency tests.
 - `make docs`: builds the documentation site into `book/book`.
 - `make docs-serve`: serves the documentation site locally.
@@ -154,6 +155,7 @@ The release workflow generates the release notes. The repository has no change l
 
 - Put a test in the lowest crate that has all its dependencies. A test that needs a driver lists it as a dev-dependency. Each crate with integration tests has one test binary, `crates/<crate>/tests/sqln_<crate>/main.rs`, and each file in that folder is a `mod` of it. `scripts/check-test-files.sh` enforces it.
 - Do not add a `pub` item, or a variant of a `pub` enum, that only the tests use when a test can use the production path. Otherwise, add it to `scripts/unused-pub-allow.txt`.
+- A large file of `tests/`, such as `tests/servers.rs`, holds the shared helpers. Its tests are in `tests/<name>/<area>.rs`, and each of those files is a `mod` of it.
 - Put shared helpers in `sqln-testkit`. Helpers that need `App` stay in `tests/common`.
 - Database tests are in `tests/` and in the crate tests. See `compose.test.yaml` and `scripts/test-env.sh` for database services and connection settings.
 - For full TLS: use the sequence in [README.md](README.md#database-integration). It starts `--profile tls` and sets `SQLN_TEST_TLS=1`.

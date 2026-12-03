@@ -3,6 +3,7 @@ name = "sqln-runtime"
 description = "The execution manager of SQLN: console tasks, pools, and jobs"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 
@@ -20,7 +21,7 @@ sqln-connector.workspace = true
 futures-util.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
-sqln-testkit = { workspace = true, features = ["mock", "http", "stop"] }
+sqln-testkit = { workspace = true, features = ["mock", "http", "stop", "run"] }
 rusqlite.workspace = true
 
 [lints]

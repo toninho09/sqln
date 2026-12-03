@@ -31,6 +31,7 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-12-02 | [Maintenance checks](decisions/build-and-workspace.md#maintenance-checks--2026-12-02) | Build and workspace |
 | 2026-11-30 | [Removed values of saved AI settings](decisions/ai-mcp-agent.md#removed-values-of-saved-ai-settings--2026-11-30) | AI, MCP, and agent |
 | 2026-11-30 | [Kafka kinds in the MCP catalog](decisions/ai-mcp-agent.md#kafka-kinds-in-the-mcp-catalog--2026-11-30) | AI, MCP, and agent |
 | 2026-11-30 | [Removed key name gridKeepPrevious](decisions/results-and-grid.md#removed-key-name-gridkeepprevious--2026-11-30) | Results and grid |

@@ -7,7 +7,9 @@ use sqln_runtime::exec::{ConnectionId, ConsoleId, ExecEvent, Manager, RunOptions
 use sqln_session::connector::{ErrorKind, ExecError, ResetOutcome, StatementEnd};
 use sqln_session::pool::{Lease, Pool};
 use sqln_sql::sql::Dialect;
+use sqln_testkit::{next_event, wait_event};
 use tokio::sync::mpsc::Receiver;
+use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
 use sqln_session::connector::TransactionCommand;
@@ -41,6 +43,24 @@ async fn take(pool: &Pool) -> Lease {
         Ok(Err(error)) => panic!("{error:?}"),
         Err(_) => panic!("no place arrived"),
     }
+}
+
+/// Starts a task that waits for a place. The first poll puts the request in the queue,
+/// so the request has its position when this function returns.
+fn queued(pool: &Pool) -> JoinHandle<Lease> {
+    let pool = pool.clone();
+    let mut wait = Box::pin(async move { take(&pool).await });
+    assert!((&mut wait).now_or_never().is_none(), "the place is in use");
+    tokio::spawn(wait)
+}
+
+/// Ends the wait of a queued request and returns its place to the pool.
+async fn serve(waiting: JoinHandle<Lease>) {
+    let lease = timeout(Duration::from_secs(5), waiting)
+        .await
+        .unwrap()
+        .unwrap();
+    lease.release().await;
 }
 
 #[tokio::test]
@@ -103,16 +123,9 @@ async fn the_limit_holds_and_the_next_request_waits() {
     assert!(timeout(SHORT, pool.acquire()).await.is_err());
     assert_eq!(fake.opened(), 2);
 
-    let waiting = tokio::spawn({
-        let pool = pool.clone();
-        async move { take(&pool).await.release().await }
-    });
-    sleep(SHORT).await;
+    let waiting = queued(&pool);
     first.release().await;
-    timeout(Duration::from_secs(5), waiting)
-        .await
-        .unwrap()
-        .unwrap();
+    serve(waiting).await;
     assert_eq!(fake.opened(), 2, "the waiter uses the free session");
 }
 
@@ -126,13 +139,13 @@ async fn requests_receive_places_in_order_of_arrival() {
     let mut tasks = Vec::new();
     for index in 0..5 {
         let (pool, order) = (pool.clone(), order.clone());
-        tasks.push(tokio::spawn(async move {
+        let mut task = Box::pin(async move {
             let lease = take(&pool).await;
             order.lock().unwrap().push(index);
-            sleep(Duration::from_millis(5)).await;
             lease.release().await;
-        }));
-        sleep(Duration::from_millis(10)).await;
+        });
+        assert!((&mut task).now_or_never().is_none(), "the place is in use");
+        tasks.push(tokio::spawn(task));
     }
     first.release().await;
     for task in tasks {
@@ -150,24 +163,14 @@ async fn a_canceled_wait_leaves_the_queue_and_keeps_the_order() {
     let pool = pool(&fake, 1);
     let first = take(&pool).await;
 
-    let canceled = tokio::spawn({
-        let pool = pool.clone();
-        async move { pool.acquire().await.map(|_| ()) }
-    });
-    sleep(SHORT).await;
-    let waiting = tokio::spawn({
-        let pool = pool.clone();
-        async move { take(&pool).await.release().await }
-    });
-    sleep(SHORT).await;
+    let canceled = queued(&pool);
+    let waiting = queued(&pool);
     canceled.abort();
-    sleep(SHORT).await;
+    // The join returns after the task dropped its request.
+    assert!(canceled.await.is_err_and(|error| error.is_cancelled()));
 
     first.release().await;
-    timeout(Duration::from_secs(5), waiting)
-        .await
-        .unwrap()
-        .unwrap();
+    serve(waiting).await;
     assert_eq!(pool.usage(), (0, 1));
 }
 
@@ -176,15 +179,7 @@ async fn a_new_request_does_not_pass_the_queue() {
     let fake = fake_of(mock::Connect::Works, ResetOutcome::Discard);
     let pool = pool(&fake, 1);
     let first = take(&pool).await;
-    let waiting = tokio::spawn({
-        let pool = pool.clone();
-        async move {
-            let lease = take(&pool).await;
-            sleep(SHORT).await;
-            lease.release().await;
-        }
-    });
-    sleep(SHORT).await;
+    let waiting = queued(&pool);
     first.release().await;
     assert_eq!(pool.usage(), (1, 1), "the waiter holds the place at once");
     assert!(
@@ -192,10 +187,7 @@ async fn a_new_request_does_not_pass_the_queue() {
             .await
             .is_err()
     );
-    timeout(Duration::from_secs(5), waiting)
-        .await
-        .unwrap()
-        .unwrap();
+    serve(waiting).await;
 }
 
 #[tokio::test]
@@ -244,16 +236,9 @@ async fn a_dropped_lease_frees_the_place_and_wakes_the_queue() {
     let fake = works();
     let pool = pool(&fake, 1);
     let first = take(&pool).await;
-    let waiting = tokio::spawn({
-        let pool = pool.clone();
-        async move { take(&pool).await.release().await }
-    });
-    sleep(SHORT).await;
+    let waiting = queued(&pool);
     drop(first);
-    timeout(Duration::from_secs(5), waiting)
-        .await
-        .unwrap()
-        .unwrap();
+    serve(waiting).await;
     assert_eq!(fake.opened(), 2);
 }
 
@@ -262,11 +247,10 @@ async fn a_waiter_opens_a_new_session_after_a_failed_opening() {
     let fake = works();
     let pool = pool(&fake, 1);
     let first = take(&pool).await;
-    let waiting = tokio::spawn({
-        let pool = pool.clone();
-        async move { pool.acquire().await.map(|_| ()) }
-    });
-    sleep(SHORT).await;
+    let request = pool.clone();
+    let mut wait = Box::pin(async move { request.acquire().await.map(|_| ()) });
+    assert!((&mut wait).now_or_never().is_none(), "the place is in use");
+    let waiting = tokio::spawn(wait);
     fake.when_connecting(mock::Connect::Refuses("refused".to_owned()));
     drop(first);
     let result = timeout(Duration::from_secs(5), waiting)
@@ -546,13 +530,12 @@ fn a_catalog_read_ends_at_the_time_limit_and_closes_its_session() {
     let connection = manager.add_connection(fake.clone(), settings);
     manager.load_catalog(connection, 0, Vec::new());
     let deadline = Instant::now() + Duration::from_secs(5);
-    let message = loop {
-        assert!(Instant::now() < deadline, "the catalog read did not end");
-        if let Ok(ExecEvent::CatalogLoaded { catalog, .. }) = events.try_recv() {
-            break catalog.expect_err("the read reached the time limit");
+    let message = wait_event(&mut events, deadline, |event| match event {
+        ExecEvent::CatalogLoaded { catalog, .. } => {
+            Some(catalog.expect_err("the read reached the time limit"))
         }
-        std::thread::sleep(Duration::from_millis(1));
-    };
+        _ => None,
+    });
     assert!(message.contains("time limit"), "{message}");
     // The session in an unknown state does not return to the pool.
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -578,15 +561,14 @@ fn a_kafka_read_without_scan_gets_max_scan_except_a_stream() {
         let mut scans = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            assert!(Instant::now() < deadline, "the run did not end");
-            match events.try_recv() {
-                Ok(ExecEvent::ScanAdded { scan, .. }) => scans.push(scan),
-                Ok(ExecEvent::ExecutionFinished {
+            match next_event(&mut events, deadline) {
+                ExecEvent::ScanAdded { scan, .. } => scans.push(scan),
+                ExecEvent::ExecutionFinished {
                     execution: ended, ..
-                }) if ended == execution => {
+                } if ended == execution => {
                     return scans;
                 }
-                _ => std::thread::sleep(Duration::from_millis(1)),
+                _ => {}
             }
         }
     };

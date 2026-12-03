@@ -7,6 +7,7 @@ pub mod schema;
 pub mod trust;
 
 use crate::sql::Dialect;
+use crate::sql::dialect::Language;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -118,7 +119,7 @@ pub fn instruction(dialect: Dialect) -> String {
 /// Returns the topic of the Kafka statement at the cursor, as typed, or none for another
 /// dialect. The request sends the fields of this topic and no other topic.
 pub fn focus_topic(context: &Context) -> Option<String> {
-    if context.dialect != Dialect::Kafka {
+    if context.dialect.language() != Language::Kafka {
         return None;
     }
     let sql = format!("{}{}{}", context.prefix, context.original, context.suffix);
@@ -208,7 +209,7 @@ pub fn prepare(
     // travel in the focus field instead of changing that order.
     let mut ordered: Vec<_> = snapshot.objects.iter().collect();
     ordered.sort_by_key(|o| (&o.schema, &o.name));
-    let (ordered, focus) = if context.dialect == Dialect::Kafka {
+    let (ordered, focus) = if context.dialect.language() == Language::Kafka {
         kafka_objects(ordered, focus_topic(context).as_deref())
     } else {
         let focus = referenced(&ordered, &identifiers);

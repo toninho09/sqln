@@ -2,7 +2,7 @@
 //! and the splitter use their own paths. These rules serve the SQL statements and the
 //! requests of the structure tab.
 
-use super::{BASE, SqlDialect, Syntax};
+use super::{BASE, Language, SqlDialect, Syntax};
 use crate::catalog::RelationRef;
 use crate::sql::Dialect;
 use crate::sql::elasticsearch::encode;
@@ -25,6 +25,10 @@ const INDEX_LIST: &str =
     "GET /_cat/indices?format=json&h=index,health,status,docs.count,store.size&s=index";
 
 impl SqlDialect for Elasticsearch {
+    fn language(&self) -> Language {
+        Language::Elasticsearch
+    }
+
     fn syntax(&self) -> &'static Syntax {
         &SYNTAX
     }

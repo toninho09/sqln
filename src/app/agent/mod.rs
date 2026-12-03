@@ -317,8 +317,8 @@ struct Session {
     alive: CancellationToken,
     requested: Instant,
     level: Level,
-    /// The Kafka guide and the MongoDB guide went to the agent in this session.
-    guides_sent: [bool; 3],
+    /// The dialects whose guide went to the agent in this session.
+    guides_sent: Vec<crate::sql::Dialect>,
 }
 
 /// What an authorized session can do. Each level includes the previous levels.

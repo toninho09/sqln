@@ -21,6 +21,7 @@ use sqln::parameters::Panel;
 use sqln::sql::Dialect;
 use sqln::sql::parameters::{Kind, Parameter, bind, names};
 use sqln::ui::theme::Theme;
+use sqln_testkit::next_event;
 
 fn parameter(name: &str, kind: Kind, value: &str) -> Parameter {
     Parameter {
@@ -414,38 +415,32 @@ impl Harness {
         let mut result = Run::default();
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            match self.events.try_recv() {
-                Ok(ExecEvent::Rows { rows, bytes, .. }) => {
+            match next_event(&mut self.events, deadline) {
+                ExecEvent::Rows { rows, bytes, .. } => {
                     self.budget.release(bytes);
                     result.rows.extend(rows);
                 }
-                Ok(ExecEvent::StatementFinished {
+                ExecEvent::StatementFinished {
                     status,
                     error_offset,
                     ..
-                }) => {
+                } => {
                     if let StatementStatus::Error(error) = status {
                         result.errors.push(error);
                     }
                     result.offsets.push(error_offset);
                 }
-                Ok(ExecEvent::CommandLog {
+                ExecEvent::CommandLog {
                     event: sqln::command_log::LogEvent::Started { text, .. },
                     ..
-                }) => result.commands.push(text),
-                Ok(ExecEvent::ExecutionFinished {
+                } => result.commands.push(text),
+                ExecEvent::ExecutionFinished {
                     execution: id, end, ..
-                }) if id == execution => {
+                } if id == execution => {
                     result.end = Some(end);
                     return result;
                 }
-                _ => {
-                    assert!(
-                        Instant::now() < deadline,
-                        "execution did not finish: {result:?}"
-                    );
-                    std::thread::sleep(Duration::from_millis(1));
-                }
+                _ => {}
             }
         }
     }

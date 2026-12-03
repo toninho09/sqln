@@ -1,8 +1,11 @@
 name: CI
 
+# A push of a branch of this repository already runs the jobs, so on a pull request
+# each job runs only for a branch of a fork.
 on:
   push:
     branches: ['**']
+  pull_request:
 
 permissions:
   contents: read
@@ -25,6 +28,7 @@ env:
 jobs:
   check:
     name: Check (${{ matrix.os }})
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -77,8 +81,27 @@ jobs:
             cargo check -p sqln --lib --bin sqln --no-default-features --features "$feature" --quiet
           done
 
+  audit:
+    name: Dependency audit
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Check the security advisories
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories
+          # The image of the action has an older Rust than the manifest needs.
+          rust-version: stable
+
   integration:
     name: Database integration and TLS (Linux)
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

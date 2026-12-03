@@ -23,6 +23,19 @@ for file in tests/*.rs; do
   fi
 done
 
+# A file in a folder tests/<name>/ must be a mod of tests/<name>.rs.
+for file in tests/*/*.rs; do
+  [ -e "$file" ] || continue
+  dir="${file%/*}"
+  stem="${file##*/}"
+  stem="${stem%.rs}"
+  [ "$stem" = mod ] && continue
+  if ! grep -q "^mod ${stem};" "$dir.rs" 2>/dev/null; then
+    echo "check-test-files: $file is not a mod of $dir.rs" >&2
+    status=1
+  fi
+done
+
 for file in crates/*/tests/*/*.rs; do
   [ -e "$file" ] || continue
   dir="${file%/*}"

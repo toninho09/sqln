@@ -1,6 +1,7 @@
 use crate::connector::kafka::filter;
 use crate::dialect::features;
 use crate::sql::Dialect;
+use crate::sql::dialect::Language;
 
 pub(crate) const COMMON: &[&str] = &[
     "ADD",
@@ -496,7 +497,7 @@ pub const MONGODB_WORDS: &[&str] = &[
 
 /// Kafka also completes the names of its filter functions.
 pub fn all(dialect: Dialect) -> impl Iterator<Item = &'static str> {
-    let functions = (dialect == Dialect::Kafka)
+    let functions = (dialect.language() == Language::Kafka)
         .then(filter::function_names)
         .into_iter()
         .flatten();

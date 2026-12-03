@@ -9,10 +9,12 @@ use sqln::connection::{Definition, Source};
 use sqln::connector::duckdb::{DuckdbConnector, DuckdbSource, DuckdbTarget};
 use sqln::connector::{Connector, SessionContext, TransactionCommand, TransactionState};
 use sqln::exec::{
-    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, Manager, ReadLimit, ResultSink, RunOptions,
-    Settings, StatementStatus,
+    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, Manager, ResultSink, RunOptions, Settings,
+    StatementStatus,
 };
 use sqln::grid::{Budget, Row, Value};
+use sqln_testkit::Run;
+use sqln_testkit::wait_event;
 use tokio::sync::mpsc::Receiver;
 
 /// Returns the path of a DuckDB file of one test. The file does not exist.
@@ -35,20 +37,6 @@ struct Harness {
     budget: Arc<Budget>,
     connection: ConnectionId,
     console: ConsoleId,
-}
-
-#[derive(Debug, Default)]
-struct Run {
-    columns: Vec<Vec<String>>,
-    types: Vec<Vec<Option<String>>>,
-    rows: Vec<Row>,
-    bytes: usize,
-    statuses: Vec<StatementStatus>,
-    limits: Vec<ReadLimit>,
-    changed: Vec<Option<u64>>,
-    end: Option<ExecutionEnd>,
-    message: Option<String>,
-    transaction: Option<TransactionState>,
 }
 
 impl Harness {
@@ -78,48 +66,17 @@ impl Harness {
     }
 
     fn next(&mut self) -> ExecEvent {
+        self.wait_event(Some)
+    }
+
+    /// Reads events until `wanted` returns a value.
+    fn wait_event<R>(&mut self, wanted: impl FnMut(ExecEvent) -> Option<R>) -> R {
         let deadline = Instant::now() + Duration::from_secs(60);
-        loop {
-            if let Ok(event) = self.events.try_recv() {
-                return event;
-            }
-            assert!(Instant::now() < deadline, "no event arrived");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        wait_event(&mut self.events, deadline, wanted)
     }
 
     fn collect(&mut self, execution: u64) -> Run {
-        let mut run = Run::default();
-        loop {
-            match self.next() {
-                ExecEvent::Columns { columns, types, .. } => {
-                    run.columns.push(columns);
-                    run.types.push(types);
-                }
-                ExecEvent::Rows { rows, bytes, .. } => {
-                    run.rows.extend(rows);
-                    run.bytes += bytes;
-                }
-                ExecEvent::StatementFinished { status, end, .. } => {
-                    run.statuses.push(status);
-                    run.limits
-                        .push(end.map_or(ReadLimit::None, |end| end.limit));
-                    run.changed.push(end.and_then(|end| end.changed));
-                }
-                ExecEvent::TransactionChanged { state, .. } => run.transaction = Some(state),
-                ExecEvent::ExecutionFinished {
-                    execution: finished,
-                    end,
-                    message,
-                    ..
-                } if finished == execution => {
-                    run.end = Some(end);
-                    run.message = message;
-                    return run;
-                }
-                _ => {}
-            }
-        }
+        Run::collect(execution, || self.next())
     }
 
     fn run_on(&mut self, console: ConsoleId, statements: &[&str], manual: bool) -> Run {
@@ -151,11 +108,12 @@ impl Harness {
     /// Reads the catalog of the connection through the manager.
     fn catalog(&mut self) -> sqln::catalog::Catalog {
         self.manager.load_catalog(self.connection, 1, Vec::new());
-        loop {
-            if let ExecEvent::CatalogLoaded { catalog, .. } = self.next() {
-                return catalog.expect("the catalog of the connection");
+        self.wait_event(|event| match event {
+            ExecEvent::CatalogLoaded { catalog, .. } => {
+                Some(catalog.expect("the catalog of the connection"))
             }
-        }
+            _ => None,
+        })
     }
 }
 
@@ -436,11 +394,10 @@ fn the_catalog_lists_the_schemas_and_the_relations() {
     ]);
 
     h.manager.load_catalog(h.connection, 0, Vec::new());
-    let catalog = loop {
-        if let ExecEvent::CatalogLoaded { catalog, .. } = h.next() {
-            break catalog.unwrap();
-        }
-    };
+    let catalog = h.wait_event(|event| match event {
+        ExecEvent::CatalogLoaded { catalog, .. } => Some(catalog.unwrap()),
+        _ => None,
+    });
     let names: Vec<&str> = catalog
         .schemas
         .iter()
@@ -469,18 +426,18 @@ fn the_catalog_lists_the_schemas_and_the_relations() {
         relation: "people".to_owned(),
     };
     h.manager.load_columns(h.connection, relation.clone());
-    loop {
-        if let ExecEvent::ColumnsLoaded {
+    h.wait_event(|event| match event {
+        ExecEvent::ColumnsLoaded {
             relation: loaded,
             columns,
             ..
-        } = h.next()
-        {
+        } => {
             assert_eq!(loaded, relation);
             assert_eq!(columns.unwrap(), ["id", "name"]);
-            break;
+            Some(())
         }
-    }
+        _ => None,
+    });
 }
 
 #[test]

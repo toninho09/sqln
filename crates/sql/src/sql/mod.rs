@@ -15,7 +15,7 @@ mod subquery;
 
 pub use classify::{
     changes_state, changes_without_result, counts_rows, first_keyword, is_continuous,
-    is_known_kafka_read, is_known_redis_read, is_plain_read, is_secret, lacks_where,
+    is_known_kafka_read, is_known_read, is_known_redis_read, is_plain_read, is_secret, lacks_where,
     reads_or_writes_stdio, removes_prepared_statements, with_row_limit,
 };
 pub use format::format_statement;
@@ -83,10 +83,7 @@ impl Dialect {
     /// features. MongoDB uses its shell subset. Elasticsearch takes REST requests, and its
     /// SQL statements have their own rules in `sql::elasticsearch`.
     pub fn is_command_line(self) -> bool {
-        matches!(
-            self,
-            Dialect::Redis | Dialect::Kafka | Dialect::Mongodb | Dialect::Elasticsearch
-        )
+        self.language() != dialect::Language::Sql
     }
 }
 

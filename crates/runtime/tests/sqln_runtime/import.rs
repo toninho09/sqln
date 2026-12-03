@@ -16,6 +16,7 @@ use sqln_exec::import::{
 use sqln_runtime::exec::{ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings};
 use sqln_session::connector::sqlite::SqliteTarget;
 use sqln_sql::sql::Dialect;
+use sqln_testkit::next_event;
 use sqln_testkit::{temp_db, temp_db_path, temp_dir};
 use tokio::sync::mpsc::Receiver;
 
@@ -768,12 +769,7 @@ impl Harness {
         let deadline = Instant::now() + Duration::from_secs(30);
         let mut rows = Vec::new();
         loop {
-            assert!(Instant::now() < deadline, "no event arrived");
-            let Ok(event) = self.events.try_recv() else {
-                std::thread::sleep(Duration::from_millis(1));
-                continue;
-            };
-            match event {
+            match next_event(&mut self.events, deadline) {
                 ExecEvent::Rows { rows: batch, .. } => rows.extend(batch),
                 ExecEvent::ExecutionFinished {
                     execution: id,

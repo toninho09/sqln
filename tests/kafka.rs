@@ -47,6 +47,8 @@ use sqln::grid::{Budget, Row, Value};
 use sqln::sql::{Dialect, changes_state, is_continuous, split};
 use sqln::store::config::{KindName, to_definition, to_entry};
 use sqln::ui::theme::Theme;
+use sqln_testkit::wait_event;
+use sqln_testkit::{Run, texts};
 use tokio::sync::mpsc::Receiver;
 
 // The tests below need no server.
@@ -632,55 +634,6 @@ fn group_names(uri: &str) -> Vec<String> {
     names
 }
 
-fn texts(row: &Row) -> Vec<String> {
-    row.cells()
-        .map(|value| match value {
-            Value::Null => "NULL".to_owned(),
-            Value::Text(text) | Value::Number(text) => text.to_string(),
-            Value::Binary(_) => "BYTES".to_owned(),
-        })
-        .collect()
-}
-
-#[derive(Debug, Default)]
-struct Run {
-    columns: Vec<Vec<String>>,
-    rows: Vec<Row>,
-    notices: Vec<String>,
-    statuses: Vec<StatementStatus>,
-    end: Option<ExecutionEnd>,
-    /// The counts that the read sent with its columns.
-    progress: Option<Arc<sqln::exec::ReadProgress>>,
-}
-
-impl Run {
-    fn grid(&self) -> Vec<Vec<String>> {
-        self.rows.iter().map(texts).collect()
-    }
-
-    /// Returns one column of each row.
-    fn column(&self, name: &str) -> Vec<String> {
-        let index = self.columns[0]
-            .iter()
-            .position(|column| column == name)
-            .unwrap();
-        self.grid()
-            .into_iter()
-            .map(|row| row[index].clone())
-            .collect()
-    }
-
-    fn error(&self) -> &str {
-        self.statuses
-            .iter()
-            .find_map(|status| match status {
-                StatementStatus::Error(message) => Some(message.as_str()),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("no error: {self:?}"))
-    }
-}
-
 struct Harness {
     manager: Manager,
     events: Receiver<ExecEvent>,
@@ -709,40 +662,17 @@ impl Harness {
     }
 
     fn next(&mut self) -> ExecEvent {
+        self.wait_event(Some)
+    }
+
+    /// Reads events until `wanted` returns a value.
+    fn wait_event<R>(&mut self, wanted: impl FnMut(ExecEvent) -> Option<R>) -> R {
         let deadline = Instant::now() + Duration::from_secs(60);
-        loop {
-            if let Ok(event) = self.events.try_recv() {
-                return event;
-            }
-            assert!(Instant::now() < deadline, "no event arrived");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        wait_event(&mut self.events, deadline, wanted)
     }
 
     fn collect(&mut self, execution: u64) -> Run {
-        let mut run = Run::default();
-        loop {
-            match self.next() {
-                ExecEvent::Columns {
-                    columns, progress, ..
-                } => {
-                    run.columns.push(columns);
-                    run.progress = run.progress.take().or(progress);
-                }
-                ExecEvent::Rows { rows, .. } => run.rows.extend(rows),
-                ExecEvent::Notice { text, .. } => run.notices.push(text),
-                ExecEvent::StatementFinished { status, .. } => run.statuses.push(status),
-                ExecEvent::ExecutionFinished {
-                    execution: finished,
-                    end,
-                    ..
-                } if finished == execution => {
-                    run.end = Some(end);
-                    return run;
-                }
-                _ => {}
-            }
-        }
+        Run::collect(execution, || self.next())
     }
 
     fn run(&mut self, statement: &str) -> Run {
@@ -774,31 +704,23 @@ impl Harness {
     }
 
     fn wait_columns(&mut self) -> Vec<String> {
-        loop {
-            match self.next() {
-                ExecEvent::Columns { columns, .. } => return columns,
-                ExecEvent::ExecutionFinished { end, message, .. } => {
-                    panic!("the run ended: {end:?} {message:?}")
-                }
-                _ => {}
+        self.wait_event(|event| match event {
+            ExecEvent::Columns { columns, .. } => Some(columns),
+            ExecEvent::ExecutionFinished { end, message, .. } => {
+                panic!("the run ended: {end:?} {message:?}")
             }
-        }
+            _ => None,
+        })
     }
 
     fn wait_row(&mut self, found: impl Fn(&[String]) -> bool) -> Vec<String> {
-        loop {
-            match self.next() {
-                ExecEvent::Rows { rows, .. } => {
-                    if let Some(row) = rows.iter().map(texts).find(|row| found(row)) {
-                        return row;
-                    }
-                }
-                ExecEvent::ExecutionFinished { end, message, .. } => {
-                    panic!("the run ended: {end:?} {message:?}")
-                }
-                _ => {}
+        self.wait_event(|event| match event {
+            ExecEvent::Rows { rows, .. } => rows.iter().map(texts).find(|row| found(row)),
+            ExecEvent::ExecutionFinished { end, message, .. } => {
+                panic!("the run ended: {end:?} {message:?}")
             }
-        }
+            _ => None,
+        })
     }
 }
 
@@ -872,7 +794,7 @@ fn consume_reads_to_the_end_of_each_partition_and_creates_no_group() {
     assert_eq!(grid.len(), 3);
     assert_eq!(grid[0][..2], ["0", "0"]);
     assert_eq!(grid[0][3..], ["k1", "first", r#"{"source":"web"}"#, "NULL"]);
-    assert_eq!(grid[1][4], "BYTES", "bytes that are not UTF-8 stay bytes");
+    assert_eq!(grid[1][4], "BINARY", "bytes that are not UTF-8 stay bytes");
     assert_eq!(grid[2][3..5], ["k3", "NULL"], "a tombstone has no value");
     assert!(grid[0][2].ends_with('Z'), "the time is UTC: {}", grid[0][2]);
 
@@ -1325,7 +1247,7 @@ fn the_registry_decodes_avro_protobuf_and_json_schema() {
     assert_eq!(values[0], r#"{"home":{"city":"RJ"},"name":"Ana"}"#);
     assert_eq!(values[1], r#"{"id":"7","name":"Bia"}"#);
     assert_eq!(values[2], r#"{"name":"Caio"}"#);
-    assert_eq!(values[3], "BYTES", "an unknown schema keeps the bytes");
+    assert_eq!(values[3], "BINARY", "an unknown schema keeps the bytes");
     let schemas = run.column("schema");
     assert_eq!(schemas[0], format!("value {avro} avro"));
     assert_eq!(schemas[1], format!("value {proto} protobuf"));

@@ -1,7 +1,7 @@
 //! Kafka line commands and the SELECT subset of SQLN. The lexer and the splitter use the
 //! command-line paths, and most rules here are not read.
 
-use super::{BASE, SqlDialect, Syntax};
+use super::{BASE, Language, SqlDialect, Syntax};
 use crate::catalog::RelationRef;
 use crate::sql::parameters::Parameter;
 use crate::structure::{Scope, Section, SessionSignal};
@@ -9,6 +9,10 @@ use crate::structure::{Scope, Section, SessionSignal};
 pub struct Kafka;
 
 impl SqlDialect for Kafka {
+    fn language(&self) -> Language {
+        Language::Kafka
+    }
+
     fn syntax(&self) -> &'static Syntax {
         &BASE
     }

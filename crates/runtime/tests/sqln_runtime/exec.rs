@@ -12,7 +12,9 @@ use sqln_runtime::exec::{
 };
 use sqln_session::connector::sqlite::SqliteTarget;
 use sqln_session::connector::{Fix, TransactionCommand, TransactionState};
+use sqln_testkit::Run;
 use sqln_testkit::temp_db;
+use sqln_testkit::wait_event;
 use tokio::sync::mpsc::Receiver;
 
 const HUGE_SELECT: &str = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000000000) SELECT x FROM c";
@@ -25,27 +27,6 @@ struct Harness {
     budget: Arc<Budget>,
     connection: ConnectionId,
     console: ConsoleId,
-}
-
-#[derive(Debug, Default)]
-struct Run {
-    columns: Vec<Vec<String>>,
-    rows: Vec<Row>,
-    bytes: usize,
-    statuses: Vec<StatementStatus>,
-    limits: Vec<ReadLimit>,
-    changed: Vec<Option<u64>>,
-    /// The `LIMIT` that each statement received from SQLN.
-    added_limits: Vec<usize>,
-    error_offsets: Vec<Option<usize>>,
-    /// The configuration fix of each statement end.
-    fixes: Vec<Option<Fix>>,
-    end: Option<ExecutionEnd>,
-    message: Option<String>,
-    /// The configuration fix of the execution failure.
-    fix: Option<Fix>,
-    transaction: Option<TransactionState>,
-    confirm_close: bool,
 }
 
 impl Harness {
@@ -72,57 +53,25 @@ impl Harness {
     }
 
     fn next(&mut self) -> ExecEvent {
+        self.wait_event(Some)
+    }
+
+    /// Reads events until `wanted` returns a value.
+    fn wait_event<R>(&mut self, wanted: impl FnMut(ExecEvent) -> Option<R>) -> R {
         let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            if let Ok(event) = self.events.try_recv() {
-                return event;
-            }
-            assert!(Instant::now() < deadline, "no event arrived");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        wait_event(&mut self.events, deadline, wanted)
+    }
+
+    /// Waits until SQLite works on the first statement. The time to open the connection
+    /// has no limit, so the fixed wait starts after the event of the statement. SQLite
+    /// gives no signal when it starts to work.
+    fn wait_working(&mut self) {
+        self.wait_event(|event| matches!(event, ExecEvent::StatementStarted { .. }).then_some(()));
+        std::thread::sleep(Duration::from_millis(100));
     }
 
     fn collect(&mut self, execution: u64) -> Run {
-        let mut run = Run::default();
-        loop {
-            match self.next() {
-                ExecEvent::Columns { columns, .. } => run.columns.push(columns),
-                ExecEvent::Rows { rows, bytes, .. } => {
-                    run.rows.extend(rows);
-                    run.bytes += bytes;
-                }
-                ExecEvent::LimitAdded { rows, .. } => run.added_limits.push(rows),
-                ExecEvent::StatementFinished {
-                    status,
-                    end,
-                    error_offset,
-                    fix,
-                    ..
-                } => {
-                    run.error_offsets.push(error_offset);
-                    run.fixes.push(fix);
-                    run.statuses.push(status);
-                    run.limits
-                        .push(end.map_or(ReadLimit::None, |end| end.limit));
-                    run.changed.push(end.and_then(|end| end.changed));
-                }
-                ExecEvent::TransactionChanged { state, .. } => run.transaction = Some(state),
-                ExecEvent::ConfirmClose { .. } => run.confirm_close = true,
-                ExecEvent::ExecutionFinished {
-                    execution: finished,
-                    end,
-                    message,
-                    fix,
-                    ..
-                } if finished == execution => {
-                    run.end = Some(end);
-                    run.message = message;
-                    run.fix = fix;
-                    return run;
-                }
-                _ => {}
-            }
-        }
+        Run::collect(execution, || self.next())
     }
 
     fn run_on(&mut self, console: ConsoleId, statements: &[&str], manual: bool) -> Run {
@@ -444,7 +393,7 @@ fn a_stop_interrupts_the_statement_and_the_following_ones() {
     let mut h = Harness::open("stop", Settings::default());
     let statements = vec![HUGE_COUNT.to_owned(), "SELECT 2".to_owned()];
     let execution = h.manager.run(h.console, statements, RunOptions::default());
-    std::thread::sleep(Duration::from_millis(100));
+    h.wait_working();
     h.manager.stop(h.console);
     let run = h.collect(execution);
     assert_eq!(
@@ -470,7 +419,9 @@ fn a_stop_while_waiting_sends_no_sql() {
         vec!["INSERT INTO t VALUES (2)".to_owned()],
         RunOptions::default(),
     );
-    std::thread::sleep(Duration::from_millis(100));
+    h.wait_event(|event| {
+        matches!(event, ExecEvent::Queued { execution: id, .. } if id == execution).then_some(())
+    });
     h.manager.stop(other);
     let run = h.collect(execution);
     assert_eq!(run.end, Some(ExecutionEnd::CanceledBeforeStart));
@@ -496,7 +447,9 @@ fn a_console_waits_and_runs_when_the_transaction_of_another_ends() {
     let execution = h
         .manager
         .run(other, vec!["SELECT 7".to_owned()], RunOptions::default());
-    std::thread::sleep(Duration::from_millis(100));
+    h.wait_event(|event| {
+        matches!(event, ExecEvent::Queued { execution: id, .. } if id == execution).then_some(())
+    });
     h.run(&["COMMIT"]);
     let run = h.collect(execution);
     assert_eq!(run.rows[0].get(0).unwrap(), number("7"));
@@ -610,7 +563,6 @@ fn a_second_execution_in_the_same_console_is_refused() {
         vec![HUGE_COUNT.to_owned()],
         RunOptions::default(),
     );
-    std::thread::sleep(Duration::from_millis(100));
     let second = h.manager.run(
         h.console,
         vec!["SELECT 1".to_owned()],
@@ -630,13 +582,8 @@ fn a_commit_during_an_execution_is_refused() {
         vec![HUGE_COUNT.to_owned()],
         RunOptions::default(),
     );
-    std::thread::sleep(Duration::from_millis(100));
     h.manager.transaction(h.console, TransactionCommand::Commit);
-    loop {
-        if matches!(h.next(), ExecEvent::TransactionFailed { .. }) {
-            break;
-        }
-    }
+    h.wait_event(|event| matches!(event, ExecEvent::TransactionFailed { .. }).then_some(()));
     h.manager.stop(h.console);
     h.collect(execution);
 }
@@ -651,7 +598,7 @@ fn an_interrupted_change_in_a_transaction_reports_the_rollback_of_the_database()
         vec![HUGE_INSERT.to_owned()],
         RunOptions::default(),
     );
-    std::thread::sleep(Duration::from_millis(100));
+    h.wait_working();
     h.manager.stop(h.console);
     let run = h.collect(execution);
     assert_eq!(run.statuses, [StatementStatus::Stopped]);
@@ -704,7 +651,7 @@ fn a_connection_change_during_an_execution_acts_from_the_next_one() {
         vec![HUGE_COUNT.to_owned()],
         RunOptions::default(),
     );
-    std::thread::sleep(Duration::from_millis(100));
+    h.wait_working();
     let mut target = SqliteTarget::new(&path);
     target.busy_timeout = Duration::from_millis(100);
     let read_only = Settings {
@@ -751,22 +698,20 @@ fn a_missing_file_is_a_failure_without_permission_to_create_it() {
     let console = manager.open_console(connection).unwrap();
     let execution = manager.run(console, vec!["SELECT 1".to_owned()], RunOptions::default());
     let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        assert!(Instant::now() < deadline);
-        if let Ok(ExecEvent::ExecutionFinished {
+    wait_event(&mut events, deadline, |event| match event {
+        ExecEvent::ExecutionFinished {
             execution: finished,
             end,
             message,
             ..
-        }) = events.try_recv()
-        {
+        } => {
             assert_eq!(finished, execution);
             assert_eq!(end, ExecutionEnd::Failed);
             assert!(message.is_some());
-            break;
+            Some(())
         }
-        std::thread::sleep(Duration::from_millis(1));
-    }
+        _ => None,
+    });
     assert!(!path.exists(), "a failure must not create the file");
 }
 
@@ -795,11 +740,10 @@ fn the_catalog_reads_relations_first_and_columns_on_demand() {
     ]);
 
     h.manager.load_catalog(h.connection, 0, Vec::new());
-    let catalog = loop {
-        if let ExecEvent::CatalogLoaded { catalog, .. } = h.next() {
-            break catalog.unwrap();
-        }
-    };
+    let catalog = h.wait_event(|event| match event {
+        ExecEvent::CatalogLoaded { catalog, .. } => Some(catalog.unwrap()),
+        _ => None,
+    });
     assert_eq!(catalog.current_schema.as_deref(), Some("main"));
     let main = catalog.schema("main").unwrap();
     assert_eq!(main.relations.len(), 2);
@@ -812,18 +756,18 @@ fn the_catalog_reads_relations_first_and_columns_on_demand() {
         relation: "users".to_owned(),
     };
     h.manager.load_columns(h.connection, relation.clone());
-    loop {
-        if let ExecEvent::ColumnsLoaded {
+    h.wait_event(|event| match event {
+        ExecEvent::ColumnsLoaded {
             relation: loaded,
             columns,
             ..
-        } = h.next()
-        {
+        } => {
             assert_eq!(loaded, relation);
             assert_eq!(columns.unwrap(), ["id", "Full Name"]);
-            break;
+            Some(())
         }
-    }
+        _ => None,
+    });
 }
 
 fn names(list: &[String]) -> Vec<&str> {
@@ -845,11 +789,10 @@ fn the_columns_bring_the_foreign_keys_of_the_relation() {
         relation: "child".to_owned(),
     };
     h.manager.load_columns(h.connection, relation);
-    let keys = loop {
-        if let ExecEvent::ColumnsLoaded { foreign_keys, .. } = h.next() {
-            break foreign_keys;
-        }
-    };
+    let keys = h.wait_event(|event| match event {
+        ExecEvent::ColumnsLoaded { foreign_keys, .. } => Some(foreign_keys),
+        _ => None,
+    });
     let found: Vec<(Vec<&str>, &str, Vec<&str>)> = keys
         .iter()
         .map(|key| {
@@ -889,11 +832,10 @@ fn the_columns_bring_the_keys_that_reach_the_relation() {
         relation: "parent".to_owned(),
     };
     h.manager.load_columns(h.connection, relation);
-    let keys = loop {
-        if let ExecEvent::ColumnsLoaded { referencing, .. } = h.next() {
-            break referencing;
-        }
-    };
+    let keys = h.wait_event(|event| match event {
+        ExecEvent::ColumnsLoaded { referencing, .. } => Some(referencing),
+        _ => None,
+    });
     let found: Vec<(Vec<&str>, &str, Vec<&str>)> = keys
         .iter()
         .map(|key| {
@@ -1060,11 +1002,12 @@ fn a_catalog_failure_holds_its_fix_after_the_message() {
     std::fs::create_dir_all(&path).unwrap();
     let mut h = Harness::with_path(&path, Settings::default());
     h.manager.load_catalog(h.connection, 0, Vec::new());
-    let message = loop {
-        if let ExecEvent::CatalogLoaded { catalog, .. } = h.next() {
-            break catalog.expect_err("a folder is not a database");
+    let message = h.wait_event(|event| match event {
+        ExecEvent::CatalogLoaded { catalog, .. } => {
+            Some(catalog.expect_err("a folder is not a database"))
         }
-    };
+        _ => None,
+    });
     let hint = Fix::File.hint();
     assert!(message.ends_with(&format!(" {hint}")), "{message}");
     assert!(

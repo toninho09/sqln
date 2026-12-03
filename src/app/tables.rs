@@ -1,5 +1,6 @@
 //! Table tabs: opening, paging, the filter bar, and their place in the tab row.
 
+use crate::sql::dialect::Language;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::guard::short;
@@ -715,7 +716,7 @@ impl App {
         view: bool,
     ) -> TableTab {
         let dialect = self.dialect_of(connection).unwrap_or(Dialect::Sqlite);
-        let kafka = dialect == Dialect::Kafka;
+        let kafka = dialect.language() == Language::Kafka;
         let page_size = if kafka {
             crate::connector::kafka::TOPIC_TAB_MESSAGES
         } else {

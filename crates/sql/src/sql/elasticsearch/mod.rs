@@ -11,6 +11,7 @@ pub use request::{
 
 use super::{Dialect, TokenKind, tokenize};
 use crate::catalog::RelationRef;
+use crate::sql::dialect::Language;
 
 /// The compact syntax guide that the AI completion and the MCP agents read.
 pub const GUIDE: &str = include_str!("guide.md");
@@ -152,7 +153,7 @@ fn is_sql_read(sql: &str) -> bool {
 
 /// Returns true for a SQL statement of an Elasticsearch console, not a request.
 pub fn is_sql(text: &str, dialect: Dialect) -> bool {
-    dialect == Dialect::Elasticsearch && matches!(parse(text), Ok(Statement::Sql(_)))
+    dialect.language() == Language::Elasticsearch && matches!(parse(text), Ok(Statement::Sql(_)))
 }
 
 /// Returns true when the body of a `_sql` request is one object with a SQL read or with

@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::common::next_event;
 use crate::common::{ctrl, key};
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode};
@@ -319,14 +320,7 @@ impl Session for FakeSession {
 }
 
 fn next(events: &mut Receiver<ExecEvent>) -> ExecEvent {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Ok(event) = events.try_recv() {
-            return event;
-        }
-        assert!(Instant::now() < deadline, "no event arrived");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    next_event(events, Instant::now() + Duration::from_secs(10))
 }
 
 #[test]

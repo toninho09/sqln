@@ -91,11 +91,11 @@ Choose the output format, rows, file, and formatting options before writing an e
 
 - macOS or Linux.
 - A terminal with Unicode support. Truecolor is optional; Nerd Fonts are optional.
-- A current stable Rust toolchain, with Cargo, for source installation.
+- Rust 1.99 or later, with Cargo, for source installation.
 - A native compiler and linker. SQLite is bundled and needs a C compiler.
 - `cmake` and `perl`. The Kafka client builds librdkafka and OpenSSL from source.
 
-The project does not declare a minimum Rust version. CI checks the current stable toolchain.
+Each manifest declares this minimum version. CI builds with the current stable toolchain.
 
 On macOS, install the command-line development tools if you do not have them:
 
@@ -967,7 +967,7 @@ A positional `.sql` path is not a script-opening argument; positional file targe
 - Conventional undo uses `undoLimitBytes`, with 64 MiB per console by default. The newest undo and redo steps stay even above that limit.
 - Vim undo and redo keep up to 100 full-text entries each, without a memory budget. Large scripts can use substantial memory.
 - Native terminals, clipboard behavior, network disks, real network failures, and desktop vault prompts need further manual validation.
-- Workflow builds do not provide signing, notarization, or a dependency audit.
+- Workflow builds do not provide signing or notarization.
 
 ## Development and automation
 
@@ -978,6 +978,7 @@ make fmt     # Format Rust code.
 make lint    # Check formatting, test files, unused pub code, and Clippy.
 make test    # Run tests without requiring database servers.
 make check   # Run lint and the complete default test suite.
+make audit   # Check the dependencies for security advisories. Needs cargo-deny.
 make bench   # Print the performance and memory reports and run the latency targets.
 ```
 
@@ -1048,15 +1049,17 @@ The TLS stack includes PostgreSQL, MySQL, Redis, MongoDB, and Elasticsearch endp
 
 ### Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes to any branch, including `main`:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes to any branch, including `main`, and on pull requests from forks:
 
 - Formatting, Clippy, and the default test suite on Linux and macOS.
+- The dependency audit of `make audit`.
 - Database integration on Linux, with PostgreSQL, MySQL, Redis, Valkey, Kafka, the Schema Registry, ClickHouse, libSQL, MongoDB, Elasticsearch, OpenSearch, and TLS endpoints.
 - Database logs on failure and stack cleanup after the integration job.
 - sccache on every job, which keeps the Rust and C compiler outputs in the GitHub Actions cache.
 
-Opening a pull request does not start another run. The pull request shows checks from its branch commit.
-CI tests that commit, not a temporary merge with `main`. A merge into `main` starts a new push run.
+A pull request from a branch of this repository does not start another run. It shows the checks of its branch commit.
+Those checks test the commit, not a temporary merge with `main`. A merge into `main` starts a new push run.
+A pull request from a fork has no push run here, so the pull request starts the jobs.
 Tag pushes do not start this workflow.
 
 CI does not run benchmarks or authorized native-vault probes.

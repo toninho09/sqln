@@ -5,6 +5,8 @@ resolver = "3"
 [workspace.package]
 version = "0.6.0"
 edition = "2024"
+# The oldest Rust that reads this manifest. Cargo 1.98 refuses it.
+rust-version = "1.99"
 license = "MIT OR Apache-2.0"
 
 [workspace.lints.rust]
@@ -98,6 +100,7 @@ zbus-secret-service-keyring-store = { version = "1.0.1", features = ["rt-async-i
 name = "sqln"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 description = "Terminal database client with several SQL consoles"
 license.workspace = true
 exclude = ["spikes/", "scripts/", "book/", "compose.test.yaml"]
@@ -168,7 +171,7 @@ rustix.workspace = true
 
 [dev-dependencies]
 sqln-store = { workspace = true, features = ["test-support"] }
-sqln-testkit = { workspace = true, features = ["mock", "editor", "http", "stop"] }
+sqln-testkit = { workspace = true, features = ["mock", "editor", "http", "stop", "run"] }
 async-trait.workspace = true
 duckdb.workspace = true
 futures-util.workspace = true

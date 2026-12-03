@@ -580,7 +580,7 @@ pub fn keyboard_name(name: crate::store::config::KeyboardName) -> String {
 /// The note of an empty suggestion list that waits for the columns of a relation. The
 /// columns of a Kafka topic are the fields of its schemas.
 pub fn reading_columns(relation: &str, dialect: crate::sql::Dialect) -> String {
-    if dialect == crate::sql::Dialect::Kafka {
+    if dialect.language() == crate::sql::dialect::Language::Kafka {
         format!("Reading the fields of {relation}.")
     } else {
         format!("Reading the columns of {relation}.")

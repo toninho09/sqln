@@ -2,7 +2,7 @@
 
 Q = --quiet
 
-.PHONY: fmt lint test test-integration bench check coverage docs docs-serve
+.PHONY: fmt lint test test-integration bench check audit coverage docs docs-serve
 
 # Format all source files.
 fmt:
@@ -48,6 +48,13 @@ bench:
 # Delivery gate: linters plus the full test suite. Slow; run once, at task end.
 check: lint
 	@scripts/test-summary.sh
+
+# Check the dependencies against the RustSec advisories. The exceptions are in
+# deny.toml. Needs cargo-deny and the network.
+audit:
+	@command -v cargo-deny >/dev/null 2>&1 || { \
+		echo "make audit needs cargo-deny: cargo install cargo-deny --locked"; exit 1; }
+	@cargo deny check advisories
 
 # Print the test coverage. Writes lcov and HTML under target/coverage. Needs
 # cargo-llvm-cov (cargo install cargo-llvm-cov) and the llvm-tools-preview

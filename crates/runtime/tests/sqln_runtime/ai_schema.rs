@@ -7,6 +7,7 @@ use sqln_connector::connector::{
 use sqln_core::grid::Budget;
 use sqln_exec::ai::{Snapshot, schema::Event};
 use sqln_runtime::exec::{ExecEvent, ExecutionEnd, Manager, RunOptions, Settings};
+use sqln_testkit::next_event;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
@@ -20,25 +21,21 @@ fn run(
     let execution = manager.run(console, sql, RunOptions::default());
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        while let Ok(event) = events.try_recv() {
-            match event {
-                ExecEvent::ExecutionFinished {
-                    console: id,
-                    execution: job,
-                    end,
-                    ..
-                } if id == console && job == execution => {
-                    assert_eq!(end, ExecutionEnd::Completed);
-                    return;
-                }
-                ExecEvent::Rows { bytes, .. } => {
-                    assert_eq!(bytes, 0);
-                }
-                _ => {}
+        match next_event(events, deadline) {
+            ExecEvent::ExecutionFinished {
+                console: id,
+                execution: job,
+                end,
+                ..
+            } if id == console && job == execution => {
+                assert_eq!(end, ExecutionEnd::Completed);
+                return;
             }
+            ExecEvent::Rows { bytes, .. } => {
+                assert_eq!(bytes, 0);
+            }
+            _ => {}
         }
-        assert!(Instant::now() < deadline, "setup did not finish");
-        std::thread::sleep(Duration::from_millis(2));
     }
 }
 fn read(manager: &Manager, connection: u64, schemas: Vec<String>) -> Arc<Snapshot> {

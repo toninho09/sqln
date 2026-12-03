@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use super::Dialect;
-use super::dialect::{Backslash, Syntax};
+use super::dialect::{Backslash, Language, Syntax};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenKind {
@@ -38,7 +38,7 @@ impl Token {
 /// Produces tokens from text. A statement splitter can set `pos` to skip text.
 pub struct Lexer<'a> {
     sql: &'a str,
-    dialect: Dialect,
+    language: Language,
     syntax: &'static Syntax,
     pub pos: usize,
     previous: Option<Token>,
@@ -52,7 +52,7 @@ impl<'a> Lexer<'a> {
     pub fn new(sql: &'a str, dialect: Dialect) -> Self {
         Self {
             sql,
-            dialect,
+            language: dialect.language(),
             syntax: dialect.syntax(),
             pos: 0,
             previous: None,
@@ -81,14 +81,11 @@ impl<'a> Lexer<'a> {
         let syntax = self.syntax;
         let byte = bytes[start];
 
-        if self.dialect == Dialect::Mongodb {
-            return self.read_mongodb_token(start);
-        }
-        if self.dialect == Dialect::Elasticsearch {
-            return self.read_elasticsearch_token(start);
-        }
-        if self.dialect.is_command_line() {
-            return self.read_command_token(start);
+        match self.language {
+            Language::Mongodb => return self.read_mongodb_token(start),
+            Language::Elasticsearch => return self.read_elasticsearch_token(start),
+            Language::Redis | Language::Kafka => return self.read_command_token(start),
+            Language::Sql => {}
         }
         if bytes[start..].starts_with(b"--")
             && (!syntax.dash_comment_needs_space
@@ -153,7 +150,7 @@ impl<'a> Lexer<'a> {
                 } else {
                     line_end
                 };
-                let name = self.dialect == Dialect::Kafka
+                let name = self.language == Language::Kafka
                     && quote == b'"'
                     && start > 0
                     && bytes[start - 1] == b'.';
@@ -321,7 +318,7 @@ impl Iterator for Lexer<'_> {
             start: u32::try_from(start).ok()?,
             end: u32::try_from(end).ok()?,
         };
-        if self.dialect == Dialect::Kafka && kind != TokenKind::Comment {
+        if self.language == Language::Kafka && kind != TokenKind::Comment {
             let starts_command = self.command_start
                 || (!self.kafka_select
                     && self
