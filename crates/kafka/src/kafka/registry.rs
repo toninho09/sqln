@@ -235,8 +235,8 @@ impl RegistryClient {
         Ok(found)
     }
 
-    /// Returns the schema of an id. A failure stays out of the cache, so a later message
-    /// asks again.
+    /// Returns the schema of an id. A failure stays out of the cache, so a later read asks
+    /// again. A read keeps its missing ids in `Lookups`.
     pub async fn schema(&self, id: u32) -> Result<Arc<Parsed>, String> {
         if let Some(parsed) = self.cache.lock().await.get(&id) {
             return Ok(parsed.clone());

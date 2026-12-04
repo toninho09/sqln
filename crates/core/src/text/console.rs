@@ -14,6 +14,8 @@ pub const DATABASE_LABEL: &str = "Database";
 pub const NO_DATABASE_LABEL: &str = "No database";
 pub const CURSOR_OUTSIDE: &str = "The cursor is outside a statement.";
 pub const NO_STATEMENT: &str = "The text has no statement to run.";
+/// A script stops when the state of its session becomes unknown after a statement.
+pub const SESSION_STATE_LOST: &str = "SQLN cannot read the state of the session, so it closed the session. An open transaction ended without a commit. The next statements did not run.";
 pub const NO_SUBQUERY: &str =
     "No complete SELECT or WITH subquery at the cursor. Move the cursor inside a subquery.";
 pub const SUBQUERY_UNAVAILABLE: &str = "Focus an idle SQL console to run a subquery.";

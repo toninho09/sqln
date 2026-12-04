@@ -810,7 +810,11 @@ impl App {
                 attempt.target.key.clone(),
                 attempt.target.definition.clone(),
             );
-            if self.save_connection(&key, &definition, wanted).is_err() {
+            let base = (definition.clone(), attempt.target.credential);
+            if self
+                .save_connection(&key, &definition, wanted, Some(&base))
+                .is_err()
+            {
                 if let Some(attempt) = self.auth.active.as_mut() {
                     attempt.step = Step::Reference;
                 }

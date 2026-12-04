@@ -31,6 +31,11 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-12-03 | [Stop after "Keep waiting"](decisions/execution.md#stop-after-keep-waiting--2026-12-03) | Execution |
+| 2026-12-03 | [A connection save keeps the changes of another program](decisions/files-and-persistence.md#a-connection-save-keeps-the-changes-of-another-program--2026-12-03) | Files and persistence |
+| 2026-12-03 | [Interface answers of the project review](decisions/interface.md#interface-answers-of-the-project-review--2026-12-03) | Interface |
+| 2026-12-03 | [Registry failures in one read](decisions/kafka.md#registry-failures-in-one-read--2026-12-03) | Kafka |
+| 2026-12-03 | [Driver answers of the project review](decisions/connectors.md#driver-answers-of-the-project-review--2026-12-03) | Connectors and sessions |
 | 2026-12-03 | [Screenshot generator in the repository](decisions/build-and-workspace.md#screenshot-generator-in-the-repository--2026-12-03) | Build and workspace |
 | 2026-12-03 | [Cassandra help topic and shorter README](decisions/execution.md#cassandra-help-topic-and-shorter-readme--2026-12-03) | Execution |
 | 2026-12-03 | [Cassandra and ScyllaDB connector](decisions/connectors.md#cassandra-and-scylladb-connector--2026-12-03) | Connectors and sessions |

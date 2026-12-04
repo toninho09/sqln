@@ -39,14 +39,14 @@ impl App {
     /// Opens the dialog that arms or disarms the auto-refresh of the tab on screen.
     pub(super) fn open_auto_refresh(&mut self) {
         let current = self.auto_seconds();
-        let options: Vec<_> = INTERVALS
-            .iter()
-            .map(|seconds| {
+        // The first option keeps the current interval, so `Esc` changes nothing.
+        let options: Vec<_> = std::iter::once((text::OPTION_CANCEL, DialogAction::Dismiss))
+            .chain(INTERVALS.iter().map(|seconds| {
                 (
                     text::auto_refresh_choice(*seconds),
                     DialogAction::AutoRefresh(*seconds),
                 )
-            })
+            }))
             .collect();
         self.show_dialog(
             text::AUTO_REFRESH_TITLE,

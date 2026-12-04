@@ -206,6 +206,9 @@ pub struct SqlEditor {
     vim_shadow: Option<Lines>,
     snapshot: Option<(u64, Snapshot)>,
     list: Option<SuggestionList>,
+    /// The revision of the text when the list opened. The places of the list are
+    /// byte offsets of that text.
+    list_revision: u64,
     /// The relation whose columns an empty list waits for. The screen shows a note.
     waiting: Option<RelationRef>,
     search: Option<SearchBar>,
@@ -274,6 +277,7 @@ impl SqlEditor {
             vim_shadow,
             snapshot: None,
             list: None,
+            list_revision: 0,
             waiting: None,
             search: None,
             status: None,
@@ -433,7 +437,13 @@ impl SqlEditor {
     }
 
     pub fn suggestions(&self) -> Option<&SuggestionList> {
-        self.list.as_ref()
+        self.list.as_ref().filter(|_| !self.stale_list())
+    }
+
+    /// True when a command, such as Format or an agent edit, changed the text after
+    /// the list opened. The places of that list no longer match the text.
+    fn stale_list(&self) -> bool {
+        self.list.is_some() && self.list_revision != self.revision
     }
 
     pub fn search(&self) -> Option<&SearchBar> {

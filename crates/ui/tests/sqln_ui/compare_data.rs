@@ -125,6 +125,32 @@ fn a_missing_key_column_and_a_missing_target_column_refuse() {
 }
 
 #[test]
+fn a_commented_delete_with_a_line_break_in_its_key_stays_a_comment() {
+    let budget = Budget::new(1 << 20);
+    let mut data = compare();
+    data.set_target_columns(&names(&["id", "name", "price"]), &[])
+        .unwrap();
+    data.add_target(
+        vec![row(&[
+            Value::Text("x'\n;DROP TABLE t;--"),
+            Value::Text("a"),
+            Value::Number("1"),
+        ])],
+        &budget,
+    );
+    data.finish();
+    let script = data.script("t", Dialect::Sqlite, false, false);
+    assert!(script.contains("-- DELETE FROM t WHERE"), "{script}");
+    assert!(script.contains("-- ;DROP TABLE t;--"), "{script}");
+    for line in script.lines() {
+        assert!(
+            line.starts_with("-- ") || line == "BEGIN;" || line == "COMMIT;",
+            "{script}"
+        );
+    }
+}
+
+#[test]
 fn the_script_writes_one_statement_per_row_in_one_transaction() {
     let budget = Budget::new(1 << 20);
     let mut data = compare();
@@ -265,5 +291,14 @@ fn a_canceled_password_of_a_later_step_ends_the_data_compare() {
     assert_eq!(
         tab.message.as_ref().map(|message| message.text.as_str()),
         Some(sqln_ui::ui::text::TABLE_CANCELED)
+    );
+}
+
+#[test]
+fn each_line_break_of_a_comment_starts_a_comment_line() {
+    // PostgreSQL also ends a comment at a carriage return.
+    assert_eq!(
+        sqln_core::text::sql_comment("a\rb\r\nc\nd"),
+        "-- a\n-- b\n-- c\n-- d"
     );
 }

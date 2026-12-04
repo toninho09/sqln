@@ -100,6 +100,15 @@ impl App {
     }
 
     pub(super) fn on_key(&mut self, key: KeyEvent) {
+        // A window can open between two keys of a sequence, for example after a
+        // background event. The keys in it must not complete that sequence later.
+        // The text viewer keeps its own sequence for the find shortcut.
+        if let Some(modal) = self.top_modal() {
+            self.input.command_page = None;
+            if modal != Modal::Overlay {
+                self.input.pending_key = None;
+            }
+        }
         // The AI prompts get the keys under the question dialog and the password.
         if let Some(modal @ (Modal::Dialog | Modal::Password)) = self.top_modal() {
             self.on_modal_key(modal, key);

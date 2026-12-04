@@ -59,6 +59,7 @@ impl Connector for LibsqlConnector {
         let mut stream = Stream {
             base: api.base.clone(),
             baton: None,
+            other_host: false,
         };
         let check = [Request::execute("SELECT 1", Vec::new()), Request::Close];
         let checked = api
@@ -69,6 +70,9 @@ impl Connector for LibsqlConnector {
                     .into_iter()
                     .try_for_each(|outcome| ok(outcome).map(drop))
             });
+        if stream.other_host {
+            return Err(ConnectError::new(text::LIBSQL_OTHER_HOST).kind(ErrorKind::Connection));
+        }
         if let Err(error) = checked {
             return Err(if error.kind == ErrorKind::Auth {
                 ConnectError::refused_password(text::LIBSQL_REFUSED)
@@ -134,7 +138,8 @@ struct LibsqlSession {
     api: Api,
     stream: Stream,
     read_only: bool,
-    /// True after a cancel or a closed stream: the state of the stream is unknown.
+    /// True after a cancel, a closed stream, or a stream sent to another host: the state of
+    /// the stream is unknown.
     broken: bool,
     canceller: Arc<LibsqlCanceller>,
     trace: Option<TraceContext>,
@@ -148,10 +153,12 @@ impl LibsqlSession {
         limit: usize,
     ) -> Result<Vec<Outcome>, ExecError> {
         if self.broken {
-            return Err(ExecError::with_kind(
-                ErrorKind::Connection,
-                text::LIBSQL_STREAM_CLOSED,
-            ));
+            let reason = if self.stream.other_host {
+                text::LIBSQL_OTHER_HOST
+            } else {
+                text::LIBSQL_STREAM_CLOSED
+            };
+            return Err(ExecError::with_kind(ErrorKind::Connection, reason));
         }
         self.send(requests, limit).await
     }
@@ -181,7 +188,10 @@ impl LibsqlSession {
                 self.broken = true;
                 Err(error)
             }
-            Some(Ok(outcomes)) => Ok(outcomes),
+            Some(Ok(outcomes)) => {
+                self.broken |= self.stream.other_host;
+                Ok(outcomes)
+            }
         }
     }
 
@@ -216,25 +226,12 @@ impl LibsqlSession {
         let args = parameters.iter().map(arg).collect();
         check_stop(sink)?;
         let result = self.execute(sql, args, sink.memory_limit()).await?;
-        if result.cols.is_empty() {
-            return Ok((false, Some(result.affected_row_count)));
+        let read = write_result(result, sink).await;
+        if self.stream.other_host {
+            sink.notices(vec![text::LIBSQL_OTHER_HOST.to_owned()], 0)
+                .await;
         }
-        let (names, types) = result
-            .cols
-            .into_iter()
-            .map(|col| (col.name.unwrap_or_default(), col.decltype))
-            .unzip();
-        sink.set_typed_columns(names, types).await;
-        let mut row = RowWriter::default();
-        for cells in result.rows {
-            for cell in cells {
-                write_cell(&mut row, cell)?;
-            }
-            if sink.push(row.finish()).await != Flow::Continue {
-                break;
-            }
-        }
-        Ok((true, None))
+        read
     }
 
     async fn read_keys(
@@ -271,6 +268,32 @@ impl LibsqlSession {
         }
         Ok(group_foreign_keys(pairs))
     }
+}
+
+/// Sends the columns and the rows of a result to the sink.
+async fn write_result(
+    result: StmtResult,
+    sink: &mut ResultSink,
+) -> Result<(bool, Option<u64>), ExecError> {
+    if result.cols.is_empty() {
+        return Ok((false, Some(result.affected_row_count)));
+    }
+    let (names, types) = result
+        .cols
+        .into_iter()
+        .map(|col| (col.name.unwrap_or_default(), col.decltype))
+        .unzip();
+    sink.set_typed_columns(names, types).await;
+    let mut row = RowWriter::default();
+    for cells in result.rows {
+        for cell in cells {
+            write_cell(&mut row, cell)?;
+        }
+        if sink.push(row.finish()).await != Flow::Continue {
+            break;
+        }
+    }
+    Ok((true, None))
 }
 
 /// The arguments `?1` (the relation) and `?2` (the schema) of a catalog query.

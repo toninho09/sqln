@@ -339,7 +339,13 @@ impl App {
             return;
         };
         let (console, session) = (proposal.console, proposal.session.clone());
-        let Some(index) = self.console_index(console) else {
+        let revision = proposal.revision;
+        // A key in the same batch of input can change the text before the next check
+        // of the proposals. Its changes apply only to the text that the agent read.
+        let Some(index) = self
+            .console_index(console)
+            .filter(|index| self.tabs.consoles[*index].editor.revision() == revision)
+        else {
             self.status = Some(text::AGENT_PROPOSAL_GONE.into());
             return;
         };

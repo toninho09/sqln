@@ -48,6 +48,7 @@ pub const LIBSQL_REFUSED: &str =
     "The libSQL server refused the token. Make a new token and try again.";
 pub const LIBSQL_BAD_ANSWER: &str = "The libSQL server sent an answer that SQLN cannot read.";
 pub const LIBSQL_CANCELED: &str = "SQLN stopped the wait for the libSQL server. The server can complete the statement, and SQLN closed the session.";
+pub const LIBSQL_OTHER_HOST: &str = "The libSQL server sent the session to another host. SQLN does not send the token to another host, so it closed the session. An open transaction ended without a commit. Check the address of the connection.";
 pub const LIBSQL_STREAM_CLOSED: &str = "The libSQL server closed the session, because it was idle for too long. An open transaction ended without a commit. Run the statement again.";
 pub fn libsql_status(status: u16) -> String {
     format!("The libSQL server answered with HTTP status {status}.")

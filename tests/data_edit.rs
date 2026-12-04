@@ -608,6 +608,34 @@ fn a_budget_refusal_keeps_the_original_value_and_releases_temporary_snapshots() 
 }
 
 #[test]
+fn a_budget_refusal_of_a_delete_mark_keeps_the_cell_changes() {
+    let budget = Arc::new(Budget::new(1000));
+    let original = row(&[Value::Text("old")]);
+    let Reservation::Accepted(bytes) = budget.reserve(&original) else {
+        panic!()
+    };
+    let mut table = ResultTable::new(vec!["value".into()]);
+    table.append(vec![original.clone()], bytes);
+    let mut edits = Edits::default();
+    edits
+        .set(&mut table, 0, 0, Value::Text("new"), &budget)
+        .unwrap();
+    budget.set_limit(budget.used());
+    assert!(edits.toggle_delete(&mut table, 0, &budget).is_err());
+    assert_eq!(table.rows[0].get(0), Some(Value::Text("new")));
+    assert_eq!(edits.rows[&0].original.row, original);
+    assert!(edits.changed(0, 0));
+    // With free memory, the delete wins and the row shows its original values.
+    budget.set_limit(1000);
+    edits.toggle_delete(&mut table, 0, &budget).unwrap();
+    assert_eq!(table.rows[0], original);
+    assert!(!edits.changed(0, 0));
+    edits.discard(&mut table, &budget).unwrap();
+    assert_eq!(budget.used(), table.bytes);
+    budget.release(table.bytes);
+}
+
+#[test]
 fn keeping_an_unchanged_multiline_value_preserves_control_bytes() {
     let mut f = Fixture::new("edit-control-bytes", KeyboardMode::Conventional);
     let original = "a\r\nb\t\u{1b}[31m雪";

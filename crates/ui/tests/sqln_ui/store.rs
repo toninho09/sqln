@@ -633,6 +633,40 @@ fn a_change_reads_the_file_again_and_keeps_the_other_values() {
 }
 
 #[test]
+fn a_merge_keeps_the_values_that_another_program_changed() {
+    let (store, _) = store_in("change-merge");
+    let root = &store.global;
+    let base = entry("a", "one");
+    config::change_connections(root, Scope::Global, Change::Upsert(Box::new(base.clone())))
+        .unwrap();
+    // Another program changes the file after the form opened.
+    let mut outside = base.clone();
+    outside.read_only = true;
+    config::change_connections(root, Scope::Global, Change::Upsert(Box::new(outside))).unwrap();
+    let mut wanted = base.clone();
+    wanted.name = "renamed".to_owned();
+    let (_, written) = config::merge_connection(root, Scope::Global, &base, &wanted).unwrap();
+    assert!(written.read_only, "the value of the other program stays");
+    assert_eq!(written.name, "renamed");
+    let config = loaded(&store);
+    assert_eq!(config.connections[0].definition.name, "renamed");
+    assert!(config.connections[0].definition.read_only);
+
+    // The same value changed on both sides refuses the save.
+    let mut other = wanted.clone();
+    other.name = "mine".to_owned();
+    let error = config::merge_connection(root, Scope::Global, &base, &other).unwrap_err();
+    assert_eq!(error, sqln_core::text::CONNECTION_CHANGED_OUTSIDE);
+    assert_eq!(loaded(&store).connections[0].definition.name, "renamed");
+
+    // A removed entry stays removed.
+    config::change_connections(root, Scope::Global, Change::Remove("a".into())).unwrap();
+    let error = config::merge_connection(root, Scope::Global, &wanted, &other).unwrap_err();
+    assert_eq!(error, sqln_core::text::CONNECTION_CHANGED_OUTSIDE);
+    assert!(loaded(&store).connections.is_empty());
+}
+
+#[test]
 fn a_change_replaces_an_entry_by_id_and_refuses_a_duplicate_name() {
     let (store, _) = store_in("change-replace");
     let root = &store.global;

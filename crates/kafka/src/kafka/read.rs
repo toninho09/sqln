@@ -84,18 +84,22 @@ impl KafkaSession {
     /// it does not match. A stop or a failure ends the batch: the messages before it
     /// keep their rows, and the error comes last.
     pub(super) async fn message_rows(
-        &self,
         batch: Vec<Raw>,
         filter: Option<Arc<Filter>>,
         projection: Option<Arc<command::Projection>>,
         evaluation: &filter::Evaluation,
         notices: &mut Notices,
+        lookups: &mut Lookups<'_>,
     ) -> Result<MessageRows, ExecError> {
-        let registry = self.registry.as_deref();
         let mut decoded = Vec::with_capacity(batch.len());
         for raw in batch {
-            let (key, key_notice) = decode(raw.key.as_deref(), registry).await;
-            let (value, value_notice) = decode(raw.value.as_deref(), registry).await;
+            let (key, key_notice) = decode(raw.key.as_deref(), lookups).await;
+            let (value, value_notice) = decode(raw.value.as_deref(), lookups).await;
+            // A stop during a lookup leaves this message and the next ones unread, so they
+            // add no notice. The messages before it keep their rows.
+            if evaluation.stopped() {
+                break;
+            }
             key_notice
                 .into_iter()
                 .chain(value_notice)
@@ -184,6 +188,7 @@ impl KafkaSession {
         self.registry_notice(&mut notices);
         let stop = sink.stop_token();
         let evaluation = filter::Evaluation::new(stop.clone(), sink.memory_limit());
+        let mut lookups = Lookups::new(self.registry.as_deref(), stop.clone());
         let filter = read.filter.map(Arc::new);
         let projection = read.projection.map(Arc::new);
         let mut scan = Scan::start(&self.target, &read.topic, &windows, !tail)?;
@@ -216,15 +221,15 @@ impl KafkaSession {
         'read: loop {
             match scan.take(&stop, batch_messages, batch_bytes).await? {
                 Next::Messages(batch) => {
-                    let (rows, failure) = self
-                        .message_rows(
-                            batch,
-                            filter.clone(),
-                            projection.clone(),
-                            &evaluation,
-                            &mut notices,
-                        )
-                        .await?;
+                    let (rows, failure) = Self::message_rows(
+                        batch,
+                        filter.clone(),
+                        projection.clone(),
+                        &evaluation,
+                        &mut notices,
+                        &mut lookups,
+                    )
+                    .await?;
                     for (raw, row) in rows {
                         progress.add_scanned(raw.size());
                         position.advance(raw.partition, raw.offset);
@@ -310,6 +315,7 @@ impl KafkaSession {
         self.registry_notice(&mut notices);
         let stop = sink.stop_token();
         let evaluation = filter::Evaluation::new(stop.clone(), sink.memory_limit());
+        let mut lookups = Lookups::new(self.registry.as_deref(), stop.clone());
         let filter = filter.map(Arc::new);
         let mut ends: HashMap<i32, i64> = partitions
             .iter()
@@ -342,9 +348,15 @@ impl KafkaSession {
             loop {
                 match scan.take(&stop, batch_messages, batch_bytes).await? {
                     Next::Messages(batch) => {
-                        let (rows, failure) = self
-                            .message_rows(batch, filter.clone(), None, &evaluation, &mut notices)
-                            .await?;
+                        let (rows, failure) = Self::message_rows(
+                            batch,
+                            filter.clone(),
+                            None,
+                            &evaluation,
+                            &mut notices,
+                            &mut lookups,
+                        )
+                        .await?;
                         for (raw, row) in rows {
                             progress.add_scanned(raw.size());
                             let time = raw.timestamp.unwrap_or(-1);

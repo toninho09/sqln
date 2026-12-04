@@ -561,7 +561,7 @@ Closing the connection is the only case that abandons that future.
 | Kafka | Nothing: the read watches the stop token of the sink | Nothing: each read owns its consumer | Always `None`: each command only reads |
 | Databricks | `POST /statements/{id}/cancel`; `run` polls the status to the final state | Back to the catalog of the connection, without a schema | Always `None`: the API has no session |
 | ClickHouse | `KILL QUERY WHERE query_id = …` in a request without the session | A new `session_id`, and back to the database of the connection | Always `None`: the source has no transactions |
-| MongoDB | `$currentOp` finds the operation by its `sqln-<uuid>` comment, then `killOp` | Back to the database of the connection; the driver client keeps the connections | Always `None`: the source has no transactions in SQLN |
+| MongoDB | `$currentOp` finds the operation by the `sqln-<uuid>` key at the start of its comment, then `killOp` | Back to the database of the connection; the driver client keeps the connections | Always `None`: the source has no transactions in SQLN |
 | Cassandra/ScyllaDB | Ends the wait only: CQL has no cancel request. The session stays | Back to the keyspace of the connection; without one, close the session after a `USE` | Always `None`: the source has no transactions |
 | libSQL | Ends the wait only: Hrana cannot stop a statement, so the session closes | `close` of the Hrana stream; the next statement opens a new stream | `get_autocommit` on the open stream; `None` without a stream |
 
@@ -671,7 +671,7 @@ The consoles of a connection share its settings through `Binding`. A save in Set
 4. **Stop** cancels only the stop token. The connector ends by itself; the 5-second deadline still closes a session that does not answer.
 5. `ResultTab::append_live` reserves each row in the budget. At the cap or at a full budget, the oldest rows leave the grid, and the cursor, the selection, and the search stay on their rows.
 
-Redis opens its own connection for Pub/Sub, `MONITOR`, `SYNC`, and `PSYNC`, with RESP2 and `connector::redis::live`. `XREAD` and `XREADGROUP` with `BLOCK` run again on the session connection and stop with `CLIENT UNBLOCK`.
+Redis opens its own connection for Pub/Sub, `MONITOR`, `SYNC`, and `PSYNC`, with RESP2 and `connector::redis::live`. `XREAD` with `BLOCK`, and `XREADGROUP` with `BLOCK` and `>`, run again on the session connection and stop with `CLIENT UNBLOCK`.
 
 Kafka `TAIL` assigns the partitions to its own consumer, without a commit, and waits for messages until the stop token. It calls `ResultSink::flush` after 200 ms without a message.
 

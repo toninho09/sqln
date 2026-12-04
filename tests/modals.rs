@@ -257,6 +257,26 @@ fn a_tall_screen_shows_more_conflicts_and_the_buttons_stay() {
 }
 
 #[test]
+fn the_list_of_conflicts_follows_the_cursor() {
+    let names: Vec<String> = (0..20).map(|index| format!("script-{index}.")).collect();
+    let rows = conflict_rows(&names);
+    let mut layout = None;
+    let shown = drawn(80, 24, |frame, theme| {
+        layout = Some(draw_conflicts(frame, &rows, 17, None, theme));
+    });
+    assert!(shown.contains("script-17."), "{shown}");
+    assert!(!shown.contains("script-0."), "{shown}");
+    // The mouse maps a visible row to its script.
+    let layout = layout.unwrap();
+    assert_eq!(layout.first + layout.rows.len() - 1, 17);
+    // On a button, the last scripts stay on the screen.
+    let shown = drawn(80, 24, |frame, theme| {
+        draw_conflicts(frame, &rows, rows.len(), None, theme);
+    });
+    assert!(shown.contains("script-19."), "{shown}");
+}
+
+#[test]
 fn a_wide_screen_shows_a_long_name_of_a_conflict() {
     let name = "a-long-name-of-a-script-that-another-program-changed-1234";
     let names = [name.to_owned()];

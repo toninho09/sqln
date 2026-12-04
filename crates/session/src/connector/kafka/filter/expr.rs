@@ -612,7 +612,14 @@ pub fn is_op(token: &Token) -> bool {
 }
 
 /// Reads an expression. `* / %` come before `+ - ||`.
+/// Each parenthesis, call, and `CASE` value passes here, so the cursor counts its level.
 pub fn parse(cursor: &mut Cursor<'_>, vars: &[String]) -> Result<Expr, ExecError> {
+    let result = cursor.enter().and_then(|()| additive(cursor, vars));
+    cursor.leave();
+    result
+}
+
+fn additive(cursor: &mut Cursor<'_>, vars: &[String]) -> Result<Expr, ExecError> {
     let mut left = term(cursor, vars)?;
     while let Some(op) = cursor.peek().and_then(|token| op(token, &ADDITIVE)) {
         cursor.advance();

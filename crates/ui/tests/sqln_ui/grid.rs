@@ -546,6 +546,27 @@ fn a_sink_drops_the_rows_after_the_stop_request() {
 }
 
 #[test]
+fn a_live_sink_keeps_the_rows_that_arrived_with_the_stop() {
+    let (events, _inbox) = tokio::sync::mpsc::channel::<ExecEvent>(8);
+    let budget = std::sync::Arc::new(Budget::new(1 << 20));
+    let key = StatementKey {
+        console: 1,
+        execution: 1,
+        index: 0,
+    };
+    let mut sink = ResultSink::new(key, events, budget, 1000);
+    sink.live();
+    sink.set_typed_columns_blocking(vec!["a".to_owned()], Vec::new());
+    sink.stop_token().cancel();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    runtime.block_on(sink.push_received(row(&["received"])));
+    assert_eq!(sink.push_blocking(row(&["later"])), Flow::Discard);
+    assert_eq!(sink.finish_blocking().0, 1);
+}
+
+#[test]
 fn json_keeps_the_order_of_the_keys_and_each_digit() {
     assert_eq!(
         pretty(r#"{"z":1,"a":12345678901234567890123.50,"z":2}"#).unwrap(),

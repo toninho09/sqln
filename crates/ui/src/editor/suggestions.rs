@@ -5,6 +5,9 @@ use super::*;
 impl SqlEditor {
     /// Handles a key for the open list. It returns false when other handlers must act.
     pub fn on_list_key(&mut self, key: KeyEvent, keys: SuggestionKeys) -> bool {
+        if self.stale_list() {
+            self.drop_list();
+        }
         let Some(list) = &mut self.list else {
             return false;
         };
@@ -42,7 +45,11 @@ impl SqlEditor {
     }
 
     pub(super) fn accept_suggestion(&mut self) {
+        let stale = self.stale_list();
         let Some(list) = self.list.take() else { return };
+        if stale {
+            return;
+        }
         let index = list.selected.saturating_sub(ai_row_count(list.ai));
         let Some(item) = list.completion.items.get(index) else {
             return;
@@ -126,6 +133,7 @@ impl SqlEditor {
             .first()
             .filter(|_| completion.items.is_empty())
             .cloned();
+        self.list_revision = self.revision;
         self.list = (!completion.items.is_empty()).then_some(SuggestionList {
             completion,
             // The list starts at the first local item; the AI rows wait above it.

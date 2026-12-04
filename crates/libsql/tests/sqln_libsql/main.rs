@@ -272,6 +272,41 @@ async fn a_closed_stream_ends_the_session() {
 }
 
 #[tokio::test]
+async fn an_answer_for_another_host_keeps_its_rows_and_ends_the_session() {
+    let server = server(
+        |_| {
+            let body = json!({"baton": "b1", "base_url": "http://other.test", "results": [
+                execute(&[("x", None)], &[json!([{"type": "integer", "value": "7"}])])
+            ]});
+            (200, body.to_string().into_bytes())
+        },
+        Duration::ZERO,
+    );
+    let mut session = session(&server).await;
+    let (sink, mut inbox) = new_sink(10);
+    let end = session.run("SELECT 7", sink).await.unwrap();
+    assert!(end.has_columns);
+    let mut notices = Vec::new();
+    let mut rows = Vec::new();
+    while let Ok(event) = inbox.try_recv() {
+        match event {
+            SinkEvent::Notice { text, .. } => notices.push(text),
+            SinkEvent::Rows { rows: batch, .. } => rows.extend(batch),
+            _ => {}
+        }
+    }
+    assert_eq!(rows.len(), 1);
+    assert_eq!(notices, [text::LIBSQL_OTHER_HOST]);
+    assert_eq!(session.transaction_state().await, TransactionState::Unknown);
+    let error = session.run("SELECT 8", new_sink(10).0).await.unwrap_err();
+    assert_eq!(error.message, text::LIBSQL_OTHER_HOST);
+    assert!(error.closes_session());
+    assert_eq!(session.reset().await, ResetOutcome::Discard);
+    // No request went to the other host, and no request followed the answer.
+    assert_eq!(pipelines(&server).len(), 2);
+}
+
+#[tokio::test]
 async fn a_cancel_stops_the_wait_and_ends_the_session() {
     let server = server(
         |_| answer(json!("b1"), vec![execute(&[], &[])]),

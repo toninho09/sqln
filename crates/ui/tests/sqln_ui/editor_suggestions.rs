@@ -48,6 +48,19 @@ fn tab_accepts_and_does_not_insert_a_tab() {
 }
 
 #[test]
+fn a_command_that_changes_the_text_closes_the_list() {
+    let mut f = Fixture::conventional("");
+    f.write("sel");
+    assert!(f.editor.suggestions().is_some());
+    // The comment command moves the word. The old places of the list do not apply.
+    f.editor.toggle_comment();
+    assert!(f.editor.suggestions().is_none());
+    f.press(key(Tab));
+    assert!(f.text().starts_with("-- sel"), "{:?}", f.text());
+    assert!(!f.text().contains("select"), "{:?}", f.text());
+}
+
+#[test]
 fn enter_breaks_the_line_and_closes_the_list() {
     let mut f = Fixture::conventional("");
     f.write("sel");

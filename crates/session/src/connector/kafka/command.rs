@@ -232,7 +232,13 @@ pub struct Cursor<'a> {
     pub index: usize,
     /// The offset of the end of the line, for an error at the end.
     end: usize,
+    /// The open levels of the recursive filter parser.
+    depth: usize,
 }
+
+/// The most levels of the filter parser, as in the MongoDB parser. More levels can end
+/// the stack of the thread.
+const MAX_DEPTH: usize = 100;
 
 impl<'a> Cursor<'a> {
     pub fn new(tokens: &'a [Token], end: usize) -> Self {
@@ -240,7 +246,21 @@ impl<'a> Cursor<'a> {
             tokens,
             index: 0,
             end,
+            depth: 0,
         }
+    }
+
+    /// Opens one level of the filter parser. Call `leave` after it, also after an error.
+    pub fn enter(&mut self) -> Result<(), ExecError> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            return Err(error_at(text::KAFKA_TOO_DEEP, self.offset()));
+        }
+        Ok(())
+    }
+
+    pub fn leave(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
     }
 
     pub fn peek(&self) -> Option<&'a Token> {

@@ -263,6 +263,9 @@ pub struct ConnectionForm {
     pub display_only: bool,
     pub kind: Kind,
     pub credential: CredentialName,
+    /// The saved connection and its credential when the form opened. A save changes only
+    /// the values that differ from it, so a change of another program stays.
+    pub base: Option<(Definition, CredentialName)>,
     /// The stable identity of a new definition, including tests before its first save.
     pub connection_id: String,
     pub use_uri: bool,
@@ -355,6 +358,7 @@ impl ConnectionForm {
             stored_file: None,
             kind: Kind::Postgres,
             credential: CredentialName::Session,
+            base: None,
             connection_id: uuid::Uuid::new_v4().to_string(),
             use_uri: false,
             tls: TlsChoice::Auto,

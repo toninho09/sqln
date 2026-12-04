@@ -2,6 +2,11 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Registry failures in one read — 2026-12-03
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Failed schema id | A read remembers an id that the registry does not know (404) until the read ends, also in `TAIL`. A schema that SQLN cannot read, or that has too many levels of references, stays the same way (2026-12-04). Another failure, such as a network error, a status 503, or an answer that SQLN cannot read, keeps nothing, so the next message with the id asks again | Remember each failure for the read; forget a failure after a time; remember only the 404 | User choice. The registry does not change the schema of an id, so a missing or unreadable schema does not change. A short failure must not last for a long `TAIL` |
 ## Read batches in one blocking task, headers on demand, and a faster case — 2026-11-29
 
 The user asks for faster Kafka filters and decoding. A measurement of 100,000 messages of 70 bytes [without a broker](build-and-workspace.md#kafka-filter-report-without-a-broker--2026-11-29) showed that the blocking task of each message cost 4.6 to 5.4 µs, 19 times the 0.25 µs of the filter with the JSON parse of the value; the headers of each message became JSON and text even when no filter and no column read them; the projection parsed the row text again for its JSON; and a `CONTAINS` on the value checked the stop token and counted the bytes character by character. The user approves the points below.

@@ -21,7 +21,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use self::client::{CALL_LIMIT, Consumer, Reader};
-use self::decode::{Decoded, decode};
+use self::decode::{Decoded, Lookups, decode};
 use self::registry::{RegistryClient, VaultRead};
 use super::target::{NetworkTarget, topic_visible};
 use super::{

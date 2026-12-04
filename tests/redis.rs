@@ -54,6 +54,7 @@ fn continuous_commands_are_known_by_their_words() {
         "XREAD BLOCK 0 STREAMS k $",
         "xread count 5 block 100 streams k 0",
         "XREADGROUP GROUP g c BLOCK 0 STREAMS k >",
+        "XREADGROUP GROUP g c BLOCK 0 STREAMS a b > >",
         "# comment\nMONITOR",
     ] {
         assert!(is_continuous(command, Dialect::Redis), "{command}");
@@ -62,6 +63,10 @@ fn continuous_commands_are_known_by_their_words() {
         "XREAD STREAMS BLOCK 0",
         "XREAD COUNT 1 STREAMS k 0",
         "XREADGROUP GROUP BLOCK BLOCK STREAMS k >",
+        "XREADGROUP GROUP g c BLOCK 0 STREAMS k 0",
+        "XREADGROUP GROUP g c BLOCK 0 STREAMS k 1526985054069-0",
+        "XREADGROUP GROUP g c BLOCK 0 STREAMS a b > 0",
+        "XREADGROUP GROUP g c BLOCK 0 STREAMS k $",
         "PUBLISH c m",
         "GET SUBSCRIBE",
         "\"MONITOR\"",
@@ -732,6 +737,37 @@ fn xreadgroup_block_keeps_reading_new_entries() {
         h.wait_row(|row| row[2].contains('2'));
         let run = h.stop_live(execution);
         assert_eq!(run.end, Some(ExecutionEnd::Stopped), "{run:?}");
+    }
+}
+
+#[test]
+fn xreadgroup_with_an_id_runs_once_and_shows_the_pending_entries() {
+    for uri in uris() {
+        let mut h = open(&uri);
+        h.run_ok(&[
+            "DEL live:gp",
+            "XGROUP CREATE live:gp g $ MKSTREAM",
+            "XADD live:gp * f pending",
+            "XREADGROUP GROUP g c STREAMS live:gp >",
+        ]);
+        // The server answers an id at once, so a loop would ask it without a wait.
+        let execution = h.start_live(&["XREADGROUP GROUP g c BLOCK 0 STREAMS live:gp 0"]);
+        let run = h.collect(execution);
+        assert_eq!(run.end, Some(ExecutionEnd::Completed), "{run:?}");
+        assert!(format!("{run:?}").contains("pending"), "{run:?}");
+    }
+}
+
+#[test]
+fn xreadgroup_keeps_the_dollar_id_for_the_server_to_refuse() {
+    for uri in uris() {
+        let mut h = open(&uri);
+        h.run_ok(&["DEL live:gd", "XGROUP CREATE live:gd g $ MKSTREAM"]);
+        let execution = h.start_live(&["XREADGROUP GROUP g c BLOCK 0 STREAMS live:gd $"]);
+        // A rewritten ID makes the loop poll the server. The run would never end.
+        let run = h.collect(execution);
+        assert_eq!(run.end, Some(ExecutionEnd::Failed), "{run:?}");
+        assert!(run.error().contains("$ ID"), "{run:?}");
     }
 }
 

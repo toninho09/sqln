@@ -172,6 +172,33 @@ fn sqlite_trigger_body_is_one_statement() {
 }
 
 #[test]
+fn a_routine_word_as_a_name_does_not_join_the_next_statements() {
+    for dialect in [Dialect::MySql, Dialect::Sqlite, Dialect::DuckDb] {
+        let sql = "CREATE TABLE event (id INT, begin DATE); SELECT 1; DELETE FROM t;";
+        assert_eq!(
+            texts(sql, dialect),
+            [
+                "CREATE TABLE event (id INT, begin DATE)",
+                "SELECT 1",
+                "DELETE FROM t"
+            ],
+            "{dialect:?}"
+        );
+        let sql = "CREATE VIEW trigger AS SELECT begin FROM t; DELETE FROM t;";
+        assert_eq!(texts(sql, dialect).len(), 2, "{dialect:?}");
+    }
+    // A parameter named `begin` stays inside the parentheses of the routine.
+    let sql = "CREATE PROCEDURE p(begin INT) BEGIN SELECT 1; END; SELECT 2;";
+    assert_eq!(
+        texts(sql, Dialect::MySql),
+        [
+            "CREATE PROCEDURE p(begin INT) BEGIN SELECT 1; END",
+            "SELECT 2"
+        ]
+    );
+}
+
+#[test]
 fn transaction_begin_is_not_a_compound_block() {
     for dialect in [Dialect::Postgres, Dialect::MySql, Dialect::Sqlite] {
         assert_eq!(

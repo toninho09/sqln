@@ -255,6 +255,30 @@ fn a_rebuild_without_removals_keeps_the_columns_of_the_target() {
     assert_eq!(extra, "kept");
 }
 
+#[test]
+fn a_rebuild_without_removals_refuses_a_generated_column_of_the_target() {
+    let (_, text, _, target) = round_trip(
+        "CREATE TABLE a (id INTEGER PRIMARY KEY, qty INTEGER NOT NULL DEFAULT 0, price REAL);",
+        "CREATE TABLE a (id INTEGER PRIMARY KEY, qty INTEGER, price REAL,
+                         total REAL GENERATED ALWAYS AS (qty * price) VIRTUAL);
+         INSERT INTO a (id, qty, price) VALUES (1, 2, 3.0);",
+        false,
+    );
+    assert!(
+        text.contains("is generated, so it cannot rebuild"),
+        "{text}"
+    );
+    assert!(!text.contains("CREATE TABLE"), "{text}");
+    // The table keeps its generated column.
+    target
+        .execute("UPDATE a SET qty = 4 WHERE id = 1", [])
+        .unwrap();
+    let total: f64 = target
+        .query_row("SELECT total FROM a", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(total, 12.0);
+}
+
 fn column(name: &str, ty: &str, nullable: bool) -> Column {
     Column {
         name: name.to_owned(),

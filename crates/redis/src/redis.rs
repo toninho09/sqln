@@ -365,7 +365,11 @@ fn reply_text(reply: &Reply) -> String {
         Reply::Boolean(value) => value.to_string(),
         Reply::SimpleString(text) => text.clone(),
         Reply::VerbatimString { text, .. } => text.clone(),
-        Reply::BulkString(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+        // Bytes that are not UTF-8 use the hexadecimal form of a binary cell.
+        Reply::BulkString(bytes) => match std::str::from_utf8(bytes) {
+            Ok(text) => text.to_owned(),
+            Err(_) => crate::grid::hex(bytes),
+        },
         Reply::Array(items) | Reply::Set(items) => format!("[{}]", list(items)),
         Reply::Map(pairs) => {
             let pairs: Vec<String> = pairs
@@ -653,8 +657,9 @@ impl RedisSession {
     }
 
     /// Runs `XREAD` or `XREADGROUP` again after each answer, from the last entry of each
-    /// stream, until the user stops it. A `$` starts after the last entry that exists
-    /// now, so no entry goes between two reads. A `>` of a group stays.
+    /// stream, until the user stops it. A `$` starts after the last entry that exists now,
+    /// so no entry goes between two reads. A `>` of a group stays. A group with another id
+    /// is not continuous, so it does not come here.
     async fn tail(
         &mut self,
         mut words: Vec<Vec<u8>>,
@@ -712,16 +717,24 @@ impl RedisSession {
                     }
                 }
             };
-            if stop.is_cancelled() {
-                return Ok(true);
-            }
-            for (stream, entries) in stream_entries(&reply?) {
+            // The answer that came with the stop still shows: a group already counts its
+            // entries as delivered.
+            let stopped = stop.is_cancelled();
+            let reply = match reply {
+                Err(_) if stopped => return Ok(true),
+                reply => reply?,
+            };
+            for (stream, entries) in stream_entries(&reply) {
                 let index =
                     (0..count).find(|index| words[first + index] == reply_text(stream).as_bytes());
                 for entry in items(entries) {
                     let [id, fields] = items(entry) else {
                         continue;
                     };
+                    if stopped {
+                        sink.push_received(row(&[stream, id, fields])).await;
+                        continue;
+                    }
                     if let Some(index) = index
                         && words[first + count + index] != b">"
                     {
@@ -731,6 +744,9 @@ impl RedisSession {
                         return Ok(true);
                     }
                 }
+            }
+            if stopped {
+                return Ok(true);
             }
         }
     }
@@ -1103,6 +1119,16 @@ mod tests {
             let port = fake_server(answer).await;
             probe("127.0.0.1", port, tls_mode).await
         })
+    }
+
+    #[test]
+    fn nested_bytes_that_are_not_utf8_show_in_hexadecimal() {
+        let reply = Reply::Array(vec![Reply::Array(vec![
+            Reply::BulkString(vec![0xff, 0x00]),
+            Reply::BulkString(b"text".to_vec()),
+        ])]);
+        let (_, rows) = reply_grid(&reply).unwrap();
+        assert_eq!(rows[0].text(0).as_deref(), Some("[0xFF00, text]"));
     }
 
     #[test]

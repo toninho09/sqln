@@ -1269,6 +1269,8 @@ fn an_edited_connection_turns_the_auto_refresh_off_without_a_password_question()
     f.app.on_event(Event::Key(ctrl('p')));
     f.paste("autorefresh");
     f.code(KeyCode::Enter);
+    // Cancel and Off come first.
+    f.code(KeyCode::Right);
     f.code(KeyCode::Right);
     f.code(KeyCode::Enter);
     assert!(f.app.console().auto_refresh.is_some(), "{}", f.screen());

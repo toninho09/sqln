@@ -800,7 +800,7 @@ The `...` button and `Ctrl+O` open the file explorer.
 
 After **Export**, the modal closes, the tab becomes busy, and the hint line shows the written rows. Each tab can have one export, and the modal refuses a destination in use.
 **All rows** has no time limit, and **Stop** cancels. The grid keeps the result.
-The write uses `<name>.tmp` and renames at the end. After **Stop** or an error, a window offers **Delete** and **Keep**. Without written rows, the temporary file disappears without a question.
+The write uses `<name>.tmp` and renames at the end. After **Stop** or an error, a window offers **Keep** and **Delete**, and `Esc` keeps the file. Without written rows, the temporary file disappears without a question. A close of the tab during the export asks first, as a running console does.
 
 ### Import
 

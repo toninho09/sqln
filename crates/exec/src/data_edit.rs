@@ -272,6 +272,14 @@ impl Edits {
                 self.rows.insert(row, pending);
                 return Err(text::TABLE_BUSY.to_owned());
             }
+            // The delete snapshot comes first: a refusal keeps the cell changes.
+            let snapshot = match SavedRow::reserve(pending.original.row.clone(), budget) {
+                Ok(snapshot) => snapshot,
+                Err(error) => {
+                    self.rows.insert(row, pending);
+                    return Err(error);
+                }
+            };
             let saved = Arc::try_unwrap(pending.original).expect("the owner count is checked");
             let (saved, bytes) = saved.take();
             let current = std::mem::replace(&mut table.rows[row], saved);
@@ -279,6 +287,9 @@ impl Edits {
             budget.release(current_bytes);
             table.bytes = table.bytes - current_bytes + bytes;
             table.refresh_row_width(row);
+            self.deletes.insert(row, snapshot);
+            table.invalidate();
+            return Ok(DeleteToggle::Marked);
         }
         let original = table.rows.get(row).ok_or(text::EDIT_NO_CELL)?.clone();
         let original = SavedRow::reserve(original, budget)?;

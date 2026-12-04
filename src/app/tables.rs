@@ -929,7 +929,8 @@ impl App {
         }
     }
 
-    /// Closes a table tab, and its rows leave the budget. The load in progress stops.
+    /// Closes a table tab, and its rows leave the budget. The load in progress stops. An
+    /// export in progress asks first, as a running console does.
     pub(super) fn close_table(&mut self, index: usize) {
         if index >= self.tabs.tables.len() {
             return;
@@ -937,7 +938,29 @@ impl App {
         if self.edit_close_guard(index) {
             return;
         }
+        let tab = &self.tabs.tables[index];
+        if self.is_exporting(tab.id) {
+            self.show_dialog(
+                text::TITLE_RUNNING,
+                text::console_question(&tab.label(), text::BODY_RUNNING),
+                vec![
+                    (text::OPTION_CANCEL, DialogAction::Dismiss),
+                    (text::OPTION_STOP_CLOSE, DialogAction::CloseTable(tab.id)),
+                ],
+            );
+            return;
+        }
         self.close_item(Tab::Table(index), |app| &mut app.tabs.tables);
+    }
+
+    /// Closes a table tab after the answer to the question of its export.
+    pub(super) fn close_table_now(&mut self, id: ConsoleId) {
+        let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        if !self.edit_close_guard(index) {
+            self.close_item(Tab::Table(index), |app| &mut app.tabs.tables);
+        }
     }
 
     /// Closes a tab that is not a console: its tasks stop, and its rows leave the

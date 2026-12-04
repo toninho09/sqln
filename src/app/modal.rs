@@ -65,6 +65,8 @@ impl Modal {
 pub(super) struct Modals {
     /// The first dialog is open. Another console can add a question at any time.
     pub(super) dialogs: VecDeque<Dialog>,
+    /// The serial of the last dialog that opened.
+    pub(super) dialog_serial: u64,
     pub(super) conflicts: Option<super::conflicts::Conflicts>,
     pub(super) palette: Option<Palette>,
     pub(super) history: Option<HistoryList>,

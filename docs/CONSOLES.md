@@ -149,7 +149,7 @@ See [Transactions and execution](../README.md#transactions-and-execution) for th
 
 ## Repeat a run
 
-Run **Auto-refresh** from the palette. Choose Off, 1s, 2s, 5s, 10s, 30s, or 60s.
+Run **Auto-refresh** from the palette. Choose Off, 1s, 2s, 5s, 10s, 30s, or 60s. **Cancel** and `Esc` keep the current choice.
 It repeats only reads. It turns off after a failure, a connection change, or in manual mode.
 
 ## Saved consoles and SQL files

@@ -68,7 +68,11 @@ impl App {
         }
         let position = Position::new(mouse.column, mouse.row);
         let layout = &self.layout.conflicts;
-        let row = layout.rows.iter().position(|area| area.contains(position));
+        let row = layout
+            .rows
+            .iter()
+            .position(|area| area.contains(position))
+            .map(|row| layout.first + row);
         let apply = layout.buttons[0].contains(position);
         let later = layout.buttons[1].contains(position);
         let Some(conflicts) = &mut self.modals.conflicts else {

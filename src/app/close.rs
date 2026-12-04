@@ -139,6 +139,11 @@ impl App {
         let name = console.name.clone();
         if console.is_busy() {
             if console.closing {
+                // The stop waits for the database. After "Keep waiting", a new stop
+                // asks again whether to close the connection.
+                if let Some(index) = self.console_index(id) {
+                    self.stop(index);
+                }
                 return;
             }
             self.show_dialog(
@@ -374,6 +379,7 @@ impl App {
             DialogAction::SessionSignal(id, signal, session) => {
                 self.send_session_signal(id, signal, session);
             }
+            DialogAction::CloseTable(id) => self.close_table_now(id),
             DialogAction::ExportKeep(id) => self.keep_export(id),
             DialogAction::ExportDelete(id) => self.delete_export(id),
             action @ (DialogAction::AuthCancel(_)

@@ -132,7 +132,14 @@ fn parse_and(cursor: &mut Cursor<'_>, vars: &mut Vec<String>) -> Result<Filter, 
     Ok(left)
 }
 
+/// Each group, `NOT`, and quantifier body passes here, so the cursor counts its level.
 fn parse_not(cursor: &mut Cursor<'_>, vars: &mut Vec<String>) -> Result<Filter, ExecError> {
+    let result = cursor.enter().and_then(|()| not_level(cursor, vars));
+    cursor.leave();
+    result
+}
+
+fn not_level(cursor: &mut Cursor<'_>, vars: &mut Vec<String>) -> Result<Filter, ExecError> {
     if cursor.peek().is_some_and(|token| token.is_word("NOT")) {
         cursor.advance();
         return Ok(Filter::Not(Box::new(parse_not(cursor, vars)?)));
@@ -707,6 +714,32 @@ mod tests {
             .unwrap()
             .matches(&message, &Evaluation::default())
             .unwrap()
+    }
+
+    #[test]
+    fn a_deep_filter_is_refused_before_the_stack_ends() {
+        let deep = format!("{}value.a = 1{}", "(".repeat(5_000), ")".repeat(5_000));
+        let error = filter(&deep).unwrap_err();
+        assert_eq!(error.message, text::KAFKA_TOO_DEEP);
+        let nots = format!("{}value.a = 1", "NOT ".repeat(5_000));
+        assert_eq!(filter(&nots).unwrap_err().message, text::KAFKA_TOO_DEEP);
+        // Many levels side by side are not deep.
+        let wide = vec!["NOT (value.a = 1)"; 300].join(" AND ");
+        assert!(filter(&wide).is_ok());
+        let nested = format!("{}value.a = 1{}", "(".repeat(40), ")".repeat(40));
+        assert!(filter(&nested).is_ok());
+        // A quantifier nests its body. The first item has the name `end`.
+        let names: String = (0..5_000)
+            .map(|index| format!("ANY end{index} IN value.a SATISFIES "))
+            .collect();
+        let quantified = format!(
+            "ANY end IN value.a SATISFIES {names}end = 1{}",
+            " END".repeat(5_001)
+        );
+        assert_eq!(
+            filter(&quantified).unwrap_err().message,
+            text::KAFKA_TOO_DEEP
+        );
     }
 
     #[test]

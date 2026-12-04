@@ -10,7 +10,7 @@ use scylla::value::{
 };
 
 use crate::connector::ExecError;
-use crate::grid::{RowWriter, Value};
+use crate::grid::{MAX_EXPONENT, RowWriter, Value};
 use crate::sql::parameters::{Kind, Parameter};
 use crate::text;
 
@@ -213,19 +213,41 @@ fn integer_text(bytes: &[u8]) -> String {
     String::from_utf8(digits).unwrap_or_default()
 }
 
-/// Writes the value `unscaled × 10^-scale`.
+/// Writes the value `unscaled × 10^-scale`. A positive scale follows Java
+/// `BigDecimal.toString`: a small adjusted exponent uses the exponent form, so a large scale
+/// keeps the text short. A negative scale still writes its zeros, unlike `BigDecimal.toString`.
+/// Writes the digits with a point after the first digit. The digits are never empty.
+fn mantissa(digits: &str) -> String {
+    let (first, rest) = digits.split_at(1);
+    if rest.is_empty() {
+        first.to_owned()
+    } else {
+        format!("{first}.{rest}")
+    }
+}
+
 fn decimal_text(bytes: &[u8], scale: i32) -> String {
     let integer = integer_text(bytes);
     let (sign, digits) = match integer.strip_prefix('-') {
         Some(digits) => ("-", digits),
         None => ("", integer.as_str()),
     };
+    // The exponent of the first digit.
+    let adjusted = digits.len() as i64 - 1 - i64::from(scale);
     let Ok(scale) = usize::try_from(scale) else {
+        // Above the limit, the text uses the exponent form and writes no zeros.
+        if i64::from(scale).abs() > MAX_EXPONENT {
+            return format!("{sign}{}E+{adjusted}", mantissa(digits));
+        }
         let zeros = "0".repeat(scale.unsigned_abs() as usize);
         return format!("{sign}{digits}{zeros}");
     };
     if scale == 0 {
         return integer;
+    }
+    // Below -6, the text uses the exponent form.
+    if adjusted < -6 {
+        return format!("{sign}{}E{adjusted}", mantissa(digits));
     }
     let digits = format!("{digits:0>width$}", width = scale + 1);
     let (whole, fraction) = digits.split_at(digits.len() - scale);
@@ -440,6 +462,29 @@ mod tests {
         assert_eq!(decimal_text(&bytes, scale), "-12.050");
         assert_eq!(decimal_text(&integer_bytes("5").unwrap(), 3), "0.005");
         assert_eq!(decimal_text(&integer_bytes("5").unwrap(), -2), "500");
+        assert_eq!(
+            decimal_text(&integer_bytes("5").unwrap(), -4096).len(),
+            4097
+        );
+        assert_eq!(decimal_text(&integer_bytes("5").unwrap(), -4097), "5E+4097");
+        assert_eq!(
+            decimal_text(&integer_bytes("-123").unwrap(), i32::MIN),
+            "-1.23E+2147483650"
+        );
+    }
+
+    #[test]
+    fn decimals_below_one_millionth_use_the_exponent_form() {
+        // The values follow Java BigDecimal.toString, as the Cassandra tools print them.
+        assert_eq!(decimal_text(&integer_bytes("1").unwrap(), 6), "0.000001");
+        assert_eq!(decimal_text(&integer_bytes("1").unwrap(), 7), "1E-7");
+        assert_eq!(decimal_text(&integer_bytes("-123").unwrap(), 9), "-1.23E-7");
+        assert_eq!(decimal_text(&integer_bytes("0").unwrap(), 7), "0E-7");
+        // A scale near the largest i32 gives a short text, not a string of zeros.
+        assert_eq!(
+            decimal_text(&integer_bytes("5").unwrap(), i32::MAX),
+            "5E-2147483647"
+        );
     }
 
     #[test]

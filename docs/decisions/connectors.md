@@ -2,6 +2,23 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Driver answers of the project review — 2026-12-03
+
+A review of the project found driver behavior that no decision covered. The owner chose each answer.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| MongoDB stop key | The comment of a command is `sqln-<uuid>`, or `sqln-<uuid> <text>` when the user writes a `comment`. A comment that is not text becomes its JSON text after the key (confirmed 2026-12-04). **Stop** kills the operation whose comment starts with the key | Always `sqln-<uuid>`; refuse the stop on the server; the comment of the user as the key | User choice. Two consoles with one comment cannot stop each other, and the text of the user stays on the server |
+| libSQL `base_url` | The session follows a `base_url` only on the host of the connection. The answer that names another host still shows its results, with the reason as a notice. Then the session closes, and the token does not go to that host (2026-12-04) | Follow any `https` host; drop the results of that answer | User choice. The token goes only to the host that the user configured. The statement already ran on the server, so its results stay |
+| Cassandra negative scale | Up to `grid::MAX_EXPONENT` (4096) zeros, the text writes the zeros (`5` with scale -2 is `500`). Above it, the text uses the exponent form (`5E+4097`) | Always the exponent form | User choice. The usual values keep their text, and a large scale cannot fill the memory |
+| ClickHouse 25.10 and older | A row whose text looks like `Code: … DB::Exception` still reads as an error | `wait_end_of_query=1`; no text check | User choice. Without the check, an error in the middle of a result could pass as data. 25.11 and newer use the exception tag |
+| Redis `XREADGROUP` with an id | Only `>` for each stream is continuous. Another id runs one time and shows the entries that wait for an acknowledgement, as `redis-cli` does | Refuse; a pause between the reads | User choice. The server answers an id at once, so a loop asked it without a wait |
+| Redis entries at a stop | The entries of an answer that comes with **Stop** still show | Drop them | User choice. A group already counts them as delivered |
+| Redis bytes in a list | A value that is not UTF-8 inside a list or a map shows in the hexadecimal form of a binary cell (`0xFF00`) | U+FFFD; a notice | User choice. The bytes stay visible |
+| DuckDB parameter above 38 digits | A decimal parameter with up to 38 digits binds as `DECIMAL`. A longer number binds as text, and DuckDB converts it or reports the error | A `DOUBLE`; a refusal, as MySQL does | User choice. No digit is lost in silence |
+
+Implementation notes: `MongoCanceller` keeps the key, and `$currentOp` matches `^sqln-<uuid>( |$)`. `hrana::same_host` compares the hosts; the port can differ. `Stream::other_host` marks the session as broken after the answer, so the next request fails with `LIBSQL_OTHER_HOST` and the reset discards the session. `sql::is_continuous` holds the Redis rule, so the runner, the auto-refresh, and the driver agree. `ResultSink::push_received` keeps a row of a live result after the stop.
+
 ## Cassandra and ScyllaDB connector — 2026-12-03
 
 The user asks for Cassandra and ScyllaDB. The two speak the same protocol, so one type, **Cassandra/ScyllaDB**, serves both, as **Redis/Valkey** does.
@@ -156,7 +173,7 @@ Implementation decisions:
 | Parameters | `authSource`, `authMechanism`, `replicaSet`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, and `directConnection` go to the driver. `tls=true` or `tls=false` is the same as `sslmode=verify-full` or `sslmode=disable`. Other names are refused | The connection text of Atlas has `retryWrites`, `w`, and `appName` |
 | TLS roots | Without a CA file, the system roots verify the server. SQLN writes them to a new private folder while the client starts, then removes the folder | The driver reads roots only from a file, and it uses only its bundled roots without a file. Same roots as Kafka |
 | Automatic TLS | The first attempt only, as in Kafka and Databricks. `mongodb+srv` uses TLS without a choice | The driver gives no clear signal of a server without TLS |
-| Cancel | Each command gets the comment `sqln-<uuid>`. Stop finds the operation with `$currentOp` and runs `killOp`. A user can kill an own operation without a special role | The drop of a request leaves the operation on the server |
+| Cancel | Each command gets the comment `sqln-<uuid>`. A comment of the user follows the key: `sqln-<uuid> <text>` (2026-12-03). Stop finds the operation whose comment starts with the key, with `$currentOp`, and runs `killOp`. A user can kill an own operation without a special role | The drop of a request leaves the operation on the server |
 | Error kinds | From the server code: 18 Auth, 13 Permission, 11601, 11600, 175, and 237 Canceled, 50 Timeout, 2, 9, 14, 59, and 40415 Syntax | The contract reads codes, never texts |
 | Writes | `insert` and `delete` show `n`; `update` shows `nModified` plus the upserted documents. A `writeErrors` or `writeConcernError` answer is an error | A write answers `ok: 1` also when a document fails |
 | Explorer | The databases of `listDatabases` with `authorizedDatabases`, then the collections and views of `listCollections` with `authorizedCollections`. The database of the session is always on the list. The `system.` collections stay hidden. The columns of a collection are `document` | An empty database is not on the server list. A command can still read the `system.` collections |
@@ -356,7 +373,7 @@ The user asked to mark, in the configuration of a connection, the schemas of Pos
 | 8. Patterns | Exact names only, with case | `tenant_*` | Not necessary now |
 | 9. Tree note | `(filtered)` after the name of a connection with a list | No note | The user sees why a schema is not there. `Loading` and `Failed` come first |
 | 10. Place | First field of **Options**. The label is **Schemas** for PostgreSQL and **Databases** for MySQL and Redis. The `...` button and `Ctrl+O` open the list | Own section | The form of an open connection keeps two sections |
-| 11. List keys | Write to filter, `Up` and `Down`, `Space` marks, `Enter` writes the field, `Esc` cancels. A click marks a row | Other keys | Same keys as the other lists |
+| 11. List keys | Write to filter, `Up` and `Down`, `Space` marks, `Enter` writes the field, `Esc` cancels. A click marks a row | Other keys | Same keys as the other lists of marks. A list with one choice, such as the name list of the compare dialog, keeps `Space` as text of the filter |
 | 12. Field text | Names with commas between them, such as `public, sales`. Spaces, empty names, and repeats go away. A Redis name must be a number | A list of lines | One line, as the other fields |
 | 13. `config.json` | `"schemas": ["public", "sales"]`. A missing or empty list shows all. `version` stays 1 | A new version | Same rule as `idleTimeoutSeconds` |
 

@@ -281,6 +281,40 @@ async fn mongodb_stop_kills_the_operation_on_the_server() {
     assert!(started.elapsed() < Duration::from_secs(10));
 }
 
+/// A command that keeps the server busy for `seconds`, with the comment of the user.
+fn busy(seconds: u32, comment: &str) -> String {
+    format!(
+        "db.runCommand({{find: 'items', filter: {{$where: 'var d = new Date(); \
+         while (new Date() - d < {seconds}000) {{}} return true;'}}, comment: '{comment}'}})"
+    )
+}
+
+#[tokio::test]
+async fn mongodb_stop_kills_only_its_own_command_when_comments_are_equal() {
+    let Some(mut first) = session("sqln_stop_first").await else {
+        return;
+    };
+    let Some(mut second) = session("sqln_stop_second").await else {
+        return;
+    };
+    run(&mut first, "db.items.insertOne({a: 1})").await;
+    run(&mut second, "db.items.insertOne({a: 1})").await;
+    let other = tokio::spawn(async move {
+        let (sink, _) = new_sink(10);
+        second.run(&busy(3, "shared"), sink).await
+    });
+    let canceller = first.canceller();
+    let stop = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        canceller.cancel().await
+    });
+    let (sink, _) = new_sink(10);
+    let error = first.run(&busy(20, "shared"), sink).await.unwrap_err();
+    stop.await.unwrap().unwrap();
+    assert_eq!(error.kind, ErrorKind::Canceled, "{}", error.message);
+    other.await.unwrap().unwrap();
+}
+
 #[tokio::test]
 async fn mongodb_values_keep_their_types_in_the_value_column() {
     let Some(mut session) = session("sqln_values").await else {

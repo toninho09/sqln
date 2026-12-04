@@ -12,8 +12,11 @@ pub const FORMAT: &str = "TabSeparatedWithNamesAndTypes";
 const FORMAT_HEADER: &str = "x-clickhouse-format";
 /// The header with the error code of a refused statement.
 const CODE_HEADER: &str = "x-clickhouse-exception-code";
-/// The line that starts an error in the middle of an answer, in ClickHouse 24.11 and
-/// newer.
+/// The header with the tag of the error marks of an answer. ClickHouse 25.11 and newer
+/// send it.
+const TAG_HEADER: &str = "x-clickhouse-exception-tag";
+/// The line that marks an error in the middle of an answer. A server with the tag header
+/// ends each line of the mark with a carriage return.
 const EXCEPTION_MARK: &[u8] = b"__exception__";
 
 /// The HTTP client of one connection. Clones share the connection pool of `reqwest`.
@@ -158,17 +161,27 @@ pub struct Lines {
     start: usize,
     done: bool,
     limit: usize,
+    /// The tag of the answer. Only a server with the tag header marks its errors with it.
+    tag: Option<Vec<u8>>,
+    /// A line that the reader read ahead of the caller.
+    pending: Option<Vec<u8>>,
 }
 
 impl Lines {
     /// `limit` is the most bytes of one line.
     pub fn new(response: reqwest::Response, limit: usize) -> Self {
+        let tag = response
+            .headers()
+            .get(TAG_HEADER)
+            .map(|value| value.as_bytes().to_vec());
         Self {
             response,
             buffer: Vec::new(),
             start: 0,
             done: false,
             limit,
+            tag,
+            pending: None,
         }
     }
 
@@ -176,6 +189,11 @@ impl Lines {
     /// the middle of the answer gives its `ExecError`.
     pub async fn next(&mut self) -> Result<Option<Vec<u8>>, ExecError> {
         let line = self.next_raw().await?;
+        if self.tag.is_some() {
+            return self.next_tagged(line).await;
+        }
+        // Without the tag, a row can repeat the text of an error. The check can then name
+        // the row as an error.
         match line {
             Some(line) if line == EXCEPTION_MARK => {
                 let mut message = Vec::new();
@@ -192,7 +210,56 @@ impl Lines {
         }
     }
 
+    /// Reads a line of an answer that has the tag header. Only a block with the tag is an
+    /// error, so a row that repeats the mark or the text stays a row.
+    async fn next_tagged(&mut self, line: Option<Vec<u8>>) -> Result<Option<Vec<u8>>, ExecError> {
+        let Some(mut line) = line else {
+            return Ok(None);
+        };
+        // A line with only a carriage return can start the block. It is a row otherwise.
+        if line == b"\r" {
+            match self.next_raw().await? {
+                Some(following) if trim_cr(&following) == EXCEPTION_MARK => line = following,
+                following => {
+                    self.pending = following;
+                    return Ok(Some(line));
+                }
+            }
+        }
+        if trim_cr(&line) != EXCEPTION_MARK {
+            return Ok(Some(line));
+        }
+        let tag_line = self.next_raw().await?;
+        if tag_line.as_deref().map(trim_cr) != self.tag.as_deref() {
+            // The mark is a row, and the line after it is the next row.
+            self.pending = tag_line;
+            return Ok(Some(line));
+        }
+        // The block ends with the length of the message and the tag, then the mark again.
+        let mut block = Vec::new();
+        loop {
+            match self.next_raw().await {
+                Ok(Some(part)) if trim_cr(&part) != EXCEPTION_MARK => block.push(part),
+                Ok(_) => break,
+                // The server can close the answer during the block. The message explains it.
+                Err(error) if block.is_empty() => return Err(error),
+                Err(_) => break,
+            }
+        }
+        if let Some(tag) = &self.tag
+            && block
+                .last()
+                .is_some_and(|part| trim_cr(part).ends_with(tag))
+        {
+            block.pop();
+        }
+        Err(stream_error(&block.join(&b'\n')))
+    }
+
     async fn next_raw(&mut self) -> Result<Option<Vec<u8>>, ExecError> {
+        if let Some(line) = self.pending.take() {
+            return Ok(Some(line));
+        }
         loop {
             if let Some(end) = self.buffer[self.start..].iter().position(|b| *b == b'\n') {
                 let line = self.buffer[self.start..self.start + end].to_vec();
@@ -227,6 +294,11 @@ impl Lines {
 
 fn contains(bytes: &[u8], part: &[u8]) -> bool {
     bytes.windows(part.len()).any(|window| window == part)
+}
+
+/// Returns the line without its carriage return.
+fn trim_cr(line: &[u8]) -> &[u8] {
+    line.strip_suffix(b"\r").unwrap_or(line)
 }
 
 fn stream_error(message: &[u8]) -> ExecError {

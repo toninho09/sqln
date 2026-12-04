@@ -3,7 +3,9 @@ use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
 use sqln_core::grid::Budget;
-use sqln_runtime::exec::{ConnectionId, ConsoleId, ExecEvent, Manager, RunOptions, Settings};
+use sqln_runtime::exec::{
+    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings,
+};
 use sqln_session::connector::{ErrorKind, ExecError, ResetOutcome, StatementEnd};
 use sqln_session::pool::{Lease, Pool};
 use sqln_sql::sql::Dialect;
@@ -462,6 +464,27 @@ fn an_error_of_the_statement_keeps_the_session() {
     w.run_sql("FAIL", false);
     w.run(false);
     assert_eq!(fake.opened(), 1, "the session returns to the pool");
+    w.manager.shutdown();
+}
+
+#[test]
+fn an_unknown_session_state_stops_the_script_with_a_message() {
+    let fake = works();
+    fake.lose_transaction_state();
+    let mut w = Watched::with(fake.clone(), None);
+    let statements = vec!["SELECT 1".to_owned(), "SELECT 2".to_owned()];
+    w.manager.run(w.console, statements, RunOptions::default());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let (end, message) = wait_event(&mut w.events, deadline, |event| match event {
+        ExecEvent::ExecutionFinished { end, message, .. } => Some((end, message)),
+        _ => None,
+    });
+    assert_eq!(end, ExecutionEnd::ConnectionClosed);
+    let message = message.expect("the end explains the stop");
+    assert!(message.contains("did not run"), "{message}");
+    let sent = fake.statements();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].starts_with("SELECT 1"), "{sent:?}");
     w.manager.shutdown();
 }
 

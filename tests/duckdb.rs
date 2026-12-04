@@ -247,6 +247,43 @@ fn a_parameter_keeps_its_type() {
 }
 
 #[test]
+fn a_decimal_parameter_keeps_its_digits() {
+    use sqln::sql::parameters::{Kind, Parameter};
+
+    let mut h = Harness::memory();
+    h.run(&["CREATE TABLE prices (price DECIMAL(10,2))"]);
+    // A literal rounds half away from zero. A float would store 1.00 for the first value.
+    for value in ["1.005", "-0.005", "2.5e1"] {
+        let parameter = Parameter {
+            name: "p".to_owned(),
+            kind: Kind::Number,
+            value: value.to_owned(),
+        };
+        let execution = h.manager.run(
+            h.console,
+            vec!["INSERT INTO prices (price) VALUES (:p)".to_owned()],
+            RunOptions {
+                parameters: vec![parameter],
+                ..RunOptions::default()
+            },
+        );
+        let run = h.collect(execution);
+        assert_eq!(run.end, Some(ExecutionEnd::Completed), "{value}");
+    }
+    let run = h.run(&["SELECT price FROM prices ORDER BY price"]);
+    let prices: Vec<_> = run.rows.iter().map(|row| row.get(0)).collect();
+    assert_eq!(
+        prices,
+        [
+            Some(Value::Number("-0.01")),
+            Some(Value::Number("1.01")),
+            Some(Value::Number("25.00")),
+        ],
+        "{run:?}"
+    );
+}
+
+#[test]
 fn a_missing_file_without_permission_to_create_it_fails() {
     let path = temp_duckdb("missing");
     let target = DuckdbTarget::new(&path);

@@ -123,6 +123,12 @@ impl Connector for MongoConnector {
     }
 }
 
+/// Matches a comment that starts with the key, alone or before the text of the user.
+/// The key has only letters, digits, and `-`, so it needs no escape.
+fn comment_pattern(key: &str) -> Document {
+    doc! {"$regex": format!("^{key}( |$)")}
+}
+
 /// Stops the command in progress: it finds the operation by its comment and kills it.
 /// A user can kill an own operation without a special role.
 struct MongoCanceller {
@@ -162,12 +168,12 @@ impl MongoCanceller {
     /// Kills the operation. The read preference chooses the member of a read, so the
     /// search asks all the members at the same time and ends at the first kill. A member
     /// that does not answer cannot delay the others.
-    async fn kill(&self, comment: &str) -> Result<(), DriverError> {
+    async fn kill(&self, key: &str) -> Result<(), DriverError> {
         let mut searches: FuturesUnordered<_> = self
             .members()
             .await?
             .into_iter()
-            .map(|member| self.kill_on(member, comment))
+            .map(|member| self.kill_on(member, key))
             .collect();
         let mut failure = None;
         while let Some(result) = searches.next().await {
@@ -181,14 +187,14 @@ impl MongoCanceller {
     }
 
     /// Kills the operation on one member. It returns false when the member does not run it.
-    async fn kill_on(&self, member: ServerAddress, comment: &str) -> Result<bool, DriverError> {
+    async fn kill_on(&self, member: ServerAddress, key: &str) -> Result<bool, DriverError> {
         let member =
             SelectionCriteria::Predicate(Arc::new(move |server| *server.address() == member));
         let admin = self.client.database("admin");
         let operations: Vec<Document> = admin
             .aggregate([
                 doc! {"$currentOp": {"allUsers": false, "idleConnections": false}},
-                doc! {"$match": {"command.comment": comment}},
+                doc! {"$match": {"command.comment": comment_pattern(key)}},
             ])
             .selection_criteria(member.clone())
             .await?
@@ -209,11 +215,11 @@ impl MongoCanceller {
 #[async_trait]
 impl Canceller for MongoCanceller {
     async fn cancel(&self) -> Result<(), String> {
-        let comment = self.running().clone();
-        let Some(comment) = comment else {
+        let key = self.running().clone();
+        let Some(key) = key else {
             return Ok(());
         };
-        match timeout(CANCEL_LIMIT, self.kill(&comment)).await {
+        match timeout(CANCEL_LIMIT, self.kill(&key)).await {
             Ok(Ok(())) => Ok(()),
             Ok(Err(error)) => Err(describe(&error)),
             Err(_) => Err(text::MONGODB_CANCELED.to_owned()),
@@ -356,16 +362,15 @@ impl MongoSession {
         let mut body = convert::document(&command.body)
             .map_err(|message| ExecError::with_kind(ErrorKind::Syntax, message))?;
         check_stop(sink)?;
-        // The canceller finds the operation by this comment. A comment of the user stays.
+        // The canceller finds the operation by the key at the start of this comment. The
+        // text of a comment of the user follows the key.
+        let key = format!("sqln-{}", uuid::Uuid::new_v4());
         let comment = match body.get("comment") {
-            Some(Bson::String(text)) => text.clone(),
-            Some(_) => String::new(),
-            None => {
-                let text = format!("sqln-{}", uuid::Uuid::new_v4());
-                body.insert("comment", text.clone());
-                text
-            }
+            Some(Bson::String(text)) => format!("{key} {text}"),
+            Some(other) => format!("{key} {other}"),
+            None => key.clone(),
         };
+        body.insert("comment", comment.clone());
         let database = self.client.database(&self.database_of(&command.target));
         // The driver does not apply the read preference of the connection to a command.
         // A write always goes to the primary.
@@ -373,15 +378,13 @@ impl MongoSession {
             .selection_criteria()
             .filter(|_| is_read(&command))
             .cloned();
-        *self.canceller.running() = (!comment.is_empty()).then(|| comment.clone());
+        *self.canceller.running() = Some(key);
         let result = match command.output {
             Output::Cursor | Output::Names | Output::CursorCount => {
                 let mut run = database
                     .run_cursor_command(body)
                     .optional(criteria, |run, criteria| run.selection_criteria(criteria));
-                if !comment.is_empty() {
-                    run = run.comment(Bson::String(comment));
-                }
+                run = run.comment(Bson::String(comment));
                 match run.await {
                     Ok(cursor) => read_cursor(cursor, command.output, sink).await,
                     Err(error) => Err(exec_error(&error)),

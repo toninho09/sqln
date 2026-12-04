@@ -225,3 +225,6 @@ pub const KAFKA_BAD_MAX_SCAN: &str =
 pub const FIELD_REGISTRY_URL: &str = "Registry URL";
 pub const FIELD_REGISTRY_USER: &str = "Registry user";
 pub const FIELD_REGISTRY_PASSWORD: &str = "Registry password";
+/// The parser of a filter stops at this depth, before the stack of the thread ends.
+pub const KAFKA_TOO_DEEP: &str =
+    "The filter has too many levels. Use fewer parentheses, CASE, ANY, EVERY, or NOT words.";

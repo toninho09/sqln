@@ -67,7 +67,7 @@ impl Fixture {
     }
 
     /// Arms the auto-refresh through the palette and the dialog, choosing the interval
-    /// at `index` of the choices.
+    /// at `index` of the intervals. The first choice of the dialog is Cancel.
     fn arm(&mut self, index: usize) {
         self.app.on_event(Event::Key(ctrl('p')));
         self.app.on_event(Event::Paste("autorefresh".to_owned()));
@@ -77,7 +77,7 @@ impl Fixture {
             screen.contains(text::AUTO_REFRESH_TITLE),
             "the dialog did not open:\n{screen}"
         );
-        for _ in 0..index {
+        for _ in 0..=index {
             self.press(KeyCode::Right);
         }
         self.press(KeyCode::Enter);
@@ -125,6 +125,20 @@ fn a_console_repeats_its_last_run_and_shows_the_interval() {
     f.tick_past(2);
     let screen = f.screen(120, 30);
     assert!(screen.contains("second"), "{screen}");
+}
+
+#[test]
+fn escape_on_the_dialog_keeps_the_interval() {
+    let mut f = Fixture::new("auto-escape.db");
+    f.run_script("SELECT value FROM demo;");
+    f.arm(1);
+    f.app.on_event(Event::Key(ctrl('p')));
+    f.app.on_event(Event::Paste("autorefresh".to_owned()));
+    f.press(KeyCode::Enter);
+    assert!(f.screen(120, 30).contains(text::AUTO_REFRESH_TITLE));
+    f.press(KeyCode::Esc);
+    let screen = f.screen(120, 30);
+    assert!(screen.contains("auto 1s"), "{screen}");
 }
 
 #[test]

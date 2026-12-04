@@ -22,6 +22,9 @@ const MIN_COLUMN_WIDTH: usize = 4;
 pub const COLUMN_GAP: usize = 3;
 /// The limit of a width that the user sets.
 const MAX_MANUAL_WIDTH: usize = 200;
+/// The largest power of ten that a number keeps in its decimal form. A larger exponent
+/// stays in the exponent form, so a value cannot fill the memory with zeros.
+pub const MAX_EXPONENT: i64 = 4096;
 
 /// A value keeps the text of the database. The variant only guides the presentation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -139,7 +139,8 @@ Press `e` in a grid, or run **Export the result to a file** from the palette.
 - **All rows** reads the data again. It can see newer data. It has no time limit, and **Stop** cancels.
 - In a console, **All rows** needs a plain read, or an open transaction.
 - SQLN asks **Replace** or **Cancel** for an existing file.
-- After a stop or an error, SQLN asks **Delete** or **Keep** for the partial file.
+- After a stop or an error, SQLN asks **Keep** or **Delete** for the partial file. `Esc` keeps it.
+- A close of the tab during the export asks **Cancel** or **Stop and close**.
 - Redis and Kafka export loaded rows only, without SQL INSERT.
 
 ## Import

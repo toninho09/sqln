@@ -377,6 +377,19 @@ impl ResultSink {
         flow
     }
 
+    /// Stores a row of a live result that the server sent with the stop. The stop does not
+    /// drop it: a server such as Redis can count the row as delivered. A result that is not
+    /// live drops the row after the stop.
+    pub async fn push_received(&mut self, row: Row) {
+        if self.live.is_some() && self.stopping.is_cancelled() {
+            self.batch.push(row);
+            self.stored += 1;
+            self.flush().await;
+        } else {
+            self.push(row).await;
+        }
+    }
+
     /// Sends the waiting rows. A continuous statement calls it before it waits.
     pub async fn flush(&mut self) {
         if let Some(event) = self.take_batch() {

@@ -600,7 +600,8 @@ impl TableTab {
         }
     }
 
-    /// Returns the query of the whole grid, without a page.
+    /// Returns the query of the whole grid, without a page. A filter or an order that
+    /// makes more than one statement gives `None`.
     pub fn read_sql(&self, dialect: Dialect) -> Option<String> {
         match &self.structure {
             Some(item) => structure_sql(dialect, item.scope, &self.relation, item.section),
@@ -609,7 +610,8 @@ impl TableTab {
                 &self.relation,
                 &self.applied_filter,
                 &self.applied_order,
-            )),
+            ))
+            .filter(|sql| is_one_statement(sql, dialect)),
         }
     }
 

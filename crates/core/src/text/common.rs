@@ -76,6 +76,16 @@ pub fn count(number: usize) -> String {
     grouped
 }
 
+/// Writes a text as SQL comment lines. Each line break starts a new `-- ` line, so a
+/// name or a value with a line break cannot end the comment and become SQL.
+pub fn sql_comment(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .split(['\r', '\n'])
+        .map(|line| format!("-- {line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub(super) fn plural(number: usize, noun: &str) -> String {
     let ending = if number == 1 { "" } else { "s" };
     format!("{} {noun}{ending}", count(number))

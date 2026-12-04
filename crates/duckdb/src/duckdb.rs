@@ -10,6 +10,7 @@ use async_trait::async_trait;
 use duckdb::arrow::array::Array;
 use duckdb::arrow::datatypes::DataType;
 use duckdb::arrow::util::display::array_value_to_string;
+use duckdb::types::Decimal;
 use duckdb::{AccessMode, Config, Connection, InterruptHandle, ToSql};
 use tokio::sync::{Mutex, oneshot};
 
@@ -539,19 +540,44 @@ fn transaction_word(sql: &str) -> Option<Control> {
     }
 }
 
+/// Converts the text of a number to an exact `DECIMAL`, the type of a literal with the same
+/// digits. Returns `None` when DuckDB cannot hold the digits.
+fn exact_decimal(text: &str) -> Option<Decimal> {
+    let (negative, unsigned) = text
+        .strip_prefix('-')
+        .map_or((false, text), |rest| (true, rest));
+    let (mantissa, exponent) = unsigned.split_once(['e', 'E']).unwrap_or((unsigned, "0"));
+    let exponent: i64 = exponent.parse().ok()?;
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let mut digits: i128 = format!("{whole}{fraction}").parse().ok()?;
+    // The scale counts the digits after the point, less the exponent.
+    let mut scale = i64::try_from(fraction.len()).ok()?.checked_sub(exponent)?;
+    if scale < 0 {
+        digits = digits.checked_mul(10_i128.checked_pow(u32::try_from(-scale).ok()?)?)?;
+        scale = 0;
+    }
+    let scale = u8::try_from(scale).ok()?;
+    let width = digits
+        .checked_ilog10()
+        .map_or(1, |log| log + 1)
+        .max(u32::from(scale));
+    let value = if negative { -digits } else { digits };
+    Decimal::new(u8::try_from(width).ok()?, scale, value).ok()
+}
+
 fn parameter_value(parameter: &crate::sql::parameters::Parameter) -> Box<dyn ToSql> {
     use crate::sql::parameters::Kind;
     match parameter.kind {
         Kind::Null => Box::new(duckdb::types::Null),
         Kind::Boolean => Box::new(parameter.value == "true"),
-        // A text value in a number keeps its digits: the binding of a text would make the
-        // database compare text with the type of the column, and a large integer loses
-        // precision on the way. A number out of the range of `i128` keeps its text.
+        // An integer binds as `HUGEINT`. Another number binds as an exact `DECIMAL`: a
+        // float rounds 1.005 to 1.00, and a text would make the database compare text with
+        // the column type. A number that DuckDB cannot hold keeps its text.
         Kind::Number => match parameter.value.parse::<i128>() {
             Ok(number) => Box::new(number),
-            Err(_) => match parameter.value.parse::<f64>() {
-                Ok(number) => Box::new(number),
-                Err(_) => Box::new(parameter.value.clone()),
+            Err(_) => match exact_decimal(&parameter.value) {
+                Some(decimal) => Box::new(decimal),
+                None => Box::new(parameter.value.clone()),
             },
         },
         Kind::Text => Box::new(parameter.value.clone()),

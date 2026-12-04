@@ -153,7 +153,7 @@ A production connection asks before each command out of this list. The auto-refr
 
 ## Stop a command
 
-**Stop** finds the operation of the command on the server, and SQLN kills it with `killOp`. A user can kill an own operation without a special role. The statement time limit uses the same path.
+**Stop** finds the operation of the command on the server, and SQLN kills it with `killOp`. SQLN puts the key `sqln-<id>` at the start of the comment of each command, before the text of a `comment` that you write. A stop finds its operation by that key, so it never kills a command of another console with the same comment. A user can kill an own operation without a special role. The statement time limit uses the same path.
 
 SQLN refuses `watch()` and `$changeStream` in all execution modes because they do not end.
 

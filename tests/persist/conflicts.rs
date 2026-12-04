@@ -380,3 +380,18 @@ fn a_reload_with_another_keyboard_mode_keeps_the_text_and_the_saved_state() {
         "SELECT 1;\nSELECT 2;\nSELECT 3;"
     );
 }
+
+#[test]
+fn a_question_that_opens_after_ctrl_w_drops_the_unfinished_shortcut() {
+    let (mut session, store, id) = session_with_saved_console("p-conflict-prefix");
+    session.press(ctrl('w'));
+    fs::write(script_path(&store.global, &id), "SELECT 'theirs';").unwrap();
+    session.wait(1_000);
+    session.assert_sees("Scripts changed outside SQLN");
+    session.code(KeyCode::Esc);
+    // The `e` after the question is text. It does not complete Ctrl+W E, which runs the SQL.
+    session.code(KeyCode::Char('e'));
+    assert!(!session.app.console().is_busy());
+    assert!(session.app.console().results.is_empty());
+    assert!(session.text().contains('e'), "{}", session.text());
+}

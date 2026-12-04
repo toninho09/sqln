@@ -61,6 +61,8 @@ struct Inner {
     commit_error: Mutex<Option<String>>,
     /// A catalog read that never answers, as a server that stops answering.
     catalog_hangs: std::sync::atomic::AtomicBool,
+    /// A state probe that cannot answer, as a server that stops answering after a statement.
+    state_unknown: std::sync::atomic::AtomicBool,
 }
 
 /// A connector whose sessions answer what a handler chooses.
@@ -91,6 +93,7 @@ impl MockConnector {
             columns: Mutex::new(Vec::new()),
             commit_error: Mutex::new(None),
             catalog_hangs: std::sync::atomic::AtomicBool::new(false),
+            state_unknown: std::sync::atomic::AtomicBool::new(false),
         }))
     }
 
@@ -121,6 +124,11 @@ impl MockConnector {
     /// Makes each `COMMIT` fail with this message after the end of the transaction.
     pub fn fail_commit(&self, message: &str) {
         *self.0.commit_error.lock().unwrap() = Some(message.to_owned());
+    }
+
+    /// Makes each transaction state probe answer `Unknown`.
+    pub fn lose_transaction_state(&self) {
+        self.0.state_unknown.store(true, Ordering::SeqCst);
     }
 
     /// Makes each catalog read wait without an end.
@@ -194,6 +202,9 @@ impl Session for MockSession {
     }
 
     async fn transaction_state(&mut self) -> TransactionState {
+        if self.inner.state_unknown.load(Ordering::SeqCst) {
+            return TransactionState::Unknown;
+        }
         self.transaction
     }
 

@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Test code: a panic is a failure.
 
 mod server;
+mod stream;
 
 use std::sync::Arc;
 use std::time::Duration;

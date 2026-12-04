@@ -363,6 +363,31 @@ fn with_a_transaction_the_close_needs_a_confirmation() {
 }
 
 #[test]
+fn a_stop_after_keep_waiting_asks_again() {
+    let _serial = serial();
+    let fake = Fake::new();
+    let mut h = harness(&fake);
+    fake.hang.store(false, Ordering::SeqCst);
+    fake.set_transaction(TransactionState::Open);
+    h.start(&["BEGIN"]);
+    h.finish();
+
+    fake.hang.store(true, Ordering::SeqCst);
+    h.start(&["UPDATE slow"]);
+    h.wait_running(2);
+    h.manager.stop(h.console);
+    h.wait_event(|event| matches!(event, ExecEvent::ConfirmClose { .. }).then_some(()));
+    h.manager.confirm_close(h.console, false);
+    // The database never answers. A new stop gives the question again.
+    h.manager.stop(h.console);
+    h.wait_event(|event| matches!(event, ExecEvent::ConfirmClose { .. }).then_some(()));
+    h.manager.confirm_close(h.console, true);
+    let (statuses, end, _, _) = h.finish();
+    assert_eq!(statuses, [StatementStatus::Unknown]);
+    assert_eq!(end, ExecutionEnd::ConnectionClosed);
+}
+
+#[test]
 fn after_a_refusal_the_answer_of_the_database_ends_the_statement() {
     let _serial = serial();
     let fake = Fake::new();

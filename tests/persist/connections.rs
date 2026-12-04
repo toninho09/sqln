@@ -266,6 +266,62 @@ fn a_connected_connection_can_change_its_name_and_the_file_follows() {
 }
 
 #[test]
+fn a_save_after_a_reload_keeps_the_change_of_another_program() {
+    let (store, base) = global_only("p-merge");
+    let db = database(&base, "e", "CREATE TABLE t (v INTEGER);");
+    let path = db.display().to_string();
+    write_config(&store.global, "{}", &[sqlite_entry("g1", "old", &path)]);
+    let mut session = Session::start(&store);
+    session.open_transaction("INSERT INTO t VALUES (1);");
+    // Another program changes the connection in use. The reload keeps the old values
+    // in memory, because the connection has a session.
+    let outside =
+        format!(r#"{{"id":"g1","name":"old","kind":"sqlite","file":"{path}","readOnly":true}}"#);
+    write_config(&store.global, "{}", &[outside]);
+    session.prefix('r');
+    session.go_to_connection("old");
+    session.code(KeyCode::Char('e'));
+    erase_field(&mut session, "old".len());
+    session.write("new");
+    session.press_form_button(Field::Save);
+    assert!(session.app.form().is_none(), "{}", session.screen());
+    let text = fs::read_to_string(store.global.config_file()).unwrap();
+    assert!(text.contains("\"name\": \"new\""), "{text}");
+    assert!(text.contains("\"readOnly\": true"), "{text}");
+}
+
+#[test]
+fn a_merged_save_keeps_the_permission_to_create_the_file() {
+    let (store, base) = global_only("p-merge-create");
+    let db = database(&base, "e", "");
+    let path = db.display().to_string();
+    write_config(&store.global, "{}", &[sqlite_entry("g1", "old", &path)]);
+    let mut session = Session::start(&store);
+    session.go_to_connection("old");
+    session.code(KeyCode::Char('e'));
+    // Another program changes the connection while the form is open.
+    let outside =
+        format!(r#"{{"id":"g1","name":"old","kind":"sqlite","file":"{path}","readOnly":true}}"#);
+    write_config(&store.global, "{}", &[outside]);
+    let missing = base.join("new.db").display().to_string();
+    session.focus_form(Field::File);
+    erase_field(&mut session, path.chars().count());
+    session.write(&missing);
+    session.press_form_button(Field::Save);
+    // The file does not exist, so the form asks. Create is the second option.
+    session.code(KeyCode::Right);
+    session.code(KeyCode::Enter);
+    assert!(session.app.form().is_none(), "{}", session.screen());
+    let text = fs::read_to_string(store.global.config_file()).unwrap();
+    assert!(text.contains("\"readOnly\": true"), "{text}");
+    let definition = session.app.connections()[0].definition.clone().unwrap();
+    assert!(
+        matches!(definition.source, Source::Sqlite(ref target) if target.allow_create),
+        "{definition:?}"
+    );
+}
+
+#[test]
 fn a_failed_write_of_the_configuration_keeps_the_form_open_with_the_error() {
     let (store, base) = global_only("p-save-error");
     let db = database(&base, "x", "");

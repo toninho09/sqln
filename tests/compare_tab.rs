@@ -498,11 +498,13 @@ fn a_data_compare_exports_its_differences() {
 }
 
 #[test]
-fn a_data_compare_refuses_a_table_without_a_key_and_a_missing_column() {
+fn a_data_compare_refuses_a_table_without_a_key_a_missing_column_or_another_key() {
     let mut f = Fixture::new(
         "compare-data-refused",
-        "CREATE TABLE loose(a TEXT); CREATE TABLE wide(id INTEGER PRIMARY KEY, b TEXT);",
-        "CREATE TABLE loose(a TEXT); CREATE TABLE wide(id INTEGER PRIMARY KEY);",
+        "CREATE TABLE loose(a TEXT); CREATE TABLE wide(id INTEGER PRIMARY KEY, b TEXT); \
+         CREATE TABLE keyed(id INTEGER PRIMARY KEY, b TEXT);",
+        "CREATE TABLE loose(a TEXT); CREATE TABLE wide(id INTEGER PRIMARY KEY); \
+         CREATE TABLE keyed(id INTEGER, b TEXT);",
     );
     let reason = |f: &Fixture| {
         let tab = f.app.compare().unwrap();
@@ -515,6 +517,13 @@ fn a_data_compare_refuses_a_table_without_a_key_and_a_missing_column() {
     f.dialog(&[RowKind::Table], "wide");
     f.compare();
     assert_eq!(reason(&f), Some(text::compare_missing_column("b")));
+    // A target without the key of the source could change more than one row.
+    f.dialog(&[RowKind::Table], "keyed");
+    f.compare();
+    assert_eq!(
+        reason(&f),
+        Some(text::compare_other_key(&["id".to_owned()]))
+    );
 }
 
 #[test]

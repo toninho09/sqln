@@ -134,6 +134,23 @@ async fn clickhouse_own_format_shows_the_text_of_the_answer() {
 }
 
 #[tokio::test]
+async fn clickhouse_an_error_in_the_middle_ends_the_statement() {
+    let Some(connector) = clickhouse() else {
+        return;
+    };
+    let mut session = connector.connect().await.unwrap();
+    let error = session
+        .run(
+            "SELECT number, throwIf(number = 3, 'boom') FROM numbers(10) \
+             SETTINGS max_block_size = 1",
+            new_sink(1000).0,
+        )
+        .await
+        .unwrap_err();
+    assert!(error.message.contains("boom"), "{}", error.message);
+}
+
+#[tokio::test]
 async fn clickhouse_cancel_stops_the_statement_on_the_server() {
     let Some(connector) = clickhouse() else {
         return;

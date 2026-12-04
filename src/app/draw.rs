@@ -670,7 +670,7 @@ impl App {
                 if let Some(dialog) = self.modals.dialogs.front() {
                     let labels: Vec<&str> =
                         dialog.options.iter().map(|(label, _)| *label).collect();
-                    self.layout.dialog = draw_dialog(
+                    let (options, row) = draw_dialog(
                         frame,
                         &dialog.title,
                         &dialog.body,
@@ -678,6 +678,7 @@ impl App {
                         dialog.focus,
                         &self.theme,
                     );
+                    self.layout.dialog = (options, row, dialog.serial);
                 }
             }
         }

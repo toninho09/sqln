@@ -1849,6 +1849,21 @@ fn a_review_closes_when_its_proposal_is_discarded() {
 }
 
 #[test]
+fn a_key_in_the_same_batch_before_the_review_refuses_the_old_proposal() {
+    let mut h = Harness::new("review-same-batch");
+    h.authorize();
+    let proposal = h.proposal("SELECT 1;");
+    h.wait_proposal(&proposal);
+    // The edit and the review keys arrive before the next check of the proposals.
+    h.app.console_mut().editor.on_paste("user text");
+    h.key(KeyCode::F(9));
+    h.key(KeyCode::Enter);
+    let screen = h.draw(120, 24);
+    assert!(!screen.contains("[a Accept]"), "{screen}");
+    assert_eq!(h.app.console().editor.text(), "user text");
+}
+
+#[test]
 fn proposal_cards_wait_behind_access_cards_and_open_their_review() {
     let mut h = Harness::new("proposal-card");
     h.authorize();

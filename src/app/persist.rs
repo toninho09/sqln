@@ -512,18 +512,57 @@ impl App {
         }
     }
 
-    /// Writes the connection to the file of its scope. It returns the error text.
+    /// Writes the connection to the file of its scope. With `base`, the saved connection
+    /// that the change started from, only the values that differ from `base` change, so a
+    /// change of another program stays. It returns the definition that the file holds
+    /// now, or the error text.
     pub(super) fn save_connection(
         &mut self,
         key: &ConnectionKey,
         definition: &Definition,
         credential: CredentialName,
-    ) -> Result<(), String> {
-        let mut entry = config::to_entry(&key.id, definition);
-        if matches!(definition.source, crate::connection::Source::Network(_)) {
-            entry.credential = credential;
+        base: Option<&(Definition, CredentialName)>,
+    ) -> Result<Definition, String> {
+        let entry_of = |definition: &Definition, credential| {
+            let mut entry = config::to_entry(&key.id, definition);
+            if matches!(definition.source, crate::connection::Source::Network(_)) {
+                entry.credential = credential;
+            }
+            entry
+        };
+        let entry = entry_of(definition, credential);
+        let Some((base, base_credential)) = base else {
+            self.change_config(key.scope, Change::Upsert(Box::new(entry)))?;
+            return Ok(definition.clone());
+        };
+        let base = entry_of(base, *base_credential);
+        if self.persist.is_none() {
+            return Ok(definition.clone());
         }
-        self.change_config(key.scope, Change::Upsert(Box::new(entry)))
+        let root = self
+            .persist_root(key.scope)
+            .ok_or_else(|| text::NO_PROJECT.to_owned())?;
+        let (hash, written) = config::merge_connection(&root, key.scope, &base, &entry)?;
+        self.know_hash(key.scope, hash);
+        if written == entry {
+            return Ok(definition.clone());
+        }
+        // The file kept values of another program. The password and the permission to
+        // create the file stay in memory only.
+        let mut merged = config::to_definition(&written, root.base);
+        merged.keep_password_of(definition);
+        keep_allow_create(&mut merged, definition);
+        Ok(merged)
+    }
+
+    /// Records the hash of a file that this instance wrote, so the write does not show as a
+    /// change of another program.
+    fn know_hash(&mut self, scope: Scope, hash: u64) {
+        if let Some(persist) = &mut self.persist
+            && let Some((_, known)) = persist.hashes.iter_mut().find(|(item, _)| *item == scope)
+        {
+            *known = Some(hash);
+        }
     }
 
     /// Writes a new order of the connections of one scope, then shows it. A refusal or a
@@ -560,9 +599,7 @@ impl App {
             return Err(text::NO_PROJECT.to_owned());
         };
         let hash = config::change_connections(root, scope, change)?;
-        if let Some((_, known)) = persist.hashes.iter_mut().find(|(item, _)| *item == scope) {
-            *known = Some(hash);
-        }
+        self.know_hash(scope, hash);
         Ok(())
     }
 
@@ -992,5 +1029,20 @@ impl App {
                 .as_ref()
                 .is_some_and(|key| key.scope == scope && key.id == id)
         })
+    }
+}
+
+/// Copies the permission to create the database file from the form to a definition that
+/// the file gave. The file does not keep it. Another file keeps no permission.
+fn keep_allow_create(merged: &mut Definition, form: &Definition) {
+    use crate::connection::Source;
+    match (&mut merged.source, &form.source) {
+        (Source::Sqlite(new), Source::Sqlite(old)) if new.source == old.source => {
+            new.allow_create = old.allow_create;
+        }
+        (Source::Duckdb(new), Source::Duckdb(old)) if new.source == old.source => {
+            new.allow_create = old.allow_create;
+        }
+        _ => {}
     }
 }

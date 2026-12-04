@@ -250,12 +250,13 @@ pub fn definition_text(
         }
         (None, _) => return Err(text::DEFINITION_MISSING),
     };
-    let mut header = format!(
-        "-- {} {}.{} · {connection}\n",
+    let mut header = text::sql_comment(&format!(
+        "{} {}.{} · {connection}",
         kind_name(target.kind),
         target.schema,
         target.label()
-    );
+    ));
+    header.push('\n');
     if is_written(dialect, target.kind) {
         header.push_str(text::DEFINITION_WRITTEN);
         header.push('\n');

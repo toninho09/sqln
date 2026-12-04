@@ -264,6 +264,8 @@ enum DialogAction {
     CancelEdits(ConsoleId),
     /// Send the signal that the question of a sessions tab showed.
     SessionSignal(ConsoleId, SessionSignal, u64),
+    /// Stop the export of a table tab and close the tab.
+    CloseTable(ConsoleId),
     /// Give the incomplete file of a tab its final name.
     ExportKeep(ConsoleId),
     ExportDelete(ConsoleId),
@@ -279,6 +281,9 @@ enum DialogAction {
 }
 
 struct Dialog {
+    /// A number that no other dialog of this run has. A click uses it to find the
+    /// dialog that the last frame drew.
+    serial: u64,
     title: String,
     body: String,
     options: Vec<(&'static str, DialogAction)>,
@@ -411,8 +416,9 @@ struct ScreenLayout {
     edit: crate::ui::data_edit::EditLayout,
     conflicts: ConflictLayout,
     password: Vec<(usize, Rect)>,
-    /// The options of the open dialog, with the row of those options.
-    dialog: (Vec<(u16, u16, usize)>, u16),
+    /// The options of the open dialog, with the row of those options and the
+    /// serial of the dialog that the frame drew.
+    dialog: (Vec<(u16, u16, usize)>, u16, u64),
     /// The area of the open list, with the index of its first row.
     picker: (Rect, usize),
     /// The list of the command palette, with the index of its first row.
@@ -924,7 +930,9 @@ impl App {
         body: String,
         options: Vec<(&'static str, DialogAction)>,
     ) {
+        self.modals.dialog_serial += 1;
         self.modals.dialogs.push_back(Dialog {
+            serial: self.modals.dialog_serial,
             title: title.into(),
             body,
             options,

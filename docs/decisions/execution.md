@@ -2,6 +2,12 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Stop after "Keep waiting" — 2026-12-03
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| A new stop after "Keep waiting" | **Stop** or a close of the console opens the question of the connection close again | No effect; close at once | User choice. Each stop has a visible effect |
+
 ## Cassandra help topic and shorter README — 2026-12-03
 
 The user asks for `sqln help cassandra` and for a shorter README.
@@ -116,7 +122,7 @@ This request reopens point 5 of "Redis and Valkey — 2026-10-31" and the refusa
 
 | Point | Approved rule |
 |---|---|
-| Commands | `SUBSCRIBE`, `PSUBSCRIBE`, `SSUBSCRIBE`, `MONITOR`, `SYNC`, `PSYNC`, and `XREAD` or `XREADGROUP` with `BLOCK` before `STREAMS` |
+| Commands | `SUBSCRIBE`, `PSUBSCRIBE`, `SSUBSCRIBE`, `MONITOR`, `SYNC`, `PSYNC`, `XREAD` with `BLOCK` before `STREAMS`, and `XREADGROUP` with `BLOCK` and `>` for each stream. A group with another id runs one time (2026-12-03) |
 | Display | The result grid of the console grows until **Stop** |
 | Limit | At the row cap or at a full budget, the oldest rows leave the grid; the summary shows the count of dropped rows |
 | Script | The continuous command must be the last command of the run; otherwise the run is refused with a reason |
@@ -134,7 +140,7 @@ These choices follow the rules above on the points the rules left open.
 | Stop | The sink has a stop token; the connector waits for it with the network and ends by itself. The runner does not call the `Canceller` | The `Canceller` of the session | `CLIENT UNBLOCK` does not stop a subscriber |
 | Connection | Pub/Sub, `MONITOR`, `SYNC`, and `PSYNC` use their own connection, with the TLS rule of SQLN, RESP2, and no `SELECT`: those commands cross databases | The session connection | A stop closes that connection, and the session of the pool stays clean |
 | Reader | Own small RESP2 reader | Driver parser | `aio::Monitor::new` is private in `redis` 1.8, and the driver parser does not accept the RDB file |
-| `XREAD` | Runs again on the session connection. A `$` becomes the last entry that exists at the start; each answer moves the ID of its stream; a `>` stays. **Stop** sends `CLIENT UNBLOCK` | A second connection | No entry goes between two reads, and a stopped read keeps the session |
+| `XREAD` | Runs again on the session connection. A `$` of `XREAD` becomes the last entry that exists at the start; a `$` of `XREADGROUP` runs one time and the server refuses it; each answer moves the ID of its stream; a `>` stays. **Stop** sends `CLIENT UNBLOCK`, and the entries of an answer that comes with the stop still show (2026-12-03) | A second connection | No entry goes between two reads, and a stopped read keeps the session |
 | `PSYNC` | Sends `REPLCONF ACK` with the offset each second | No acknowledgment | The server closes a replica without acknowledgment after `repl-timeout` |
 | Columns | Pub/Sub: `received_at`, `kind`, `pattern`, `channel`, `message`. `MONITOR`: `time`, `database`, `client`, `command`. `SYNC`/`PSYNC`: `received_at`, `kind`, `value`. `XREAD`: `stream`, `id`, `fields` | One text column | Uses the grid search and copy |
 | Subscription answers | A notice in **Messages** | A row | The rows hold only messages |
@@ -217,7 +223,7 @@ The user requests named scalar parameters with a panel under the editor, as the 
 | Values | One value per name per execution, reused in every occurrence. Values stay in memory, per console, and never enter saved files | Persist values; share values between consoles | The saved work and the workspace formats stay without secrets |
 | Editor text | The editor keeps `:name`; the markers are written only for the driver | Replace the editor text with markers | The text of the user stays readable and reusable |
 | Bindings | PostgreSQL: extended protocol with prepared types and text parameter format. MySQL: prepared statements. SQLite: `raw_bind_parameter`. Decimal text binds as a string with a typed cast | Interpolate literals into the SQL | Native bindings separate values from SQL and keep injection out |
-| Number casting | MySQL: `CAST(? AS DECIMAL(p,s))` with the scale of the text, range-checked to 65/30. SQLite: `CAST(? AS NUMERIC)`. PostgreSQL: `numeric` parameter type | A driver float or int type | A float conversion loses digits; SQLite compares by type |
+| Number casting | MySQL: `CAST(? AS DECIMAL(p,s))` with the scale of the text, range-checked to 65/30. SQLite: `CAST(? AS NUMERIC)`. PostgreSQL: `numeric` parameter type. DuckDB: an exact `DECIMAL` binding with the digits and scale of the text | A driver float or int type | A float conversion loses digits; SQLite compares by type |
 | Result values | PostgreSQL keeps the text of the database, also for types without a decoder, through a transport adapter that requests text results for marked statements only | Binary results with per-type decoders | Preserves the decision "Grid values: database text", including extension types |
 | Mixing | `:name` cannot combine with native markers in one statement. The PostgreSQL `?' operator and array slices stay valid | Rewrite native markers | One binding path; rewriting risks changing the meaning |
 | Errors | The driver offset maps back to the editor text through the replacement ranges | Show the offset of the rewritten SQL | The editor underlines the place in the text of the user |

@@ -222,6 +222,9 @@ pub struct Api {
 pub struct Stream {
     pub base: String,
     pub baton: Option<String>,
+    /// True after an answer that sent the stream to another host. The results of that
+    /// answer stay, and the session ends after them.
+    pub other_host: bool,
 }
 
 impl Api {
@@ -281,10 +284,27 @@ impl Api {
             && !self.tunnel
             && (base.starts_with("https://") || !stream.base.starts_with("https://"))
         {
+            // The token goes only to the host of the connection. The statement already ran,
+            // so its results stay and the session ends after them.
+            if !same_host(&base, &self.base) {
+                stream.baton = None;
+                stream.other_host = true;
+                return Ok(answer.results);
+            }
             stream.base = base.trim_end_matches('/').to_owned();
         }
         Ok(answer.results)
     }
+}
+
+/// Returns true when the two addresses name the same host. A port can differ.
+fn same_host(address: &str, connection: &str) -> bool {
+    let host = |text: &str| {
+        reqwest::Url::parse(text)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+    };
+    host(address).is_some_and(|found| Some(found) == host(connection))
 }
 
 /// The error of a refused request.
@@ -308,6 +328,15 @@ fn refused(status: u16, body: &[u8], had_stream: bool) -> ExecError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_address_on_the_host_of_the_connection_is_the_same_host() {
+        let connection = "https://db.example.com";
+        assert!(same_host("https://DB.example.com:8443/", connection));
+        assert!(!same_host("https://other.example.com", connection));
+        assert!(!same_host("https://db.example.com.evil.test", connection));
+        assert!(!same_host("not an address", connection));
+    }
 
     #[test]
     fn codes_give_their_kind() {

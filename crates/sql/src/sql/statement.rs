@@ -71,12 +71,23 @@ struct Compound {
     is_routine: bool,
     is_batch: bool,
     depth: usize,
+    /// The open parentheses. A column or a parameter can have the name `begin`.
+    parens: usize,
 }
 
 impl Compound {
     /// Returns false when no later word of the statement can change this state.
     fn reads_words(&self) -> bool {
         self.words_seen == 0 || self.is_create || self.is_batch
+    }
+
+    /// Counts the parentheses of a routine.
+    fn on_punctuation(&mut self, character: &str) {
+        match character {
+            "(" => self.parens += 1,
+            ")" => self.parens = self.parens.saturating_sub(1),
+            _ => {}
+        }
     }
 
     /// Returns true when the caller must skip the next word.
@@ -97,14 +108,16 @@ impl Compound {
             }
             return false;
         }
-        if self.is_create
-            && !self.is_routine
-            && is_any(word, &["TRIGGER", "PROCEDURE", "FUNCTION", "EVENT"])
-        {
-            self.is_routine = true;
+        if self.is_create && !self.is_routine {
+            // A table, a view, or an index can have the name of a routine kind.
+            if is_any(word, &["TABLE", "VIEW", "INDEX"]) {
+                self.is_create = false;
+            } else if is_any(word, &["TRIGGER", "PROCEDURE", "FUNCTION", "EVENT"]) {
+                self.is_routine = true;
+            }
             return false;
         }
-        if !self.is_routine {
+        if !self.is_routine || self.parens > 0 {
             return false;
         }
         if word.eq_ignore_ascii_case("BEGIN") {
@@ -345,6 +358,9 @@ fn split_source(sql: &str, dialect: Dialect, source: &mut impl TokenSource) -> V
         start.get_or_insert(token.start());
         last_end = token.end();
 
+        if token.kind == TokenKind::Punctuation && compound.is_routine {
+            compound.on_punctuation(word);
+        }
         if matches!(token.kind, TokenKind::Word | TokenKind::Number) && compound.reads_words() {
             let (next_start, next_end) = next_word(sql, token.end());
             if compound.on_word(word, &sql[next_start..next_end], dialect) {

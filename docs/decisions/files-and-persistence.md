@@ -2,6 +2,20 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## A connection save keeps the changes of another program — 2026-12-03
+
+A reload keeps the old definition of a connection in use. The next save of its form wrote all the old values back.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Save of a saved connection | The form keeps the connection as it opened. The save reads the file again under its lock and writes only the values that the user changed. The other values of the file stay | Load the new definition at the disconnection; write the whole entry | User choice. A change of another program is never lost in silence |
+| Same value on both sides | The save stops with the reason, and the form stays open: reload the files, then make the change again. An entry that another program removed stays removed | Overwrite | Same rule as the settings window (`SETTINGS_CHANGED_OUTSIDE`) |
+
+| Definition in memory after the merge | When the file keeps values of another program, the connection in memory takes the entry of the file. It keeps the password and the permission to create the database file (`allow_create`) of the form, if the file did not change the path (2026-12-04) | Drop the permission | User choice. The file does not keep the permission, and the user gave it in the form |
+| Save of a connection in use | The save writes only the values that need no new session. The connection in memory keeps its other values until a reload of the files while the connection is not in use (2026-12-04) | Load the whole entry at the save | User choice. The sessions in use must not change under the user |
+
+Implementation notes: `config::merge_connection` compares the JSON of three entries: the base, the form, and the file. An object such as `tls` merges key by key. The change of the credential reference after a vault write uses the same merge.
+
 ## The key `preConnect` — 2026-12-02
 
 The command before a connection is the optional key `preConnect` of a connection in `config.json`. `version` stays 1. An older SQLN refuses a file with the key, and a `trust.json` with `commands`.

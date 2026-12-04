@@ -2136,7 +2136,9 @@ fn stop_asks_and_delete_leaves_no_file() {
     f.prefix('x');
     f.idle();
     f.assert_sees("Incomplete export");
-    f.press(key(KeyCode::Esc));
+    // Delete is the second option.
+    f.press(key(KeyCode::Right));
+    f.press(key(KeyCode::Enter));
     assert!(!path.exists());
     assert_eq!(temporaries(&dir), 0);
     f.assert_sees("The incomplete file is deleted.");
@@ -2156,10 +2158,28 @@ fn keep_closes_the_format_of_the_part() {
     f.wait_for_rows();
     f.prefix('x');
     f.idle();
-    f.press(key(KeyCode::Right));
+    // Keep is the first option.
     f.press(key(KeyCode::Enter));
     let rows: serde_json::Value = serde_json::from_str(&read(&path)).unwrap();
     assert!(!rows.as_array().unwrap().is_empty());
+    assert_eq!(temporaries(&dir), 0);
+}
+
+#[test]
+fn escape_on_an_incomplete_export_keeps_the_file() {
+    let dir = export_dir("export-part-escape");
+    let path = dir.join("out.csv");
+    let mut f = Fixture::capped("export-part-escape", 2);
+    f.run_script(ENDLESS_ROWS);
+    f.export_to(&path);
+    f.wait_for_rows();
+    f.prefix('x');
+    f.pump_until(|f| f.sees(sqln::text::TITLE_EXPORT_PART));
+    // The first option changes nothing on the disk.
+    f.press(key(KeyCode::Esc));
+    f.idle();
+    assert!(!f.sees(sqln::text::TITLE_EXPORT_PART));
+    assert!(read(&path).lines().count() > 1, "the rows stay");
     assert_eq!(temporaries(&dir), 0);
 }
 
@@ -2322,7 +2342,13 @@ fn closing_a_table_removes_the_file_of_its_export() {
     f.press(key(KeyCode::Char('e')));
     f.set_export_path(&path);
     f.press_export();
+    // The close asks first, and the first option keeps the tab and the export.
     f.prefix('c');
+    f.assert_sees(sqln::text::TITLE_RUNNING);
+    f.press(key(KeyCode::Esc));
+    assert!(f.app.table().is_some());
+    f.prefix('c');
+    f.click_text(sqln::text::OPTION_STOP_CLOSE);
     assert!(f.app.table().is_none());
     assert_eq!(temporaries(&dir), 0);
     assert!(!path.exists());

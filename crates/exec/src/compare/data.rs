@@ -8,14 +8,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use super::schema::{Column, Table};
 use crate::dialect::{Family, family};
-use crate::grid::{Budget, Row, Value, row_cost};
+use crate::grid::{Budget, MAX_EXPONENT, Row, Value, row_cost};
 use crate::sql::literal::value_literal;
 use crate::sql::{Dialect, quote_identifier};
 use crate::text;
-
-/// The largest power of ten that a number keeps in its decimal form. A larger exponent
-/// compares as text.
-const MAX_EXPONENT: i64 = 4096;
 
 /// The identity that PostgreSQL makes and that refuses a value of a statement.
 const ALWAYS_IDENTITY: &str = "GENERATED ALWAYS AS IDENTITY";
@@ -33,8 +29,8 @@ pub struct Plan {
     pub overriding: bool,
 }
 
-/// Checks two tables for a data compare: the source has a primary key, and the target has
-/// each source column. It returns the reason of a refusal.
+/// Checks two tables for a data compare: the source has a primary key, the target has the
+/// same key, and the target has each source column. It returns the reason of a refusal.
 pub fn plan(source: &Table, target: &Table, dialect: Dialect) -> Result<Plan, String> {
     if source.primary.is_empty() {
         return Err(text::COMPARE_NO_KEY.to_owned());
@@ -45,6 +41,14 @@ pub fn plan(source: &Table, target: &Table, dialect: Dialect) -> Result<Plan, St
         .find(|column| target.column(&column.name).is_none())
     {
         return Err(text::compare_missing_column(&column.name));
+    }
+    let sorted = |key: &[String]| {
+        let mut key = key.to_vec();
+        key.sort();
+        key
+    };
+    if sorted(&source.primary) != sorted(&target.primary) {
+        return Err(text::compare_other_key(&source.primary));
     }
     let always = |column: &Column| {
         family(dialect).is_some_and(Family::always_identity)
@@ -269,7 +273,11 @@ impl DataCompare {
                 RowChange::Delete(row) => {
                     let values = self.target_values(row);
                     let sql = format!("DELETE FROM {table} WHERE {};", condition(&values));
-                    lines.push(if removals { sql } else { format!("-- {sql}") });
+                    lines.push(if removals {
+                        sql
+                    } else {
+                        text::sql_comment(&sql)
+                    });
                 }
             }
         }
@@ -342,6 +350,7 @@ pub fn decimal(text: &str) -> Option<String> {
     if digits.is_empty() {
         return Some("0".to_owned());
     }
+    // A larger exponent compares as text.
     if exponent.abs() > MAX_EXPONENT {
         return None;
     }

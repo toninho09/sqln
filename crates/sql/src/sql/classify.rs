@@ -388,8 +388,9 @@ pub fn is_known_kafka_read(sql: &str) -> bool {
 }
 
 /// Returns true for a statement that sends rows until the user stops it. A source with
-/// such commands adds its rule here. In Redis, `XREAD` and `XREADGROUP` with `BLOCK`
-/// before `STREAMS` read again after each answer. In Kafka, `TAIL` waits for messages.
+/// such commands adds its rule here. In Redis, `XREAD` with `BLOCK` before `STREAMS` reads
+/// again after each answer. `XREADGROUP` also needs `>` for each stream. In Kafka, `TAIL`
+/// waits for messages.
 pub fn is_continuous(sql: &str, dialect: Dialect) -> bool {
     match dialect.language() {
         Language::Redis => is_continuous_redis(sql),
@@ -424,13 +425,8 @@ fn is_continuous_kafka(sql: &str) -> bool {
 }
 
 fn is_continuous_redis(sql: &str) -> bool {
-    let dialect = Dialect::Redis;
-    let tokens = tokenize(sql, dialect);
-    let mut words = tokens
-        .iter()
-        .filter(|token| token.kind != TokenKind::Comment)
-        .map(|token| (token.kind, &sql[token.start()..token.end()]));
-    let Some((TokenKind::Word, command)) = words.next() else {
+    let words = redis_words(sql);
+    let Some(&(TokenKind::Word, command)) = words.first() else {
         return false;
     };
     if is_any(command, REDIS_CONTINUOUS) {
@@ -439,18 +435,54 @@ fn is_continuous_redis(sql: &str) -> bool {
     if !is_any(command, &["XREAD", "XREADGROUP"]) {
         return false;
     }
+    let mut block = false;
+    let mut at = 1;
     // The group and the consumer after `GROUP` are names, so they can be `BLOCK`.
-    while let Some((kind, word)) = words.next() {
+    while let Some(&(kind, word)) = words.get(at) {
         if word.eq_ignore_ascii_case("STREAMS") {
-            return false;
+            break;
         }
         if word.eq_ignore_ascii_case("GROUP") {
-            words.nth(1);
+            at += 2;
         } else if kind == TokenKind::Word && word.eq_ignore_ascii_case("BLOCK") {
-            return true;
+            block = true;
+        }
+        at += 1;
+    }
+    if !block || at >= words.len() {
+        return false;
+    }
+    if command.eq_ignore_ascii_case("XREAD") {
+        return true;
+    }
+    // A group waits only for new entries: the server answers an id at once with the
+    // entries that wait for an acknowledgement.
+    let streams = &words[at + 1..];
+    !streams.is_empty()
+        && streams.len().is_multiple_of(2)
+        && streams[streams.len() / 2..]
+            .iter()
+            .all(|&(_, id)| id == ">")
+}
+
+/// Splits a Redis command into its words, without comments. Tokens without a space between
+/// them are one word, so an id such as `1-0` stays one word. The kind is the kind of the
+/// first token.
+fn redis_words(sql: &str) -> Vec<(TokenKind, &str)> {
+    let mut words: Vec<(TokenKind, usize, usize)> = Vec::new();
+    for token in tokenize(sql, Dialect::Redis) {
+        if token.kind == TokenKind::Comment {
+            continue;
+        }
+        match words.last_mut() {
+            Some(last) if last.2 == token.start() => last.2 = token.end(),
+            _ => words.push((token.kind, token.start(), token.end())),
         }
     }
-    false
+    words
+        .into_iter()
+        .map(|(kind, start, end)| (kind, &sql[start..end]))
+        .collect()
 }
 
 /// Returns true for a statement that a production connection confirms: it is not a

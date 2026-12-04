@@ -17,6 +17,7 @@ impl App {
         {
             *form = ConnectionForm::editing(id, &definition, false);
             form.credential = credential;
+            form.base = Some((definition, credential));
             if let Some(key) = key {
                 form.connection_id = key.id;
             }
@@ -39,6 +40,7 @@ impl App {
         form.themes = self.appearance.custom_themes.clone();
         if let Some(connection) = self.connection(id) {
             form.credential = connection.credential;
+            form.base = Some((definition.clone(), connection.credential));
             if let Some(key) = &connection.key {
                 form.connection_id.clone_from(&key.id);
             }
@@ -459,6 +461,7 @@ impl App {
         };
         let key = connection.key.clone();
         let credential = connection.credential;
+        let base = self.modals.form.as_ref().and_then(|form| form.base.clone());
         let mut renamed = connection.definition.clone();
         let schemas_changed = renamed
             .as_ref()
@@ -470,8 +473,10 @@ impl App {
             definition.production = production;
             definition.folder = folder;
             definition.schemas = schemas;
+            // The sessions stay, so the connection in memory keeps its other values.
             if let Some(key) = &key
-                && let Err(message) = self.save_connection(key, definition, credential)
+                && let Err(message) =
+                    self.save_connection(key, definition, credential, base.as_ref())
             {
                 self.set_form_error(message);
                 return;
@@ -523,9 +528,15 @@ impl App {
         }
         if let Some(key) = &key {
             definition.base = self.persist_root(key.scope).map(|root| root.base);
-            if let Err(message) = self.save_connection(key, &definition, credential) {
-                self.set_form_error(message);
-                return;
+            let base = editing
+                .and(self.modals.form.as_ref())
+                .and_then(|form| form.base.clone());
+            match self.save_connection(key, &definition, credential, base.as_ref()) {
+                Ok(written) => definition = written,
+                Err(message) => {
+                    self.set_form_error(message);
+                    return;
+                }
             }
         }
         if credential == CredentialName::Vault {

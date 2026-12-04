@@ -602,9 +602,10 @@ fn drain(
 }
 
 /// The writers of one invocation: the error stream and the optional result encoder.
+/// The encoder drops first: its last flush runs while the output is still non-blocking.
 struct Sinks<'a> {
-    errors: ErrorsSink<'a>,
     encoder: Option<Encoder<StdoutSink<'a>>>,
+    errors: ErrorsSink<'a>,
     /// True when at least one result set arrived. Without a set, standard output
     /// stays empty: no format writes its empty form.
     started: bool,

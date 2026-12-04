@@ -8,7 +8,7 @@ use ratatui::widgets::Paragraph;
 use super::kit::buttons::{self, ButtonState, RowOptions};
 use super::kit::form::choice_value;
 use super::kit::geometry::{centered, list_rows, short_modal_width};
-use super::kit::list::{Viewport, draw_rows};
+use super::kit::list::{draw_rows, viewport};
 use super::kit::modal::open_modal;
 use super::kit::style::{self, ListRow};
 use super::text;
@@ -27,6 +27,8 @@ pub struct ConflictRowView<'a> {
 #[derive(Clone, Debug, Default)]
 pub struct ConflictLayout {
     pub rows: Vec<Rect>,
+    /// The index of the script on the first visible row.
+    pub first: usize,
     /// The areas of **Apply** and **Decide later**.
     pub buttons: [Rect; 2],
 }
@@ -53,11 +55,14 @@ pub fn draw_conflicts(
     let name_width = NAME_WIDTH + usize::from(area.width.saturating_sub(WIDTH));
     let inner = open_modal(frame, area, text::TITLE_CONFLICTS, theme);
     let mut layout = ConflictLayout::default();
-    let view = Viewport {
-        first: 0,
-        rows: usize::from(inner.height.saturating_sub(4)),
-        cursor,
-    };
+    // On a button, the cursor keeps the last rows on the screen.
+    let mut view = viewport(
+        cursor.min(rows.len().saturating_sub(1)),
+        rows.len(),
+        inner.height.saturating_sub(4),
+    );
+    view.cursor = cursor;
+    layout.first = view.first;
     draw_rows(frame, inner, rows, view, |frame, line, row, selected| {
         let state = if row.removed {
             text::STATE_REMOVED

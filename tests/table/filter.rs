@@ -560,3 +560,19 @@ fn escape_closes_the_note_of_the_filter() {
         "Esc ended the request"
     );
 }
+
+#[test]
+fn a_refused_filter_gives_no_query_for_the_export_of_all_rows() {
+    let (mut f, recorder) = Fixture::recorded(Recorder {
+        rows: 5,
+        ..Recorder::default()
+    });
+    f.open_table("users");
+    f.type_filter("1=1; DELETE FROM users");
+    f.apply();
+    assert_eq!(recorder.count(), 1, "the refused text sends nothing");
+    f.assert_sees("must stay in one statement");
+    // The export of all rows reads with the same text, so it is refused too.
+    let tab = f.app.table().unwrap();
+    assert_eq!(tab.read_sql(Dialect::Postgres), None);
+}

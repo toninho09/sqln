@@ -311,6 +311,8 @@ impl ConsoleTask {
         // A stop arrives once, so it stays for the remaining statements, also after an
         // error that `continue_on_error` passes.
         let mut stopped = false;
+        // True when an unknown session state stops the script before its end.
+        let mut state_lost = false;
         for (index, sql) in statements.iter().enumerate() {
             let key = StatementKey {
                 console,
@@ -377,6 +379,11 @@ impl ConsoleTask {
                 (_, Some(StopReason::Timeout)) => ExecutionEnd::TimedOut,
                 _ => end,
             };
+            // Only an unknown state drops an open session after a statement that ended.
+            if lease.is_none() && end == ExecutionEnd::Completed && index + 1 < statements.len() {
+                end = ExecutionEnd::ConnectionClosed;
+                state_lost = true;
+            }
             let end_event = ExecEvent::StatementFinished {
                 key,
                 status,
@@ -387,7 +394,8 @@ impl ConsoleTask {
             self.emit(end_event).await;
         }
 
-        let mut message: Option<Failure> = None;
+        let mut message: Option<Failure> =
+            state_lost.then(|| Failure::from(crate::text::SESSION_STATE_LOST));
         // A noninteractive run cannot leave a transaction open. A batch that holds
         // the transaction ends it with its own COMMIT or ROLLBACK statement.
         if (agent_run || (options.stream && !options.hold_transaction))
@@ -622,6 +630,8 @@ impl ConsoleTask {
         let mut grace = pin!(sleep(NO_LIMIT));
         let mut reason = None;
         let mut asked = false;
+        // True after "Keep waiting". The next stop of the user asks again.
+        let mut declined = false;
         let mut inbox_open = true;
         let mut request: Option<JoinHandle<Result<(), String>>> = None;
 
@@ -672,13 +682,17 @@ impl ConsoleTask {
                 }
                 command = commands.recv(), if inbox_open => match command {
                     Some(Command::ConfirmClose(true)) => return (Waited::Closed, reason),
-                    Some(Command::ConfirmClose(false)) => {}
+                    Some(Command::ConfirmClose(false)) => declined = true,
                     Some(Command::Stop | Command::Close) | None => {
                         inbox_open = command.is_some();
                         if reason.is_none() {
                             reason = Some(StopReason::User);
                             request = Some(cancel());
                             grace.as_mut().reset(tokio::time::Instant::now() + settings.stop_grace);
+                        } else if declined && command.is_some() {
+                            declined = false;
+                            let (console, execution) = (key.console, key.execution);
+                            self.emit(ExecEvent::ConfirmClose { console, execution }).await;
                         }
                     }
                     Some(other) => self.refuse(other).await,

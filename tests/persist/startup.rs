@@ -461,6 +461,10 @@ fn a_start_with_read_only_protects_the_connection_and_saves_nothing_of_it() {
 
     crate::common::open_table(&mut session.app, 0, "items");
     session.pump_sees("1 row loaded");
+    // F2 during the count shows the busy text, not the refusal.
+    session.pump_until("the table load did not end", |session| {
+        session.app.table().is_some_and(|tab| !tab.is_busy())
+    });
     session.code(KeyCode::Right);
     session.code(KeyCode::F(2));
     session.assert_sees_wrapped(sqln::ui::text::EDIT_UNAVAILABLE);

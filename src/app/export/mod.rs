@@ -299,9 +299,20 @@ impl App {
     fn request_read(&mut self, destination: PathBuf, replace: bool, options: ExportOptions) {
         let id = self.active_tab_id();
         let source = match self.table() {
-            Some(tab) => tab
-                .read_sql(options.dialect)
-                .map(|sql| (sql, None, Some(tab.connection))),
+            Some(tab) => {
+                let Some(sql) = tab.read_sql(options.dialect) else {
+                    self.status = Some(
+                        if tab.structure.is_some() {
+                            text::STRUCTURE_REFUSED
+                        } else {
+                            text::TABLE_TEXT_REFUSED
+                        }
+                        .to_owned(),
+                    );
+                    return;
+                };
+                Some((sql, None, Some(tab.connection)))
+            }
             None => {
                 let console = self.console();
                 console.results.get(console.active).and_then(|result| {
@@ -609,7 +620,7 @@ impl App {
         });
     }
 
-    /// The first option keeps the disk as it was before the export.
+    /// The first option keeps the partial file, so `Esc` deletes nothing.
     fn ask_about_part(&mut self, mut run: ExportRun, failure: Option<&str>) {
         let id = run.console;
         run.replace = run.destination.symlink_metadata().is_ok();
@@ -620,8 +631,8 @@ impl App {
             text::TITLE_EXPORT_PART,
             body,
             vec![
-                (text::OPTION_EXPORT_DELETE, DialogAction::ExportDelete(id)),
                 (text::OPTION_EXPORT_KEEP, DialogAction::ExportKeep(id)),
+                (text::OPTION_EXPORT_DELETE, DialogAction::ExportDelete(id)),
             ],
         );
     }
@@ -645,14 +656,22 @@ impl App {
         }
     }
 
-    /// Returns the progress of the tab on screen for the hint row.
-    pub(super) fn export_progress(&self) -> Option<String> {
-        let id = self.active_tab_id();
-        let run = self
-            .background
+    /// Returns the export that writes for this tab now. An export that asks about its
+    /// incomplete file does not write.
+    fn running_export(&self, id: ConsoleId) -> Option<&ExportRun> {
+        self.background
             .exports
             .iter()
-            .find(|run| run.console == id && !matches!(run.work, Work::Asking))?;
+            .find(|run| run.console == id && !matches!(run.work, Work::Asking))
+    }
+
+    pub(super) fn is_exporting(&self, id: ConsoleId) -> bool {
+        self.running_export(id).is_some()
+    }
+
+    /// Returns the progress of the tab on screen for the hint row.
+    pub(super) fn export_progress(&self) -> Option<String> {
+        let run = self.running_export(self.active_tab_id())?;
         Some(text::export_progress(
             run.writer.rows(),
             &shown_path(&run.destination),
