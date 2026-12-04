@@ -575,13 +575,17 @@ impl App {
                 return false;
             }
         };
-        if arrangement == crate::arrange::current(&self.connections, arrangement.scope) {
+        let base = crate::arrange::current(&self.connections, arrangement.scope);
+        if arrangement == base {
             return true;
         }
         if self.config_blocked() {
             return false;
         }
-        let change = Change::Arrange(arrangement.order.clone());
+        let change = Change::Arrange {
+            order: arrangement.order.clone(),
+            base: base.order,
+        };
         if let Err(message) = self.change_config(arrangement.scope, change) {
             self.status = Some(text::arrange_failed(&message));
             return false;

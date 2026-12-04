@@ -29,6 +29,10 @@ pub use subquery::subquery_at;
 pub enum Dialect {
     Postgres,
     MySql,
+    /// MySQL with the mode `NO_BACKSLASH_ESCAPES`, which a session reads from the server:
+    /// a backslash inside a string is a plain character. The user cannot choose it, so
+    /// `ALL` does not hold it.
+    MySqlNoBackslash,
     Sqlite,
     DuckDb,
     /// Redis and Valkey commands. This text is not SQL.
@@ -65,7 +69,7 @@ impl Dialect {
     pub fn name(self) -> &'static str {
         match self {
             Dialect::Postgres => "postgres",
-            Dialect::MySql => "mysql",
+            Dialect::MySql | Dialect::MySqlNoBackslash => "mysql",
             Dialect::Sqlite => "sqlite",
             Dialect::DuckDb => "duckdb",
             Dialect::Redis => "redis",
@@ -75,6 +79,15 @@ impl Dialect {
             Dialect::Mongodb => "mongodb",
             Dialect::Elasticsearch => "elasticsearch",
             Dialect::Cassandra => "cassandra",
+        }
+    }
+
+    /// Returns the dialect without the modes of a server session, so two connections to
+    /// the same kind of database compare equal. `MySqlNoBackslash` gives `MySql`.
+    pub fn base(self) -> Self {
+        match self {
+            Dialect::MySqlNoBackslash => Dialect::MySql,
+            dialect => dialect,
         }
     }
 

@@ -27,6 +27,7 @@ const SYNTAX: Syntax = Syntax {
     identifier_quote: '`',
     literal_backslash: true,
     booleans: ("true", "false"),
+    settings_after_limit: true,
     ..BASE
 };
 

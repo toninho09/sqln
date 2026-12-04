@@ -129,6 +129,30 @@ fn pending_values_keep_originals_and_discard_needs_no_free_memory() {
 }
 
 #[test]
+fn a_new_row_reserves_its_cost_and_its_removal_keeps_the_budget_exact() {
+    let budget = Arc::new(Budget::new(1000));
+    let original = row(&[Value::Number("1"), Value::Text("old")]);
+    let Reservation::Accepted(bytes) = budget.reserve(&original) else {
+        panic!()
+    };
+    let mut table = ResultTable::new(vec!["id".into(), "value".into()]);
+    table.append(vec![original], bytes);
+    let mut edits = Edits::default();
+    let index = edits.new_row(&mut table, &budget).unwrap();
+    edits
+        .set_insert(&mut table, index, 1, Value::Text("new"), &budget)
+        .unwrap();
+    edits.toggle_delete(&mut table, index, &budget).unwrap();
+    assert_eq!(budget.used(), table.bytes);
+    edits.new_row(&mut table, &budget).unwrap();
+    edits.discard(&mut table, &budget).unwrap();
+    assert!(edits.is_empty());
+    assert_eq!(budget.used(), table.bytes);
+    budget.release(table.bytes);
+    assert_eq!(budget.used(), 0);
+}
+
+#[test]
 fn restoring_a_value_removes_the_pending_change() {
     let budget = Arc::new(Budget::new(1000));
     let original = row(&[Value::Text("old")]);

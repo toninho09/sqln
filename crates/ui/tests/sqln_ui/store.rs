@@ -709,7 +709,8 @@ fn an_arrangement_orders_the_named_entries_and_keeps_the_others_after_them() {
         ("gone".to_owned(), None),
         ("a".to_owned(), Some("Work".to_owned())),
     ];
-    config::change_connections(root, Scope::Global, Change::Arrange(order)).unwrap();
+    let base = vec![("c".to_owned(), None), ("a".to_owned(), None)];
+    config::change_connections(root, Scope::Global, Change::Arrange { order, base }).unwrap();
     let config = loaded(&store);
     let items: Vec<_> = config
         .connections
@@ -724,6 +725,43 @@ fn an_arrangement_orders_the_named_entries_and_keeps_the_others_after_them() {
     assert!(text.contains("\"folder\": \"Work\""), "{text}");
     // An entry without a folder writes no field.
     assert_eq!(text.matches("\"folder\"").count(), 2, "{text}");
+}
+
+#[test]
+fn an_arrangement_keeps_a_folder_that_another_program_changed() {
+    let (store, _) = store_in("change-arrange-outside");
+    let root = &store.global;
+    for (id, name) in [("a", "one"), ("b", "two")] {
+        config::change_connections(
+            root,
+            Scope::Global,
+            Change::Upsert(Box::new(entry(id, name))),
+        )
+        .unwrap();
+    }
+    // Another program moves `a` to "Prod". This window still sees `a` without a folder,
+    // and it moves only `b`.
+    let mut moved = entry("a", "one");
+    moved.folder = Some("Prod".to_owned());
+    config::change_connections(root, Scope::Global, Change::Upsert(Box::new(moved))).unwrap();
+    let base = vec![("a".to_owned(), None), ("b".to_owned(), None)];
+    let order = vec![
+        ("b".to_owned(), Some("Work".to_owned())),
+        ("a".to_owned(), None),
+    ];
+    config::change_connections(root, Scope::Global, Change::Arrange { order, base }).unwrap();
+    let items: Vec<_> = loaded(&store)
+        .connections
+        .iter()
+        .map(|item| (item.id.clone(), item.definition.folder.clone()))
+        .collect();
+    assert_eq!(
+        items,
+        [
+            ("b".to_owned(), Some("Work".to_owned())),
+            ("a".to_owned(), Some("Prod".to_owned()))
+        ]
+    );
 }
 
 #[test]

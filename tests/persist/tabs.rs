@@ -84,6 +84,48 @@ fn a_table_of_the_last_session_loads_at_its_selection() {
 }
 
 #[test]
+fn a_followed_key_filters_a_table_of_the_last_session() {
+    let (store, base) = global_only("p-reopen-follow");
+    let db = database(
+        &base,
+        "s",
+        "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);
+         CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INT REFERENCES customers);
+         INSERT INTO customers VALUES (1, 'Ana'), (2, 'Bo');
+         INSERT INTO orders VALUES (10, 1), (11, 2);",
+    );
+    write_config(
+        &store.global,
+        "{}",
+        &[sqlite_entry("g1", "s", &db.display().to_string())],
+    );
+    let mut first = Session::start(&store);
+    first.type_and_save("SELECT 1;");
+    crate::common::open_table(&mut first.app, 0, "orders");
+    first.pump_sees("customer_id");
+    first.quit();
+    drop(first);
+
+    let mut second = Session::start(&store);
+    assert!(second.app.tables()[0].pending);
+    crate::common::open_table(&mut second.app, 0, "customers");
+    second.pump_sees("Ana");
+    // One key reaches `customers`, so the follow command opens `orders` at once.
+    second.press(shift(KeyCode::Char('F')));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while second.app.table().is_none_or(|tab| {
+        tab.relation.relation != "orders" || tab.pending || tab.is_busy() || tab.loaded() == 0
+    }) {
+        second.app.drain_events();
+        assert!(Instant::now() < deadline, "the orders did not arrive");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let tab = second.app.table().unwrap();
+    assert_eq!(tab.applied_filter(), "\"customer_id\" = 1");
+    assert_eq!(tab.loaded(), 1);
+}
+
+#[test]
 fn the_list_of_consoles_offers_rename_and_remove_only_on_a_script() {
     let (store, _) = reopening_store("p-hint-picker", "{}");
     let mut session = Session::start(&store);

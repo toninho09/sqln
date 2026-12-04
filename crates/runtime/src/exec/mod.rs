@@ -521,6 +521,12 @@ impl Manager {
         }
     }
 
+    /// Returns the dialect of the connector now. A session can change it, such as the
+    /// MySQL mode `NO_BACKSLASH_ESCAPES`.
+    pub fn dialect(&self, connection: ConnectionId) -> Option<crate::sql::Dialect> {
+        Some(self.connections.get(&connection)?.pool.dialect())
+    }
+
     /// Reads the catalog of `schemas` through the pool, so it respects the connection
     /// limit. An empty list reads all schemas. Two reads can overlap and end in any
     /// order, so the answer carries `read`.

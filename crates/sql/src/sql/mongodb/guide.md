@@ -16,6 +16,7 @@ Collection methods: db.users.method(...) or db.getCollection("my-users").method(
 - countDocuments(filter, {skip, limit, hint, maxTimeMS, collation}) | estimatedDocumentCount() | distinct("field", filter)
 - insertOne(document) | insertMany([documents])
 - updateOne(filter, update, {upsert: true}) | updateMany(filter, update) | replaceOne(filter, document)
+- The update of updateOne and updateMany starts with a $ operator, such as {$set: {...}}, or is a pipeline. The document of replaceOne has no $ operators.
 - deleteOne(filter) | deleteMany(filter)
 - createIndex({field: 1}, {unique: true}) | dropIndex("name") | getIndexes() | drop()
 

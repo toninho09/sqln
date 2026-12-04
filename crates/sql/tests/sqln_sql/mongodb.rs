@@ -378,6 +378,31 @@ fn a_repeated_field_name_cannot_hide_a_write() {
 }
 
 #[test]
+fn an_update_needs_operators_and_a_replacement_refuses_them() {
+    for sql in [
+        "db.users.updateOne({_id: 1}, {active: false})",
+        "db.users.updateOne({_id: 1}, {})",
+        "db.users.updateMany({}, {active: false})",
+    ] {
+        let error = parse_command(sql).unwrap_err();
+        assert!(
+            error.message.contains("needs $ operators"),
+            "{sql}: {error:?}"
+        );
+    }
+    let error = parse_command("db.users.replaceOne({_id: 1}, {$set: {a: 1}})").unwrap_err();
+    assert!(error.message.contains("without $ operators"), "{error:?}");
+    for sql in [
+        "db.users.updateOne({_id: 1}, {$set: {active: false}})",
+        "db.users.updateMany({}, [{$set: {a: 1}}])",
+        "db.users.replaceOne({_id: 1}, {active: false})",
+        "db.users.replaceOne({_id: 1}, {})",
+    ] {
+        assert!(parse_command(sql).is_ok(), "{sql}");
+    }
+}
+
+#[test]
 fn an_option_cannot_replace_a_field_of_the_call() {
     for (sql, key) in [
         ("db.a.deleteOne({x: 1}, {limit: 0})", "limit"),

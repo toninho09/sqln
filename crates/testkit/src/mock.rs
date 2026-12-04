@@ -44,7 +44,8 @@ pub enum Connect {
 type NotedColumns = (String, Vec<String>, Vec<ColumnNote>);
 
 struct Inner {
-    dialect: Dialect,
+    /// A session can change it, as the MySQL mode `NO_BACKSLASH_ESCAPES` does.
+    dialect: Mutex<Dialect>,
     connect: Mutex<Connect>,
     run: RunHandler,
     reset: Mutex<ResetOutcome>,
@@ -81,7 +82,7 @@ impl MockConnector {
         capabilities: Capabilities,
     ) -> Self {
         Self(Arc::new(Inner {
-            dialect,
+            dialect: Mutex::new(dialect),
             connect: Mutex::new(Connect::Works),
             run,
             reset: Mutex::new(ResetOutcome::Clean),
@@ -146,6 +147,11 @@ impl MockConnector {
         self.0.released.load(Ordering::SeqCst)
     }
 
+    /// Changes the dialect, as a server mode that a session reads.
+    pub fn set_dialect(&self, dialect: Dialect) {
+        *self.0.dialect.lock().unwrap() = dialect;
+    }
+
     /// The statements that reached the sessions, in order.
     pub fn statements(&self) -> Vec<String> {
         self.0.statements.lock().unwrap().clone()
@@ -155,7 +161,7 @@ impl MockConnector {
 #[async_trait]
 impl Connector for MockConnector {
     fn dialect(&self) -> Dialect {
-        self.0.dialect
+        *self.0.dialect.lock().unwrap()
     }
 
     fn capabilities(&self) -> Capabilities {

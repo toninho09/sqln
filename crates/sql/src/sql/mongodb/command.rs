@@ -461,7 +461,27 @@ fn collection_command(target: Target, name: &str, calls: &[Call]) -> Result<Comm
             max_args(first, 3)?;
             let filter = required_document(first, 0, "filter")?;
             let update = match first.args.get(1) {
-                Some(Value::Document(update)) => Value::Document(update.clone()),
+                Some(Value::Document(update)) => {
+                    // As in mongosh: a document without operators replaces the whole
+                    // document, so only replaceOne takes one.
+                    let operators = update.first().is_some_and(|(key, _)| key.starts_with('$'));
+                    if first.name == "replaceOne" && operators {
+                        return Err(fail(
+                            first,
+                            "replaceOne takes a document without $ operators. Use updateOne to change fields.",
+                        ));
+                    }
+                    if first.name != "replaceOne" && !operators {
+                        return Err(fail(
+                            first,
+                            format!(
+                                "{} needs $ operators, such as {{$set: {{...}}}}. Use replaceOne to replace the document.",
+                                first.name
+                            ),
+                        ));
+                    }
+                    Value::Document(update.clone())
+                }
                 Some(Value::Array(stages)) if first.name != "replaceOne" => {
                     Value::Array(stages.clone())
                 }

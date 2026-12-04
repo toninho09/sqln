@@ -40,6 +40,9 @@ const SESSION_LIMIT: Duration = Duration::from_secs(5);
 pub const MAX_KEYS: usize = 1_000;
 /// The `COUNT` hint of each step of a `SCAN` family command.
 const SCAN_STEP: &str = "1000";
+
+/// The items of one part of a paged `LRANGE` or `ZRANGE`.
+const RANGE_STEP: i64 = 1_000;
 /// These commands only receive messages, so a read-only connection accepts them.
 const SUBSCRIBE: &[&str] = &["SUBSCRIBE", "PSUBSCRIBE", "SSUBSCRIBE"];
 /// These commands change the identity of a session that the pool gives to other consoles.
@@ -232,6 +235,10 @@ impl Connector for RedisConnector {
 
     async fn connect(&self) -> Result<Box<dyn Session>, ConnectError> {
         self.connect_traced(None).await
+    }
+
+    async fn release(&self) {
+        self.auto_tls.forget();
     }
 
     async fn connect_traced(
@@ -507,6 +514,22 @@ async fn show(reply: &Reply, sink: &mut ResultSink) -> bool {
     true
 }
 
+/// The parts of `start..=stop`, each with at most `RANGE_STEP` items. A range that
+/// ends before its start gives no part.
+fn range_parts(start: i64, stop: i64) -> impl Iterator<Item = (i64, i64)> {
+    let mut first = start;
+    let mut open = start <= stop;
+    std::iter::from_fn(move || {
+        if !open {
+            return None;
+        }
+        let part = (first, stop.min(first.saturating_add(RANGE_STEP - 1)));
+        open = part.1 < stop;
+        first = part.1.saturating_add(1);
+        Some(part)
+    })
+}
+
 /// The part of a collection that one page of a key tab reads.
 #[derive(Clone, Copy)]
 struct Page {
@@ -652,8 +675,101 @@ impl RedisSession {
             };
         }
         let words: Vec<&[u8]> = words.iter().map(Vec::as_slice).collect();
+        if let Some(shown) = self.read_paged(&words, sink).await? {
+            return Ok(shown);
+        }
         let reply = self.ask(&words).await?;
         Ok(show(&reply, sink).await)
+    }
+
+    /// Reads a whole collection in parts, so a large reply does not stay in memory before
+    /// the grid limits it. The read ends when the grid takes no more rows. `None` is a
+    /// command that SQLN does not page.
+    async fn read_paged(
+        &mut self,
+        words: &[&[u8]],
+        sink: &mut ResultSink,
+    ) -> Result<Option<bool>, ExecError> {
+        let all = Page {
+            offset: 0,
+            count: usize::MAX,
+        };
+        let upper = String::from_utf8_lossy(words[0]).to_ascii_uppercase();
+        match (upper.as_str(), words) {
+            ("HGETALL", [_, key]) => {
+                let columns = [text::REDIS_COLUMN_FIELD, text::REDIS_COLUMN_VALUE];
+                self.read_scan(b"HSCAN", key, &columns, all, sink)
+                    .await
+                    .map(Some)
+            }
+            ("SMEMBERS", [_, key]) => {
+                let columns = [text::REDIS_COLUMN_VALUE];
+                self.read_scan(b"SSCAN", key, &columns, all, sink)
+                    .await
+                    .map(Some)
+            }
+            ("LRANGE", [_, key, start, stop]) => {
+                self.read_range(words, b"LLEN", key, (start, stop), sink)
+                    .await
+            }
+            ("ZRANGE", [_, key, start, stop, ..])
+                if words.len() == 4
+                    || (words.len() == 5 && words[4].eq_ignore_ascii_case(b"WITHSCORES")) =>
+            {
+                self.read_range(words, b"ZCARD", key, (start, stop), sink)
+                    .await
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Runs an index range command in parts of `RANGE_STEP` items. Each part keeps the
+    /// other words of the command, so its reply has the shape of the whole reply. A
+    /// negative index counts from the end, as in Redis. An index that is not a number
+    /// returns `None`, and the server reports the error.
+    async fn read_range(
+        &mut self,
+        words: &[&[u8]],
+        length: &[u8],
+        key: &[u8],
+        (start, stop): (&[u8], &[u8]),
+        sink: &mut ResultSink,
+    ) -> Result<Option<bool>, ExecError> {
+        let number = |word: &[u8]| std::str::from_utf8(word).ok()?.parse::<i64>().ok();
+        let (Some(mut start), Some(mut stop)) = (number(start), number(stop)) else {
+            return Ok(None);
+        };
+        if start < 0 || stop < 0 {
+            let reply = self.ask(&[length, key]).await?;
+            let Reply::Int(total) = reply else {
+                return Err(ExecError::new(text::REDIS_BAD_REPLY));
+            };
+            if start < 0 {
+                start = (total + start).max(0);
+            }
+            if stop < 0 {
+                // Redis fixes a stop before the first item at 0, so `0 -3000` gives the
+                // first item.
+                stop = (total + stop).max(0);
+            }
+        }
+        // An array reply has one column, whichever part gives it.
+        set_columns(&[text::REDIS_COLUMN_VALUE], sink).await;
+        for (first, last) in range_parts(start, stop) {
+            let (from, to) = (first.to_string(), last.to_string());
+            let mut part = words.to_vec();
+            part[2] = from.as_bytes();
+            part[3] = to.as_bytes();
+            let reply = self.ask(&part).await?;
+            let (_, rows) =
+                reply_grid(&reply).ok_or_else(|| ExecError::new(text::REDIS_BAD_REPLY))?;
+            let full = i64::try_from(rows.len()).unwrap_or(i64::MAX) > last - first;
+            if !push_rows(rows, sink).await || !full {
+                break;
+            }
+        }
+        sink.close_result().await;
+        Ok(Some(true))
     }
 
     /// Runs `XREAD` or `XREADGROUP` again after each answer, from the last entry of each
@@ -1176,5 +1292,23 @@ mod tests {
             "the row of a broken reply keeps its width"
         );
         assert_eq!(rows[1].get(1), Some(Value::Null));
+    }
+
+    #[test]
+    fn range_parts_cut_the_range_in_steps_and_stop_at_the_end() {
+        assert_eq!(
+            range_parts(0, 2_499).collect::<Vec<_>>(),
+            [(0, 999), (1_000, 1_999), (2_000, 2_499)]
+        );
+        assert_eq!(
+            range_parts(1_300, 2_499).collect::<Vec<_>>(),
+            [(1_300, 2_299), (2_300, 2_499)]
+        );
+        assert_eq!(range_parts(998, 1_001).collect::<Vec<_>>(), [(998, 1_001)]);
+        assert_eq!(range_parts(0, 0).collect::<Vec<_>>(), [(0, 0)]);
+        assert_eq!(range_parts(5, 2).collect::<Vec<_>>(), []);
+        // A stop at the limit of the type ends the parts and does not wrap.
+        let parts = range_parts(i64::MAX - 1, i64::MAX).collect::<Vec<_>>();
+        assert_eq!(parts, [(i64::MAX - 1, i64::MAX)]);
     }
 }

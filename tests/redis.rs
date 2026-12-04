@@ -557,6 +557,67 @@ fn each_type_reaches_the_grid_by_its_shape() {
 }
 
 #[test]
+fn a_large_collection_reads_in_parts_until_the_grid_limit() {
+    for uri in uris() {
+        let settings = Settings {
+            row_cap: 1_500,
+            ..Settings::default()
+        };
+        let mut h = Harness::open(&uri, settings);
+        h.manager
+            .set_console_history(h.console, 1, "cache".to_owned());
+        h.run_ok(&["DEL part:h part:s part:l part:z"]);
+        let fields: Vec<String> = (0..2_500).map(|n| format!("f{n} v{n}")).collect();
+        let members: Vec<String> = (0..2_500).map(|n| format!("m{n}")).collect();
+        let scored: Vec<String> = (0..2_500).map(|n| format!("{n} m{n}")).collect();
+        h.run_ok(&[
+            &format!("HSET part:h {}", fields.join(" ")),
+            &format!("SADD part:s {}", members.join(" ")),
+            &format!("RPUSH part:l {}", members.join(" ")),
+            &format!("ZADD part:z {}", scored.join(" ")),
+        ]);
+
+        let run = h.run_ok(&["HGETALL part:h"]);
+        assert_eq!(run.columns, [["field", "value"]]);
+        assert_eq!(run.rows.len(), 1_500);
+        assert!(
+            run.commands.join("\n").contains("\"HSCAN\""),
+            "{:?}",
+            run.commands
+        );
+
+        let run = h.run_ok(&["SMEMBERS part:s"]);
+        assert_eq!(run.rows.len(), 1_500);
+        assert!(run.commands.join("\n").contains("\"SSCAN\""));
+
+        // A negative index counts from the end, and each part has its place.
+        let run = h.run_ok(&["LRANGE part:l -1200 -1"]);
+        assert_eq!(run.rows.len(), 1_200);
+        assert_eq!(run.grid()[0], ["m1300"]);
+        assert_eq!(run.grid()[1_199], ["m2499"]);
+
+        let run = h.run_ok(&["LRANGE part:l 0 -1"]);
+        assert_eq!(run.rows.len(), 1_500);
+        assert_eq!(run.grid()[1_000], ["m1000"]);
+
+        let run = h.run_ok(&["ZRANGE part:z 998 1001"]);
+        assert_eq!(run.grid(), [["m998"], ["m999"], ["m1000"], ["m1001"]]);
+
+        // Redis fixes a stop before the first item at 0, so the range gives the first
+        // item. A start at the limit of the type counts from the first item.
+        let run = h.run_ok(&["LRANGE part:l 0 -3000"]);
+        assert_eq!(run.grid(), [["m0"]]);
+        let run = h.run_ok(&["LRANGE part:l -9223372036854775808 1"]);
+        assert_eq!(run.grid(), [["m0"], ["m1"]]);
+
+        let run = h.run_ok(&["LRANGE part:l 5 2"]);
+        assert_eq!(run.columns, [["value"]]);
+        assert!(run.rows.is_empty());
+        h.run_ok(&["DEL part:h part:s part:l part:z"]);
+    }
+}
+
+#[test]
 fn a_server_error_has_its_code() {
     for uri in uris() {
         let run = open(&uri).run(&["NOSUCHCOMMAND a"]);

@@ -36,6 +36,7 @@ impl Token {
 }
 
 /// Produces tokens from text. A statement splitter can set `pos` to skip text.
+#[derive(Clone)]
 pub struct Lexer<'a> {
     sql: &'a str,
     language: Language,
@@ -116,7 +117,8 @@ impl<'a> Lexer<'a> {
             }
             b'"' => {
                 let string = syntax.double_quote_string;
-                let (end, closed) = skip_quoted(bytes, start, b'"', string);
+                let backslash = string && syntax.string_backslash != Backslash::Never;
+                let (end, closed) = skip_quoted(bytes, start, b'"', backslash);
                 (if string { String } else { QuotedIdentifier }, end, closed)
             }
             b'`' if syntax.backtick_identifier => {

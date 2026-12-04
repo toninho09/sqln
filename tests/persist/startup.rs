@@ -420,6 +420,29 @@ fn a_named_connection_gets_the_focus_after_the_tabs_come_back() {
 }
 
 #[test]
+fn a_named_connection_gives_its_dialect_to_the_first_console() {
+    let (store, base) = global_only("p-named-dialect");
+    let db = database(&base, "a", "");
+    write_config(
+        &store.global,
+        "{}",
+        &[
+            sqlite_entry("g1", "local", &db.display().to_string()),
+            r#"{"id":"g2","name":"prod","kind":"postgres","host":"h","database":"d","username":"u"}"#
+                .to_owned(),
+        ],
+    );
+    let session = Session::with(named(&store, "g2"));
+    let prod = session.app.connections()[1].id;
+    assert_eq!(session.app.console().connection, Some(prod));
+    // The splitter of the editor must keep a `$$` body whole.
+    assert_eq!(
+        session.app.console().editor.dialect(),
+        sqln::sql::Dialect::Postgres
+    );
+}
+
+#[test]
 fn a_script_with_a_named_connection_asks_no_connection() {
     let (store, base) = two_connections("p-named-script");
     let script = base.join("report.sql");

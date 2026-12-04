@@ -6,6 +6,8 @@ use super::lexer::{Lexer, Token, TokenKind, is_word_byte};
 trait TokenSource {
     fn next_token(&mut self) -> Option<Token>;
     fn seek(&mut self, position: usize);
+    /// Returns the next token that is not a comment, and does not move forward.
+    fn peek_code(&self) -> Option<Token>;
 }
 
 impl TokenSource for Lexer<'_> {
@@ -15,6 +17,10 @@ impl TokenSource for Lexer<'_> {
 
     fn seek(&mut self, position: usize) {
         self.pos = position;
+    }
+
+    fn peek_code(&self) -> Option<Token> {
+        self.clone().find(|token| token.kind != TokenKind::Comment)
     }
 }
 
@@ -38,6 +44,14 @@ impl TokenSource for TokenSlice<'_> {
         {
             self.index += 1;
         }
+    }
+
+    fn peek_code(&self) -> Option<Token> {
+        self.tokens
+            .get(self.index..)?
+            .iter()
+            .copied()
+            .find(|token| token.kind != TokenKind::Comment)
     }
 }
 
@@ -71,8 +85,45 @@ struct Compound {
     is_routine: bool,
     is_batch: bool,
     depth: usize,
+    /// The open `CASE` blocks and expressions, which are part of `depth`.
+    cases: usize,
     /// The open parentheses. A column or a parameter can have the name `begin`.
     parens: usize,
+    /// The token before the current one in a routine.
+    previous: Previous,
+}
+
+/// The token before a word of a routine. A block `END` comes after a statement or
+/// after `BEGIN`, and a word after `.` is a name, such as `NEW.end`.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Previous {
+    #[default]
+    Other,
+    StatementEnd,
+    Dot,
+    /// An operator, `,`, or a word such as `SELECT` or `SET`: a value or a name comes
+    /// next, so `begin` and `end` are names.
+    Value,
+    /// `THEN` or `ELSE`: a block can start next, but a block or a `CASE` cannot end.
+    Branch,
+}
+
+/// The words after which a value or a name comes.
+const VALUE_WORDS: &[&str] = &[
+    "SELECT", "SET", "WHERE", "AND", "OR", "NOT", "RETURN", "WHEN", "BY", "IN", "IS", "LIKE",
+    "BETWEEN", "DECLARE", "DEFAULT", "IF", "ELSEIF", "WHILE", "UNTIL", "INTO", "CASE",
+];
+
+impl Previous {
+    fn after_word(word: &str) -> Self {
+        if is_any(word, VALUE_WORDS) {
+            Self::Value
+        } else if is_any(word, &["THEN", "ELSE"]) {
+            Self::Branch
+        } else {
+            Self::Other
+        }
+    }
 }
 
 impl Compound {
@@ -81,17 +132,35 @@ impl Compound {
         self.words_seen == 0 || self.is_create || self.is_batch
     }
 
-    /// Counts the parentheses of a routine.
-    fn on_punctuation(&mut self, character: &str) {
-        match character {
+    /// Counts the parentheses of a routine, and keeps the kind of a token that is not
+    /// a word. `after_number` is true when a number comes just before, as in `1.`.
+    fn on_symbol(&mut self, kind: TokenKind, text: &str, after_number: bool) {
+        self.previous = Previous::Other;
+        if kind != TokenKind::Punctuation {
+            return;
+        }
+        match text {
             "(" => self.parens += 1,
             ")" => self.parens = self.parens.saturating_sub(1),
+            ";" => self.previous = Previous::StatementEnd,
+            "." if !after_number => self.previous = Previous::Dot,
+            "," | "=" | "<" | ">" | "!" | "+" | "-" | "*" | "/" | "%" | "|" | "@" => {
+                self.previous = Previous::Value;
+            }
             _ => {}
         }
     }
 
-    /// Returns true when the caller must skip the next word.
-    fn on_word(&mut self, word: &str, next_word: &str, dialect: Dialect) -> bool {
+    /// Records the end of a statement inside the body of a routine.
+    fn on_inner_delimiter(&mut self) {
+        self.previous = Previous::StatementEnd;
+    }
+
+    /// Returns true when the caller must skip the next word. `next` is the text of the
+    /// next token that is not a comment, and `next_is_word` tells its kind.
+    fn on_word(&mut self, word: &str, next: &str, next_is_word: bool, dialect: Dialect) -> bool {
+        let next_word = if next_is_word { next } else { "" };
+        let previous = std::mem::replace(&mut self.previous, Previous::after_word(word));
         self.words_seen += 1;
         if self.words_seen == 1 {
             self.is_create = word.eq_ignore_ascii_case("CREATE");
@@ -117,39 +186,55 @@ impl Compound {
             }
             return false;
         }
-        if !self.is_routine || self.parens > 0 {
+        if !self.is_routine || self.parens > 0 || previous == Previous::Dot {
             return false;
         }
         if word.eq_ignore_ascii_case("BEGIN") {
-            if !dialect.syntax().begin_needs_atomic || next_word.eq_ignore_ascii_case("ATOMIC") {
+            // A name, such as `SET begin = 1`, `SELECT begin FROM t`, or `begin.x`, is not
+            // a block.
+            let name = previous == Previous::Value
+                || is_any(
+                    next_word,
+                    &["ELSE", "WHEN", "FROM", "AS", "AND", "OR", "IS"],
+                )
+                || (!next_is_word && next.starts_with(['=', ',', '.', ')', '<', '>', '!']));
+            if !name
+                && (!dialect.syntax().begin_needs_atomic
+                    || next_word.eq_ignore_ascii_case("ATOMIC"))
+            {
                 self.depth += 1;
+                self.previous = Previous::StatementEnd;
             }
         } else if word.eq_ignore_ascii_case("CASE") {
             self.depth += 1;
+            self.cases += 1;
         } else if word.eq_ignore_ascii_case("END") {
             if is_any(next_word, &["IF", "LOOP", "WHILE", "REPEAT"]) {
                 return true;
             }
+            // `END CASE` closes a CASE statement, also after an empty `ELSE`.
+            if next_word.eq_ignore_ascii_case("CASE") {
+                self.cases = self.cases.saturating_sub(1);
+                self.depth = self.depth.saturating_sub(1);
+                return true;
+            }
+            // A value comes after `SELECT`, an operator, `THEN`, or `ELSE`, so that `end`
+            // is a name, such as the column of `SET x = end`.
+            if matches!(previous, Previous::Value | Previous::Branch) {
+                return false;
+            }
+            let ends_case = previous != Previous::StatementEnd && self.cases > 0;
+            // A block ends after a statement or after `BEGIN`. Another `end` is a name.
+            if !ends_case && previous != Previous::StatementEnd {
+                return false;
+            }
+            if ends_case {
+                self.cases = self.cases.saturating_sub(1);
+            }
             self.depth = self.depth.saturating_sub(1);
-            return next_word.eq_ignore_ascii_case("CASE");
         }
         false
     }
-}
-
-/// Returns the byte range of the first word at or after `from`. The word bytes are
-/// the ones of the lexer, so a word with non-ASCII letters stays whole.
-fn next_word(sql: &str, from: usize) -> (usize, usize) {
-    let bytes = sql.as_bytes();
-    let mut pos = from;
-    while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
-        pos += 1;
-    }
-    let start = pos;
-    while pos < bytes.len() && is_word_byte(bytes[pos]) {
-        pos += 1;
-    }
-    (start, pos)
 }
 
 pub fn split(sql: &str, dialect: Dialect) -> Vec<Statement> {
@@ -316,6 +401,7 @@ fn split_source(sql: &str, dialect: Dialect, source: &mut impl TokenSource) -> V
     let mut start = None;
     let mut last_end = 0;
     let mut compound = Compound::default();
+    let mut after_number = false;
 
     while let Some(token) = source.next_token() {
         if token.kind == TokenKind::Comment {
@@ -341,6 +427,7 @@ fn split_source(sql: &str, dialect: Dialect, source: &mut impl TokenSource) -> V
 
         if let Some(after) = delimiter_end(sql, delimiter, token.start()) {
             source.seek(after);
+            compound.on_inner_delimiter();
             if compound.depth == 0 {
                 if let Some(begin) = start.take() {
                     statements.push(Statement {
@@ -358,14 +445,22 @@ fn split_source(sql: &str, dialect: Dialect, source: &mut impl TokenSource) -> V
         start.get_or_insert(token.start());
         last_end = token.end();
 
-        if token.kind == TokenKind::Punctuation && compound.is_routine {
-            compound.on_punctuation(word);
+        let is_word = matches!(token.kind, TokenKind::Word | TokenKind::Number);
+        if !is_word && compound.is_routine {
+            compound.on_symbol(token.kind, word, after_number);
         }
-        if matches!(token.kind, TokenKind::Word | TokenKind::Number) && compound.reads_words() {
-            let (next_start, next_end) = next_word(sql, token.end());
-            if compound.on_word(word, &sql[next_start..next_end], dialect) {
-                source.seek(next_end);
-                last_end = next_end;
+        after_number = token.kind == TokenKind::Number;
+        if is_word && compound.reads_words() {
+            // The next token comes from the lexer, so a comment between two words does
+            // not hide the second word.
+            let next = source.peek_code();
+            let next_text = next.map_or("", |token| &sql[token.start()..token.end()]);
+            let next_is_word = next.is_some_and(|token| token.kind == TokenKind::Word);
+            if compound.on_word(word, next_text, next_is_word, dialect)
+                && let Some(next) = next
+            {
+                source.seek(next.end());
+                last_end = next.end();
             }
         }
     }

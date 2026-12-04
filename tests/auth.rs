@@ -658,6 +658,55 @@ fn global_plaintext_is_not_silently_treated_as_a_passwordless_connection() {
 }
 
 #[test]
+fn an_edited_plaintext_connection_keeps_its_credential_reference() {
+    let mut f = Fixture::new(CredentialName::GlobalPlainText, true);
+    f.edit();
+    f.focus(Field::Host);
+    f.paste(".changed");
+    f.focus(Field::Save);
+    f.code(KeyCode::Enter);
+    f.wait(|f| f.app.form().is_none());
+    let config = fs::read_to_string(f.store.global.config_file()).unwrap();
+    assert!(config.contains(".changed"), "{config}");
+    assert!(config.contains("globalPlainText"), "{config}");
+    assert_eq!(
+        f.app.connections()[0].credential,
+        CredentialName::GlobalPlainText
+    );
+}
+
+#[test]
+fn a_new_password_on_a_plaintext_connection_does_not_keep_the_old_reference() {
+    let mut f = Fixture::new(CredentialName::GlobalPlainText, true);
+    f.edit();
+    f.focus(Field::Password);
+    f.paste(PASSWORD);
+    f.focus(Field::Save);
+    f.code(KeyCode::Enter);
+    f.wait(|f| f.app.form().is_none());
+    // The file of plain text keeps the old password, so the reference leaves it.
+    let config = fs::read_to_string(f.store.global.config_file()).unwrap();
+    assert!(!config.contains("globalPlainText"), "{config}");
+    assert_eq!(f.app.connections()[0].credential, CredentialName::Session);
+}
+
+#[test]
+fn a_renamed_plaintext_connection_keeps_its_credential_reference() {
+    let mut f = Fixture::new(CredentialName::GlobalPlainText, true);
+    f.edit();
+    f.focus(Field::Name);
+    f.paste(".renamed");
+    f.focus(Field::Save);
+    f.code(KeyCode::Enter);
+    f.wait(|f| f.app.form().is_none());
+    // The name is not a part of the identity of the credential.
+    assert_eq!(
+        f.app.connections()[0].credential,
+        CredentialName::GlobalPlainText
+    );
+}
+
+#[test]
 fn no_tcp_connection_starts_before_trust_and_password_are_confirmed() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();

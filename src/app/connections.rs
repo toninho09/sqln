@@ -169,6 +169,7 @@ impl App {
         let Some(id) = manager.open_console(connection) else {
             return;
         };
+        let dialect = self.connection(connection).map(|item| item.dialect);
         // The name comes first, while the console has no connection to count. An agent tab
         // keeps the name of its agent.
         let previous = self.tabs.consoles[index].id;
@@ -179,6 +180,10 @@ impl App {
         let console = &mut self.tabs.consoles[index];
         console.id = id;
         console.connection = Some(connection);
+        // The editor splits and colors the text with the rules of its connection.
+        if let Some(dialect) = dialect {
+            console.editor.set_dialect(dialect);
+        }
         console.messages.start_association();
         if let Some(name) = fresh {
             console.name = name;
@@ -259,6 +264,31 @@ impl App {
         self.authorize(id, super::auth::Use::Catalog(id, read));
     }
 
+    /// Takes the dialect that a session found on the server, such as the MySQL mode
+    /// `NO_BACKSLASH_ESCAPES`. The consoles of the connection then split and color the
+    /// text with it, and the checks before a run read the strings as the server does.
+    pub(super) fn sync_dialect(&mut self, id: ConnectionId) {
+        let Some(dialect) = self
+            .manager
+            .as_ref()
+            .and_then(|manager| manager.dialect(id))
+        else {
+            return;
+        };
+        let Some(connection) = self.connection_mut(id) else {
+            return;
+        };
+        if connection.dialect == dialect {
+            return;
+        }
+        connection.dialect = dialect;
+        for console in &mut self.tabs.consoles {
+            if console.connection == Some(id) {
+                console.editor.set_dialect(dialect);
+            }
+        }
+    }
+
     pub(super) fn on_catalog_loaded(
         &mut self,
         id: ConnectionId,
@@ -274,6 +304,7 @@ impl App {
         }
         let schemas = match catalog {
             Ok(catalog) => {
+                self.sync_dialect(id);
                 let schemas: Vec<String> = catalog
                     .schemas
                     .iter()
@@ -412,7 +443,6 @@ impl App {
             }
             self.select_console(self.tabs.active);
         }
-        self.console_mut().editor.set_dialect(dialect);
         self.bind_console(self.tabs.active, id);
         self.leave_navigator();
     }

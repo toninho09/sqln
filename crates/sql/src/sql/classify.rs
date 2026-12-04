@@ -327,13 +327,18 @@ pub(super) fn is_any(word: &str, list: &[&str]) -> bool {
 fn top_level_words(sql: &str, dialect: Dialect) -> Vec<&str> {
     let mut depth = 0_usize;
     let mut words = Vec::new();
+    // A word after `.` is a part of a name, such as `system.settings`, not a keyword.
+    let mut after_dot = false;
     for token in tokenize(sql, dialect) {
         let text = &sql[token.start()..token.end()];
         match token.kind {
             TokenKind::Punctuation if text == "(" => depth += 1,
             TokenKind::Punctuation if text == ")" => depth = depth.saturating_sub(1),
-            TokenKind::Word if depth == 0 => words.push(text),
+            TokenKind::Word if depth == 0 && !after_dot => words.push(text),
             _ => {}
+        }
+        if token.kind != TokenKind::Comment {
+            after_dot = token.kind == TokenKind::Punctuation && text == ".";
         }
     }
     words
@@ -522,6 +527,17 @@ pub fn is_known_read(sql: &str, dialect: Dialect) -> bool {
 /// returns false: the reader then consumes the rows, and this only costs time.
 pub fn is_plain_read(sql: &str, dialect: Dialect) -> bool {
     let tokens = tokenize(sql, dialect);
+    // MySQL and MariaDB run the text of an executable comment, which can write.
+    if dialect.syntax().executable_comment
+        && tokens.iter().any(|token| {
+            token.kind == TokenKind::Comment
+                && ["/*!", "/*M!"]
+                    .iter()
+                    .any(|start| sql[token.start()..token.end()].starts_with(start))
+        })
+    {
+        return false;
+    }
     let code: Vec<_> = tokens
         .iter()
         .filter(|token| token.kind != TokenKind::Comment)
@@ -562,6 +578,10 @@ const LIMIT_STARTS: &[&str] = &["SELECT", "WITH", "VALUES", "TABLE"];
 /// A main-level word that already limits the rows, or that refuses a `LIMIT` after it.
 const LIMIT_BLOCKERS: &[&str] = &["LIMIT", "OFFSET", "FETCH", "FOR", "LOCK"];
 
+/// The main-level words that come after `LIMIT` when `Syntax::settings_after_limit` is
+/// set.
+const SETTINGS_WORDS: &[&str] = &["SETTINGS", "FORMAT"];
+
 /// Returns the statement with `LIMIT rows` at its end, so the server plans for few rows.
 /// Only a plain read without its own limit changes: a `LIMIT` would change the effect of
 /// an unknown function, as a cancellation does.
@@ -571,7 +591,10 @@ pub fn with_row_limit(sql: &str, dialect: Dialect, rows: usize) -> Option<String
     }
     let words = top_level_words(sql, dialect);
     let accepts = words.first().is_some_and(|word| is_any(word, LIMIT_STARTS))
-        && !words.iter().any(|word| is_any(word, LIMIT_BLOCKERS));
+        && !words.iter().any(|word| {
+            is_any(word, LIMIT_BLOCKERS)
+                || (dialect.syntax().settings_after_limit && is_any(word, SETTINGS_WORDS))
+        });
     // The new line keeps the clause out of a line comment at the end.
     accepts.then(|| format!("{}\nLIMIT {rows}", sql.trim_end()))
 }

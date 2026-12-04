@@ -305,6 +305,10 @@ impl Connector for PostgresConnector {
         session.connect_notice = notice;
         Ok(Box::new(session))
     }
+
+    async fn release(&self) {
+        self.auto_tls.forget();
+    }
 }
 
 /// A plain attempt that the server refuses with `28000` can be a rule of `pg_hba.conf`

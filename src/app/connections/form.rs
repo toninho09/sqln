@@ -520,7 +520,24 @@ impl App {
             .form
             .as_ref()
             .map_or(CredentialName::Session, |form| form.credential);
-        if credential != CredentialName::Vault {
+        // The form cannot choose plain text, so a saved plain-text reference stays while
+        // the connection keeps its network source and the typed password stays the same.
+        // The password of a plain text connection is not in the form, so both values are
+        // usually absent. A changed destination has no entry in the plain text file: the
+        // next connection then asks for the password.
+        let typed = |definition: &Definition| match &definition.source {
+            Source::Network(target) => target.password.clone(),
+            _ => None,
+        };
+        let keeps_plain = credential == CredentialName::GlobalPlainText
+            && matches!(definition.source, Source::Network(_))
+            && self
+                .modals
+                .form
+                .as_ref()
+                .and_then(|form| form.base.as_ref())
+                .is_some_and(|(base, _)| typed(base) == typed(&definition));
+        if credential != CredentialName::Vault && !keeps_plain {
             credential = match &definition.source {
                 Source::Network(target) if target.password.is_some() => CredentialName::Session,
                 _ => CredentialName::None,

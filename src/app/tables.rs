@@ -284,9 +284,17 @@ impl App {
             .iter()
             .position(|tab| tab.is(connection, &relation))
         {
+            // A restored tab reads its rows when it gets the focus, so the filter goes
+            // first and that one read uses it.
+            let tab = &mut self.tabs.tables[index];
+            let first_read = tab.pending && !tab.edit_reload;
+            if first_read && let Some(filter) = &filter {
+                tab.filter.set(filter);
+                tab.focus = TableFocus::Grid;
+            }
             self.select_table(index);
             self.navigator_focused = false;
-            let Some(filter) = filter else {
+            let Some(filter) = filter.filter(|_| !first_read) else {
                 return;
             };
             if self.ready_table().is_none() {

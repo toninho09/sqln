@@ -1,6 +1,7 @@
 //! MySQL connector. The text protocol keeps the text of the database in each value.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -182,6 +183,8 @@ fn driver_options(target: &NetworkTarget) -> Result<Opts, ConnectError> {
 pub struct MySqlConnector {
     target: NetworkTarget,
     auto_tls: AutoTls,
+    /// True when the last session read the mode `NO_BACKSLASH_ESCAPES` from the server.
+    no_backslash: AtomicBool,
 }
 
 impl MySqlConnector {
@@ -189,8 +192,22 @@ impl MySqlConnector {
         Self {
             target,
             auto_tls: AutoTls::default(),
+            no_backslash: AtomicBool::new(false),
         }
     }
+}
+
+/// Returns true when the mode of the session reads a backslash as a plain character.
+/// A failed read keeps the default of the server, which has backslash escapes.
+async fn reads_no_backslash(conn: &mut Conn) -> bool {
+    conn.query_first::<String, _>("SELECT @@SESSION.sql_mode")
+        .await
+        .ok()
+        .flatten()
+        .is_some_and(|mode| {
+            mode.split(',')
+                .any(|item| item.eq_ignore_ascii_case("NO_BACKSLASH_ESCAPES"))
+        })
 }
 
 /// Opens one session with the resolved TLS mode of `target`.
@@ -212,13 +229,18 @@ async fn connect_once(target: NetworkTarget) -> Result<MySqlSession, ConnectErro
         status_is_current: true,
         connect_notice: None,
         trace: None,
+        dialect: Dialect::MySql,
     })
 }
 
 #[async_trait]
 impl Connector for MySqlConnector {
     fn dialect(&self) -> Dialect {
-        Dialect::MySql
+        if self.no_backslash.load(Ordering::Relaxed) {
+            Dialect::MySqlNoBackslash
+        } else {
+            Dialect::MySql
+        }
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -233,7 +255,20 @@ impl Connector for MySqlConnector {
     async fn connect(&self) -> Result<Box<dyn Session>, ConnectError> {
         let (mut session, notice) = self.auto_tls.connect(&self.target, connect_once).await?;
         session.connect_notice = notice;
+        let no_backslash = reads_no_backslash(session.conn()).await;
+        self.no_backslash.store(no_backslash, Ordering::Relaxed);
+        // The local value keeps the mode of this session, also when two sessions open
+        // together.
+        session.dialect = if no_backslash {
+            Dialect::MySqlNoBackslash
+        } else {
+            Dialect::MySql
+        };
         Ok(Box::new(session))
+    }
+
+    async fn release(&self) {
+        self.auto_tls.forget();
     }
 }
 
@@ -466,6 +501,8 @@ struct MySqlSession {
     /// The notice of the connection, such as a fallback to no TLS. The first statement
     /// shows it in **Messages**.
     connect_notice: Option<&'static str>,
+    /// The dialect of the mode of the session, which the analysis of a statement uses.
+    dialect: Dialect,
 }
 
 impl MySqlSession {
@@ -541,13 +578,14 @@ impl MySqlSession {
     ) -> Result<Outcome, ExecError> {
         let free = self.transaction == TransactionState::None;
         let canceller = self.canceller();
+        let dialect = self.dialect;
         check_stop(sink)?;
         let result = self
             .conn()
             .query_iter(sql)
             .await
             .map_err(|error| exec_error(&error, sql))?;
-        Self::consume(result, sql, sink, free, canceller).await
+        Self::consume(result, sql, sink, free, (canceller, dialect)).await
     }
 
     async fn consume<P: mysql_async::prelude::Protocol>(
@@ -555,7 +593,7 @@ impl MySqlSession {
         sql: &str,
         sink: &mut ResultSink,
         free: bool,
-        canceller: Arc<dyn Canceller>,
+        (canceller, dialect): (Arc<dyn Canceller>, Dialect),
     ) -> Result<Outcome, ExecError> {
         let mut outcome = Outcome::default();
         let mut stopped_at_cap = false;
@@ -592,12 +630,12 @@ impl MySqlSession {
                 }
                 let flow = sink.push(row_values(&mut writer, &row)).await;
                 storing = flow == Flow::Continue;
-                if flow == Flow::Stop && free && is_plain_read(sql, Dialect::MySql) {
+                if flow == Flow::Stop && free && is_plain_read(sql, dialect) {
                     stopped_at_cap = canceller.cancel().await.is_ok();
                 }
             }
             sink.close_result().await;
-            if columns.is_empty() && counts_rows(sql, Dialect::MySql) {
+            if columns.is_empty() && counts_rows(sql, dialect) {
                 outcome.changed = Some(result.affected_rows());
             }
             if result.is_empty() {
@@ -731,6 +769,7 @@ impl Session for MySqlSession {
         let read = crate::trace::observe(self.trace.clone(), command, async {
             let free = self.transaction == TransactionState::None;
             let canceller = self.canceller();
+            let dialect = self.dialect;
             // The preparation is its own request, so a stop can come after it.
             let conn = self.conn();
             let statement = conn
@@ -742,7 +781,7 @@ impl Session for MySqlSession {
                 .exec_iter(statement, values)
                 .await
                 .map_err(|error| exec_error(&error, sql))?;
-            Self::consume(result, sql, &mut sink, free, canceller).await
+            Self::consume(result, sql, &mut sink, free, (canceller, dialect)).await
         })
         .await;
         self.finish_read(sql, read, sink).await

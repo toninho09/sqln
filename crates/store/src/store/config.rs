@@ -1382,8 +1382,13 @@ pub enum Change {
     Upsert(Box<ConnectionEntry>),
     Remove(String),
     /// The new order of the connections, each with its folder. The connections that the
-    /// list does not name stay after them, in the order of the file.
-    Arrange(Vec<(String, Option<String>)>),
+    /// list does not name stay after them, in the order of the file. `base` holds the
+    /// folders before the change: only a folder that differs from `base` changes, so a
+    /// folder that another program changed stays.
+    Arrange {
+        order: Vec<(String, Option<String>)>,
+        base: Vec<(String, Option<String>)>,
+    },
 }
 
 /// Applies a change to the file of a scope. It reads the file again under a lock,
@@ -1402,7 +1407,7 @@ pub fn change_connections(root: &Root, scope: Scope, change: Change) -> Result<u
                 }
             }
             Change::Remove(id) => config.connections.retain(|item| item.id != id),
-            Change::Arrange(order) => arrange(&mut config.connections, &order),
+            Change::Arrange { order, base } => arrange(&mut config.connections, &order, &base),
         }
         Ok(())
     })
@@ -1473,13 +1478,24 @@ fn merge_values(file: &mut JsonMap, base: &JsonMap, new: &JsonMap) -> Result<(),
     Ok(())
 }
 
-/// Puts the named entries first, in the order of the list, with their folders.
-fn arrange(entries: &mut Vec<ConnectionEntry>, order: &[(String, Option<String>)]) {
+/// Puts the named entries first, in the order of the list. An entry takes the folder of
+/// the list only when that folder differs from `base`.
+fn arrange(
+    entries: &mut Vec<ConnectionEntry>,
+    order: &[(String, Option<String>)],
+    base: &[(String, Option<String>)],
+) {
     let mut rest = std::mem::take(entries);
     for (id, folder) in order {
         if let Some(index) = rest.iter().position(|entry| entry.id == *id) {
             let mut entry = rest.remove(index);
-            entry.folder.clone_from(folder);
+            let moved = base
+                .iter()
+                .find(|(item, _)| item == id)
+                .is_none_or(|(_, old)| old != folder);
+            if moved {
+                entry.folder.clone_from(folder);
+            }
             entries.push(entry);
         }
     }

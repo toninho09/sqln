@@ -95,6 +95,15 @@ impl AutoTls {
         }
     }
 
+    /// Forgets the mode that connected. The next connect after a disconnect tries the
+    /// first mode again.
+    pub fn forget(&self) {
+        *self
+            .chosen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+
     fn chosen(&self) -> Option<Tls> {
         self.chosen
             .lock()
@@ -213,6 +222,22 @@ mod tests {
         let (result, attempts) = run(&auto, &remote, |_| Ok(()));
         assert_eq!(result.unwrap(), None);
         assert_eq!(attempts, [Tls::Disabled]);
+    }
+
+    #[test]
+    fn a_disconnect_forgets_the_fallback_and_tries_tls_first_again() {
+        let auto = AutoTls::default();
+        let remote = target("db.example.test", Tls::Auto);
+        let (result, _) = run(&auto, &remote, |tls| match tls {
+            Tls::Verify(_) => Err(refused(TlsRefusal::ServerHasNoTls)),
+            _ => Ok(()),
+        });
+        assert!(result.is_ok());
+        auto.forget();
+        // The server now has TLS. The next connect verifies it and writes no notice.
+        let (result, attempts) = run(&auto, &remote, |_| Ok(()));
+        assert_eq!(result.unwrap(), None);
+        assert_eq!(attempts, [verify()]);
     }
 
     #[test]

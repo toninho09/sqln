@@ -613,6 +613,7 @@ A preview reads only the visible prefix. TSV encoding borrows selected values wi
 - The schema compare, the DDL of an object (`definition`), and the data edit have many small differences, so the dialect file chooses a `dialect::Family` (`Postgres`, `MySql`, or `Sqlite`), and these modules match on the family. A dialect like MySQL takes an existing family. A new family needs a new arm in each `match` on `Family`, and the compiler shows each one. A source without a family (DuckDB, Redis, Kafka, Databricks, ClickHouse, MongoDB, Elasticsearch, Cassandra) has no compare queries, no DDL, and no data edit. libSQL uses the `Sqlite` dialect, so it takes the `Sqlite` family.
 - `SqlDialect::language` gives the `Language` of the text: `Sql`, `Cql`, `Redis`, `Kafka`, `Mongodb`, or `Elasticsearch`. `Cql` is a command-line language whose statements complete as SQL. The splitter, the lexer, the statement classes, the read policy of the agent, and the table tab match on it. A new language adds a variant, and the compiler shows each `match`.
 - The traits have no default methods. The compiler shows each item that a new dialect must decide.
+- A server mode can change the lexical rules. `Dialect::MySqlNoBackslash` is MySQL with `NO_BACKSLASH_ESCAPES`: the MySQL connector reads `@@SESSION.sql_mode` when it opens a session, and `Connector::dialect` then gives this dialect. The application takes it at the end of a run and of a catalog read (`App::sync_dialect`), so the consoles of the connection split and color the text with it. `Dialect::base` gives `MySql`, for the checks that compare two connections. `Dialect::ALL` does not hold it, because the user cannot choose it.
 - Code outside these modules reads the rules and does not compare `Dialect` values. A command-line path matches on `Dialect::language`, or uses `Dialect::is_command_line`.
 
 #### Add a database
@@ -827,7 +828,7 @@ No scope receives `password`. The plain-text authorized password stays in `crede
 
 The `globalPlainText` value exists only in the global scope.
 The value `sqlTimeoutSeconds: null` runs without a deadline, and the absence of the field means 30 seconds.
-`idleTimeoutSeconds` defaults to 300. A value of 0 disables idle expiry. It does not close a reserved transaction session.
+`idleTimeoutSeconds` defaults to 300. The value `null` disables idle expiry. It does not close a reserved transaction session. A time limit of 0 invalidates the file.
 
 Reading rules, according to the code:
 

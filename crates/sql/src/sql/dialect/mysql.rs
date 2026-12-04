@@ -8,6 +8,12 @@ use crate::structure::{Scope, Section, SessionSignal, name_literal};
 
 pub struct MySql;
 
+/// MySQL with the mode `NO_BACKSLASH_ESCAPES`. Only the lexical rules differ: a backslash
+/// inside a string is a plain character, and a literal does not double it. The parser and
+/// the formatter keep the rules of MySQL, so a string that ends with a backslash does not
+/// format.
+pub struct MySqlNoBackslash;
+
 /// The condition on a schema column that keeps only the schemas of the user. TiDB gives
 /// the system schemas in capital letters and compares them by case, and it adds
 /// `METRICS_SCHEMA`.
@@ -31,8 +37,50 @@ const SYNTAX: Syntax = Syntax {
     delimiter_command: true,
     identifier_quote: '`',
     literal_backslash: true,
+    executable_comment: true,
     ..BASE
 };
+
+const NO_BACKSLASH_SYNTAX: Syntax = Syntax {
+    string_backslash: Backslash::Never,
+    literal_backslash: false,
+    ..SYNTAX
+};
+
+impl SqlDialect for MySqlNoBackslash {
+    fn language(&self) -> Language {
+        MySql.language()
+    }
+
+    fn syntax(&self) -> &'static Syntax {
+        &NO_BACKSLASH_SYNTAX
+    }
+
+    fn parser(&self) -> Option<&'static dyn sqlparser::dialect::Dialect> {
+        MySql.parser()
+    }
+
+    fn text_literal(&self, value: &str) -> String {
+        MySql.text_literal(value)
+    }
+
+    fn parameter_marker(&self, number: usize, parameter: &mut Parameter) -> Result<String, String> {
+        MySql.parameter_marker(number, parameter)
+    }
+
+    fn structure_sql(
+        &self,
+        scope: Scope,
+        relation: &RelationRef,
+        section: Section,
+    ) -> Option<String> {
+        MySql.structure_sql(scope, relation, section)
+    }
+
+    fn signal_sql(&self, signal: SessionSignal, session: u64) -> Option<String> {
+        MySql.signal_sql(signal, session)
+    }
+}
 
 impl SqlDialect for MySql {
     fn language(&self) -> Language {

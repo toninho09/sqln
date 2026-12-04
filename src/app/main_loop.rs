@@ -97,7 +97,10 @@ fn read_input(sender: SyncSender<Message>) -> io::Result<()> {
         .name("sqln-input".into())
         .spawn(move || {
             loop {
-                let event = read();
+                // A panic of this thread ends the loop as a closed terminal does, so the
+                // interface saves the text and restores the terminal.
+                let event = std::panic::catch_unwind(read)
+                    .unwrap_or_else(|_| Err(io::Error::other("the terminal input stopped")));
                 let failed = event.is_err();
                 // A closed terminal ends the reads, and the loop reports the error.
                 if sender.send(Message::Input(event)).is_err() || failed {

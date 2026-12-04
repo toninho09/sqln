@@ -2,6 +2,19 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Driver answers of the second project review — 2026-12-04
+
+A second review of the project found driver behavior that no decision covered. The owner chose each answer.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Large Redis replies | `HGETALL` and `SMEMBERS` read with `HSCAN` and `SSCAN`, and `LRANGE` and `ZRANGE` by index read parts of 1,000 items. The read stops when the grid takes no more rows. A hash or a set that changes during the read can show an item twice, as `SCAN` does | Read the whole reply; refuse a large reply | User choice. A collection with millions of items no longer fills the memory before the data budget stops it |
+| The MySQL mode `NO_BACKSLASH_ESCAPES` | A session reads `@@SESSION.sql_mode` when it opens. With the mode, the connection takes the dialect `MySqlNoBackslash`, so the split, the colors, and the checks before a run read a backslash as a plain character. The text before the first session uses the MySQL rules with backslash escapes. A `SET sql_mode` in a console does not change the dialect | Ask the production confirmation for each MySQL text with a backslash inside quotes while the mode is unknown | User choice (suggestion 3). The fallback waits for a decision of the owner |
+| Automatic TLS on a remote address | Stays: an answer of the server that it has no TLS gives a connection without TLS, with the notice (confirmed) | Refuse a password without TLS; ask before the first connection | User choice. The rule of "Automatic TLS — 2026-11-26" stays |
+| MongoDB update document | `updateOne` and `updateMany` take a document that starts with a `$` operator, or a pipeline. `replaceOne` refuses `$` operators. SQLN refuses the other form before the run | Send the document as the server takes it | Same rule as `mongosh`. The server replaces the whole document, so the user loses fields without a warning |
+
+Implementation notes: `RedisSession::read_paged` selects the commands. `read_range` resolves a negative index with `LLEN` or `ZCARD`, fixes a stop before the first item at `0` as the server does, and each part keeps the other words of the command, so `WITHSCORES` keeps its shape. `collection_command` of `sql::mongodb` refuses the update document. `Connector::release` calls `AutoTls::forget` after a disconnect. The next connect tries the first mode again, so a server without TLS gives the fallback notice again in **Messages**.
+
 ## Driver answers of the project review — 2026-12-03
 
 A review of the project found driver behavior that no decision covered. The owner chose each answer.

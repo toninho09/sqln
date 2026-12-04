@@ -229,8 +229,12 @@ impl Edits {
             cells.push(Value::Text(""));
         }
         let row = cells.finish();
-        let bytes = row_cost(&row);
         let snapshot = SavedRow::reserve(row.clone(), budget)?;
+        // The row of the grid has its own cost, as a loaded row does. Its removal
+        // releases that cost.
+        let Reservation::Accepted(bytes) = budget.reserve(&row) else {
+            return Err(text::EDIT_BUDGET.to_owned());
+        };
         let index = table.rows.len();
         table.append(vec![row], bytes);
         self.inserts.insert(

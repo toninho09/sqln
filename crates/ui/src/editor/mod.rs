@@ -883,7 +883,10 @@ impl SqlEditor {
     /// Returns the characters between the start of the partial name and the cursor.
     pub fn list_anchor_chars(&mut self) -> usize {
         let cursor = self.state.cursor;
-        let Some(list) = &self.list else { return 0 };
+        // A stale list keeps offsets of an older text, which can be past its end.
+        let Some(list) = self.suggestions() else {
+            return 0;
+        };
         let start = list.completion.replace.start;
         let snapshot = self.snapshot();
         let offset = snapshot.offset(cursor).max(start);

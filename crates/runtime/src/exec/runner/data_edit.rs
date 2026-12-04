@@ -237,7 +237,8 @@ impl ConsoleTask {
         match job {
             Job::Review { .. } => unreachable!("review runs without a database session"),
             Job::Inspect { relation, dialect } => {
-                if dialect != self.binding.pool.dialect() {
+                // The server mode of a session can change the dialect of the pool.
+                if dialect.base() != self.binding.pool.dialect().base() {
                     return Err(failure(text::EDIT_UNAVAILABLE));
                 }
                 self.edit_metadata(lease, key, relation, commands)
@@ -245,7 +246,9 @@ impl ConsoleTask {
                     .map(Outcome::Metadata)
             }
             Job::Apply { metadata, changes } => {
-                if metadata.dialect != self.binding.pool.dialect() || changes.is_empty() {
+                if metadata.dialect.base() != self.binding.pool.dialect().base()
+                    || changes.is_empty()
+                {
                     return Err(failure(text::EDIT_NO_CHANGES));
                 }
                 let family = family(metadata.dialect);

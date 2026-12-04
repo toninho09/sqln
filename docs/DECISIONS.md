@@ -31,6 +31,7 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-12-04 | [Driver answers of the second project review](decisions/connectors.md#driver-answers-of-the-second-project-review--2026-12-04) | Connectors and sessions |
 | 2026-12-03 | [Stop after "Keep waiting"](decisions/execution.md#stop-after-keep-waiting--2026-12-03) | Execution |
 | 2026-12-03 | [A connection save keeps the changes of another program](decisions/files-and-persistence.md#a-connection-save-keeps-the-changes-of-another-program--2026-12-03) | Files and persistence |
 | 2026-12-03 | [Interface answers of the project review](decisions/interface.md#interface-answers-of-the-project-review--2026-12-03) | Interface |

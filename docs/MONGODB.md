@@ -75,6 +75,8 @@ db.getCollection("order-items").findOne({sku: "A-1"})
 
 `.pretty()` and `.toArray()` are accepted and change nothing.
 
+The update of `updateOne` and `updateMany` starts with a `$` operator, such as `{$set: {...}}`, or is a pipeline. A document without operators would replace the whole document, so SQLN refuses it, as `mongosh` does. Use `replaceOne` to replace a document. The document of `replaceOne` cannot have `$` operators.
+
 A method of a cursor replaces the option of `find` with the same name. Another option cannot replace a field that the call sets, such as `limit` in `deleteOne` or `multi` in `updateOne`. A document cannot repeat a field name.
 
 `countDocuments(filter, options)` accepts `skip`, `limit`, `hint`, `maxTimeMS`, and `collation`. SQLN refuses other options.

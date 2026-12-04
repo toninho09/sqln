@@ -51,7 +51,8 @@ pub struct Syntax {
     /// `/* /* */ */` is one comment.
     pub nested_block_comment: bool,
     pub string_backslash: Backslash,
-    /// `"…"` is a string with backslash escapes, not an identifier.
+    /// `"…"` is a string, not an identifier. It reads a backslash as `string_backslash`
+    /// does, except that `AfterEscapePrefix` reads it always.
     pub double_quote_string: bool,
     pub backtick_identifier: bool,
     pub bracket_identifier: bool,
@@ -84,6 +85,11 @@ pub struct Syntax {
     /// A quoted table name can name a file or a URL that the database reads, such as
     /// `FROM 'data.csv'` in DuckDB or ``FROM csv.`/path` `` in Databricks.
     pub file_names: bool,
+    /// The server runs the text of a `/*! … */` or `/*M! … */` comment, as in MySQL.
+    pub executable_comment: bool,
+    /// `SETTINGS` and `FORMAT` come after `LIMIT` at the end of a query, as in
+    /// ClickHouse.
+    pub settings_after_limit: bool,
 }
 
 /// The language of the text that a source takes. The code that reads or splits a
@@ -131,6 +137,7 @@ impl Dialect {
         match self {
             Dialect::Postgres => &postgres::Postgres,
             Dialect::MySql => &mysql::MySql,
+            Dialect::MySqlNoBackslash => &mysql::MySqlNoBackslash,
             Dialect::Sqlite => &sqlite::Sqlite,
             Dialect::DuckDb => &duckdb::DuckDb,
             Dialect::Redis => &redis::Redis,
@@ -179,4 +186,6 @@ const BASE: Syntax = Syntax {
     dotted_schema: false,
     folds_to_lower: false,
     file_names: false,
+    executable_comment: false,
+    settings_after_limit: false,
 };

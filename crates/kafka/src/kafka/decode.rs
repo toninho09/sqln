@@ -191,14 +191,23 @@ pub async fn decode(bytes: Option<&[u8]>, lookups: &mut Lookups<'_>) -> (Decoded
     };
     let id = u32::from_be_bytes([*a, *b, *c, *d]);
     let decoded = match lookups.schema(registry, id).await {
-        Ok(parsed) => with_schema(&parsed, payload).map(|json| (json, parsed.kind())),
+        Ok(parsed) => with_schema(&parsed, payload).map(|json| {
+            // A JSON Schema payload is JSON text. The cell keeps that text, because the
+            // parsed value can change a large number or the digits of a decimal. Another
+            // kind writes the text of the value on its first read.
+            let text = match (&*parsed, std::str::from_utf8(payload)) {
+                (Parsed::Json { .. }, Ok(text)) => OnceLock::from(text.to_owned()),
+                _ => OnceLock::new(),
+            };
+            (json, text, parsed.kind())
+        }),
         Err(message) => Err(message),
     };
     match decoded {
-        Ok((json, kind)) => (
+        Ok((json, text, kind)) => (
             Decoded::Json {
                 json,
-                text: OnceLock::new(),
+                text,
                 id,
                 kind,
             },
@@ -397,6 +406,21 @@ mod tests {
         assert!(first_notice.is_some());
         assert_eq!(first_notice, second_notice);
         assert_eq!(requests.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_json_schema_value_keeps_the_text_of_its_payload() {
+        const JSON_SCHEMA: &str = "HTTP/1.1 200 OK\r\nContent-Length: 35\r\n\
+                                   Connection: close\r\n\r\n{\"schema\":\"{}\",\"schemaType\":\"JSON\"}";
+        let (registry, _) = test_registry(Some(JSON_SCHEMA)).await;
+        let mut lookups = Lookups::new(Some(&registry), CancellationToken::new());
+        let payload = r#"{"amount": 10.50, "id": 123456789012345678901234}"#;
+        let mut framed = vec![0u8, 0, 0, 0, 9];
+        framed.extend_from_slice(payload.as_bytes());
+        let (decoded, notice) = decode(Some(&framed[..]), &mut lookups).await;
+        assert!(notice.is_none(), "{notice:?}");
+        assert_eq!(decoded.text(), Some(payload));
+        assert_eq!(decoded.schema().as_deref(), Some("9 json"));
     }
 
     #[tokio::test]

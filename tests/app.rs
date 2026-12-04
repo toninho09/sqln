@@ -2576,3 +2576,51 @@ fn a_real_table_counts_its_rows() {
     assert_eq!(f.app.table().unwrap().total, Some(150));
     f.assert_sees("100 of 150 rows loaded");
 }
+
+#[test]
+fn a_server_mode_without_backslash_escapes_changes_how_the_console_splits() {
+    use crate::common::mock::{MockConnector, RunHandler};
+    use sqln::connector::StatementEnd;
+    use sqln::sql::Dialect;
+    use std::sync::Arc;
+
+    let run: RunHandler = Arc::new(|_, sink| {
+        Box::pin(async move {
+            sink.finish().await;
+            Ok(StatementEnd::default())
+        })
+    });
+    let connector = MockConnector::new(Dialect::MySql, run);
+    let options = Options {
+        connector: Some(Arc::new(connector.clone())),
+        label: Some("fake".to_owned()),
+        ..Options::default()
+    };
+    let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));
+    let mut app = App::new(options, clipboard, Theme::plain());
+    let script = |app: &mut App, sql: &str| {
+        app.on_event(Event::Key(ctrl('a')));
+        app.on_event(Event::Paste(sql.to_owned()));
+        app.on_event(Event::Key(shift(KeyCode::F(5))));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        app.drain_events();
+        while app.console().is_busy() {
+            app.drain_events();
+            assert!(Instant::now() < deadline, "the run did not end");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        app.drain_events();
+    };
+    let text = "DO 'a\\'; DO 2";
+    // With backslash escapes, `\'` does not close the string, so the text is one statement.
+    script(&mut app, text);
+    assert_eq!(connector.statements(), [text]);
+
+    // The session read the mode from the server. The end of the run gives it to the
+    // console, so the next run reads the backslash as a plain character.
+    connector.set_dialect(Dialect::MySqlNoBackslash);
+    script(&mut app, "DO 1");
+    assert_eq!(app.console().editor.dialect(), Dialect::MySqlNoBackslash);
+    script(&mut app, text);
+    assert_eq!(connector.statements()[2..], ["DO 'a\\'", "DO 2"]);
+}

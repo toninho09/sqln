@@ -465,8 +465,12 @@ impl App {
                 self.on_password_refused(connection, pool);
             }
             event => {
-                if let ExecEvent::ExecutionFinished { end, .. } = &event {
+                if let ExecEvent::ExecutionFinished { end, console, .. } = &event {
                     crate::log::event(&format!("execution finished: {end:?}"));
+                    let connection = self.tabs.consoles.iter().find(|item| item.id == *console);
+                    if let Some(connection) = connection.and_then(|item| item.connection) {
+                        self.sync_dialect(connection);
+                    }
                 }
                 self.on_console_event(event);
             }
