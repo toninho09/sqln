@@ -1,7 +1,7 @@
 //! MySQL connector. The text protocol keeps the text of the database in each value.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -183,8 +183,10 @@ fn driver_options(target: &NetworkTarget) -> Result<Opts, ConnectError> {
 pub struct MySqlConnector {
     target: NetworkTarget,
     auto_tls: AutoTls,
-    /// True when the last session read the mode `NO_BACKSLASH_ESCAPES` from the server.
-    no_backslash: AtomicBool,
+    /// The dialect of the modes that the last session read from the server.
+    dialect: Mutex<Dialect>,
+    /// True after the first session read the mode.
+    mode_read: AtomicBool,
 }
 
 impl MySqlConnector {
@@ -192,22 +194,26 @@ impl MySqlConnector {
         Self {
             target,
             auto_tls: AutoTls::default(),
-            no_backslash: AtomicBool::new(false),
+            dialect: Mutex::new(Dialect::MySql),
+            mode_read: AtomicBool::new(false),
         }
     }
 }
 
-/// Returns true when the mode of the session reads a backslash as a plain character.
-/// A failed read keeps the default of the server, which has backslash escapes.
-async fn reads_no_backslash(conn: &mut Conn) -> bool {
-    conn.query_first::<String, _>("SELECT @@SESSION.sql_mode")
+/// Returns the dialect of the modes of the session that change the lexical rules:
+/// `NO_BACKSLASH_ESCAPES` and `ANSI_QUOTES`. A failed read fails the session: the checks
+/// of a text cannot guess the mode.
+async fn read_dialect(conn: &mut Conn, address: &Address) -> Result<Dialect, ConnectError> {
+    let mode = conn
+        .query_first::<String, _>("SELECT @@SESSION.sql_mode")
         .await
-        .ok()
-        .flatten()
-        .is_some_and(|mode| {
-            mode.split(',')
-                .any(|item| item.eq_ignore_ascii_case("NO_BACKSLASH_ESCAPES"))
-        })
+        .map_err(|error| connect_error(&error, address))?
+        .unwrap_or_default();
+    let has = |name: &str| mode.split(',').any(|item| item.eq_ignore_ascii_case(name));
+    Ok(Dialect::mysql_with_modes(
+        has("NO_BACKSLASH_ESCAPES"),
+        has("ANSI_QUOTES"),
+    ))
 }
 
 /// Opens one session with the resolved TLS mode of `target`.
@@ -236,11 +242,11 @@ async fn connect_once(target: NetworkTarget) -> Result<MySqlSession, ConnectErro
 #[async_trait]
 impl Connector for MySqlConnector {
     fn dialect(&self) -> Dialect {
-        if self.no_backslash.load(Ordering::Relaxed) {
-            Dialect::MySqlNoBackslash
-        } else {
-            Dialect::MySql
-        }
+        *self.dialect.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn dialect_known(&self) -> bool {
+        self.mode_read.load(Ordering::Relaxed)
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -255,15 +261,12 @@ impl Connector for MySqlConnector {
     async fn connect(&self) -> Result<Box<dyn Session>, ConnectError> {
         let (mut session, notice) = self.auto_tls.connect(&self.target, connect_once).await?;
         session.connect_notice = notice;
-        let no_backslash = reads_no_backslash(session.conn()).await;
-        self.no_backslash.store(no_backslash, Ordering::Relaxed);
+        let dialect = read_dialect(session.conn(), &self.target.address).await?;
+        *self.dialect.lock().unwrap_or_else(PoisonError::into_inner) = dialect;
+        self.mode_read.store(true, Ordering::Relaxed);
         // The local value keeps the mode of this session, also when two sessions open
         // together.
-        session.dialect = if no_backslash {
-            Dialect::MySqlNoBackslash
-        } else {
-            Dialect::MySql
-        };
+        session.dialect = dialect;
         Ok(Box::new(session))
     }
 

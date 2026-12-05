@@ -33,6 +33,12 @@ pub fn is_known_read(text: &str) -> bool {
     parse_command(text).is_ok_and(|command| is_read(&command))
 }
 
+/// Returns true for a write of each document: `updateMany` or `deleteMany` with an empty
+/// filter, also in `runCommand`. A statement that does not parse returns false.
+pub fn lacks_filter(text: &str) -> bool {
+    parse_command(text).is_ok_and(|command| command::lacks_filter(&command))
+}
+
 /// Returns true for `watch()` or a `$changeStream` pipeline, which do not end.
 pub fn is_continuous(text: &str) -> bool {
     parse(text).is_ok_and(|shell| command::is_continuous(&shell))

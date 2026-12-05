@@ -219,7 +219,10 @@ pub trait Features: Sync {
 pub fn features(dialect: Dialect) -> &'static dyn Features {
     match dialect {
         Dialect::Postgres => &postgres::Postgres,
-        Dialect::MySql | Dialect::MySqlNoBackslash => &mysql::MySql,
+        Dialect::MySql
+        | Dialect::MySqlNoBackslash
+        | Dialect::MySqlAnsiQuotes
+        | Dialect::MySqlAnsiNoBackslash => &mysql::MySql,
         Dialect::Sqlite => &sqlite::Sqlite,
         Dialect::DuckDb => &duckdb::DuckDb,
         Dialect::Redis => &redis::Redis,

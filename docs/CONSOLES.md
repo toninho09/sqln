@@ -77,7 +77,7 @@ A run of 10 seconds or more rings the terminal bell. Change **Bell seconds** in 
 
 SQLN asks before:
 
-- An `UPDATE` or `DELETE` without `WHERE`.
+- An `UPDATE` or `DELETE` without `WHERE`, also after `EXPLAIN ANALYZE` and the `ANALYZE` of MariaDB, which run the statement, in a `WITH` part, in a MySQL executable comment (`/*! … */`), in the body of a `DO` block, and after `PREPARE … AS` or the MySQL `PREPARE … FROM '…'`. An `EXECUTE` of a prepared statement does not ask. In MongoDB, an `updateMany` or a `deleteMany` with the empty filter `{}`.
 - Any change on a connection marked as **Production**.
 
 The focus starts on **Cancel**.

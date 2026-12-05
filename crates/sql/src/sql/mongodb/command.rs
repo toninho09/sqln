@@ -721,6 +721,34 @@ fn refuse_change_stream(call: &Call, body: &Document) -> Result<(), ParseError> 
     Ok(())
 }
 
+/// Returns true for an `update` with `multi` or a `delete` without a limit whose filter
+/// is empty, so it changes each document of the collection.
+pub(super) fn lacks_filter(command: &Command) -> bool {
+    let (list, each): (&str, fn(&Document) -> bool) = match command.name() {
+        "update" => ("updates", |statement| {
+            matches!(field(statement, "multi"), Some(Value::Bool(true)))
+        }),
+        "delete" => ("deletes", |statement| {
+            field(statement, "limit").and_then(Value::as_i64) != Some(1)
+        }),
+        _ => return false,
+    };
+    let Some(Value::Array(statements)) = field(&command.body, list) else {
+        return false;
+    };
+    statements
+        .iter()
+        .filter_map(Value::as_document)
+        .any(|statement| {
+            each(statement)
+                && match field(statement, "q") {
+                    None => true,
+                    Some(Value::Document(filter)) => filter.is_empty(),
+                    Some(_) => false,
+                }
+        })
+}
+
 /// Returns true for a command that only reads.
 pub fn is_read(command: &Command) -> bool {
     let name = command.name();

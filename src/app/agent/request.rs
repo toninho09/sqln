@@ -301,7 +301,7 @@ impl App {
             if !self
                 .connections
                 .iter()
-                .any(|connection| connection.dialect == dialect)
+                .any(|connection| connection.dialect.base() == dialect)
             {
                 continue;
             }

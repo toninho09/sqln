@@ -856,6 +856,35 @@ fn a_private_write_never_follows_a_preexisting_temporary_symlink() {
     assert_eq!(fs::read(&protected).unwrap(), b"unchanged");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_shared_write_never_follows_a_preexisting_temporary_symlink() {
+    // Regression: the write of a project file, such as `workspace.json`, opened the fixed
+    // name `<name>.tmp`, so a link that a cloned repository holds sent the text elsewhere.
+    let fixture = Fixture::new();
+    let path = fixture.base.join("workspace.json");
+    let protected = fixture.base.join("other-file");
+    fs::write(&protected, b"unchanged").unwrap();
+    std::os::unix::fs::symlink(&protected, fixture.base.join("workspace.json.tmp")).unwrap();
+    file::write_atomic(&path, b"shared content", Expect::Missing).unwrap();
+    assert_eq!(fs::read(&protected).unwrap(), b"unchanged");
+    assert_eq!(fs::read(&path).unwrap(), b"shared content");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shared_write_keeps_the_permissions_of_the_file() {
+    // Regression: the save of a console file gave it the default permissions again.
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new();
+    let path = fixture.base.join("console.sql");
+    fs::write(&path, b"old").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    file::write_atomic(&path, b"new", Expect::Any).unwrap();
+    let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+}
+
 #[test]
 #[ignore = "Requires explicit SQLN_TEST_SYSTEM_VAULT=1 and access to the real system vault."]
 fn native_vault_round_trip() {

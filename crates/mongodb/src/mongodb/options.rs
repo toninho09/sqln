@@ -117,7 +117,7 @@ impl Drop for RootsFile {
 /// Returns the TLS options of the first attempt. Without a CA file, the system roots
 /// verify the server, as in the Kafka connector.
 fn tls_options(target: &NetworkTarget) -> Result<(DriverTls, Option<RootsFile>), ConnectError> {
-    let files = match target.tls.first_try(&target.address) {
+    let files = match target.first_tls() {
         Tls::Disabled | Tls::Auto => return Ok((DriverTls::Disabled, None)),
         Tls::Verify(files) => files,
     };

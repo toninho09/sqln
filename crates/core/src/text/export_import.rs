@@ -3,6 +3,7 @@
 pub const TITLE_EXPORT: &str = "Export";
 pub const TITLE_EXPORT_EXISTS: &str = "File exists";
 pub const TITLE_EXPORT_PART: &str = "Incomplete export";
+pub const TITLE_EXPORT_NOT_SAVED: &str = "Export not saved";
 pub const BUTTON_EXPORT: &str = "Export";
 pub const OPTION_EXPORT_REPLACE: &str = "Replace";
 pub const OPTION_EXPORT_KEEP: &str = "Keep";
@@ -25,8 +26,6 @@ pub const EXPORT_NO_FILE: &str = "Write the path of the file.";
 pub const EXPORT_IS_FOLDER: &str = "This path is a folder. Write a file name.";
 pub const EXPORT_NO_TABLE: &str = "Write the table of the INSERT statements.";
 pub const EXPORT_IN_USE: &str = "Another export writes to this file.";
-pub const EXPORT_DESTINATION_APPEARED: &str =
-    "The export file already exists. Export again and confirm replacement, or use another path.";
 pub const EXPORT_ALL_READ: &str =
     "All rows needs a plain read. This statement can change data, so it does not run again.";
 pub const EXPORT_ALL_SCRIPT: &str =
@@ -233,6 +232,19 @@ pub fn export_failed(reason: &str) -> String {
 
 pub fn export_choices_failed(reason: &str) -> String {
     format!("The export choices are not saved: {reason}")
+}
+
+/// Asks about an export whose file did not get its name. `reason` is `None` when another
+/// program created the file during the export.
+pub fn export_not_saved(rows: usize, path: &str, reason: Option<&str>) -> String {
+    match reason {
+        Some(reason) => format!(
+            "SQLN wrote {rows} rows, but did not save them as {path}: {reason}. Close the program that uses the file, then try again."
+        ),
+        None => format!(
+            "Another program created {path} during the export. Move that file and try again, replace it with the {rows} rows, or delete the export."
+        ),
+    }
 }
 
 /// Asks about the rows of an export that did not end. `failure` holds the reason.

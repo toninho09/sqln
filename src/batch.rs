@@ -269,6 +269,27 @@ impl Executor {
             .add_connection(crate::connector::open(definition), settings)
     }
 
+    /// Reads the part of the dialect that the server gives, such as the MySQL mode
+    /// `NO_BACKSLASH_ESCAPES`, with a session that stays idle for the run. It returns
+    /// `None` when the dialect needs no read.
+    fn server_dialect(&mut self, connection: ConnectionId) -> Result<Option<Dialect>, Error> {
+        if self.manager.dialect_known(connection) {
+            return Ok(None);
+        }
+        self.manager.read_dialect(connection);
+        let result = self.answer(|event| match event {
+            ExecEvent::DialectRead {
+                connection: read,
+                result,
+            } if read == connection => Some(result),
+            _ => None,
+        })?;
+        result.map_err(|reason| {
+            Error::failed(crate::ui::text::dialect_read_failed(&printable(&reason)))
+        })?;
+        Ok(self.manager.dialect(connection))
+    }
+
     /// Opens a console that a signal stops.
     fn console(&mut self, connection: ConnectionId) -> Result<ConsoleId, Error> {
         let Some(console) = self.manager.open_console(connection) else {
@@ -304,48 +325,36 @@ impl Executor {
 pub fn run(options: Options) -> Result<(), Error> {
     let (mut definition, stored) = resolve(&options.access)?;
     let dialect = dialect_of(&definition);
-    let statements: Vec<String> = sql::split(&options.sql, dialect)
-        .iter()
-        .map(|statement| statement.text(&options.sql).to_owned())
-        .collect();
-    if statements.is_empty() {
-        return Err(Error::usage(
-            "--execute needs SQL: the text has no instruction.",
-        ));
-    }
+    let statements = split(&options.sql, dialect)?;
     if options.single_transaction && dialect.is_command_line() {
         return Err(Error::usage(
             "--single-transaction does not support Redis, Kafka, MongoDB, Elasticsearch, or Cassandra.",
         ));
     }
-    if !options.yes
-        && let Some(risk) = sql::run_risk(
-            &statements,
-            dialect,
-            definition.read_only,
-            definition.production,
-        )
-    {
-        let first: String = printable(&statements[risk.first])
-            .chars()
-            .take(200)
-            .collect();
-        auth::confirm(
-            &format!(
-                "Connection: {}\nProduction changes: {}. Statements without WHERE: {}.\n{}\nExecute?",
-                printable(&definition.name),
-                risk.changes,
-                risk.no_where,
-                first
-            ),
-            "Use --yes to authorize this execution.",
-        )?;
-    }
+    let risk = confirm_risk(&statements, dialect, &definition, options.yes)?;
     allow_create(&mut definition, options.yes)?;
     auth::authenticate(&mut definition, stored.as_ref(), &options.access)?;
 
     let mut executor = Executor::new()?;
     let connection = executor.add(&definition, false);
+    let statements = match executor.server_dialect(connection) {
+        Ok(None) => statements,
+        Ok(Some(server)) => {
+            // The mode of the server can change the split and the checks of the text.
+            let again = split(&options.sql, server)?;
+            let changed = again != statements;
+            let read = run_risk(&again, server, &definition);
+            if changed || read != risk {
+                confirm_risk(&again, server, &definition, options.yes)?;
+            }
+            again
+        }
+        Err(error) => {
+            executor.manager.remove_connection(connection);
+            executor.manager.shutdown();
+            return Err(error);
+        }
+    };
     let console = executor.console(connection)?;
     let mut sinks = Sinks::new(
         options.output,
@@ -364,6 +373,61 @@ pub fn run(options: Options) -> Result<(), Error> {
     executor.manager.remove_connection(connection);
     executor.manager.shutdown();
     result
+}
+
+/// Splits the script into its instructions. A script without one is a usage error.
+fn split(sql: &str, dialect: Dialect) -> Result<Vec<String>, Error> {
+    let statements: Vec<String> = sql::split(sql, dialect)
+        .iter()
+        .map(|statement| statement.text(sql).to_owned())
+        .collect();
+    if statements.is_empty() {
+        return Err(Error::usage(
+            "--execute needs SQL: the text has no instruction.",
+        ));
+    }
+    Ok(statements)
+}
+
+fn run_risk(
+    statements: &[String],
+    dialect: Dialect,
+    definition: &Definition,
+) -> Option<sql::RunRisk> {
+    sql::run_risk(
+        statements,
+        dialect,
+        definition.read_only,
+        definition.production,
+    )
+}
+
+/// Asks before a script that changes a production connection. `--yes` authorizes it.
+/// It returns the risk that it found.
+fn confirm_risk(
+    statements: &[String],
+    dialect: Dialect,
+    definition: &Definition,
+    yes: bool,
+) -> Result<Option<sql::RunRisk>, Error> {
+    let risk = run_risk(statements, dialect, definition);
+    if !yes && let Some(risk) = &risk {
+        let first: String = printable(&statements[risk.first])
+            .chars()
+            .take(200)
+            .collect();
+        auth::confirm(
+            &format!(
+                "Connection: {}\nProduction changes: {}. Statements without WHERE: {}.\n{}\nExecute?",
+                printable(&definition.name),
+                risk.changes,
+                risk.no_where,
+                first
+            ),
+            "Use --yes to authorize this execution.",
+        )?;
+    }
+    Ok(risk)
 }
 
 /// The shared context of the drained executions of one invocation.

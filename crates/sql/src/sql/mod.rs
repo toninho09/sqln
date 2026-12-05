@@ -9,6 +9,7 @@ mod format;
 mod lexer;
 pub mod literal;
 pub mod mongodb;
+mod no_where;
 pub mod parameters;
 mod risk;
 mod statement;
@@ -16,12 +17,13 @@ mod subquery;
 
 pub use classify::{
     changes_state, changes_without_result, counts_rows, first_keyword, is_continuous,
-    is_known_kafka_read, is_known_read, is_known_redis_read, is_plain_read, is_secret, lacks_where,
+    is_known_kafka_read, is_known_read, is_known_redis_read, is_plain_read, is_secret,
     reads_or_writes_stdio, removes_prepared_statements, with_row_limit,
 };
 pub use format::format_statement;
 pub use lexer::{Lexer, Token, TokenKind, tokenize};
-pub use risk::run_risk;
+pub use no_where::lacks_where;
+pub use risk::{RunRisk, run_risk};
 pub use statement::{Statement, split, split_tokens, statement_at};
 pub use subquery::subquery_at;
 
@@ -33,6 +35,10 @@ pub enum Dialect {
     /// a backslash inside a string is a plain character. The user cannot choose it, so
     /// `ALL` does not hold it.
     MySqlNoBackslash,
+    /// MySQL with the mode `ANSI_QUOTES`: `"…"` is a name, not a string.
+    MySqlAnsiQuotes,
+    /// MySQL with the modes `ANSI_QUOTES` and `NO_BACKSLASH_ESCAPES`.
+    MySqlAnsiNoBackslash,
     Sqlite,
     DuckDb,
     /// Redis and Valkey commands. This text is not SQL.
@@ -69,7 +75,10 @@ impl Dialect {
     pub fn name(self) -> &'static str {
         match self {
             Dialect::Postgres => "postgres",
-            Dialect::MySql | Dialect::MySqlNoBackslash => "mysql",
+            Dialect::MySql
+            | Dialect::MySqlNoBackslash
+            | Dialect::MySqlAnsiQuotes
+            | Dialect::MySqlAnsiNoBackslash => "mysql",
             Dialect::Sqlite => "sqlite",
             Dialect::DuckDb => "duckdb",
             Dialect::Redis => "redis",
@@ -83,11 +92,23 @@ impl Dialect {
     }
 
     /// Returns the dialect without the modes of a server session, so two connections to
-    /// the same kind of database compare equal. `MySqlNoBackslash` gives `MySql`.
+    /// the same kind of database compare equal. Each MySQL mode gives `MySql`.
     pub fn base(self) -> Self {
         match self {
-            Dialect::MySqlNoBackslash => Dialect::MySql,
+            Dialect::MySqlNoBackslash
+            | Dialect::MySqlAnsiQuotes
+            | Dialect::MySqlAnsiNoBackslash => Dialect::MySql,
             dialect => dialect,
+        }
+    }
+
+    /// Returns the MySQL dialect of the modes that a session reads from `@@SESSION.sql_mode`.
+    pub fn mysql_with_modes(no_backslash: bool, ansi_quotes: bool) -> Self {
+        match (no_backslash, ansi_quotes) {
+            (false, false) => Dialect::MySql,
+            (true, false) => Dialect::MySqlNoBackslash,
+            (false, true) => Dialect::MySqlAnsiQuotes,
+            (true, true) => Dialect::MySqlAnsiNoBackslash,
         }
     }
 

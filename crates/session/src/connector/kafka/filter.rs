@@ -1152,7 +1152,8 @@ mod tests {
                 .unwrap()
         );
         assert!(filter("key.id = 9").unwrap().needs().key);
-        assert!(!filter("key = 'a'").unwrap().needs().key);
+        let needs = filter("key = 'a'").unwrap().needs();
+        assert!(!needs.key && needs.key_text);
         assert!(!filter("value CONTAINS 'a'").unwrap().needs().value);
     }
 

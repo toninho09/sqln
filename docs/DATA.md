@@ -140,7 +140,9 @@ Press `e` in a grid, or run **Export the result to a file** from the palette.
 - In a console, **All rows** needs a plain read, or an open transaction.
 - SQLN asks **Replace** or **Cancel** for an existing file.
 - After a stop or an error, SQLN asks **Keep** or **Delete** for the partial file. `Esc` keeps it.
-- A close of the tab during the export asks **Cancel** or **Stop and close**.
+- When SQLN cannot give the file its name, for example because another program uses it or created it during the export, the **Export not saved** window keeps the rows and asks **Try again**, **Replace** (only for a file that another program created), or **Delete**. `Esc` tries again.
+- A quit waits for the answer of an export question. When a signal or a closed terminal ends SQLN first, the rows go to `<file>.partial` (or `<file>.partial-2`, and so on) beside the destination.
+- A close of the tab, or a quit, during the export asks **Cancel** or **Stop and close**.
 - Redis and Kafka export loaded rows only, without SQL INSERT.
 
 ## Import

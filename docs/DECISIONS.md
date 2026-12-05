@@ -31,6 +31,10 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-12-04 | [An export whose file does not get its name](decisions/files-and-persistence.md#an-export-whose-file-does-not-get-its-name--2026-12-04) | Files and persistence |
+| 2026-12-04 | [A project settings file that links outside the project](decisions/files-and-persistence.md#a-project-settings-file-that-links-outside-the-project--2026-12-04) | Files and persistence |
+| 2026-12-04 | [Answers of the branch review](decisions/connectors.md#answers-of-the-branch-review--2026-12-04) | Connectors and sessions |
+| 2026-12-04 | [The MySQL mode before the first check](decisions/connectors.md#the-mysql-mode-before-the-first-check--2026-12-04) | Connectors and sessions |
 | 2026-12-04 | [Driver answers of the second project review](decisions/connectors.md#driver-answers-of-the-second-project-review--2026-12-04) | Connectors and sessions |
 | 2026-12-03 | [Stop after "Keep waiting"](decisions/execution.md#stop-after-keep-waiting--2026-12-03) | Execution |
 | 2026-12-03 | [A connection save keeps the changes of another program](decisions/files-and-persistence.md#a-connection-save-keeps-the-changes-of-another-program--2026-12-03) | Files and persistence |

@@ -53,7 +53,7 @@ const SYNTAX_WORDS: &[&str] = &[
 ];
 
 /// The main verbs of a statement. `WITH` comes before one of them.
-const VERBS: &[&str] = &[
+pub(super) const VERBS: &[&str] = &[
     "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "REPLACE", "VALUES", "TABLE",
 ];
 
@@ -324,7 +324,7 @@ pub(super) fn is_any(word: &str, list: &[&str]) -> bool {
 }
 
 /// Lists the words of the main level: outside parentheses and without comments.
-fn top_level_words(sql: &str, dialect: Dialect) -> Vec<&str> {
+pub(super) fn top_level_words(sql: &str, dialect: Dialect) -> Vec<&str> {
     let mut depth = 0_usize;
     let mut words = Vec::new();
     // A word after `.` is a part of a name, such as `system.settings`, not a keyword.
@@ -345,24 +345,13 @@ fn top_level_words(sql: &str, dialect: Dialect) -> Vec<&str> {
 }
 
 /// Returns the verb of a statement. After `WITH`, it is the first verb of the main level.
-fn main_verb<'a>(words: &[&'a str]) -> Option<&'a str> {
+pub(super) fn main_verb<'a>(words: &[&'a str]) -> Option<&'a str> {
     let first = *words.first()?;
     if first.eq_ignore_ascii_case("WITH") {
         words.iter().copied().find(|word| is_any(word, VERBS))
     } else {
         Some(first)
     }
-}
-
-/// Returns true for `UPDATE` or `DELETE` without `WHERE` in the main level.
-/// A `WHERE` in a subquery does not limit the rows of the statement.
-pub fn lacks_where(sql: &str, dialect: Dialect) -> bool {
-    if dialect.is_command_line() && !super::elasticsearch::is_sql(sql, dialect) {
-        return false;
-    }
-    let words = top_level_words(sql, dialect);
-    main_verb(&words).is_some_and(|verb| is_any(verb, &["UPDATE", "DELETE"]))
-        && !words.iter().any(|word| word.eq_ignore_ascii_case("WHERE"))
 }
 
 /// Returns the first word of a statement, after its comments. A statement that starts

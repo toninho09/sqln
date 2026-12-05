@@ -94,6 +94,12 @@ pub(super) enum Use {
     Save,
     /// Asks for a new password after a refusal. It runs nothing.
     NewPassword,
+    /// Opens a session that reads the dialect of the server, then continues the run that
+    /// waits for it.
+    Dialect {
+        connection: ConnectionId,
+        wait: Option<super::run_sql::DialectWait>,
+    },
 }
 
 impl Use {
@@ -108,6 +114,9 @@ impl Use {
             | Self::Export { console, .. }
             | Self::Edit { console, .. }
             | Self::Import { console, .. } => Some(*console),
+            Self::Dialect {
+                wait: Some(wait), ..
+            } => Some(wait.console),
             _ => None,
         }
     }

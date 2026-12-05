@@ -290,6 +290,8 @@ impl App {
             }
             Err(Trouble::Failed(message)) => {
                 console.closing = false;
+                // The quit stops with the close, as after Cancel.
+                self.exiting = false;
                 self.status = Some(text::save_failed(&name, &message));
                 self.status_shown = None;
             }
@@ -340,6 +342,8 @@ impl App {
             Ok(()) => self.close_step(id),
             Err(Trouble::Failed(message)) => {
                 console.closing = false;
+                // The quit stops with the close, as after Cancel.
+                self.exiting = false;
                 self.status = Some(text::save_failed(&name, &message));
                 self.status_shown = None;
             }

@@ -69,7 +69,7 @@ impl AutoTls {
         if let Some(tls) = self.chosen() {
             return Ok((open(with_tls(target, tls)).await?, None));
         }
-        let first = target.tls.first_try(&target.address);
+        let first = target.first_tls();
         let error = match open(with_tls(target, first.clone())).await {
             Ok(session) => {
                 self.remember(first);

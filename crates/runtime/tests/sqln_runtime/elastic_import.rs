@@ -167,6 +167,49 @@ fn the_batch_mode_stops_at_the_refused_documents_with_their_lines() {
     assert_eq!(progress.rows(), 2);
 }
 
+#[test]
+fn the_batch_mode_stops_at_a_refusal_outside_the_batch() {
+    // Regression: a refusal at a place without a row of the batch did not stop the import.
+    let (end, message) = import_with_outside_refusal("elastic-import-outside", ImportMode::ByBatch);
+    assert_eq!(end, ExecutionEnd::Failed);
+    assert_eq!(
+        message.unwrap(),
+        "The batch of lines 2 to 4 failed: bad_place: no row"
+    );
+}
+
+#[test]
+fn the_log_mode_stops_at_a_refusal_outside_the_batch() {
+    // Regression: the log mode dropped a refusal that names no line of the batch.
+    let (end, message) =
+        import_with_outside_refusal("elastic-import-outside-log", ImportMode::LogErrors);
+    assert_eq!(end, ExecutionEnd::Failed);
+    assert_eq!(
+        message.unwrap(),
+        "The batch of lines 2 to 4 failed: bad_place: no row"
+    );
+}
+
+/// Imports a file through a server whose answer has one refusal more than the batch.
+fn import_with_outside_refusal(name: &str, mode: ImportMode) -> (ExecutionEnd, Option<String>) {
+    let server = HttpServer::start(
+        |request| {
+            if request_line(request) == ("GET", "/") {
+                return (200, br#"{"version":{"number":"9.2.0"}}"#.to_vec());
+            }
+            let count = body(request).lines().count() / 2;
+            let mut items = vec![r#"{"index":{"status":201}}"#; count];
+            items
+                .push(r#"{"index":{"status":400,"error":{"type":"bad_place","reason":"no row"}}}"#);
+            let answer = format!("{{\"errors\":true,\"items\":[{}]}}", items.join(","));
+            (200, answer.into_bytes())
+        },
+        Duration::ZERO,
+    );
+    let path = file(name);
+    import(&server, job(&path, mode))
+}
+
 fn bulks(server: &HttpServer) -> usize {
     let requests = server.requests.lock().unwrap();
     requests

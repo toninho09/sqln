@@ -62,12 +62,12 @@ fn a_kafka_text_reads_sasl_and_the_registry() {
     assert_eq!(target.engine, Engine::Kafka);
     assert_eq!(target.user, "ana");
     assert_eq!(target.kafka.sasl, Sasl::ScramSha256);
-    let registry = target.kafka.registry.unwrap();
+    let registry = target.kafka.registry.clone().unwrap();
     assert_eq!(registry.url, "https://sr.example");
     // Kafka uses only the first attempt of the automatic mode.
     assert_eq!(target.tls, sqln::connector::target::Tls::Auto);
     assert!(matches!(
-        target.tls.first_try(&target.address),
+        target.first_tls(),
         sqln::connector::target::Tls::Verify(_)
     ));
 
@@ -75,7 +75,7 @@ fn a_kafka_text_reads_sasl_and_the_registry() {
     assert_eq!(local.kafka.sasl, Sasl::ScramSha512, "the default mechanism");
     assert_eq!(local.label(), "127.0.0.1:9092");
     assert!(matches!(
-        local.tls.first_try(&local.address),
+        local.first_tls(),
         sqln::connector::target::Tls::Disabled
     ));
     let always = parse_uri("kafkas://127.0.0.1").unwrap();

@@ -138,12 +138,22 @@ impl Harness {
         let job = self.query("SELECT 1");
         self.wait_job(&job)["tab_ids"][0].as_str().unwrap().into()
     }
+    /// Submits a query. The first query of a MySQL connection waits for the read of the
+    /// server mode, so the agent submits it again, as the reply asks.
     fn query(&mut self, sql: &str) -> String {
         let connection = self.connection();
-        let reply = self
-            .tool(json!({"method":"query","connection_id":connection,"sql":sql}))
-            .unwrap();
-        reply["job_id"].as_str().unwrap().into()
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            match self.tool(json!({"method":"query","connection_id":connection,"sql":sql})) {
+                Ok(reply) => return reply["job_id"].as_str().unwrap().into(),
+                Err(error) if error.code == "server_mode_pending" => {
+                    assert!(Instant::now() < deadline, "{error:?}");
+                    self.app.drain_events();
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                Err(error) => panic!("{error:?}"),
+            }
+        }
     }
     fn wait_job(&mut self, id: &str) -> Value {
         let deadline = Instant::now() + Duration::from_secs(20);
@@ -2698,4 +2708,55 @@ fn the_context_pages_connections_and_names_dialects() {
         .unwrap();
     assert_eq!(after["connections"], json!([]));
     assert_eq!(after["connections_total"], 1);
+}
+
+#[test]
+fn a_failed_read_of_the_server_mode_gives_its_reason_to_the_agent() {
+    // Regression: the agent got only `server_mode_pending` after a failed read, so it
+    // never learned the reason.
+    use sqln::connector::StatementEnd;
+    use sqln_testkit::mock::{Connect, MockConnector};
+    use std::sync::Arc;
+    let connector = MockConnector::new(
+        Dialect::MySql,
+        Arc::new(|_, _| Box::pin(async { Ok(StatementEnd::default()) })),
+    );
+    connector.read_dialect_on_connect(Dialect::MySqlNoBackslash);
+    connector.when_connecting(Connect::Refuses("server down".to_owned()));
+    let options = Options {
+        connector: Some(Arc::new(connector.clone())),
+        ..Default::default()
+    };
+    let mut h = Harness::options(options, KeyboardMode::Conventional);
+    h.authorize();
+    let connection = h.connection();
+    let request = json!({"method":"query","connection_id":connection,"sql":"SELECT 1"});
+    let first = h.tool(request.clone()).unwrap_err();
+    assert_eq!(first.code, "server_mode_pending");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !h.draw(100, 30).contains("did not open") {
+        h.app.drain_events();
+        assert!(Instant::now() < deadline, "no failure");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let second = h.tool(request.clone()).unwrap_err();
+    assert_eq!(second.code, "server_mode_pending");
+    assert!(second.message.contains("server down"), "{}", second.message);
+    // The next request reads the mode again.
+    connector.when_connecting(Connect::Works);
+    assert_eq!(
+        h.tool(request.clone()).unwrap_err().code,
+        "server_mode_pending"
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let job = loop {
+        h.app.drain_events();
+        match h.tool(request.clone()) {
+            Ok(reply) => break reply["job_id"].as_str().unwrap().to_owned(),
+            Err(error) => assert_eq!(error.code, "server_mode_pending"),
+        }
+        assert!(Instant::now() < deadline, "no read");
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    assert_eq!(h.wait_job(&job)["status"], "completed");
 }

@@ -154,6 +154,11 @@ pub enum ExecEvent {
         /// The keys of other tables that reach the relation.
         referencing: Vec<ForeignKey>,
     },
+    /// A session of the connection opened for `read_dialect`, or the reason why it did not.
+    DialectRead {
+        connection: ConnectionId,
+        result: Result<(), String>,
+    },
     /// A test of a connection ended. A test that reads the schema names holds them.
     ConnectionTested {
         test: u64,
@@ -239,6 +244,7 @@ impl ExecEvent {
             | ExecEvent::PasswordRefused { .. }
             | ExecEvent::ColumnsLoaded { .. }
             | ExecEvent::ConnectionTested { .. }
+            | ExecEvent::DialectRead { .. }
             | ExecEvent::Disconnected { .. }
             | ExecEvent::IdleClosed { .. } => None,
         }

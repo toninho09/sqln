@@ -7,6 +7,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -45,6 +46,40 @@ impl Connector for Driver {
 
 fn open(target: NetworkTarget) -> Arc<dyn Connector> {
     Arc::new(Driver(target))
+}
+
+/// A driver that reads a server mode in its first session, as the MySQL driver does.
+struct ModeDriver {
+    driver: Driver,
+    read: AtomicBool,
+}
+
+#[async_trait]
+impl Connector for ModeDriver {
+    fn dialect(&self) -> Dialect {
+        if self.read.load(Ordering::SeqCst) {
+            Dialect::MySqlNoBackslash
+        } else {
+            Dialect::MySql
+        }
+    }
+
+    fn dialect_known(&self) -> bool {
+        self.read.load(Ordering::SeqCst)
+    }
+
+    async fn connect(&self) -> Result<Box<dyn Session>, ConnectError> {
+        let session = self.driver.connect().await?;
+        self.read.store(true, Ordering::SeqCst);
+        Ok(session)
+    }
+}
+
+fn open_mode(target: NetworkTarget) -> Arc<dyn Connector> {
+    Arc::new(ModeDriver {
+        driver: Driver(target),
+        read: AtomicBool::new(false),
+    })
 }
 
 fn connector(command: String) -> TunnelConnector {
@@ -130,6 +165,24 @@ async fn the_command_gets_the_address_and_the_driver_uses_its_port() {
     assert_eq!(started[0][3..], ["db.internal", "5432"]);
     connector.release().await;
     assert_stopped(&started[0]);
+}
+
+#[tokio::test]
+async fn the_dialect_comes_from_the_driver_that_opened_the_session() {
+    // Regression: the dialect came from a driver that never connects, so the mode that
+    // the session read stayed unknown and each run read it again.
+    let path = report("mode");
+    listen(path.clone());
+    let mut target = parse_uri("postgres://u@db.internal").unwrap();
+    target.tls = Tls::Disabled;
+    let connector = TunnelConnector::new(target, waiting(&path), open_mode);
+    assert!(!connector.dialect_known());
+    assert_eq!(connector.dialect(), Dialect::MySql);
+    connector.connect().await.unwrap();
+    assert!(connector.dialect_known());
+    assert_eq!(connector.dialect(), Dialect::MySqlNoBackslash);
+    connector.release().await;
+    assert_stopped(&lines(&path)[0]);
 }
 
 #[tokio::test]

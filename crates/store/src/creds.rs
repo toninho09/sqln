@@ -41,7 +41,7 @@ impl Destination {
             user: target.user.clone(),
             // The automatic mode keeps the identity of its first attempt, so a saved
             // password stays valid after this mode arrived.
-            tls: target.tls.first_try(&target.address),
+            tls: target.first_tls(),
         })
     }
 }

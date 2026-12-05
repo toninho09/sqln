@@ -603,10 +603,13 @@ fn a_large_collection_reads_in_parts_until_the_grid_limit() {
         let run = h.run_ok(&["ZRANGE part:z 998 1001"]);
         assert_eq!(run.grid(), [["m998"], ["m999"], ["m1000"], ["m1001"]]);
 
-        // Redis fixes a stop before the first item at 0, so the range gives the first
-        // item. A start at the limit of the type counts from the first item.
+        // A stop before the first item gives an empty range, as in Redis. A start at
+        // the limit of the type counts from the first item.
         let run = h.run_ok(&["LRANGE part:l 0 -3000"]);
-        assert_eq!(run.grid(), [["m0"]]);
+        assert_eq!(run.columns, [["value"]]);
+        assert!(run.rows.is_empty());
+        let run = h.run_ok(&["ZRANGE part:z -5000 -3000"]);
+        assert!(run.rows.is_empty());
         let run = h.run_ok(&["LRANGE part:l -9223372036854775808 1"]);
         assert_eq!(run.grid(), [["m0"], ["m1"]]);
 

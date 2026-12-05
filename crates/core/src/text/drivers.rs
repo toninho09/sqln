@@ -196,3 +196,4 @@ pub const ELASTIC_PARTIAL: &str = "The answer is not complete: a part of the que
 pub const ELASTIC_FIRST_PAGE: &str = "This is the first page, and the answer has more rows. To read all the rows, write the SQL without the request.";
 pub const ELASTIC_TOO_LARGE: &str = "The answer is larger than the memory limit of a result. Ask for fewer hits, such as a smaller size.";
 pub const ELASTIC_NO_VERSION: &str = "SQLN cannot read the version of the server, because the account cannot read GET /. SQL statements use the Elasticsearch endpoint.";
+pub const ELASTIC_NO_VERSION_OPENSEARCH: &str = "SQLN cannot read the version of the server, because the account cannot read GET /. The OpenSearch SQL endpoint answered, so SQL statements use it.";

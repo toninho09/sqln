@@ -46,6 +46,9 @@ type NotedColumns = (String, Vec<String>, Vec<ColumnNote>);
 struct Inner {
     /// A session can change it, as the MySQL mode `NO_BACKSLASH_ESCAPES` does.
     dialect: Mutex<Dialect>,
+    /// The dialect that the first session reads from the server. Until then, the dialect
+    /// is unknown.
+    server_dialect: Mutex<Option<Dialect>>,
     connect: Mutex<Connect>,
     run: RunHandler,
     reset: Mutex<ResetOutcome>,
@@ -83,6 +86,7 @@ impl MockConnector {
     ) -> Self {
         Self(Arc::new(Inner {
             dialect: Mutex::new(dialect),
+            server_dialect: Mutex::new(None),
             connect: Mutex::new(Connect::Works),
             run,
             reset: Mutex::new(ResetOutcome::Clean),
@@ -152,6 +156,12 @@ impl MockConnector {
         *self.0.dialect.lock().unwrap() = dialect;
     }
 
+    /// Keeps the dialect unknown until a session opens, as the MySQL mode that a session
+    /// reads from the server. The session then sets `dialect`.
+    pub fn read_dialect_on_connect(&self, dialect: Dialect) {
+        *self.0.server_dialect.lock().unwrap() = Some(dialect);
+    }
+
     /// The statements that reached the sessions, in order.
     pub fn statements(&self) -> Vec<String> {
         self.0.statements.lock().unwrap().clone()
@@ -164,6 +174,10 @@ impl Connector for MockConnector {
         *self.0.dialect.lock().unwrap()
     }
 
+    fn dialect_known(&self) -> bool {
+        self.0.server_dialect.lock().unwrap().is_none()
+    }
+
     fn capabilities(&self) -> Capabilities {
         self.0.capabilities
     }
@@ -174,6 +188,9 @@ impl Connector for MockConnector {
             Connect::Hangs => return std::future::pending().await,
             Connect::Refuses(reason) => return Err(ConnectError::new(reason)),
             Connect::Works => {}
+        }
+        if let Some(dialect) = self.0.server_dialect.lock().unwrap().take() {
+            *self.0.dialect.lock().unwrap() = dialect;
         }
         self.0.opened.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(MockSession {

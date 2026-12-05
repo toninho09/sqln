@@ -78,7 +78,7 @@ impl CassandraConnector {
         }
         // The driver gives no clear signal of a server without TLS, so the automatic mode
         // makes only its first attempt, as in Kafka and MongoDB.
-        if let Tls::Verify(files) = self.target.tls.first_try(&self.target.address) {
+        if let Tls::Verify(files) = self.target.first_tls() {
             let config = tls::node_client_config(&files, host)?;
             builder = builder.tls_context(Some(Arc::new(config)));
         }

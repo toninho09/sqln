@@ -67,8 +67,10 @@ pub struct TunnelConnector {
     target: NetworkTarget,
     command: String,
     open: Open,
-    /// Gives the dialect and the capabilities. It never connects.
-    direct: Arc<dyn Connector>,
+    /// Gives the dialect and the capabilities: the driver that opened the last session,
+    /// or before it a driver that never connects. The part of the dialect that a session
+    /// reads, such as the MySQL mode, stays in the driver that opened the session.
+    current: Mutex<Arc<dyn Connector>>,
     running: tokio::sync::Mutex<Option<Running>>,
     /// Ends each connect in progress at a release.
     released: tokio::sync::Notify,
@@ -77,7 +79,7 @@ pub struct TunnelConnector {
 impl TunnelConnector {
     pub fn new(target: NetworkTarget, command: String, open: Open) -> Self {
         Self {
-            direct: open(target.clone()),
+            current: Mutex::new(open(target.clone())),
             target,
             command,
             open,
@@ -101,8 +103,16 @@ impl TunnelConnector {
         // it, and the drop stops it.
         let running = self.start().await?;
         let session = running.connector.connect_traced(trace).await?;
+        *self.current.lock().unwrap_or_else(PoisonError::into_inner) = running.connector.clone();
         *slot = Some(running);
         Ok(session)
+    }
+
+    fn current(&self) -> Arc<dyn Connector> {
+        self.current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Starts the command, and waits until its local port accepts a connection. A drop
@@ -170,11 +180,15 @@ impl TunnelConnector {
 #[async_trait]
 impl Connector for TunnelConnector {
     fn dialect(&self) -> Dialect {
-        self.direct.dialect()
+        self.current().dialect()
+    }
+
+    fn dialect_known(&self) -> bool {
+        self.current().dialect_known()
     }
 
     fn capabilities(&self) -> Capabilities {
-        self.direct.capabilities()
+        self.current().capabilities()
     }
 
     async fn connect(&self) -> Result<Box<dyn Session>, ConnectError> {
@@ -190,10 +204,12 @@ impl Connector for TunnelConnector {
         // This wait starts before the wait for the command, so a release also ends a
         // connect that waits behind another connect.
         let released = self.released.notified();
+        // A release that comes with the session wins, so no session outlives its command.
         tokio::select! {
-            session = self.session(trace) => session,
+            biased;
             () = released => Err(ConnectError::new(text::PRE_CONNECT_STOPPED)
                 .kind(ErrorKind::Canceled)),
+            session = self.session(trace) => session,
         }
     }
 

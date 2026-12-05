@@ -6,6 +6,7 @@ pub const FIELD_AI_REQUEST: &str = "Request";
 pub const TITLE_SETTINGS: &str = "Settings";
 pub const SETTINGS_SAVED: &str = "The settings are saved.";
 pub const CONNECTION_CHANGED_OUTSIDE: &str = "Another program changed or removed the same values of this connection, so SQLN did not save. Reload the files, then make the change again.";
+pub const PROJECT_CONFIG_OUTSIDE: &str = "SQLN did not save, because the project settings file links to a file outside the project. Replace the link in .sqln with a file.";
 pub const SETTINGS_CHANGED_OUTSIDE: &str = "Another program changed the settings file after this window opened, so SQLN did not save. Close the window and open it again to see the change.";
 pub const SECTION_GENERAL: &str = "General";
 pub const SECTION_EDITOR: &str = "Editor";

@@ -30,6 +30,7 @@ Without a TLS choice, SQLN uses the automatic mode:
 
 - A remote address uses TLS with certificate and hostname verification. When the server answers that it has no TLS, SQLN connects without TLS and writes a notice in **Messages** (stderr in batch mode).
 - `localhost`, loopback IP addresses, and Unix sockets start without TLS. When the server refuses a connection without TLS, SQLN connects with verified TLS.
+- A connection with a command before the connection, such as `ssh -L`, counts as a remote address, also when its host is `localhost`.
 - A certificate or hostname error never causes a connection without TLS.
 - Kafka, Databricks, ClickHouse, libSQL, Cassandra, and ScyllaDB do not retry: a remote address uses verified TLS, and a local address uses no TLS.
 
@@ -90,6 +91,8 @@ In `config.json`, the command is the `preConnect` field of the connection. An ol
 
 Query history is on by default. SQLN filters recognized secret-bearing statements, but SQL literals can still contain sensitive data.
 Disable **Query history** when needed. This does not remove old history or saved console text.
+
+A save of the project settings refuses a `.sqln/config.json` that links to a file outside the project, so a cloned repository cannot make SQLN change another file. Replace the link with a file. A save writes a new temporary file with a unique name, so it never follows a link that another program left, and it keeps the permissions of the file that it replaces.
 
 `--log` records event kinds without SQL, result values, or passwords.
 Before sharing any diagnostic file, inspect it for private paths and connection details.

@@ -227,6 +227,10 @@ impl Pool {
         self.inner.connector.dialect()
     }
 
+    pub fn dialect_known(&self) -> bool {
+        self.inner.connector.dialect_known()
+    }
+
     /// Returns the places in use and the limit.
     pub fn usage(&self) -> (usize, usize) {
         (self.inner.lock().busy, self.inner.limit)

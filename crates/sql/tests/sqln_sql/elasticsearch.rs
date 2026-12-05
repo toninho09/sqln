@@ -404,7 +404,6 @@ fn a_sql_delete_without_where_needs_a_question() {
     assert!(!lacks("DELETE FROM orders WHERE id = 1"));
     assert!(!lacks("DELETE /orders"));
     assert!(!lacks("POST /orders/_update/1\n{\"doc\": {}}"));
-    assert!(!lacks_where("db.a.deleteMany({})", Dialect::Mongodb));
 }
 
 #[test]

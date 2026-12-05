@@ -377,6 +377,30 @@ fn a_discard_leaves_no_file_and_ends_the_writes() {
     assert_eq!(temporaries(&base), 0);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_replaced_file_keeps_its_permissions_and_a_failed_name_keeps_the_rows() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // Regression: the replacement took the default permissions of a new file.
+    let base = folder("export-replace-mode");
+    let destination = base.join("out.csv");
+    fs::create_dir_all(&base).unwrap();
+    fs::write(&destination, "old").unwrap();
+    fs::set_permissions(&destination, fs::Permissions::from_mode(0o600)).unwrap();
+    let writer = ExportWriter::create(&destination, with_format(ExportFormat::Csv)).unwrap();
+    writer.start(&["a".to_owned()]);
+    assert!(writer.write_row([number("1")].into_iter()));
+    // A file that exists stops the name without a replacement, and the rows stay.
+    assert!(writer.promote_new(&destination).is_err());
+    assert_eq!(fs::read_to_string(&destination).unwrap(), "old");
+    assert_eq!(temporaries(&base), 1);
+    writer.promote(&destination).unwrap();
+    assert_eq!(fs::read_to_string(&destination).unwrap(), "a\n1\n");
+    let mode = fs::metadata(&destination).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+}
+
 #[test]
 fn a_seal_closes_the_format_once() {
     let base = folder("export-seal");
@@ -392,6 +416,26 @@ fn a_seal_closes_the_format_once() {
         fs::read_to_string(&destination).unwrap(),
         "[\n{\"a\":1}\n]\n"
     );
+}
+
+#[test]
+fn a_sealed_part_stays_while_the_user_chooses() {
+    use std::time::Duration;
+
+    use sqln_store::store::file;
+
+    // Regression: a seal closed the file and its lock, so the cleanup of another export
+    // removed the part before the user chose to keep it.
+    let base = folder("export-sealed-part");
+    let destination = base.join("out.csv");
+    let writer = ExportWriter::create(&destination, with_format(ExportFormat::Csv)).unwrap();
+    writer.start(&["a".to_owned()]);
+    assert!(writer.write_row([number("1")].into_iter()));
+    writer.seal();
+    file::remove_orphan_temporaries(&base, Duration::ZERO);
+    assert_eq!(temporaries(&base), 1);
+    writer.promote_new(&destination).unwrap();
+    assert_eq!(fs::read_to_string(&destination).unwrap(), "a\n1\n");
 }
 
 #[test]

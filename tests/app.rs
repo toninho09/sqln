@@ -2013,8 +2013,8 @@ fn an_export_does_not_replace_a_file_created_after_confirmation() {
     f.idle();
 
     assert_eq!(read(&path), "external data");
-    assert_eq!(temporaries(&dir), 0);
-    f.assert_sees("The export file already exists.");
+    assert_eq!(temporaries(&dir), 1);
+    f.assert_sees(sqln::text::TITLE_EXPORT_NOT_SAVED);
 }
 
 #[test]
@@ -2180,6 +2180,58 @@ fn escape_on_an_incomplete_export_keeps_the_file() {
     f.idle();
     assert!(!f.sees(sqln::text::TITLE_EXPORT_PART));
     assert!(read(&path).lines().count() > 1, "the rows stay");
+    assert_eq!(temporaries(&dir), 0);
+}
+
+#[test]
+fn keep_after_a_stop_does_not_replace_a_file_that_appeared_during_the_export() {
+    // Regression: the question read the destination again, so Keep replaced a file that
+    // another program wrote during the export.
+    let dir = export_dir("export-part-appeared");
+    let path = dir.join("out.csv");
+    let mut f = Fixture::capped("export-part-appeared", 2);
+    f.run_script(ENDLESS_ROWS);
+    f.export_to(&path);
+    f.wait_for_rows();
+    std::fs::write(&path, "other").unwrap();
+    f.prefix('x');
+    f.pump_until(|f| f.sees(sqln::text::TITLE_EXPORT_PART));
+    f.press(key(KeyCode::Esc));
+    f.idle();
+    assert_eq!(read(&path), "other");
+    // Regression: the rows were deleted. Now a question keeps them, and `Esc` tries again.
+    f.assert_sees(sqln::text::TITLE_EXPORT_NOT_SAVED);
+    assert_eq!(temporaries(&dir), 1);
+    f.press(key(KeyCode::Esc));
+    f.idle();
+    f.assert_sees(sqln::text::TITLE_EXPORT_NOT_SAVED);
+    assert_eq!(read(&path), "other");
+    // Replace is the second option.
+    f.press(key(KeyCode::Right));
+    f.press(key(KeyCode::Enter));
+    f.idle();
+    assert_ne!(read(&path), "other");
+    assert_eq!(temporaries(&dir), 0);
+}
+
+#[test]
+fn delete_after_a_failed_name_removes_the_rows() {
+    let dir = export_dir("export-appeared-delete");
+    let path = dir.join("out.csv");
+    let mut f = Fixture::capped("export-appeared-delete", 2);
+    f.run_script(ENDLESS_ROWS);
+    f.export_to(&path);
+    f.wait_for_rows();
+    std::fs::write(&path, "other").unwrap();
+    f.prefix('x');
+    f.pump_until(|f| f.sees(sqln::text::TITLE_EXPORT_PART));
+    f.press(key(KeyCode::Esc));
+    f.pump_until(|f| f.sees(sqln::text::TITLE_EXPORT_NOT_SAVED));
+    // Delete is the third option.
+    f.press(key(KeyCode::Left));
+    f.press(key(KeyCode::Enter));
+    f.idle();
+    assert_eq!(read(&path), "other");
     assert_eq!(temporaries(&dir), 0);
 }
 
@@ -2352,6 +2404,153 @@ fn closing_a_table_removes_the_file_of_its_export() {
     assert!(f.app.table().is_none());
     assert_eq!(temporaries(&dir), 0);
     assert!(!path.exists());
+}
+
+#[test]
+fn a_close_after_the_end_of_an_export_keeps_the_rows_for_their_question() {
+    // Regression: the close question was older than the end of the export, so its answer
+    // deleted the rows that the next question offered to keep.
+    let dir = export_dir("export-close-late");
+    let path = dir.join("out.csv");
+    let setup = "CREATE TABLE t (x INTEGER); WITH RECURSIVE c AS (SELECT 1 AS x UNION ALL SELECT x + 1 FROM c WHERE x < 200000) INSERT INTO t SELECT x FROM c;";
+    let settings = Settings {
+        page_size: 2,
+        ..Settings::default()
+    };
+    let mut f = Fixture::with(
+        "export-close-late",
+        KeyboardMode::Conventional,
+        settings,
+        setup,
+    );
+    crate::common::open_table(&mut f.app, 0, "t");
+    f.wait_for_table();
+    f.prefix('j');
+    f.press(key(KeyCode::Char('e')));
+    f.set_export_path(&path);
+    f.press_export();
+    f.prefix('c');
+    f.assert_sees(sqln::text::TITLE_RUNNING);
+    std::fs::write(&path, "other").unwrap();
+    f.pump_until(|f| f.app.table().is_some_and(|tab| !tab.is_busy()));
+    f.click_text(sqln::text::OPTION_STOP_CLOSE);
+    assert!(f.app.table().is_none());
+    f.assert_sees(sqln::text::TITLE_EXPORT_NOT_SAVED);
+    assert_eq!(temporaries(&dir), 1);
+    f.press(key(KeyCode::Right));
+    f.press(key(KeyCode::Enter));
+    f.idle();
+    assert!(read(&path).starts_with("x\n1\n"));
+    assert_eq!(temporaries(&dir), 0);
+}
+
+#[test]
+fn quit_asks_before_it_stops_the_export_of_a_table() {
+    // Regression: quit deleted the file of a running table export without the question.
+    let dir = export_dir("export-quit");
+    let path = dir.join("out.csv");
+    let setup = "CREATE TABLE t (x INTEGER); WITH RECURSIVE c AS (SELECT 1 AS x UNION ALL SELECT x + 1 FROM c WHERE x < 200000) INSERT INTO t SELECT x FROM c;";
+    let settings = Settings {
+        page_size: 2,
+        ..Settings::default()
+    };
+    let mut f = Fixture::with("export-quit", KeyboardMode::Conventional, settings, setup);
+    crate::common::open_table(&mut f.app, 0, "t");
+    f.wait_for_table();
+    f.prefix('j');
+    f.press(key(KeyCode::Char('e')));
+    f.set_export_path(&path);
+    f.press_export();
+    let column = quit_column(&mut f);
+    click(&mut f, column + 1, 0);
+    f.assert_sees(sqln::text::TITLE_RUNNING);
+    // The first option stays, and the export goes on.
+    f.press(key(KeyCode::Esc));
+    assert!(!f.app.should_quit());
+    assert!(f.app.table().is_some());
+    click(&mut f, column + 1, 0);
+    f.click_text(sqln::text::OPTION_STOP_CLOSE);
+    assert!(f.app.should_quit());
+    assert_eq!(temporaries(&dir), 0);
+}
+
+#[test]
+fn a_quit_waits_for_the_question_of_an_export_and_a_signal_keeps_its_rows() {
+    // Regression: the exit deleted the rows that a question offered to keep.
+    let dir = export_dir("export-quit-asking");
+    let path = dir.join("out.csv");
+    let setup = "CREATE TABLE t (x INTEGER); WITH RECURSIVE c AS (SELECT 1 AS x UNION ALL SELECT x + 1 FROM c WHERE x < 200000) INSERT INTO t SELECT x FROM c;";
+    let settings = Settings {
+        page_size: 2,
+        ..Settings::default()
+    };
+    let mut f = Fixture::with(
+        "export-quit-asking",
+        KeyboardMode::Conventional,
+        settings,
+        setup,
+    );
+    crate::common::open_table(&mut f.app, 0, "t");
+    f.wait_for_table();
+    f.prefix('j');
+    f.press(key(KeyCode::Char('e')));
+    f.set_export_path(&path);
+    f.press_export();
+    let column = quit_column(&mut f);
+    click(&mut f, column + 1, 0);
+    f.assert_sees(sqln::text::TITLE_RUNNING);
+    std::fs::write(&path, "other").unwrap();
+    f.pump_until(|f| f.app.table().is_some_and(|tab| !tab.is_busy()));
+    f.click_text(sqln::text::OPTION_STOP_CLOSE);
+    // The quit waits for the answer.
+    assert!(!f.app.should_quit());
+    f.assert_sees(sqln::text::TITLE_EXPORT_NOT_SAVED);
+    // A signal ends the application without an answer: the rows get a free name.
+    std::fs::write(dir.join("out.csv.partial"), "older").unwrap();
+    f.app.shutdown();
+    assert_eq!(read(&path), "other");
+    assert_eq!(read(&dir.join("out.csv.partial")), "older");
+    assert!(read(&dir.join("out.csv.partial-2")).starts_with("x\n1\n"));
+    assert_eq!(temporaries(&dir), 0);
+}
+
+#[test]
+fn a_quit_goes_on_after_the_answer_of_an_export_question() {
+    let dir = export_dir("export-quit-answer");
+    let path = dir.join("out.csv");
+    let setup = "CREATE TABLE t (x INTEGER); WITH RECURSIVE c AS (SELECT 1 AS x UNION ALL SELECT x + 1 FROM c WHERE x < 200000) INSERT INTO t SELECT x FROM c;";
+    let settings = Settings {
+        page_size: 2,
+        ..Settings::default()
+    };
+    let mut f = Fixture::with(
+        "export-quit-answer",
+        KeyboardMode::Conventional,
+        settings,
+        setup,
+    );
+    crate::common::open_table(&mut f.app, 0, "t");
+    f.wait_for_table();
+    f.prefix('j');
+    f.press(key(KeyCode::Char('e')));
+    f.set_export_path(&path);
+    f.press_export();
+    let column = quit_column(&mut f);
+    click(&mut f, column + 1, 0);
+    std::fs::write(&path, "other").unwrap();
+    f.pump_until(|f| f.app.table().is_some_and(|tab| !tab.is_busy()));
+    f.click_text(sqln::text::OPTION_STOP_CLOSE);
+    f.assert_sees(sqln::text::TITLE_EXPORT_NOT_SAVED);
+    // Esc tries again, the question stays, and the quit still waits.
+    f.press(key(KeyCode::Esc));
+    assert!(!f.app.should_quit());
+    f.assert_sees(sqln::text::TITLE_EXPORT_NOT_SAVED);
+    // Delete is the last option.
+    f.press(key(KeyCode::Left));
+    f.press(key(KeyCode::Enter));
+    assert!(f.app.should_quit());
+    assert_eq!(read(&path), "other");
+    assert_eq!(temporaries(&dir), 0);
 }
 
 #[test]

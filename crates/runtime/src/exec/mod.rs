@@ -527,6 +527,41 @@ impl Manager {
         Some(self.connections.get(&connection)?.pool.dialect())
     }
 
+    /// Returns false until a session of the connection reads the part of the dialect that
+    /// the server gives. An unknown connection has nothing to read.
+    pub fn dialect_known(&self, connection: ConnectionId) -> bool {
+        self.connections
+            .get(&connection)
+            .is_none_or(|binding| binding.pool.dialect_known())
+    }
+
+    /// Opens a session of the pool, so the connector reads the dialect of the server, and
+    /// keeps it idle for the next use.
+    pub fn read_dialect(&self, connection: ConnectionId) {
+        let Some(binding) = self.connections.get(&connection).cloned() else {
+            return;
+        };
+        let events = self.events.clone();
+        let trace = self.shared_trace(connection);
+        self.runtime.spawn(async move {
+            let result = match binding.pool.acquire_traced(trace).await {
+                Ok(lease) => {
+                    lease.release().await;
+                    Ok(())
+                }
+                Err(error) => {
+                    if let Some(refusal) = binding.refusal(&error) {
+                        let _ = events.send(refusal).await;
+                    }
+                    Err(Failure::from(error).one_line())
+                }
+            };
+            let _ = events
+                .send(ExecEvent::DialectRead { connection, result })
+                .await;
+        });
+    }
+
     /// Reads the catalog of `schemas` through the pool, so it respects the connection
     /// limit. An empty list reads all schemas. Two reads can overlap and end in any
     /// order, so the answer carries `read`.

@@ -2,6 +2,30 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Answers of the branch review — 2026-12-04
+
+A review of the branch found five behaviors that no decision covered. The owner chose each answer.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| The MySQL mode `ANSI_QUOTES` | The session reads it from `@@SESSION.sql_mode` with `NO_BACKSLASH_ESCAPES`. With the mode, `"…"` is a name without backslash escapes, for the split, the colors, and the checks | Refuse a MySQL text with a backslash inside double quotes; keep the rules | User choice. On a server with the mode, `SELECT 1 AS "\"; DELETE …` was one read to the old rules |
+| A MongoDB write of each document | `updateMany` or `deleteMany` with the empty filter `{}`, also in `runCommand`, gets the question of a statement without `WHERE` | Keep the question only for SQL | User choice. The write changes each document, as a SQL `DELETE` without `WHERE` |
+| Automatic TLS through a command before the connection | The connection counts as remote: it tries verified TLS first, and the fallback without TLS shows the notice | Keep the rule of the host, so `localhost` tries without TLS | User choice. The command forwards the port to another machine, so the traffic after it can leave the machine |
+| A write in a `DO` block or a prepared statement | SQLN reads the body of a `DO` block and asks for an `UPDATE` or a `DELETE` without `WHERE` in it. `PREPARE … AS`, or the MySQL `PREPARE … FROM '…'`, with such a write asks at the `PREPARE`. `PREPARE … FROM` with a variable or an expression does not ask, because SQLN does not read its text. `EXECUTE` does not ask | `DO` and `EXECUTE` always ask on a connection with writes; keep no question | User choice. The body of a `DO` block is a string, so the check did not see its write |
+| OpenSearch account without the `monitor` privilege | After a refused `GET /`, SQLN sends `SELECT 1` to `/_plugins/_sql`. A success chooses the OpenSearch endpoint. Another answer keeps the Elasticsearch endpoint. The note tells which one | Always the Elasticsearch endpoint | User choice. Each SQL statement of such an OpenSearch account failed |
+
+Implementation notes: `Dialect::mysql_with_modes` gives the dialect of the two modes. `sql::mongodb::lacks_filter` finds the write of each document. `NetworkTarget::first_tls` gives the first TLS mode. `probe_opensearch` of `sqln-elasticsearch` sends the probe. `lacks_where` also reads the statement after `EXPLAIN` with `ANALYZE` or `ANALYSE`, and after the `ANALYZE` of MariaDB. `sql/no_where.rs` holds the check: it also reads a part in parentheses, such as `WITH d AS (DELETE …)`, and the text of a MySQL executable comment.
+
+## The MySQL mode before the first check — 2026-12-04
+
+This decision replaces the rule "The text before the first session uses the MySQL rules with backslash escapes" of "Driver answers of the second project review".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| The checks before the first session of a MySQL connection | Before the first split and check of a text, SQLN opens a session of the connection, which reads `@@SESSION.sql_mode`. The run then splits and checks the text with that mode. The session stays idle for the run. The console shows the wait, and **Stop** ends it. A failed connection or a failed read of the mode runs nothing and gives the reason. An agent request in that state starts the read and gets `server_mode_pending`, so the agent submits it again | Check the text with both MySQL rules and refuse it when the results differ; keep the rules with backslash escapes until the first session | User choice. On a server with `NO_BACKSLASH_ESCAPES`, a text such as `SELECT 'a\'; DELETE …` was one read to the old rules, so the production question and the agent policy did not see the `DELETE` |
+
+Implementation notes: `Connector::dialect_known` is false until a session reads the mode, and a failed read fails the session. `TunnelConnector` reports the dialect of the driver that opened its last session. The command line `--execute` reads the mode after the password, then splits and checks the text again with it. A change of the text, the cursor, or the selection during the wait cancels the run with its reason. After a failed read, the next agent request gets `server_mode_pending` with the reason, and the request after it reads the mode again. The internal reads of the agent, such as a definition, also wait for the mode, because their literals use it.
+
 ## Driver answers of the second project review — 2026-12-04
 
 A second review of the project found driver behavior that no decision covered. The owner chose each answer.
@@ -13,7 +37,7 @@ A second review of the project found driver behavior that no decision covered. T
 | Automatic TLS on a remote address | Stays: an answer of the server that it has no TLS gives a connection without TLS, with the notice (confirmed) | Refuse a password without TLS; ask before the first connection | User choice. The rule of "Automatic TLS — 2026-11-26" stays |
 | MongoDB update document | `updateOne` and `updateMany` take a document that starts with a `$` operator, or a pipeline. `replaceOne` refuses `$` operators. SQLN refuses the other form before the run | Send the document as the server takes it | Same rule as `mongosh`. The server replaces the whole document, so the user loses fields without a warning |
 
-Implementation notes: `RedisSession::read_paged` selects the commands. `read_range` resolves a negative index with `LLEN` or `ZCARD`, fixes a stop before the first item at `0` as the server does, and each part keeps the other words of the command, so `WITHSCORES` keeps its shape. `collection_command` of `sql::mongodb` refuses the update document. `Connector::release` calls `AutoTls::forget` after a disconnect. The next connect tries the first mode again, so a server without TLS gives the fallback notice again in **Messages**.
+Implementation notes: `RedisSession::read_paged` selects the commands. `read_range` resolves a negative index with `LLEN` or `ZCARD`. A stop before the first item gives an empty range, as the server does. It each part keeps the other words of the command, so `WITHSCORES` keeps its shape. `collection_command` of `sql::mongodb` refuses the update document. `Connector::release` calls `AutoTls::forget` after a disconnect. The next connect tries the first mode again, so a server without TLS gives the fallback notice again in **Messages**.
 
 ## Driver answers of the project review — 2026-12-03
 

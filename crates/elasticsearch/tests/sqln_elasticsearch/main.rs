@@ -539,6 +539,11 @@ async fn an_account_without_the_monitor_privilege_still_connects() {
                 403,
                 br#"{"error":{"type":"security_exception","reason":"no"}}"#.to_vec(),
             ),
+            // Elasticsearch refuses `_plugins` as an index name.
+            ("POST", path) if path.starts_with("/_plugins/") => (
+                400,
+                br#"{"error":{"type":"invalid_index_name_exception","reason":"no"}}"#.to_vec(),
+            ),
             _ => (200, br#"{"count":1,"_shards":{}}"#.to_vec()),
         },
         Duration::ZERO,
@@ -548,6 +553,42 @@ async fn an_account_without_the_monitor_privilege_still_connects() {
     session.run("GET /a/_count", sink).await.unwrap();
     let (_, _, notices) = received(&mut inbox);
     assert_eq!(notices, [text::ELASTIC_NO_VERSION]);
+}
+
+#[tokio::test]
+async fn an_opensearch_account_without_the_monitor_privilege_uses_the_opensearch_sql() {
+    // Regression: a refused `GET /` chose the Elasticsearch endpoint, so each SQL
+    // statement of OpenSearch failed.
+    let server = HttpServer::start(
+        |request| {
+            match request_line(request) {
+            ("GET", "/") => (
+                403,
+                br#"{"error":{"type":"security_exception","reason":"no"}}"#.to_vec(),
+            ),
+            ("POST", path) if path.starts_with("/_plugins/_sql") => (
+                200,
+                br#"{"schema":[{"name":"1","type":"integer"}],"datarows":[[1]],"total":1,"size":1,"status":200}"#.to_vec(),
+            ),
+            _ => (404, br#"{"error":{"type":"no_handler","reason":"no"}}"#.to_vec()),
+        }
+        },
+        Duration::ZERO,
+    );
+    let mut session = connector(&server, "ann:x@").connect().await.unwrap();
+    let (sink, mut inbox) = new_sink(10);
+    session.run("SELECT 1", sink).await.unwrap();
+    let (_, rows, notices) = received(&mut inbox);
+    assert_eq!(notices, [text::ELASTIC_NO_VERSION_OPENSEARCH]);
+    assert_eq!(rows.len(), 1);
+    let requests = server.requests.lock().unwrap();
+    assert!(
+        requests
+            .iter()
+            .filter(|request| request_line(request).0 == "POST")
+            .all(|request| request_line(request).1.starts_with("/_plugins/_sql")),
+        "{requests:?}"
+    );
 }
 
 #[test]

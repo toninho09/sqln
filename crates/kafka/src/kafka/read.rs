@@ -586,6 +586,34 @@ mod tests {
     }
 
     #[test]
+    fn a_filter_on_the_bare_key_reads_its_text_when_the_columns_drop_it() {
+        // Regression: the read did not write the text of the key, so no message matched.
+        let evaluation = filter::Evaluation::default();
+        let raw = raw(Vec::new());
+        let key = Decoded::Text("order-1".to_owned());
+        let value = Decoded::Text(r#"{"total": 50}"#.to_owned());
+        let select = projection("SELECT value.total AS total FROM orders");
+        assert!(!select.keeps(3));
+        let filter = parse_filter("key = 'order-1'");
+        let mut needs = filter.needs();
+        needs.add(select.needs());
+        let row = message(
+            &raw,
+            &key,
+            &value,
+            Some(&filter),
+            Some(&select),
+            &evaluation,
+            needs,
+            false,
+            0,
+        )
+        .unwrap()
+        .expect("the key matches");
+        assert_eq!(row.get(0), Some(Value::Number("50")));
+    }
+
+    #[test]
     fn the_text_of_a_payload_is_written_for_a_reader_of_it_only() {
         let evaluation = filter::Evaluation::default();
         let key = Decoded::Text("order-1".to_owned());

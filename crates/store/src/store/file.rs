@@ -67,13 +67,6 @@ impl fmt::Display for WriteError {
     }
 }
 
-/// Returns the temporary file of a path, in the same folder.
-pub fn temporary(path: &Path) -> PathBuf {
-    let mut name = path.file_name().map(ToOwned::to_owned).unwrap_or_default();
-    name.push(".tmp");
-    path.with_file_name(name)
-}
-
 /// Returns a unique temporary file of a path, in the same folder. Two writers of
 /// the same destination never share a temporary file.
 pub fn temporary_unique(path: &Path) -> PathBuf {
@@ -162,22 +155,24 @@ fn write(path: &Path, bytes: &[u8], expect: Expect, private: bool) -> Result<u64
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder).map_err(failed)?;
     }
-    let temporary = if private {
-        temporary_unique(path)
-    } else {
-        temporary(path)
-    };
+    // A new file with a unique name never follows a link that another program left.
+    let temporary = temporary_unique(path);
     let mut opened = false;
     let result = (|| {
-        let mut file = if private {
+        let mut options = if private {
             private_options()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)
-                .map_err(failed)?
         } else {
-            File::create(&temporary).map_err(failed)?
+            File::options()
         };
+        let mut file = options
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .map_err(failed)?;
+        // The new file keeps the permissions of the file that it replaces.
+        if !private && let Ok(old) = fs::metadata(path) {
+            file.set_permissions(old.permissions()).map_err(failed)?;
+        }
         opened = true;
         file.write_all(bytes).map_err(failed)?;
         file.sync_all().map_err(failed)?;

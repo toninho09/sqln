@@ -131,6 +131,7 @@ impl App {
             }
             Use::Save => {}
             Use::NewPassword => self.status = Some(text::AUTH_PASSWORD_ACCEPTED.to_owned()),
+            Use::Dialect { connection, wait } => self.start_dialect_read(connection, wait),
         }
     }
 

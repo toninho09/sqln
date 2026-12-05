@@ -164,6 +164,20 @@ fn a_statement_without_where_in_the_main_level_is_found() {
         "UPDATE t SET a = 'WHERE'",
         "UPDATE t SET a = (SELECT max(b) FROM u WHERE c = 1)",
         "WITH x AS (SELECT 1 WHERE true) DELETE FROM t",
+        // Regression: `EXPLAIN ANALYZE` runs the statement, but it had no question.
+        "EXPLAIN ANALYZE DELETE FROM t",
+        "EXPLAIN (ANALYZE, BUFFERS) UPDATE t SET a = 1",
+        "EXPLAIN ANALYSE DELETE FROM t",
+        "ANALYZE DELETE FROM t",
+        // Regression: a write in a `WITH` part, in a `DO` block, or behind `PREPARE`.
+        "WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d",
+        "WITH d AS (UPDATE t SET a = 1 RETURNING *) INSERT INTO u SELECT * FROM d",
+        "DO $$ BEGIN DELETE FROM t; END $$",
+        "DO $body$ BEGIN IF true THEN UPDATE t SET a = 1; END IF; END $body$",
+        "DO 'BEGIN DELETE FROM t; END'",
+        "PREPARE d AS DELETE FROM t",
+        "DO LANGUAGE 'plpgsql' $$ BEGIN DELETE FROM t; END $$",
+        "WITH d AS (WITH y AS (SELECT 1) DELETE FROM t RETURNING *) SELECT * FROM d",
     ] {
         assert!(lacks_where(sql, Dialect::Postgres), "{sql}");
     }
@@ -180,8 +194,82 @@ fn a_statement_with_where_or_another_verb_is_not_found() {
         "INSERT INTO t VALUES (1) ON CONFLICT (a) DO UPDATE SET a = 2",
         "TRUNCATE t",
         "DROP TABLE t",
+        "EXPLAIN DELETE FROM t",
+        "EXPLAIN ANALYZE DELETE FROM t WHERE a = 1",
+        "ANALYZE t",
+        "ANALYZE TABLE t",
+        "WITH d AS (DELETE FROM t WHERE a = 1 RETURNING *) SELECT * FROM d",
+        "DO $$ BEGIN DELETE FROM t WHERE a = 1; END $$",
+        "DO $$ BEGIN PERFORM 1; END $$",
+        "PREPARE d AS DELETE FROM t WHERE a = $1",
+        "PREPARE d AS SELECT * FROM t",
+        "SELECT * FROM (SELECT * FROM t FOR UPDATE) x",
+        "SELECT * FROM (WITH y AS (SELECT 1) SELECT * FROM y) x",
+        "DO",
+        "DO $",
+        "DO '",
+        "(",
+        "",
     ] {
         assert!(!lacks_where(sql, Dialect::Postgres), "{sql}");
+    }
+}
+
+#[test]
+fn a_mysql_prepared_text_asks_at_the_prepare() {
+    // Regression: the text of `PREPARE … FROM` is a string, so the check did not see it.
+    assert!(lacks_where(
+        "PREPARE d FROM 'DELETE FROM orders'",
+        Dialect::MySql
+    ));
+    assert!(lacks_where(
+        "PREPARE d FROM \"UPDATE t SET a = 1\"",
+        Dialect::MySql
+    ));
+    assert!(!lacks_where(
+        "PREPARE d FROM 'DELETE FROM t WHERE a = ?'",
+        Dialect::MySql
+    ));
+    assert!(!lacks_where("PREPARE d FROM 'SELECT 1'", Dialect::MySql));
+    assert!(!lacks_where("PREPARE d FROM @text", Dialect::MySql));
+    assert!(!lacks_where("PREPARE d FROM '", Dialect::MySql));
+}
+
+#[test]
+fn a_mysql_executable_comment_is_checked_as_the_server_runs_it() {
+    // Regression: the comment hid the DELETE from the check.
+    assert!(lacks_where("/*!DELETE FROM users*/", Dialect::MySql));
+    assert!(lacks_where("/*!50000 DELETE FROM users */", Dialect::MySql));
+    assert!(lacks_where(
+        "/*M!100000 UPDATE t SET a = 1*/",
+        Dialect::MySql
+    ));
+    assert!(!lacks_where(
+        "DELETE FROM t /*!WHERE a = 1*/",
+        Dialect::MySql
+    ));
+    assert!(!lacks_where("SELECT 1 /*!, 2*/", Dialect::MySql));
+    // PostgreSQL has no executable comment.
+    assert!(!lacks_where("/*!DELETE FROM users*/", Dialect::Postgres));
+}
+
+#[test]
+fn a_mongodb_write_of_each_document_needs_the_question() {
+    for text in [
+        "db.a.deleteMany({})",
+        "db.a.updateMany({}, {$set: {b: 1}})",
+        "db.runCommand({delete: \"a\", deletes: [{q: {}, limit: 0}]})",
+    ] {
+        assert!(lacks_where(text, Dialect::Mongodb), "{text}");
+    }
+    for text in [
+        "db.a.deleteMany({b: 1})",
+        "db.a.deleteOne({})",
+        "db.a.updateOne({}, {$set: {b: 1}})",
+        "db.a.find({})",
+        "db.a.insertOne({})",
+    ] {
+        assert!(!lacks_where(text, Dialect::Mongodb), "{text}");
     }
 }
 
@@ -442,4 +530,122 @@ fn the_file_holds_the_mark_of_production_only_when_it_is_on() {
     let on = serde_json::to_string(&config::to_entry("a", &definition)).unwrap();
     let entry: ConnectionEntry = serde_json::from_str(&on).unwrap();
     assert!(config::to_definition(&entry, PathBuf::new()).production);
+}
+
+/// Opens a MySQL connection whose server mode is `NO_BACKSLASH_ESCAPES`. The connector
+/// knows the mode only after its first session.
+fn no_backslash_server() -> (App, sqln_testkit::mock::MockConnector) {
+    use sqln::connector::StatementEnd;
+    use std::sync::Arc;
+    let connector = sqln_testkit::mock::MockConnector::new(
+        Dialect::MySql,
+        Arc::new(|_, _| Box::pin(async { Ok(StatementEnd::default()) })),
+    );
+    connector.read_dialect_on_connect(Dialect::MySqlNoBackslash);
+    let options = Options {
+        connector: Some(Arc::new(connector.clone())),
+        ..Options::default()
+    };
+    let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));
+    (App::new(options, clipboard, Theme::plain()), connector)
+}
+
+fn screen_of(app: &mut App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal.draw(|frame| app.draw(frame)).unwrap();
+    let rows = terminal.backend().buffer().content().chunks(100);
+    rows.map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn pump_until(app: &mut App, done: impl Fn(&mut App) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done(app) {
+        app.drain_events();
+        assert!(Instant::now() < deadline, "{}", screen_of(app));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn the_first_run_reads_the_server_mode_before_its_question() {
+    // Regression: the first check read the text with backslash escapes, so the DELETE
+    // hid inside one string and ran without a question.
+    let (mut app, connector) = no_backslash_server();
+    app.on_event(Event::Paste("SELECT 'a\\'; DELETE FROM t; -- '".to_owned()));
+    app.on_event(Event::Key(shift(KeyCode::F(5))));
+    pump_until(&mut app, |app| screen_of(app).contains(TITLE));
+    let screen = screen_of(&mut app);
+    assert!(screen.contains("DELETE FROM t"), "{screen}");
+    assert_eq!(connector.opened(), 1);
+    assert!(connector.statements().is_empty());
+    assert_eq!(app.console().editor.dialect(), Dialect::MySqlNoBackslash);
+}
+
+#[test]
+fn a_failed_read_of_the_server_mode_runs_nothing_and_says_why() {
+    let (mut app, connector) = no_backslash_server();
+    connector.when_connecting(sqln_testkit::mock::Connect::Refuses(
+        "server down".to_owned(),
+    ));
+    app.on_event(Event::Paste("SELECT 1;".to_owned()));
+    app.on_event(Event::Key(shift(KeyCode::F(5))));
+    pump_until(&mut app, |app| screen_of(app).contains("did not open"));
+    assert!(screen_of(&mut app).contains("server down"));
+    assert!(!app.console().is_busy());
+    assert!(connector.statements().is_empty());
+    // The next run reads the mode again.
+    connector.when_connecting(sqln_testkit::mock::Connect::Works);
+    app.on_event(Event::Key(shift(KeyCode::F(5))));
+    pump_until(&mut app, |_| connector.statements().len() == 1);
+    assert!(connector.statements()[0].starts_with("SELECT 1"));
+}
+
+#[test]
+fn a_stop_ends_the_wait_for_the_server_mode() {
+    let (mut app, connector) = no_backslash_server();
+    connector.when_connecting(sqln_testkit::mock::Connect::Hangs);
+    app.on_event(Event::Paste("SELECT 1;".to_owned()));
+    app.on_event(Event::Key(shift(KeyCode::F(5))));
+    pump_until(&mut app, |app| app.console().is_busy());
+    assert!(screen_of(&mut app).contains("server mode"));
+    app.on_event(Event::Key(crate::common::ctrl('w')));
+    app.on_event(Event::Key(key(KeyCode::Char('x'))));
+    assert!(!app.console().is_busy());
+    assert!(connector.statements().is_empty());
+}
+
+#[test]
+fn a_change_during_the_wait_for_the_server_mode_runs_nothing() {
+    // Regression: the run planned the text at the cursor after the wait, so it could run
+    // another statement than the one that the user chose.
+    let (mut app, connector) = no_backslash_server();
+    app.on_event(Event::Paste("SELECT 1;".to_owned()));
+    app.on_event(Event::Key(shift(KeyCode::F(5))));
+    // The answer of the read waits in the queue until the next drain.
+    app.on_event(Event::Paste("\nSELECT 2;".to_owned()));
+    pump_until(&mut app, |app| screen_of(app).contains("changed while"));
+    assert!(connector.statements().is_empty());
+    assert!(!app.console().is_busy());
+}
+
+#[test]
+fn a_read_that_leaves_the_server_mode_unknown_stops_with_its_reason() {
+    // Regression: an idle session answered the read without a new connection, so the
+    // mode stayed unknown and the run read it again without end.
+    let (mut app, connector) = no_backslash_server();
+    app.on_event(Event::Paste("SELECT 1;".to_owned()));
+    app.on_event(Event::Key(shift(KeyCode::F(5))));
+    pump_until(&mut app, |app| {
+        connector.statements().len() == 1 && !app.console().is_busy()
+    });
+    // The mode is unknown again, and the pool keeps its idle session.
+    connector.read_dialect_on_connect(Dialect::MySqlNoBackslash);
+    app.on_event(Event::Key(shift(KeyCode::F(5))));
+    pump_until(&mut app, |app| {
+        screen_of(app).contains("did not read the server mode")
+    });
+    assert_eq!(connector.statements().len(), 1);
+    assert!(!app.console().is_busy());
 }

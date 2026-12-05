@@ -654,3 +654,33 @@ fn mysql_without_backslash_escapes_reads_a_backslash_as_a_plain_character() {
     assert_eq!(Dialect::MySqlNoBackslash.base(), Dialect::MySql);
     assert_eq!(Dialect::MySqlNoBackslash.name(), "mysql");
 }
+
+#[test]
+fn mysql_with_ansi_quotes_reads_double_quotes_as_a_name() {
+    // Regression: `"…"` was a string with backslash escapes, so the DELETE hid inside it.
+    let sql = "SELECT 1 AS \"\\\"; DELETE FROM t WHERE 1=1; -- \"";
+    assert_eq!(texts(sql, Dialect::MySql).len(), 1);
+    for dialect in [Dialect::MySqlAnsiQuotes, Dialect::MySqlAnsiNoBackslash] {
+        let parts = texts(sql, dialect);
+        assert_eq!(
+            parts[..2],
+            ["SELECT 1 AS \"\\\"", "DELETE FROM t WHERE 1=1"]
+        );
+        assert!(changes_state(parts[1], dialect));
+        assert_eq!(dialect.base(), Dialect::MySql);
+    }
+    // A string in single quotes keeps the backslash rule of the mode.
+    assert_eq!(
+        texts("SELECT 'a\\'; SELECT 2", Dialect::MySqlAnsiQuotes).len(),
+        1
+    );
+    assert_eq!(
+        texts("SELECT 'a\\'; SELECT 2", Dialect::MySqlAnsiNoBackslash).len(),
+        2
+    );
+    assert_eq!(
+        Dialect::mysql_with_modes(true, true),
+        Dialect::MySqlAnsiNoBackslash
+    );
+    assert_eq!(Dialect::mysql_with_modes(false, false), Dialect::MySql);
+}

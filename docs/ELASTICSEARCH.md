@@ -29,7 +29,7 @@ sqln 'elasticsearch://elastic@?cloud_id=my-deployment:dXMtZWFzdC0x...'
 - Without a user, the server must run without security, or use an API key.
 - `auth=apikey` reads the password as an API key. Use the encoded key, which the server sends in `Authorization: ApiKey`.
 - `cloud_id=` gives the host and the port of an Elastic Cloud deployment. A Cloud ID always uses TLS, so the text has no host.
-- SQLN reads `GET /` at each connection. The answer tells the product, which chooses the SQL endpoint. An account without the `monitor` privilege cannot read `GET /`; SQLN then uses the Elasticsearch endpoint and shows a note.
+- SQLN reads `GET /` at each connection. The answer tells the product, which chooses the SQL endpoint. An account without the `monitor` privilege cannot read `GET /`; SQLN then sends `SELECT 1` to the OpenSearch SQL endpoint. When it answers, SQL statements use it. Otherwise they use the Elasticsearch endpoint. A note tells which one.
 - SQLN supports Elasticsearch 8 and newer, and OpenSearch 2 and newer. An older version connects with a note.
 
 In the connection form, choose **Elasticsearch/OpenSearch** in **Type**. **Cloud ID** hides **Host** and **Port**. **Sign in with** chooses **User and password** or **API key**; **API key** hides **User**.

@@ -196,34 +196,46 @@ impl ConsoleTask {
     }
 
     /// Handles the rows of a `_bulk` that the server refused one by one. The log mode
-    /// writes them to the log, and the other modes stop with their lines. It returns the
-    /// end of the import, or `None` to go on.
+    /// writes them to the log, and the other modes stop with their lines. A refusal at a
+    /// place outside the batch names no line, so it stops each mode with the reason of
+    /// the server. It returns the end of the import, or `None` to go on.
     async fn on_rejected(
         feed: &SharedFeed,
         mode: ImportMode,
         rows: &[Pending],
         rejected: Vec<(usize, String)>,
     ) -> Option<Outcome> {
-        let bad: Vec<BadRow> = rejected
-            .into_iter()
-            .filter_map(|(place, reason)| {
-                rows.get(place).map(|row| BadRow {
+        let mut outside = None;
+        let mut bad = Vec::new();
+        for (place, reason) in rejected {
+            match rows.get(place) {
+                Some(row) => bad.push(BadRow {
                     line: row.line,
                     source: row.source.clone(),
                     reason,
-                })
-            })
-            .collect();
-        if mode != ImportMode::LogErrors {
-            let refused = bad.first()?;
+                }),
+                None => {
+                    outside.get_or_insert(reason);
+                }
+            }
+        }
+        let lot_failed = |reason: &str| {
             let (first, last) = lines_of(rows);
-            let reason = text::import_bad_row(refused.line, &refused.reason);
-            return Some(Outcome::failed(text::import_bad_lot(first, last, &reason)));
+            Some(Outcome::failed(text::import_bad_lot(first, last, reason)))
+        };
+        if mode != ImportMode::LogErrors {
+            return match bad.first() {
+                Some(refused) => lot_failed(&text::import_bad_row(refused.line, &refused.reason)),
+                None => lot_failed(&outside?),
+            };
         }
         let count = bad.len();
         match on_file(feed, move |feed| feed.log_rows(&bad)).await {
             Ok(Ok(())) => {}
             Ok(Err(reason)) | Err(reason) => return Some(Outcome::failed(reason)),
+        }
+        if let Some(reason) = outside {
+            return lot_failed(&reason);
         }
         let guard = locked(feed);
         (count > 0 && guard.at_limit(0)).then(|| Outcome::failed(guard.limit_reason()))

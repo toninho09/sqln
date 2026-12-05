@@ -1549,6 +1549,22 @@ pub fn change_export(root: &Root, export: ExportChoices) -> Result<u64, String> 
     })
 }
 
+/// Returns the path without links: the real path of the nearest folder that exists, with
+/// the rest of the path after it.
+fn real_path(path: &std::path::Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|ancestor| {
+            let real = std::fs::canonicalize(ancestor).ok()?;
+            let rest = path.strip_prefix(ancestor).ok()?;
+            Some(if rest.as_os_str().is_empty() {
+                real
+            } else {
+                real.join(rest)
+            })
+        })
+        .unwrap_or_else(|| path.to_owned())
+}
+
 /// Changes the file of a scope under its lock. With `known`, the file must still have
 /// that hash.
 fn change_file(
@@ -1561,8 +1577,11 @@ fn change_file(
         file::lock(&root.locks_dir().join("config.lock")).map_err(|error| error.to_string())?;
     // The write replaces the target of a link, so the link stays, such as a link into a
     // folder of dotfiles.
-    let path = root.config_file();
-    let path = std::fs::canonicalize(&path).unwrap_or(path);
+    let path = real_path(&root.config_file());
+    // A cloned project can hold a link to another file, so its save stays in the project.
+    if scope == Scope::Project && !path.starts_with(real_path(&root.base)) {
+        return Err(crate::text::PROJECT_CONFIG_OUTSIDE.to_owned());
+    }
     let (hash, result) = read_scope(root, scope);
     if known.is_some_and(|known| known != hash) {
         return Err(crate::text::SETTINGS_CHANGED_OUTSIDE.to_owned());

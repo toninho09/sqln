@@ -78,7 +78,7 @@ crates/exec/       sqln-exec: jobs, completion, models, and execution event type
 crates/runtime/    sqln-runtime: execution manager, console tasks, and pools in use. ← exec
 crates/ui/         sqln-ui: drawing, themes, editor, and screen states. ← exec
 src/               sqln: application state, commands, coordination, and the binary. ← all
-crates/testkit/    sqln-testkit: shared test helpers (keys, temporary paths, event waits, execution results, fake connector, editor fixture).
+crates/testkit/    sqln-testkit: shared test helpers (keys, temporary paths, a temporary folder that removes itself, event waits, execution results, fake connector, editor fixture).
 tests/             Tests that need `sqln` (application or binary). Every file is a `[[test]]` target or a `mod` of a root file.
 ```
 

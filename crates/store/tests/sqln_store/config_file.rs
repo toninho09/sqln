@@ -27,6 +27,42 @@ fn a_save_writes_through_a_linked_configuration() {
     assert!(text.contains("777"), "{text}");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_project_save_refuses_a_link_outside_the_project() {
+    // Regression: a cloned project could link its settings file to a file outside it, and
+    // a save replaced that file.
+    let dir = temp_dir!("config-project-link");
+    let outside = dir.join("outside.json");
+    fs::write(&outside, "{\"version\": 1}\n").unwrap();
+    let project = dir.join("project");
+    let root = Root::project(&project);
+    fs::create_dir_all(&root.dir).unwrap();
+    std::os::unix::fs::symlink(&outside, root.config_file()).unwrap();
+    let preferences = Preferences {
+        page_size: Some(777),
+        ..Preferences::default()
+    };
+    let (_, known) = config::preferences_and_hash(&root, Scope::Project).unwrap();
+    let error =
+        config::change_preferences(&root, Scope::Project, preferences.clone(), known).unwrap_err();
+    assert!(error.contains("outside the project"), "{error}");
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "{\"version\": 1}\n");
+    // A link inside the project still works.
+    fs::remove_file(root.config_file()).unwrap();
+    let inside = project.join("settings.json");
+    fs::write(&inside, "{\"version\": 1}\n").unwrap();
+    std::os::unix::fs::symlink(&inside, root.config_file()).unwrap();
+    let (_, known) = config::preferences_and_hash(&root, Scope::Project).unwrap();
+    config::change_preferences(&root, Scope::Project, preferences, known).unwrap();
+    assert!(fs::read_to_string(&inside).unwrap().contains("777"));
+    // A new project without its folder saves.
+    let fresh = Root::project(&dir.join("fresh"));
+    fs::create_dir_all(&fresh.base).unwrap();
+    let (_, known) = config::preferences_and_hash(&fresh, Scope::Project).unwrap();
+    config::change_preferences(&fresh, Scope::Project, Preferences::default(), known).unwrap();
+}
+
 #[test]
 fn the_max_scan_of_the_project_wins_over_the_global_value() {
     let dir = temp_dir!("config-max-scan");

@@ -498,6 +498,41 @@ fn a_data_compare_exports_its_differences() {
 }
 
 #[test]
+fn a_close_during_the_export_of_a_compare_asks_first() {
+    // Regression: the close of a compare tab, and the quit, stopped its export without
+    // the question of a running tab.
+    let mut f = Fixture::new("compare-export-close", DATA_SOURCE, DATA_TARGET);
+    f.dialog(&[RowKind::Table], "prices");
+    f.compare();
+    let path = temp_dir!("compare-export-close-output").join("differences.csv");
+    f.char('e');
+    f.code(KeyCode::Tab);
+    f.code(KeyCode::Tab);
+    for _ in 0..100 {
+        f.code(KeyCode::Backspace);
+    }
+    f.app.on_event(Event::Paste(path.display().to_string()));
+    for _ in 0..5 {
+        f.code(KeyCode::Tab);
+    }
+    f.code(KeyCode::Enter);
+    assert!(
+        f.app.compare().is_some_and(|tab| tab.is_busy()),
+        "{}",
+        f.screen()
+    );
+    f.press(ctrl('w'));
+    f.char('c');
+    let screen = f.screen();
+    assert!(screen.contains("Stop and close"), "{screen}");
+    // The first option keeps the tab, and the export ends.
+    f.code(KeyCode::Esc);
+    assert!(f.app.compare().is_some());
+    f.idle();
+    assert!(path.exists());
+}
+
+#[test]
 fn a_data_compare_refuses_a_table_without_a_key_a_missing_column_or_another_key() {
     let mut f = Fixture::new(
         "compare-data-refused",

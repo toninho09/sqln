@@ -272,7 +272,7 @@ The panel needs no rows when the connection offers no parameters, as Redis and V
 A click on `×` or on the column after it closes the tab, with the questions of `Ctrl+W c`.
 Closing another tab does not change the tab on screen. Closing the last tab shows the home screen.
 A tab cut by the line does not show `×`. A click on it opens the whole tab.
-**Quit:** the right end of the tab row holds the `Quit` button, in the style of the console buttons (`[Quit]` without color). A click quits as `Ctrl+W q`: a running statement or an open transaction asks first. The button is also on the home screen, and the tabs stop one column before it.
+**Quit:** the right end of the tab row holds the `Quit` button, in the style of the console buttons (`[Quit]` without color). A click quits as `Ctrl+W q`: a running statement, an export of a table or compare tab, or an open transaction asks first. The button is also on the home screen, and the tabs stop one column before it.
 
 **Hint line:** each key uses the style of the keys of the `Ctrl+W` menu, and the effect uses the hint color.
 Two spaces separate the commands. Without color, the key is bold and the effect is dim.
@@ -800,7 +800,7 @@ The `...` button and `Ctrl+O` open the file explorer.
 
 After **Export**, the modal closes, the tab becomes busy, and the hint line shows the written rows. Each tab can have one export, and the modal refuses a destination in use.
 **All rows** has no time limit, and **Stop** cancels. The grid keeps the result.
-The write uses `<name>.tmp` and renames at the end. After **Stop** or an error, a window offers **Keep** and **Delete**, and `Esc` keeps the file. Without written rows, the temporary file disappears without a question. A close of the tab during the export asks first, as a running console does.
+The write uses `<name>.tmp` and renames at the end. After **Stop** or an error, a window offers **Keep** and **Delete**, and `Esc` keeps the file. When the rename fails, the **Export not saved** window offers **Try again**, **Replace** (only when another program created the file during the export), and **Delete**, and `Esc` tries again. Without written rows, the temporary file disappears without a question. A close of the tab during the export asks first, as a running console does.
 
 ### Import
 

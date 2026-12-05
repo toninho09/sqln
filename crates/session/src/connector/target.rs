@@ -505,20 +505,10 @@ pub enum Tls {
     Disabled,
     Verify(TlsFiles),
     /// The user made no choice. A local address tries without TLS and then with TLS
-    /// when the server needs it. Another address tries with TLS and then without TLS
-    /// only when the server answers that it has no TLS.
+    /// when the server needs it. Another address, or a connection through a command
+    /// before the connection, tries with TLS and then without TLS only when the server
+    /// answers that it has no TLS.
     Auto,
-}
-
-impl Tls {
-    /// Returns the mode of the first attempt. Only `Auto` depends on the address.
-    pub fn first_try(&self, address: &Address) -> Tls {
-        match self {
-            Tls::Auto if address.is_local() => Tls::Disabled,
-            Tls::Auto => Tls::Verify(TlsFiles::default()),
-            explicit => explicit.clone(),
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -536,6 +526,19 @@ pub struct NetworkTarget {
     /// The local port that the command before the connection forwards. Only a running
     /// command sets it, so no file holds it.
     pub local_port: Option<u16>,
+}
+
+impl NetworkTarget {
+    /// Returns the TLS mode of the first attempt. Only `Auto` depends on the address. A
+    /// command before the connection forwards a local port to another machine, so it
+    /// counts as a remote address.
+    pub fn first_tls(&self) -> Tls {
+        match &self.tls {
+            Tls::Auto if self.address.is_local() && self.local_port.is_none() => Tls::Disabled,
+            Tls::Auto => Tls::Verify(TlsFiles::default()),
+            explicit => explicit.clone(),
+        }
+    }
 }
 
 /// What the command line opens.

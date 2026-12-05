@@ -88,7 +88,7 @@ pub fn endpoint(
     } else {
         host.clone()
     };
-    let tls = target.tls.first_try(&target.address);
+    let tls = target.first_tls();
     let (scheme, files) = match &tls {
         Tls::Verify(files) => ("https", Some(files)),
         _ => ("http", None),

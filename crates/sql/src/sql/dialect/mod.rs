@@ -137,7 +137,9 @@ impl Dialect {
         match self {
             Dialect::Postgres => &postgres::Postgres,
             Dialect::MySql => &mysql::MySql,
-            Dialect::MySqlNoBackslash => &mysql::MySqlNoBackslash,
+            Dialect::MySqlNoBackslash => &mysql::NO_BACKSLASH,
+            Dialect::MySqlAnsiQuotes => &mysql::ANSI_QUOTES,
+            Dialect::MySqlAnsiNoBackslash => &mysql::ANSI_NO_BACKSLASH,
             Dialect::Sqlite => &sqlite::Sqlite,
             Dialect::DuckDb => &duckdb::DuckDb,
             Dialect::Redis => &redis::Redis,

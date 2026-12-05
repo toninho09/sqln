@@ -448,7 +448,7 @@ impl App {
     /// Closes a compare tab, and its rows leave the budget. The tab at the same place of
     /// the tab row takes the screen.
     pub(super) fn close_compare(&mut self, index: usize) {
-        self.close_item(Tab::Compare(index), |app| &mut app.tabs.compares);
+        self.close_or_ask(Tab::Compare(index));
     }
 
     /// Applies an action to the compare on screen. It returns false for an action that the

@@ -1,5 +1,5 @@
 //! Shared helpers for the integration tests of the workspace crates: key events,
-//! temporary paths, a fixed catalog, a fake connector (`mock`), an editor fixture
+//! temporary paths, a temporary folder that removes itself (`TempDir`), a fixed catalog, a fake connector (`mock`), an editor fixture
 //! (`editor`), a fake HTTP server (`http`), the waits for an event (`events`), the
 //! result of an execution (`run`), the contract of a stop before the start (`stop`),
 //! and a stand-in for the command before a connection.
@@ -27,7 +27,9 @@ pub use forward::forwarding_command;
 #[cfg(feature = "run")]
 pub use run::{Run, texts};
 
-use std::path::PathBuf;
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use sqln_core::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
@@ -123,6 +125,37 @@ macro_rules! temp_dir {
     ($name:expr) => {
         $crate::dir_in(env!("CARGO_TARGET_TMPDIR"), module_path!(), $name)
     };
+}
+
+/// A folder that belongs to one test. The drop removes it, so the test leaves no files.
+/// It needs no `CARGO_TARGET_TMPDIR`, so a unit test can use it too.
+pub struct TempDir(PathBuf);
+
+impl TempDir {
+    /// Creates an empty folder with a name that no other test or process uses.
+    pub fn new(name: &str) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let process = std::process::id();
+        let path = std::env::temp_dir().join(format!("sqln-test-{name}-{process}-{number}"));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Deref for TempDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 #[doc(hidden)]

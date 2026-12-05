@@ -512,6 +512,9 @@ impl App {
             return;
         }
         self.status = Some(text::DISCONNECTED.to_owned());
+        self.pending
+            .dialect_failures
+            .retain(|(item, _)| *item != id);
         self.unlock_form(id);
     }
 

@@ -148,11 +148,15 @@ impl Connector for ElasticConnector {
         let (distribution, note) = match answer.status {
             401 => return Err(ConnectError::refused_password(text::ELASTIC_REFUSED)),
             // An account without the `monitor` privilege cannot read `GET /`, but it can
-            // still read its indices.
-            403 => (
-                Distribution::Elasticsearch,
-                Some(text::ELASTIC_NO_VERSION.to_owned()),
-            ),
+            // still read its indices. The SQL endpoint of OpenSearch tells the product.
+            403 => {
+                let distribution = probe_opensearch(&api).await;
+                let note = match distribution {
+                    Distribution::OpenSearch => text::ELASTIC_NO_VERSION_OPENSEARCH,
+                    Distribution::Elasticsearch => text::ELASTIC_NO_VERSION,
+                };
+                (distribution, Some(note.to_owned()))
+            }
             _ if answer.is_success() => server_info(&answer.body)
                 .ok_or_else(|| ConnectError::new(text::ELASTIC_BAD_ANSWER))?,
             status => {
@@ -173,6 +177,30 @@ impl Connector for ElasticConnector {
             rejected: Vec::new(),
             trace: None,
         }))
+    }
+}
+
+/// Asks the SQL endpoint of OpenSearch for `SELECT 1`. Only OpenSearch answers it with
+/// success: Elasticsearch refuses `_plugins` as an index name. Any other answer keeps the
+/// endpoint of Elasticsearch.
+async fn probe_opensearch(api: &Api) -> Distribution {
+    let body = Body {
+        text: r#"{"query":"SELECT 1"}"#.to_owned(),
+        ndjson: false,
+    };
+    let answer = api
+        .send(
+            Method::Post,
+            Distribution::OpenSearch.sql_path(),
+            Some(&body),
+            None,
+            1024 * 1024,
+        )
+        .await;
+    if answer.is_ok_and(|answer| answer.is_success()) {
+        Distribution::OpenSearch
+    } else {
+        Distribution::Elasticsearch
     }
 }
 

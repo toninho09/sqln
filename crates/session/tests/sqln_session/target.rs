@@ -77,7 +77,7 @@ fn a_socket_comes_from_a_parameter() {
     let target = parse_uri("mysql://u@/d?socket=/tmp/mysql.sock").unwrap();
     assert_eq!(target.address, Address::Socket("/tmp/mysql.sock".into()));
     assert_eq!(target.tls, Tls::Auto);
-    assert_eq!(target.tls.first_try(&target.address), Tls::Disabled);
+    assert_eq!(target.first_tls(), Tls::Disabled);
     assert!(parse_uri("mysql://u@h/d?socket=/tmp/mysql.sock").is_err());
 }
 
@@ -86,9 +86,14 @@ fn without_a_choice_local_addresses_try_no_tls_first_and_remote_addresses_verify
     for host in ["localhost", "LOCALHOST", "127.0.0.1", "127.1.2.3", "[::1]"] {
         let target = parse_uri(&format!("postgres://u@{host}/d")).unwrap();
         assert_eq!(target.tls, Tls::Auto, "{host}");
+        assert_eq!(target.first_tls(), Tls::Disabled, "{host}");
+        // Regression: a command before the connection forwards the port to another
+        // machine, but it tried without TLS first.
+        let mut forwarded = target.clone();
+        forwarded.local_port = Some(40_000);
         assert_eq!(
-            target.tls.first_try(&target.address),
-            Tls::Disabled,
+            forwarded.first_tls(),
+            Tls::Verify(TlsFiles::default()),
             "{host}"
         );
     }
@@ -102,7 +107,7 @@ fn without_a_choice_local_addresses_try_no_tls_first_and_remote_addresses_verify
         let target = parse_uri(&format!("mysql://u@{host}/d")).unwrap();
         assert_eq!(target.tls, Tls::Auto, "{host}");
         assert_eq!(
-            target.tls.first_try(&target.address),
+            target.first_tls(),
             Tls::Verify(TlsFiles::default()),
             "{host}"
         );
@@ -251,10 +256,7 @@ fn a_redis_database_is_a_number() {
 fn a_remote_redis_address_verifies_tls_first() {
     let target = parse_uri("redis://cache.example.test").unwrap();
     assert_eq!(target.tls, Tls::Auto);
-    assert_eq!(
-        target.tls.first_try(&target.address),
-        Tls::Verify(TlsFiles::default())
-    );
+    assert_eq!(target.first_tls(), Tls::Verify(TlsFiles::default()));
 
     let target = parse_uri("redis://cache.example.test?sslmode=disable").unwrap();
     assert_eq!(target.tls, Tls::Disabled);

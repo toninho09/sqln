@@ -254,30 +254,19 @@ impl App {
     }
 
     fn exit_step(&mut self) {
-        if let Some(index) = self
-            .tabs
-            .tables
-            .iter()
-            .position(|tab| !tab.result.edits.is_empty() || tab.edit_execution.is_some())
-        {
-            self.select_table(index);
-            self.edit_close_guard(index);
+        // The question of an export holds rows. The quit goes on after its answer.
+        if self.background.exports.asks() {
             return;
         }
-        let next = self
-            .tabs
-            .consoles
-            .iter()
-            .position(|console| console.is_busy() || console.in_transaction());
-        let Some(index) = next else {
+        let Some((tab, work)) = self.first_open_work() else {
             if self.flush_all() {
-                self.discard_exports();
+                self.background.exports.end_all();
                 self.quit = true;
             }
             return;
         };
-        self.select_console(index);
-        self.close_step(self.tabs.consoles[index].id);
+        self.show_tab(tab);
+        self.ask_about_work(work, DialogAction::CancelExit);
     }
 
     pub(super) fn on_dialog_action(&mut self, action: DialogAction) {
@@ -379,8 +368,15 @@ impl App {
             DialogAction::SessionSignal(id, signal, session) => {
                 self.send_session_signal(id, signal, session);
             }
-            DialogAction::CloseTable(id) => self.close_table_now(id),
+            DialogAction::CloseTabAfterExport(id) => {
+                self.close_after_export(id);
+                if self.exiting {
+                    self.exit_step();
+                }
+            }
+            DialogAction::CancelExit => self.exiting = false,
             DialogAction::ExportKeep(id) => self.keep_export(id),
+            DialogAction::ExportReplacePart(id) => self.replace_with_export(id),
             DialogAction::ExportDelete(id) => self.delete_export(id),
             action @ (DialogAction::AuthCancel(_)
             | DialogAction::AuthConfirm(_)

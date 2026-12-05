@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 mod copy;
+#[cfg(test)]
+mod tests;
 
 pub use copy::{Copied, CopyFormat, copy_text};
 
@@ -279,9 +281,37 @@ impl<W: Write> Encoder<W> {
     }
 }
 
+/// The temporary file that the encoder writes. A test can make its writes fail.
+struct Output {
+    file: File,
+    /// The bytes that the file still takes. `None` has no limit.
+    #[cfg(test)]
+    room: Option<usize>,
+}
+
+impl Write for Output {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        #[cfg(test)]
+        if let Some(room) = &mut self.room {
+            if bytes.len() > *room {
+                return Err(io::Error::other("no space left on the disk"));
+            }
+            *room -= bytes.len();
+        }
+        self.file.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
 struct State {
     /// `None` after `seal`.
-    encoder: Option<Encoder<BufWriter<File>>>,
+    encoder: Option<Encoder<BufWriter<Output>>>,
+    /// The locked file after `seal`, until `promote` or `discard`. The lock keeps the
+    /// part from the cleanup of another export while the user chooses.
+    sealed: Option<File>,
     error: Option<String>,
 }
 
@@ -334,12 +364,21 @@ impl ExportWriter {
         }
         let temporary = file::temporary_unique(destination);
         let file = File::create_new(&temporary)?;
-        file.try_lock()
-            .map_err(|error| io::Error::other(error.to_string()))?;
-        let out = BufWriter::with_capacity(WRITE_BUFFER, file);
+        if let Err(error) = file.try_lock() {
+            drop(file);
+            let _ = fs::remove_file(&temporary);
+            return Err(io::Error::other(error.to_string()));
+        }
+        let out = Output {
+            file,
+            #[cfg(test)]
+            room: None,
+        };
+        let out = BufWriter::with_capacity(WRITE_BUFFER, out);
         Ok(Self(Arc::new(Shared {
             state: Mutex::new(State {
                 encoder: Some(Encoder::new(out, options)),
+                sealed: None,
                 error: None,
             }),
             temporary,
@@ -352,7 +391,7 @@ impl ExportWriter {
     }
 
     /// Applies one step to the encoder. It returns false after a failure or a seal.
-    fn apply(&self, step: impl FnOnce(&mut Encoder<BufWriter<File>>) -> io::Result<()>) -> bool {
+    fn apply(&self, step: impl FnOnce(&mut Encoder<BufWriter<Output>>) -> io::Result<()>) -> bool {
         let mut state = self.state();
         if state.error.is_some() {
             return false;
@@ -390,10 +429,29 @@ impl ExportWriter {
         };
         let result = encoder
             .finish()
-            .and_then(|()| encoder.out.get_ref().sync_all());
+            .and_then(|()| encoder.out.get_ref().file.sync_all());
         if let Err(error) = result {
             state.error.get_or_insert_with(|| error.to_string());
         }
+        // A failed flush keeps the file and its lock too: a question can still keep it.
+        let out = match encoder.out.into_inner() {
+            Ok(out) => out,
+            Err(error) => error.into_inner().into_parts().0,
+        };
+        state.sealed = Some(out.file);
+    }
+
+    /// Seals the file, closes it so the system can rename it, and renames it. After a
+    /// failure, the file is locked again, so it stays until the user chooses.
+    fn name(&self, rename: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+        self.seal();
+        let mut state = self.state();
+        state.sealed = None;
+        let result = rename(&self.0.temporary);
+        if result.is_err() {
+            state.sealed = lock_again(&self.0.temporary);
+        }
+        result
     }
 
     pub fn rows(&self) -> usize {
@@ -405,38 +463,48 @@ impl ExportWriter {
     }
 
     /// Seals the file and gives it its final name.
+    /// The file keeps the permissions of the file that it replaces. The change uses the
+    /// open file, so a link at the path of the temporary file changes nothing.
     pub fn promote(&self, destination: &Path) -> io::Result<()> {
         self.seal();
-        fs::rename(&self.0.temporary, destination)
+        if let (Some(file), Ok(old)) = (&self.state().sealed, fs::metadata(destination)) {
+            file.set_permissions(old.permissions())?;
+        }
+        self.name(|temporary| fs::rename(temporary, destination))
     }
 
     /// Seals the file and gives it its final name without replacing another file.
     pub fn promote_new(&self, destination: &Path) -> io::Result<()> {
-        self.seal();
-        #[cfg(any(target_os = "linux", target_vendor = "apple", target_os = "redox"))]
-        {
-            use rustix::fs::{CWD, RenameFlags, renameat_with};
-            renameat_with(
-                CWD,
-                &self.0.temporary,
-                CWD,
-                destination,
-                RenameFlags::NOREPLACE,
-            )?;
-        }
-        #[cfg(not(any(target_os = "linux", target_vendor = "apple", target_os = "redox")))]
-        {
-            fs::hard_link(&self.0.temporary, destination)?;
-            let _ = fs::remove_file(&self.0.temporary);
-        }
-        Ok(())
+        self.name(|temporary| {
+            #[cfg(any(target_os = "linux", target_vendor = "apple", target_os = "redox"))]
+            {
+                use rustix::fs::{CWD, RenameFlags, renameat_with};
+                renameat_with(CWD, temporary, CWD, destination, RenameFlags::NOREPLACE)?;
+            }
+            #[cfg(not(any(target_os = "linux", target_vendor = "apple", target_os = "redox")))]
+            {
+                fs::hard_link(temporary, destination)?;
+                let _ = fs::remove_file(temporary);
+            }
+            Ok(())
+        })
     }
 
     /// Removes the temporary file without a write to the disk.
     pub fn discard(&self) {
-        self.state().encoder = None;
+        let mut state = self.state();
+        state.encoder = None;
+        state.sealed = None;
+        drop(state);
         let _ = fs::remove_file(&self.0.temporary);
     }
+}
+
+/// Opens and locks the temporary file of an export again.
+fn lock_again(temporary: &Path) -> Option<File> {
+    let file = File::options().write(true).open(temporary).ok()?;
+    file.try_lock().ok()?;
+    Some(file)
 }
 
 /// Returns the full path of the text of a field. `~` is the home folder, and any other

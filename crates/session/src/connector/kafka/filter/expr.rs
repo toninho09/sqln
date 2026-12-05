@@ -293,7 +293,9 @@ impl Expr {
 
     pub fn needs(&self, needs: &mut Needs) {
         match self {
-            Expr::Field(Root::Key, path) => needs.key |= !path.is_empty(),
+            // A bare key is its text, and a path reads its JSON.
+            Expr::Field(Root::Key, path) if path.is_empty() => needs.key_text = true,
+            Expr::Field(Root::Key, _) => needs.key = true,
             Expr::Field(Root::Value, _) => needs.value = true,
             Expr::Field(Root::Headers, _) => needs.headers = true,
             Expr::Field(..) | Expr::Literal(_) => {}

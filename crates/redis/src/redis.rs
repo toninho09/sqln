@@ -748,9 +748,9 @@ impl RedisSession {
                 start = (total + start).max(0);
             }
             if stop < 0 {
-                // Redis fixes a stop before the first item at 0, so `0 -3000` gives the
-                // first item.
-                stop = (total + stop).max(0);
+                // A stop before the first item stays below the start, so the range is
+                // empty, as in Redis.
+                stop += total;
             }
         }
         // An array reply has one column, whichever part gives it.

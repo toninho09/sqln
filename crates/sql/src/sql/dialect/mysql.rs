@@ -8,11 +8,15 @@ use crate::structure::{Scope, Section, SessionSignal, name_literal};
 
 pub struct MySql;
 
-/// MySQL with the mode `NO_BACKSLASH_ESCAPES`. Only the lexical rules differ: a backslash
-/// inside a string is a plain character, and a literal does not double it. The parser and
-/// the formatter keep the rules of MySQL, so a string that ends with a backslash does not
-/// format.
-pub struct MySqlNoBackslash;
+/// MySQL with a server mode that changes the lexical rules: `NO_BACKSLASH_ESCAPES` reads a
+/// backslash inside a string as a plain character, and `ANSI_QUOTES` reads `"…"` as a
+/// name. Only the lexical rules differ. The parser and the formatter keep the rules of
+/// MySQL, so a string that ends with a backslash does not format.
+pub struct MySqlMode(&'static Syntax);
+
+pub static NO_BACKSLASH: MySqlMode = MySqlMode(&NO_BACKSLASH_SYNTAX);
+pub static ANSI_QUOTES: MySqlMode = MySqlMode(&ANSI_QUOTES_SYNTAX);
+pub static ANSI_NO_BACKSLASH: MySqlMode = MySqlMode(&ANSI_NO_BACKSLASH_SYNTAX);
 
 /// The condition on a schema column that keeps only the schemas of the user. TiDB gives
 /// the system schemas in capital letters and compares them by case, and it adds
@@ -47,13 +51,24 @@ const NO_BACKSLASH_SYNTAX: Syntax = Syntax {
     ..SYNTAX
 };
 
-impl SqlDialect for MySqlNoBackslash {
+/// A name in `"…"` reads no backslash escape, as a name in backticks.
+const ANSI_QUOTES_SYNTAX: Syntax = Syntax {
+    double_quote_string: false,
+    ..SYNTAX
+};
+
+const ANSI_NO_BACKSLASH_SYNTAX: Syntax = Syntax {
+    double_quote_string: false,
+    ..NO_BACKSLASH_SYNTAX
+};
+
+impl SqlDialect for MySqlMode {
     fn language(&self) -> Language {
         MySql.language()
     }
 
     fn syntax(&self) -> &'static Syntax {
-        &NO_BACKSLASH_SYNTAX
+        self.0
     }
 
     fn parser(&self) -> Option<&'static dyn sqlparser::dialect::Dialect> {

@@ -229,6 +229,31 @@ fn a_close_with_changes_asks_before_it_writes() {
     assert_eq!(fs::read_to_string(&f.sql).unwrap(), "SELECT 2;\n");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_failed_write_during_a_quit_stops_the_quit() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // Regression: the quit stayed armed, so a later close of a console quit SQLN.
+    let mut f = Fixture::new("quit-write-fails", "SELECT 1;\n");
+    f.choose(2);
+    f.write("SELECT 2;\n");
+    let folder = f.sql.parent().unwrap().to_owned();
+    let mode = fs::metadata(&folder).unwrap().permissions();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+    f.press(ctrl('w'));
+    f.code(KeyCode::Char('q'));
+    f.assert_sees("Write and close");
+    f.choose(1);
+    fs::set_permissions(&folder, mode).unwrap();
+    assert!(!f.app.should_quit());
+    f.save();
+    assert_eq!(fs::read_to_string(&f.sql).unwrap(), "SELECT 2;\n");
+    f.press(ctrl('w'));
+    f.code(KeyCode::Char('c'));
+    assert!(!f.app.should_quit(), "a close is not a quit");
+}
+
 #[test]
 fn a_close_without_writing_leaves_the_file_as_it_is() {
     let mut f = Fixture::new("close-keep", "SELECT 1;\n");

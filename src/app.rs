@@ -264,10 +264,15 @@ enum DialogAction {
     CancelEdits(ConsoleId),
     /// Send the signal that the question of a sessions tab showed.
     SessionSignal(ConsoleId, SessionSignal, u64),
-    /// Stop the export of a table tab and close the tab.
-    CloseTable(ConsoleId),
+    /// Stop the export of a table or compare tab and close the tab. The id is the
+    /// console of the export.
+    CloseTabAfterExport(ConsoleId),
+    /// Stop the exit that the question of a table export interrupted.
+    CancelExit,
     /// Give the incomplete file of a tab its final name.
     ExportKeep(ConsoleId),
+    /// Give the file of a tab its final name over a file that appeared during the export.
+    ExportReplacePart(ConsoleId),
     ExportDelete(ConsoleId),
     /// Opens the pending `.sql` file as a copy or as a linked console.
     SqlFileCancel,
@@ -506,14 +511,18 @@ struct Pending {
     follow: Option<ConsoleId>,
     /// A table tab that opens the import dialog after its first page.
     import: Option<ConsoleId>,
+    /// The runs that wait for a session to read the dialect of the server.
+    dialects: Vec<run_sql::DialectWait>,
+    /// The reason of the last failed read of the server mode of each connection, until
+    /// an agent request takes it.
+    dialect_failures: Vec<(ConnectionId, String)>,
 }
 
 /// The reads, exports, imports, and vault writes in progress.
 #[derive(Default)]
 struct Background {
     analysis: Option<crate::analysis::Job>,
-    /// The exports in progress, with at most one for each tab.
-    exports: Vec<export::ExportRun>,
+    exports: export::Exports,
     /// The imports in progress, with at most one for each tab.
     imports: Vec<import::ImportRun>,
     /// The reads of a DDL in progress.
@@ -609,6 +618,8 @@ impl App {
                 sql_file: None,
                 follow: None,
                 import: None,
+                dialects: Vec::new(),
+                dialect_failures: Vec::new(),
             },
             background: Background::default(),
             choices: Choices {
@@ -783,6 +794,8 @@ impl App {
 
     /// Ends the runtime without a wait for a statement that does not answer.
     pub fn shutdown(&mut self) {
+        // A signal or a closed terminal ends the application without the exit steps.
+        self.background.exports.end_all();
         self.agent.server.take();
         self.drain_agent();
         self.auth.shutdown();

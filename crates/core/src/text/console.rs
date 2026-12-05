@@ -29,6 +29,20 @@ pub fn subquery_question(line: usize, sql: &str, warning: Option<&str>) -> Strin
     )
 }
 pub const EXECUTION_ACTIVE: &str = "The console has an execution in progress.";
+/// The first run of a connection waits for the server mode, which changes how the text
+/// splits and which checks apply.
+pub const DIALECT_READING: &str = "Opening a session to read the server mode before the run.";
+pub const DIALECT_READ_MOVED: &str = "The run did not start, because the text or the cursor changed while SQLN read the server mode. Run again.";
+pub const DIALECT_READ_OTHER_CONNECTION: &str =
+    "The run did not start, because the console changed its connection. Run again.";
+pub const DIALECT_NOT_READ: &str =
+    "The run did not start: the session did not read the server mode. Disconnect, then run again.";
+pub fn dialect_read_failed(reason: &str) -> String {
+    format!(
+        "The run did not start, because the connection did not open: {}. Check the connection, then run again.",
+        reason.trim_end_matches('.')
+    )
+}
 pub const NO_TRANSACTION: &str = "No transaction is open.";
 pub const TRANSACTION_NONE: &str = "No transaction";
 pub const TRANSACTION_OPEN: &str = "Transaction open";

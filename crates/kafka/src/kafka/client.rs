@@ -96,7 +96,7 @@ pub fn config(target: &NetworkTarget, group: &str) -> Result<ClientConfig, Conne
     let sasl = !target.user.is_empty();
     // librdkafka gives no clear signal of a broker without TLS, so the automatic mode
     // uses only its first attempt.
-    let tls = target.tls.first_try(&target.address);
+    let tls = target.first_tls();
     let protocol = match (&tls, sasl) {
         (Tls::Verify(_), false) => "ssl",
         (Tls::Verify(_), true) => "sasl_ssl",

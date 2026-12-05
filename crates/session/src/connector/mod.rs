@@ -327,6 +327,11 @@ pub fn relation_command(sql: &str, schema: &str, relation: &str) -> String {
 #[async_trait]
 pub trait Connector: Send + Sync {
     fn dialect(&self) -> Dialect;
+    /// Returns false until a session reads the part of the dialect that the server gives,
+    /// such as the MySQL mode `NO_BACKSLASH_ESCAPES`. The checks of a text wait for it.
+    fn dialect_known(&self) -> bool {
+        true
+    }
     fn capabilities(&self) -> Capabilities {
         Capabilities::default()
     }
