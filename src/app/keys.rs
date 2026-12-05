@@ -2,6 +2,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use super::commands::waits_for_edits;
 use super::modal::Modal;
 use super::run_sql::RunTarget;
 use super::tables::Tabs;
@@ -99,6 +100,15 @@ impl App {
     }
 
     pub(super) fn on_key(&mut self, key: KeyEvent) {
+        // A window can open between two keys of a sequence, for example after a
+        // background event. The keys in it must not complete that sequence later.
+        // The text viewer keeps its own sequence for the find shortcut.
+        if let Some(modal) = self.top_modal() {
+            self.input.command_page = None;
+            if modal != Modal::Overlay {
+                self.input.pending_key = None;
+            }
+        }
         // The AI prompts get the keys under the question dialog and the password.
         if let Some(modal @ (Modal::Dialog | Modal::Password)) = self.top_modal() {
             self.on_modal_key(modal, key);
@@ -389,21 +399,7 @@ impl App {
         if self
             .table()
             .is_some_and(|tab| !tab.result.edits.is_empty() || tab.edit_uncertain)
-            && matches!(
-                action,
-                Action::GridCopy
-                    | Action::GridExport
-                    | Action::GridImport
-                    | Action::GridApply
-                    | Action::GridClearFilters
-                    | Action::GridSortColumn
-                    | Action::GridLoadMore
-                    | Action::GridPreviousResult
-                    | Action::GridNextResult
-                    | Action::GridReload
-                    | Action::GridFollowKey
-                    | Action::FollowKey
-            )
+            && waits_for_edits(action)
             && self.pending_edit_guard()
         {
             return;
@@ -502,6 +498,11 @@ impl App {
             Action::OpenSettings => self.open_settings(),
             Action::GridExport => self.open_export(),
             Action::GridImport => self.open_import(),
+            Action::GridCopyAs => self.open_copy_as(),
+            // A table tab takes the value before this match.
+            Action::GridFilterValue | Action::GridExcludeValue => {
+                self.status = Some(text::VALUE_FILTER_REFUSED.to_owned());
+            }
             Action::FocusLeft | Action::FocusRight if action == self.explorer_entry() => {
                 self.focus_navigator();
             }

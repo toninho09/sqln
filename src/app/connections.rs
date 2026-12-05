@@ -62,7 +62,7 @@ impl App {
         if !self.ensure_manager() {
             return None;
         }
-        let settings = self.connection_settings(definition.as_ref());
+        let settings = self.connection_settings(None, definition.as_ref());
         let manager = self.manager.as_mut()?;
         let id = manager.add_connection(connector.clone(), settings);
         self.connections
@@ -71,11 +71,19 @@ impl App {
     }
 
     /// Returns the limits of a connection: its definition on top of the settings.
-    fn connection_settings(&self, definition: Option<&Definition>) -> Settings {
-        definition.map_or_else(
+    /// `--read-only` keeps its saved connection read-only. A new connection has no
+    /// `id` yet.
+    pub(super) fn connection_settings(
+        &self,
+        id: Option<ConnectionId>,
+        definition: Option<&Definition>,
+    ) -> Settings {
+        let mut settings = definition.map_or_else(
             || self.settings.clone(),
             |definition| definition.settings(&self.settings),
-        )
+        );
+        settings.read_only |= id.is_some_and(|id| self.is_session_read_only(id));
+        settings
     }
 
     /// Gives the saved settings to each connection. A running execution keeps its values.
@@ -84,7 +92,8 @@ impl App {
             return;
         };
         for connection in &self.connections {
-            let settings = self.connection_settings(connection.definition.as_ref());
+            let settings =
+                self.connection_settings(Some(connection.id), connection.definition.as_ref());
             manager.update_settings(connection.id, settings);
         }
     }
@@ -160,6 +169,7 @@ impl App {
         let Some(id) = manager.open_console(connection) else {
             return;
         };
+        let dialect = self.connection(connection).map(|item| item.dialect);
         // The name comes first, while the console has no connection to count. An agent tab
         // keeps the name of its agent.
         let previous = self.tabs.consoles[index].id;
@@ -170,6 +180,10 @@ impl App {
         let console = &mut self.tabs.consoles[index];
         console.id = id;
         console.connection = Some(connection);
+        // The editor splits and colors the text with the rules of its connection.
+        if let Some(dialect) = dialect {
+            console.editor.set_dialect(dialect);
+        }
         console.messages.start_association();
         if let Some(name) = fresh {
             console.name = name;
@@ -250,6 +264,31 @@ impl App {
         self.authorize(id, super::auth::Use::Catalog(id, read));
     }
 
+    /// Takes the dialect that a session found on the server, such as the MySQL mode
+    /// `NO_BACKSLASH_ESCAPES`. The consoles of the connection then split and color the
+    /// text with it, and the checks before a run read the strings as the server does.
+    pub(super) fn sync_dialect(&mut self, id: ConnectionId) {
+        let Some(dialect) = self
+            .manager
+            .as_ref()
+            .and_then(|manager| manager.dialect(id))
+        else {
+            return;
+        };
+        let Some(connection) = self.connection_mut(id) else {
+            return;
+        };
+        if connection.dialect == dialect {
+            return;
+        }
+        connection.dialect = dialect;
+        for console in &mut self.tabs.consoles {
+            if console.connection == Some(id) {
+                console.editor.set_dialect(dialect);
+            }
+        }
+    }
+
     pub(super) fn on_catalog_loaded(
         &mut self,
         id: ConnectionId,
@@ -265,6 +304,7 @@ impl App {
         }
         let schemas = match catalog {
             Ok(catalog) => {
+                self.sync_dialect(id);
                 let schemas: Vec<String> = catalog
                     .schemas
                     .iter()
@@ -403,7 +443,6 @@ impl App {
             }
             self.select_console(self.tabs.active);
         }
-        self.console_mut().editor.set_dialect(dialect);
         self.bind_console(self.tabs.active, id);
         self.leave_navigator();
     }
@@ -473,6 +512,9 @@ impl App {
             return;
         }
         self.status = Some(text::DISCONNECTED.to_owned());
+        self.pending
+            .dialect_failures
+            .retain(|(item, _)| *item != id);
         self.unlock_form(id);
     }
 
@@ -602,6 +644,11 @@ impl App {
         console.id = id;
         console.connection = None;
         console.schema = None;
+        // The last run belongs to this connection, so it cannot repeat on another one.
+        console.auto_refresh = None;
+        console.auto_snapshot = None;
+        console.auto_ordinals.clear();
+        console.auto_execution = None;
         self.rekey_saves(previous, id);
         self.refresh_tree_consoles();
     }

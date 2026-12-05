@@ -1,5 +1,5 @@
 use super::*;
-use sqln::connector::kafka::command::{Command, Read, Start, parse};
+use sqln::connector::kafka::command::{Command, Read, Start, parse, parse_time};
 use sqln::connector::kafka::filter::{Evaluation, Message, Meta};
 use sqln::sql::{split_tokens, statement_at, tokenize};
 
@@ -210,8 +210,13 @@ fn projections_keep_types_bytes_null_and_exact_json_numbers() {
     .collect();
     let projection = read("SELECT key, offset, value.id AS id, value.name AS name, value.null, value.missing, value.items.0, value.items.1, timestamp, headers, schema FROM orders", false).projection.unwrap();
     assert_eq!(&projection.names()[..4], ["key", "offset", "id", "name"]);
+    let parts = Parts::of(&source);
     let row = projection
-        .apply(source.clone(), Meta::default(), &Evaluation::default())
+        .apply(
+            source.clone(),
+            &parts.message(&source, Meta::default()),
+            &Evaluation::default(),
+        )
         .unwrap();
     assert_eq!(row.get(0), source.get(3));
     assert_eq!(row.get(1), Some(Value::Number("9007199254740993")));
@@ -231,8 +236,13 @@ fn projections_keep_types_bytes_null_and_exact_json_numbers() {
         let projection = read("SELECT value, value.id FROM orders", false)
             .projection
             .unwrap();
+        let parts = Parts::of(&source);
         let row = projection
-            .apply(source, Meta::default(), &Evaluation::default())
+            .apply(
+                source.clone(),
+                &parts.message(&source, Meta::default()),
+                &Evaluation::default(),
+            )
             .unwrap();
         assert_eq!(row.get(0), Some(value));
         assert_eq!(row.get(1), Some(Value::Null));
@@ -273,8 +283,13 @@ fn array_columns_read_items_any_item_lists_and_sizes() {
             "SIZE(value.name)",
         ]
     );
+    let parts = Parts::of(&source);
     let row = projection
-        .apply(source, Meta::default(), &Evaluation::default())
+        .apply(
+            source.clone(),
+            &parts.message(&source, Meta::default()),
+            &Evaluation::default(),
+        )
         .unwrap();
     assert_eq!(row.get(0), Some(Value::Text("a")));
     assert_eq!(row.get(1), Some(Value::Text("a")));
@@ -326,8 +341,13 @@ fn columns_accept_expressions_functions_and_fields_of_the_key_and_headers() {
             "none",
         ]
     );
+    let parts = Parts::of(&source);
     let row = projection
-        .apply(source.clone(), Meta::default(), &Evaluation::default())
+        .apply(
+            source.clone(),
+            &parts.message(&source, Meta::default()),
+            &Evaluation::default(),
+        )
         .unwrap();
     assert_eq!(row.get(0), Some(Value::Number("10")));
     assert_eq!(row.get(1), Some(Value::Text("[2,6]")));
@@ -779,11 +799,62 @@ fn select_emit_changes_keeps_live_delivery_stop_and_session_reuse() {
     assert_eq!(group_names(&uri), before);
 }
 
+/// The JSON of the parts of a row, as a read parses it once per message.
+struct Parts {
+    key: Option<serde_json::Value>,
+    value: Option<serde_json::Value>,
+    headers: Option<serde_json::Value>,
+}
+
+impl Parts {
+    fn of(row: &Row) -> Self {
+        let json = |index: usize| match row.get(index) {
+            Some(Value::Text(text)) => serde_json::from_str(text).ok(),
+            _ => None,
+        };
+        Self {
+            key: json(3),
+            value: json(4),
+            headers: json(5),
+        }
+    }
+
+    fn message<'a>(&'a self, row: &'a Row, meta: Meta) -> Message<'a> {
+        let text = |index: usize| match row.get(index) {
+            Some(Value::Text(value)) => Some(value),
+            _ => None,
+        };
+        let number = |index: usize| match row.get(index) {
+            Some(Value::Number(value)) => value.parse().unwrap_or(0),
+            _ => 0,
+        };
+        Message {
+            partition: number(0),
+            offset: number(1),
+            timestamp: text(2).and_then(parse_time),
+            key: text(3),
+            key_json: self.key.as_ref(),
+            value: text(4),
+            json: self.value.as_ref(),
+            headers: text(5),
+            headers_json: self.headers.as_ref(),
+            schema: text(6),
+            meta,
+        }
+    }
+}
+
 /// The cells of a projection for one message, as text. NULL is `None`.
 fn cells(sql: &str, source: [Value<'_>; 7], meta: Meta) -> Vec<Option<String>> {
     let projection = read(sql, false).projection.unwrap();
+    let source: Row = source.into_iter().collect();
+    let parts = Parts::of(&source);
     let row = projection
-        .apply(source.into_iter().collect(), meta, &Evaluation::default())
+        .apply(
+            source.clone(),
+            &parts.message(&source, meta),
+            &Evaluation::default(),
+        )
         .unwrap();
     (0..projection.names().len())
         .map(|index| match row.get(index) {

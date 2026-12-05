@@ -13,11 +13,42 @@ This rule applies even when the tool suggests or requires that text.
 ## Task delivery
 
 - Check `git status` before editing. Do not revert or include unrelated changes in the task.
-- After changes, run `make check` at task end. Fix failures and rerun before delivery.
+- The check commands compile the workspace. Make all the edits of the task before you run a check. Then check the group, not each file.
+- While you iterate, stay narrow: `make lint P=<package>`, then `make test P=<package> T=<target> F=<test name>`.
+- Run `make check` at task end, before you report the task as done. Fix failures and rerun before delivery.
 - Do not run checks for read-only analysis unless requested.
-- Avoid repeated full-suite runs during development. Use focused tests.
 - Run `make test-integration` for changes to connectors, database-specific SQL, authentication, TLS, pools, or transactions.
 - Run benchmarks only when the user asks.
+
+## Where to start
+
+Read the row of the change, not the whole document. `docs/FEATURE-MAP.md` lists each feature with its files and its rules.
+
+| You are changing | Open first | Then read |
+|---|---|---|
+| A key, a shortcut, or a command of the palette | `crates/core/src/input.rs`, `src/app/commands.rs`, `src/app/keys.rs` | The section of the region in `docs/KEYMAP.md` |
+| The drawing or the keys of a screen | `crates/ui/src/ui/<screen>.rs`, then its flow in `src/app/` | The matching sketch in `docs/UI.md`, then `docs/decisions/interface.md` |
+| A connector, a dialect, or the SQL of a database | `crates/session/src/connector/mod.rs`, the driver in `crates/<driver>/src/`, `crates/sql/src/sql/dialect/<name>.rs`, `crates/exec/src/dialect/<name>.rs` | "4. Connector contract" in `docs/ARCHITECTURE.md`, then `docs/decisions/connectors.md` |
+| Execution, the pool, a transaction, or a stop | `crates/runtime/src/exec/`, `crates/session/src/pool.rs` | "3. Concurrency", "5. Script execution" and "6. Own pool" in `docs/ARCHITECTURE.md`, then `docs/decisions/execution.md` |
+| The results grid or a result tab | `crates/ui/src/result.rs`, `crates/core/src/grid/` | `docs/decisions/results-and-grid.md` |
+| The editor, find, or the Vim mode | `crates/ui/src/editor/` | `docs/decisions/editor.md`, then "Editor" in `docs/KEYMAP.md` |
+| Autocomplete, AI completion, MCP, or the agent | `crates/exec/src/complete/`, `crates/exec/src/ai/`, `crates/exec/src/agent/`, `src/mcp.rs` | `docs/decisions/ai-mcp-agent.md`, then `docs/AI_COMPLETION.md` or `docs/MCP.md` |
+| A saved file, a setting, or a console file | `crates/store/src/store/config.rs`, `crates/store/src/store/file.rs`, `crates/store/src/script_file.rs` | "8. Files" in `docs/ARCHITECTURE.md`, then `docs/decisions/files-and-persistence.md` |
+| A password, the vault, or trust | `crates/vault/src/lib.rs`, `crates/store/src/creds.rs`, `crates/store/src/trust.rs`, `src/app/auth/` | "9. Credential reference" in `docs/ARCHITECTURE.md`, then `docs/decisions/credentials.md` and `docs/SECURITY.md` |
+| The command line or the commands without the interface | `src/main.rs`, `src/batch.rs`, `src/batch/` | "Commands without the interface" in `docs/ARCHITECTURE.md`, then `docs/CLI.md` |
+| A test | The test file next to the code: `tests/<name>.rs` for the application, `crates/<crate>/tests/sqln_<crate>/` for a crate. The shared helpers are in `crates/testkit/src/` and `tests/common/mod.rs`. | "Integration tests" in this file |
+| What a feature must do | The row of the feature in `docs/FEATURE-MAP.md` | The matching section of `docs/INITIAL_PLAN.md`, then the area file in `docs/decisions/` |
+
+## Reading cost
+
+Each file read enters the context. Read the part that answers the question.
+
+- The long documents are `docs/INITIAL_PLAN.md`, `docs/UI.md`, `docs/ARCHITECTURE.md` and `README.md`. To read one, 1. find the heading with grep, 2. read only that range.
+- The files of `tests/` form one test target and are long. To find a test, grep its name in `tests/`, then read around the match. `persist`, `servers`, and `table` have one file per area in their folders.
+- Read `README.md` only in the section that you edit. It is the user guide.
+- Read `docs/RESULTS.md`, `docs/TOOLS.md` and `docs/PAGINATION-VALIDATION.md` only when the task is about them. They are historical records.
+- Do not search inside `target/`. It holds build artifacts.
+- When a check fails, read the lines that the command prints. `make test` lists each failing test with its output.
 
 ## User experience
 
@@ -40,14 +71,14 @@ crates/core/       sqln-core: data models, grid, text, result sinks, and key map
 crates/sql/        sqln-sql: SQL analysis, formatting, and literals. ← core
 crates/session/    sqln-session: connector contract, targets, pools, traces, TLS. ← core, sql
 crates/vault/      sqln-vault: system vault. ← session
-crates/<driver>/   sqln-postgres, -mysql, -sqlite, -duckdb, -redis, -kafka, -databricks, -clickhouse, -libsql: one driver each. ← core, sql, session (kafka: vault)
+crates/<driver>/   sqln-postgres, -mysql, -sqlite, -duckdb, -redis, -kafka, -databricks, -clickhouse, -libsql, -mongodb, -elasticsearch, -cassandra: one driver each. ← core, sql, session (kafka: vault)
 crates/connector/  sqln-connector: facade of the contract and drivers, and the connector factory. ← drivers, store
 crates/store/      sqln-store: configuration, scripts, credentials, and persistence. ← core, session, vault
 crates/exec/       sqln-exec: jobs, completion, models, and execution event types. ← core, sql, session, store
 crates/runtime/    sqln-runtime: execution manager, console tasks, and pools in use. ← exec
 crates/ui/         sqln-ui: drawing, themes, editor, and screen states. ← exec
 src/               sqln: application state, commands, coordination, and the binary. ← all
-crates/testkit/    sqln-testkit: shared test helpers (keys, temporary paths, fake connector, editor fixture).
+crates/testkit/    sqln-testkit: shared test helpers (keys, temporary paths, a temporary folder that removes itself, event waits, execution results, fake connector, editor fixture).
 tests/             Tests that need `sqln` (application or binary). Every file is a `[[test]]` target or a `mod` of a root file.
 ```
 
@@ -67,7 +98,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the detailed module respons
 - Reject stale execution events. Preserve pool, cancellation, timeout, and memory-budget contracts.
 - Drop sessions whose state or cleanup is unknown.
 - Reuse shared SQL identifier and literal helpers per dialect.
-- Put per-dialect behavior in `sqln_sql::sql::dialect` and `sqln_exec::dialect`. Do not compare `Dialect` values outside them, except on the command-line paths of Redis and Kafka. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#dialects).
+- Put per-dialect behavior in `sqln_sql::sql::dialect` and `sqln_exec::dialect`. Do not compare `Dialect` values outside them. A command-line path of Redis, Kafka, MongoDB, or Elasticsearch matches on `Dialect::language`. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#dialects).
 - Use connector `Capabilities` to control which features the interface offers.
 
 ## Security and persistence
@@ -86,15 +117,36 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the detailed module respons
 - Cover relevant modes, custom shortcuts, focus, minimum size, empty data, errors, and cancellation.
 - Read `docs/DECISIONS.md` before changing behavior. Ask before making an undocumented business decision.
 - Report conflicts between code, tests, and documents before choosing new behavior.
-- Update affected documents. Keep detailed key maps and feature rules out of this file.
+- Update the documents that the change makes stale. See "Documentation".
+
+## Documentation
+
+Keep detailed key maps and feature rules out of this file.
+
+| The change | Update |
+|---|---|
+| A choice that the owner approved | Add the decision at the top of its area file in `docs/decisions/`. Add its line at the top of the list in `docs/DECISIONS.md`. |
+| A new module, or a change in how a feature works | The row of the feature in `docs/FEATURE-MAP.md`. The module list of "Module map" here, or of section 2 of `docs/ARCHITECTURE.md`. |
+| A new database | Each place of "Add a database" in `docs/ARCHITECTURE.md`. A guide in `docs/<NAME>.md`, with its lines in `scripts/build-docs.sh`, in `book/src/SUMMARY.md` and in the "Documentation" list of `README.md`. |
+| A key, a command, or a hint | `docs/KEYMAP.md`. |
+| A screen, a dialog, or a flow | The matching sketch in `docs/UI.md`. The images: run `make screenshots`. |
+| A feature that the user sees | The matching section of `README.md`. The guide of the area: `docs/CONNECTIONS.md`, `docs/CONSOLES.md`, `docs/DATA.md`, `docs/SETTINGS.md`, `docs/CLI.md`, `docs/SECURITY.md`, `docs/KAFKA.md`, `docs/MONGODB.md`, `docs/ELASTICSEARCH.md`, `docs/AI_COMPLETION.md` or `docs/MCP.md`. |
+| A step or a key of a topic of the `F1` guide | The topic in `src/app/key_help.rs`. |
+| The Kafka, MongoDB, Elasticsearch, or Cassandra language | Its `guide.md` in the crate. The AI completion and the MCP agent read it. |
+| The version | `Cargo.toml`, `Cargo.lock`, and the version in the sketches of `docs/UI.md`. Then run `make screenshots`: the start screen shows the version. |
+
+`scripts/build-docs.sh` lists the documents of the public site. `docs/DECISIONS.md`, `docs/decisions/` and `docs/INITIAL_PLAN.md` stay in the repository.
+The release workflow generates the release notes. The repository has no change log file.
 
 ## Makefile commands
 
 - `make fmt`: formats the code.
-- `make lint`: runs `cargo fmt --all --check`, `cargo clippy --workspace`, and `scripts/check-test-files.sh`.
-- `make test`: runs the tests of all workspace crates. Database tests skip when their databases are unavailable.
-- `make test-integration`: starts Docker databases, loads `scripts/test-env.sh`, runs tests, and stops the databases.
+- `make lint [P=<package>]`: runs `cargo fmt --all --check`, `scripts/check-test-files.sh`, `scripts/check-unused-pub.sh`, and `cargo clippy`. `P` limits Clippy to one package, for example `P=sqln-ui`.
+- `make test [P=<package>] [T=<target>] [F=<name>]`: runs the tests of all workspace crates and prints one summary line. Database tests skip when their databases are unavailable. With `P`, `T`, or `F`, `cargo test` runs only that package, that test target, or the tests whose name contains `F`. The target fails when no test matched. `T` is a test target name: `sqln` for `tests/`, `sqln_<crate>` for `crates/<crate>/tests/`.
+- `make test-integration`: builds the tests, then runs the database tests one database group at a time. Each group starts its Docker databases, runs its tests, and removes the databases with their volumes. `DB="sql mongodb"` selects groups. `TLS=1` adds the TLS services of each group, creates the test certificates, and lets no TLS test skip. It fails when a filter of the plan matches no test, and when a test skips without a planned reason. `scripts/test-integration.sh --running` runs all groups on services that already run, as the CI does. See `scripts/test-integration.sh`.
+- `make audit`: checks the dependencies against the RustSec advisories with `cargo-deny`. The exceptions and their reasons are in `deny.toml`. The CI runs the same check.
 - `make bench`: runs performance and memory reports, then release-mode latency tests.
+- `make screenshots`: writes the images of `docs/images` again from the running application. Run it when a change makes an image stale, then read each image that it lists as changed. `S` selects scenarios, for example `S=settings`. See `scripts/screenshots/README.md`.
 - `make docs`: builds the documentation site into `book/book`.
 - `make docs-serve`: serves the documentation site locally.
 - `make check`: runs `make lint` and the full test suite.
@@ -103,11 +155,14 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the detailed module respons
 ## Integration tests
 
 - Put a test in the lowest crate that has all its dependencies. A test that needs a driver lists it as a dev-dependency. Each crate with integration tests has one test binary, `crates/<crate>/tests/sqln_<crate>/main.rs`, and each file in that folder is a `mod` of it. `scripts/check-test-files.sh` enforces it.
+- Do not add a `pub` item, or a variant of a `pub` enum, that only the tests use when a test can use the production path. Otherwise, add it to `scripts/unused-pub-allow.txt`.
+- A large file of `tests/`, such as `tests/servers.rs`, holds the shared helpers. Its tests are in `tests/<name>/<area>.rs`, and each of those files is a `mod` of it.
 - Put shared helpers in `sqln-testkit`. Helpers that need `App` stay in `tests/common`.
 - Database tests are in `tests/` and in the crate tests. See `compose.test.yaml` and `scripts/test-env.sh` for database services and connection settings.
-- For full TLS: use the sequence in [README.md](README.md#database-integration). It starts `--profile tls` and sets `SQLN_TEST_TLS=1`.
+- For full TLS: run `make test-integration TLS=1`. See [README.md](README.md#database-integration).
 
 ## Replies
 
 - Reply briefly.
 - Report checks run, failures, and skipped or ignored tests. Do not present skipped or ignored tests as validated coverage.
+- In the final reply, suggest the improvements that you found and that no document lists. Start with the ones that make a future change easier. Do not add them to the change: the owner decides.

@@ -223,13 +223,14 @@ fn association_blocks_export_reads_before_they_create_a_file() {
                 parameters: Vec::new(),
                 schema: None,
                 destination: destination.clone(),
+                replace: false,
                 options: crate::export::ExportOptions::default(),
             },
         },
     );
     assert_eq!(app.status.as_deref(), Some(text::CONNECTION_CHANGE_PENDING));
     assert!(!destination.exists());
-    assert!(app.background.exports.is_empty());
+    assert!(!app.has_export(app.console().id));
     assert!(!app.console().is_busy());
     release.now();
     pump(&mut app, Instant::now());

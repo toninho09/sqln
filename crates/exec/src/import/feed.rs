@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::statement::{MAX_STATEMENT_BYTES, Target};
-use super::{BadRow, FileReader, ImportJob, ImportMode, ImportProgress, Item, file_size};
+use super::{
+    BadRow, FileReader, ImportJob, ImportMode, ImportProgress, Item, file_size, input_of,
+    read_columns,
+};
 use crate::text;
 
 /// A row that waits for the database.
@@ -15,6 +18,12 @@ pub struct Pending {
     pub line: u64,
     pub source: String,
     pub values: String,
+}
+
+impl Pending {
+    fn batch_bytes(&self) -> usize {
+        self.values.len() + self.source.len()
+    }
 }
 
 /// What comes after the rows of a batch.
@@ -85,6 +94,12 @@ impl Feed {
     pub fn open(job: ImportJob) -> Result<Self, String> {
         let mut read = job.read;
         read.keep_source = job.mode == ImportMode::LogErrors;
+        // The mapping uses the places of the columns, and another program can change the
+        // file after the dialog read it.
+        let input = input_of(&job.path, Some(read.probe_bytes())).map_err(|e| e.to_string())?;
+        if read_columns(input, &read)? != job.columns {
+            return Err(text::IMPORT_COLUMNS_CHANGED.to_owned());
+        }
         let reader =
             FileReader::open(&job.path, &read, &job.columns).map_err(|error| error.to_string())?;
         job.progress.set_size(file_size(&job.path));
@@ -140,14 +155,15 @@ impl Feed {
             .map_err(|error| text::import_log_failed(&error.to_string()))
     }
 
-    /// Writes one `INSERT` for these rows.
+    /// Writes one statement for these rows: an `INSERT`, or a `_bulk` request.
     pub fn statement(&self, rows: &[Pending]) -> String {
+        let separator = self.target.separator();
         let size = rows.iter().map(|row| row.values.len() + 2).sum::<usize>();
         let mut sql = String::with_capacity(self.head.len() + size);
         sql.push_str(&self.head);
         for (index, row) in rows.iter().enumerate() {
             if index > 0 {
-                sql.push_str(", ");
+                sql.push_str(separator);
             }
             sql.push_str(&row.values);
         }
@@ -187,12 +203,13 @@ impl Feed {
             },
         };
         match row {
-            Ok(row) if !rows.is_empty() && *bytes + row.values.len() > MAX_STATEMENT_BYTES => {
-                self.carry = Some(row);
-                Some(LotEnd::More)
-            }
             Ok(row) => {
-                *bytes += row.values.len();
+                let size = row.batch_bytes();
+                if !rows.is_empty() && *bytes + size > MAX_STATEMENT_BYTES {
+                    self.carry = Some(row);
+                    return Some(LotEnd::More);
+                }
+                *bytes += size;
                 rows.push(row);
                 None
             }
@@ -200,12 +217,13 @@ impl Feed {
         }
     }
 
-    /// Reads the next batch. A row above the size limit goes alone.
+    /// Reads the next batch. Its size includes the source text for the error log.
+    /// A row above the size limit goes alone.
     pub fn next_lot(&mut self) -> Lot {
         let mut rows = Vec::with_capacity(self.batch.min(1024));
         let mut bytes = self.head.len();
         if let Some(row) = self.carry.take() {
-            bytes += row.values.len();
+            bytes += row.batch_bytes();
             rows.push(row);
         }
         let end = loop {

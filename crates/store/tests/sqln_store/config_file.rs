@@ -27,6 +27,42 @@ fn a_save_writes_through_a_linked_configuration() {
     assert!(text.contains("777"), "{text}");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_project_save_refuses_a_link_outside_the_project() {
+    // Regression: a cloned project could link its settings file to a file outside it, and
+    // a save replaced that file.
+    let dir = temp_dir!("config-project-link");
+    let outside = dir.join("outside.json");
+    fs::write(&outside, "{\"version\": 1}\n").unwrap();
+    let project = dir.join("project");
+    let root = Root::project(&project);
+    fs::create_dir_all(&root.dir).unwrap();
+    std::os::unix::fs::symlink(&outside, root.config_file()).unwrap();
+    let preferences = Preferences {
+        page_size: Some(777),
+        ..Preferences::default()
+    };
+    let (_, known) = config::preferences_and_hash(&root, Scope::Project).unwrap();
+    let error =
+        config::change_preferences(&root, Scope::Project, preferences.clone(), known).unwrap_err();
+    assert!(error.contains("outside the project"), "{error}");
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "{\"version\": 1}\n");
+    // A link inside the project still works.
+    fs::remove_file(root.config_file()).unwrap();
+    let inside = project.join("settings.json");
+    fs::write(&inside, "{\"version\": 1}\n").unwrap();
+    std::os::unix::fs::symlink(&inside, root.config_file()).unwrap();
+    let (_, known) = config::preferences_and_hash(&root, Scope::Project).unwrap();
+    config::change_preferences(&root, Scope::Project, preferences, known).unwrap();
+    assert!(fs::read_to_string(&inside).unwrap().contains("777"));
+    // A new project without its folder saves.
+    let fresh = Root::project(&dir.join("fresh"));
+    fs::create_dir_all(&fresh.base).unwrap();
+    let (_, known) = config::preferences_and_hash(&fresh, Scope::Project).unwrap();
+    config::change_preferences(&fresh, Scope::Project, Preferences::default(), known).unwrap();
+}
+
 #[test]
 fn the_max_scan_of_the_project_wins_over_the_global_value() {
     let dir = temp_dir!("config-max-scan");
@@ -50,4 +86,224 @@ fn the_max_scan_of_the_project_wins_over_the_global_value() {
     write(&project, r#"{"version":1,"preferences":{"maxScan":0}}"#);
     let error = config::load(&store).config.unwrap_err();
     assert!(error.message.contains("maxScan"), "{}", error.message);
+}
+
+#[test]
+fn the_batch_of_the_preferences_reaches_a_kafka_connection_that_sets_none() {
+    use sqln_store::store::connection::Source;
+
+    let dir = temp_dir!("config-batch-preferences");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: Some(Root::project(&dir.join("project"))),
+    };
+    for root in [&store.global, store.project.as_ref().unwrap()] {
+        fs::create_dir_all(&root.dir).unwrap();
+    }
+    let global = r#"{"version":1,"preferences":{"batchMessages":64},"connections":[
+        {"id":"k","name":"orders","kind":"kafka","host":"localhost","port":9092},
+        {"id":"o","name":"other","kind":"kafka","host":"localhost","port":9092,"batchMessages":8},
+        {"id":"p","name":"app","kind":"postgres","host":"localhost","username":"u"}]}"#;
+    fs::write(store.global.config_file(), global).unwrap();
+    let project = store.project.as_ref().unwrap();
+    fs::write(
+        project.config_file(),
+        r#"{"version":1,"preferences":{"batchBytes":4096}}"#,
+    )
+    .unwrap();
+    let config = config::load(&store).config.unwrap();
+    // The project wins over the global value, field by field.
+    assert_eq!(
+        (config.batch_messages, config.batch_bytes),
+        (Some(64), Some(4096))
+    );
+    let batch = |index: usize| match &config.connections[index].definition.source {
+        Source::Network(target) => target.kafka.batch(),
+        _ => panic!("network"),
+    };
+    assert_eq!(batch(0), (64, 4096));
+    assert_eq!(
+        batch(1),
+        (8, 4096),
+        "the connection wins over the preferences"
+    );
+    fs::write(
+        project.config_file(),
+        r#"{"version":1,"preferences":{"batchMessages":0}}"#,
+    )
+    .unwrap();
+    let error = config::load(&store).config.unwrap_err();
+    assert!(error.message.contains("batchMessages"), "{}", error.message);
+}
+
+#[test]
+fn an_elasticsearch_entry_keeps_its_cloud_id_and_api_key_choice() {
+    use sqln_session::connector::target::{Address, Tls};
+    use sqln_store::store::connection::Source;
+
+    let dir = temp_dir!("config-elastic");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    // `us-east-1.aws.found.io$abc123$kib456` in Base64.
+    let cloud = "dep:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2";
+    let text = format!(
+        r#"{{"version":1,"connections":[{{"id":"e","name":"search","kind":"elasticsearch","elasticAuth":"apiKey","cloudId":"{cloud}"}}]}}"#
+    );
+    fs::write(store.global.config_file(), text).unwrap();
+    let config = config::load(&store).config.unwrap();
+    let Source::Network(target) = &config.connections[0].definition.source else {
+        panic!("network")
+    };
+    assert!(target.elastic.api_key);
+    assert_eq!(target.elastic.cloud_id.as_deref(), Some(cloud));
+    assert_eq!(
+        target.address,
+        Address::Tcp {
+            host: "abc123.us-east-1.aws.found.io".into(),
+            port: 443
+        }
+    );
+    assert!(matches!(target.tls, Tls::Verify(_)));
+    let entry = config::to_entry("e", &config.connections[0].definition);
+    let saved = serde_json::to_string(&entry).unwrap();
+    assert!(saved.contains("\"kind\":\"elasticsearch\""), "{saved}");
+    assert!(saved.contains("\"elasticAuth\":\"apiKey\""), "{saved}");
+    assert!(
+        saved.contains(&format!("\"cloudId\":\"{cloud}\"")),
+        "{saved}"
+    );
+
+    fs::write(
+        store.global.config_file(),
+        r#"{"version":1,"connections":[{"id":"p","name":"pg","kind":"postgres","host":"h","username":"u","elasticAuth":"apiKey"}]}"#,
+    )
+    .unwrap();
+    let error = config::load(&store).config.unwrap_err();
+    assert!(error.message.contains("elasticAuth"), "{}", error.message);
+}
+
+#[test]
+fn a_kafka_entry_keeps_its_batch_and_refuses_a_zero_or_another_engine() {
+    use sqln_store::store::connection::Source;
+
+    let dir = temp_dir!("config-kafka-batch");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let write = |text: &str| fs::write(store.global.config_file(), text).unwrap();
+    write(
+        r#"{"version":1,"connections":[{"id":"k","name":"orders","kind":"kafka","host":"localhost","port":9092,"batchMessages":16,"batchBytes":4096}]}"#,
+    );
+    let config = config::load(&store).config.unwrap();
+    let Source::Network(target) = &config.connections[0].definition.source else {
+        panic!("network")
+    };
+    assert_eq!(target.kafka.batch(), (16, 4096));
+    let entry = config::to_entry("k", &config.connections[0].definition);
+    let saved = serde_json::to_string(&entry).unwrap();
+    assert!(saved.contains("\"batchMessages\":16"), "{saved}");
+    assert!(saved.contains("\"batchBytes\":4096"), "{saved}");
+    write(
+        r#"{"version":1,"connections":[{"id":"k","name":"orders","kind":"kafka","host":"localhost","port":9092,"batchMessages":0}]}"#,
+    );
+    let error = config::load(&store).config.unwrap_err();
+    assert!(error.message.contains("batchMessages"), "{}", error.message);
+    write(
+        r#"{"version":1,"connections":[{"id":"p","name":"app","kind":"postgres","host":"localhost","username":"u","batchMessages":16}]}"#,
+    );
+    let error = config::load(&store).config.unwrap_err();
+    assert!(
+        error.message.contains("valid only for kafka"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn the_command_before_a_connection_stays_in_the_file_and_bad_choices_are_refused() {
+    let dir = temp_dir!("config-pre-connect");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let load = |connection: &str| {
+        let text = format!(r#"{{"version":1,"connections":[{connection}]}}"#);
+        fs::write(store.global.config_file(), text).unwrap();
+        config::load(&store).config
+    };
+    let command = "ssh -N -L $SQLN_LOCAL_PORT:$SQLN_HOST:$SQLN_PORT bastion";
+    let config = load(&format!(
+        r#"{{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u","preConnect":"{command}"}}"#
+    ))
+    .unwrap();
+    let definition = &config.connections[0].definition;
+    assert_eq!(definition.pre_connect.as_deref(), Some(command));
+    let entry = config::to_entry("p", definition);
+    assert_eq!(entry.pre_connect.as_deref(), Some(command));
+    let plain = load(r#"{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u"}"#);
+    let entry = config::to_entry("p", &plain.unwrap().connections[0].definition);
+    assert!(
+        !serde_json::to_string(&entry)
+            .unwrap()
+            .contains("preConnect")
+    );
+    for connection in [
+        r#"{"id":"s","name":"s","kind":"sqlite","file":"a.db","preConnect":"x $SQLN_LOCAL_PORT"}"#,
+        r#"{"id":"k","name":"k","kind":"kafka","host":"b","preConnect":"x $SQLN_LOCAL_PORT"}"#,
+        r#"{"id":"p","name":"p","kind":"postgres","host":"db","username":"u","preConnect":"ssh -L 1:db:2 b"}"#,
+        r#"{"id":"c","name":"c","kind":"clickhouse","host":"10.0.0.1","username":"u","preConnect":"x $SQLN_LOCAL_PORT"}"#,
+        r#"{"id":"q","name":"q","kind":"cassandra","host":"db","preConnect":"x $SQLN_LOCAL_PORT"}"#,
+    ] {
+        let error = load(connection).unwrap_err();
+        assert!(error.message.contains("preConnect"), "{}", error.message);
+    }
+}
+
+#[test]
+fn a_cassandra_entry_keeps_its_keyspace_and_refuses_a_socket() {
+    use sqln_session::connector::target::{Address, Engine};
+    use sqln_store::store::connection::Source;
+
+    let dir = temp_dir!("config-cassandra");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let load = |connection: &str| {
+        let text = format!(r#"{{"version":1,"connections":[{connection}]}}"#);
+        fs::write(store.global.config_file(), text).unwrap();
+        config::load(&store).config
+    };
+    let config =
+        load(r#"{"id":"q","name":"cluster","kind":"cassandra","host":"db","database":"shop"}"#)
+            .unwrap();
+    let definition = &config.connections[0].definition;
+    let Source::Network(target) = &definition.source else {
+        panic!("network")
+    };
+    assert_eq!(target.engine, Engine::Cassandra);
+    assert_eq!(target.database.as_deref(), Some("shop"));
+    assert_eq!(
+        target.address,
+        Address::Tcp {
+            host: "db".into(),
+            port: 9042
+        }
+    );
+    let saved = serde_json::to_string(&config::to_entry("q", definition)).unwrap();
+    assert!(saved.contains("\"kind\":\"cassandra\""), "{saved}");
+    assert!(saved.contains("\"database\":\"shop\""), "{saved}");
+    for connection in [
+        r#"{"id":"q","name":"q","kind":"cassandra","host":"/tmp/socket"}"#,
+        r#"{"id":"q","name":"q","kind":"cassandra","host":"db","database":"bad-name"}"#,
+    ] {
+        assert!(load(connection).is_err(), "{connection}");
+    }
 }

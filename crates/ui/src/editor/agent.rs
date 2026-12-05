@@ -103,7 +103,6 @@ impl SqlEditor {
             starts: parts.iter().map(|part| base + part.start).collect(),
             ordinals: super::run::script_ordinals(
                 snapshot,
-                dialect,
                 parts.iter().map(|part| base + part.start),
             ),
         })

@@ -94,6 +94,12 @@ pub(super) enum Use {
     Save,
     /// Asks for a new password after a refusal. It runs nothing.
     NewPassword,
+    /// Opens a session that reads the dialect of the server, then continues the run that
+    /// waits for it.
+    Dialect {
+        connection: ConnectionId,
+        wait: Option<super::run_sql::DialectWait>,
+    },
 }
 
 impl Use {
@@ -108,6 +114,9 @@ impl Use {
             | Self::Export { console, .. }
             | Self::Edit { console, .. }
             | Self::Import { console, .. } => Some(*console),
+            Self::Dialect {
+                wait: Some(wait), ..
+            } => Some(wait.console),
             _ => None,
         }
     }
@@ -243,6 +252,21 @@ impl Auth {
 }
 
 impl App {
+    /// Returns true when an action on the connection needs no sign-in step, so it cannot
+    /// open a question.
+    pub(super) fn signed_in(&self, id: ConnectionId) -> bool {
+        self.connection(id).is_some_and(|connection| {
+            let network = connection
+                .definition
+                .as_ref()
+                .is_some_and(|definition| matches!(definition.source, Source::Network(_)));
+            !network
+                || connection.key.is_none()
+                || (self.auth.ready.get(&id) == Some(&connection.generation)
+                    && !self.is_refused(id))
+        })
+    }
+
     /// Ready connectors and explicit, unsaved definitions are local inputs, not imported configuration.
     pub(super) fn authorize(&mut self, id: ConnectionId, action: Use) {
         if self.config_blocked() {
@@ -453,40 +477,31 @@ impl App {
             }
             let reply = match step {
                 Step::Trust | Step::Confirm => {
+                    let command = target.definition.pre_connect.as_deref();
                     let result = match target.store.as_ref() {
-                        None => Ok(Required {
-                            destination: false,
-                            project_path: false,
-                        }),
+                        None => Ok(Required::NONE),
                         Some(store) => {
                             let trust = Trust::new(store);
+                            let identity = target.identity();
+                            let project = target.project.as_deref();
                             if matches!(step, Step::Confirm) {
                                 trust
-                                    .confirm(&target.identity(), target.project.as_deref())
-                                    .map(|()| Required {
-                                        destination: false,
-                                        project_path: false,
-                                    })
+                                    .confirm(&identity, project, command)
+                                    .map(|()| Required::NONE)
                             } else {
-                                trust
-                                    .required(&target.identity(), target.project.as_deref())
-                                    .and_then(|mut required| {
+                                trust.required(&identity, project, command).and_then(
+                                    |mut required| {
                                         if target.local {
                                             required.destination = false;
                                             if !required.project_path || target.new_identity {
-                                                return trust
-                                                    .confirm(
-                                                        &target.identity(),
-                                                        target.project.as_deref(),
-                                                    )
-                                                    .map(|()| Required {
-                                                        destination: false,
-                                                        project_path: false,
-                                                    });
+                                                // A command always needs a confirmation.
+                                                trust.confirm(&identity, project, None)?;
+                                                required.project_path = false;
                                             }
                                         }
                                         Ok(required)
-                                    })
+                                    },
+                                )
                             }
                         }
                     };
@@ -598,27 +613,38 @@ impl App {
                             printable(&path.display().to_string())
                         )
                     });
+                    let command =
+                        target
+                            .definition
+                            .pre_connect
+                            .as_ref()
+                            .map_or(String::new(), |command| {
+                                format!(
+                                    "\n{}\n{}: {}",
+                                    text::AUTH_COMMAND_BODY,
+                                    text::AUTH_COMMAND_LABEL,
+                                    printable(command)
+                                )
+                            });
                     let body = format!(
-                        "{}\n{}\n{}{}",
+                        "{}\n{}\n{}{path}{command}",
                         printable(&target.definition.name),
                         printable(&target.definition.summary()),
                         text::AUTH_TRUST_BODY,
-                        path
                     );
-                    let title = if required.project_path && !required.destination {
-                        text::TITLE_PROJECT_TRUST
+                    let (title, confirm) = if required.command {
+                        (text::TITLE_COMMAND_TRUST, text::OPTION_CONFIRM_COMMAND)
+                    } else if required.project_path && !required.destination {
+                        (text::TITLE_PROJECT_TRUST, text::OPTION_CONFIRM_DESTINATION)
                     } else {
-                        text::TITLE_TRUST
+                        (text::TITLE_TRUST, text::OPTION_CONFIRM_DESTINATION)
                     };
                     self.show_dialog(
                         title,
                         body,
                         vec![
                             (text::OPTION_CANCEL, DialogAction::AuthCancel(token)),
-                            (
-                                text::OPTION_CONFIRM_DESTINATION,
-                                DialogAction::AuthConfirm(token),
-                            ),
+                            (confirm, DialogAction::AuthConfirm(token)),
                         ],
                     );
                 }
@@ -793,7 +819,11 @@ impl App {
                 attempt.target.key.clone(),
                 attempt.target.definition.clone(),
             );
-            if self.save_connection(&key, &definition, wanted).is_err() {
+            let base = (definition.clone(), attempt.target.credential);
+            if self
+                .save_connection(&key, &definition, wanted, Some(&base))
+                .is_err()
+            {
                 if let Some(attempt) = self.auth.active.as_mut() {
                     attempt.step = Step::Reference;
                 }
@@ -861,12 +891,9 @@ impl App {
                     self.next_auth();
                     return;
                 }
+                let settings = self.connection_settings(Some(id), Some(&definition));
                 if let Some(manager) = &mut self.manager {
-                    manager.replace_connection(
-                        id,
-                        crate::connector::open(&definition),
-                        definition.settings(&self.settings),
-                    );
+                    manager.replace_connection(id, crate::connector::open(&definition), settings);
                 }
                 if let Some(connection) = self.connection_mut(id) {
                     connection.definition = Some(definition);

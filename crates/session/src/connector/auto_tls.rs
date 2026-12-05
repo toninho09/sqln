@@ -35,6 +35,11 @@ impl AutoTls {
             Err(mut error) => {
                 if error.kind == ErrorKind::Connection {
                     error.fix = match error.fix {
+                        // The traffic goes to the local port of the command, so a check
+                        // of the host of the connection tells nothing.
+                        None | Some(Fix::Port | Fix::Host) if target.local_port.is_some() => {
+                            Some(Fix::PreConnect)
+                        }
                         None => host_fix(&target.address).await,
                         // Another address of the host can accept the port.
                         Some(Fix::Port) if !port_closed(&target.address).await => None,
@@ -64,7 +69,7 @@ impl AutoTls {
         if let Some(tls) = self.chosen() {
             return Ok((open(with_tls(target, tls)).await?, None));
         }
-        let first = target.tls.first_try(&target.address);
+        let first = target.first_tls();
         let error = match open(with_tls(target, first.clone())).await {
             Ok(session) => {
                 self.remember(first);
@@ -88,6 +93,15 @@ impl AutoTls {
             }
             Err(retry) => Err(both_failed(&first, &error, retry)),
         }
+    }
+
+    /// Forgets the mode that connected. The next connect after a disconnect tries the
+    /// first mode again.
+    pub fn forget(&self) {
+        *self
+            .chosen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     fn chosen(&self) -> Option<Tls> {
@@ -157,6 +171,9 @@ mod tests {
             tls,
             kafka: KafkaOptions::default(),
             databricks: DatabricksOptions::default(),
+            mongodb: Default::default(),
+            elastic: Default::default(),
+            local_port: None,
         }
     }
 
@@ -205,6 +222,22 @@ mod tests {
         let (result, attempts) = run(&auto, &remote, |_| Ok(()));
         assert_eq!(result.unwrap(), None);
         assert_eq!(attempts, [Tls::Disabled]);
+    }
+
+    #[test]
+    fn a_disconnect_forgets_the_fallback_and_tries_tls_first_again() {
+        let auto = AutoTls::default();
+        let remote = target("db.example.test", Tls::Auto);
+        let (result, _) = run(&auto, &remote, |tls| match tls {
+            Tls::Verify(_) => Err(refused(TlsRefusal::ServerHasNoTls)),
+            _ => Ok(()),
+        });
+        assert!(result.is_ok());
+        auto.forget();
+        // The server now has TLS. The next connect verifies it and writes no notice.
+        let (result, attempts) = run(&auto, &remote, |_| Ok(()));
+        assert_eq!(result.unwrap(), None);
+        assert_eq!(attempts, [verify()]);
     }
 
     #[test]

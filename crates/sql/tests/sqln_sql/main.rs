@@ -2,7 +2,10 @@
 // Root of the test binary of sqln-sql: SQL statements and structure queries. Each file
 // in this folder is a mod below; scripts/check-test-files.sh enforces it.
 
+mod cql;
+mod elasticsearch;
 mod literals;
+mod mongodb;
 mod properties;
 mod sql_statements;
 mod structure;

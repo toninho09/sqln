@@ -2,6 +2,32 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Interface answers of the project review — 2026-12-03
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Data compare key | The target needs the primary key of the source, with the same columns in any order. Another key refuses with the reason. This applies decision 5 of "Database compare" | Compare with the other key | User choice. An `UPDATE` or a `DELETE` could change more than one target row |
+| Auto-refresh dialog | **Cancel** is the first option and keeps the current choice, so `Esc` changes nothing. Off and the intervals follow | Off first | User choice. The first option of a dialog changes nothing |
+| Incomplete export | **Keep** is the first option, so `Esc` keeps the partial file. **Delete** follows | **Delete** first | User choice. The first option of a dialog changes nothing on the disk |
+| Close of a table tab during an export | The close asks with the question of a running console: **Cancel** or **Stop and close**. This applies "Close during the export" of the export decisions | Close without a question | User choice |
+| `Space` in a list | A list of marks marks with `Space`. A list with one choice, such as the name list of the compare dialog, keeps `Space` as text of the filter | One key for both | User choice. The texts of the decisions now agree |
+
+## The palette goes to tables and consoles — 2026-12-02
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Items | Each relation of the catalogs in memory, also Redis keys, topics, collections, and indices, and each saved console | Load the catalog of each connection | User choice: the palette connects nothing |
+| Consoles without a connection | Not in the list | Show them | They cannot open without a choice of connection |
+| Label | The kind, `schema.name`, and the connection, as `Table: public.users — prod` | Name only | Equal names stay apart |
+
+## Auto-refresh and transactions — 2026-11-28
+
+A review found that the repetitions of a console in manual mode run in one transaction. This entry completes "Auto-refresh of the tab on screen".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Manual mode or an open transaction | The console refuses to arm, with the reason. When it starts later, the next repetition turns the refresh off, with the reason | Repeat in the open transaction | User choice. The snapshot of the first read can hide new data, and the open transaction can keep locks |
+
 ## Groups in the help sidebar — 2026-11-27
 
 The user asked to put the items of the `F1` sidebar in groups, to find the topics more easily.
@@ -362,7 +388,6 @@ Implementation decisions of the data part:
 - A text `5.0` does not equal a number `5`, because only two numbers compare by value.
 - A target column outside the source stays out of `INSERT`, so it takes its default.
 - A large script makes a large console, and the script is outside the budget.
-- The `UPDATE` and `DELETE` of a target with another key than the source can change more than one row.
 
 ### Known limitations of the structure compare
 

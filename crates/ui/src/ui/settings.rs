@@ -61,6 +61,8 @@ pub fn label(field: Field) -> &'static str {
         Field::PageSize => text::FIELD_PAGE_SIZE,
         Field::RowCap => text::FIELD_ROW_CAP,
         Field::MaxScan => text::FIELD_SETTINGS_MAX_SCAN,
+        Field::BatchMessages => text::FIELD_SETTINGS_BATCH_MESSAGES,
+        Field::BatchBytes => text::FIELD_SETTINGS_BATCH_BYTES,
         Field::CapInSql => text::FIELD_CAP_IN_SQL,
         Field::Budget => text::FIELD_BUDGET,
         Field::ReopenTabs => text::FIELD_REOPEN_TABS,

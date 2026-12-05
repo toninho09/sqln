@@ -17,8 +17,10 @@ use sqln::connection::{Definition, Source};
 use sqln::connector::target::{
     ConnectionOptions, Engine, OpenTarget, OptionName, open_target, parse_uri,
 };
+use sqln::sql::Dialect;
 use sqln::store::workspace::{self, OpenTab, OpenTabs};
 use sqln::store::{Root, Scope, Store};
+use sqln::ui::text;
 use sqln::ui::theme::Theme;
 
 fn sqln(args: &[&str]) -> Output {
@@ -30,6 +32,31 @@ fn sqln(args: &[&str]) -> Output {
 
 fn stderr_of(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// The text of `--help`.
+fn help_text() -> String {
+    let output = sqln(&["--help"]);
+    assert_eq!(output.status.code(), Some(0));
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// The flags of each option line of the help. An option line starts with two spaces and
+/// `-`; a line of a long option with a short one, such as `-h, --help`, lists both.
+fn help_flags(help: &str) -> Vec<&str> {
+    let mut flags = Vec::new();
+    for line in help.lines() {
+        if !line.starts_with("  -") {
+            continue;
+        }
+        let mut words = line.split_whitespace();
+        let first = words.next().unwrap();
+        flags.push(first.trim_end_matches(','));
+        if first.ends_with(',') {
+            flags.push(words.next().unwrap());
+        }
+    }
+    flags
 }
 
 fn app_with(options: Options) -> App {
@@ -89,6 +116,28 @@ fn a_text_without_a_scheme_is_a_file() {
 }
 
 #[test]
+fn a_data_file_is_a_duckdb_target() {
+    for name in [
+        "sales.csv",
+        "sales.TSV",
+        "a.parquet",
+        "a.json",
+        "a.jsonl",
+        "a.ndjson",
+    ] {
+        assert_eq!(
+            open_target(name),
+            Ok(OpenTarget::Duckdb(name.to_owned())),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        open_target("sales.sqlite"),
+        Ok(OpenTarget::File(PathBuf::from("sales.sqlite")))
+    );
+}
+
+#[test]
 fn a_text_with_a_scheme_is_a_uri() {
     let Ok(OpenTarget::Network { target, options }) = open_target("postgres://ana@db.example/app")
     else {
@@ -126,6 +175,44 @@ fn the_help_names_the_target() {
     let output = sqln(&["--help"]);
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("Usage: sqln [options] [target]"));
+}
+
+/// The help and the parser of the binary share `OPTIONS` and `OptionName`, so the help
+/// lists each option that the command line takes, and no other.
+#[test]
+fn the_help_lists_each_option_of_the_command_line_and_no_other() {
+    let help = help_text();
+    let mut listed = help_flags(&help);
+    let mut options = text::OPTIONS.to_vec();
+    options.extend(OptionName::ALL.map(OptionName::flag));
+    listed.sort_unstable();
+    options.sort_unstable();
+    assert_eq!(listed, options);
+}
+
+/// `--dialect` accepts the name of each `Dialect::ALL`, so the help names each one.
+#[test]
+fn the_help_lists_each_dialect_of_the_command_line() {
+    let help = help_text();
+    let entry = help
+        .split("--dialect <name>")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n").next())
+        .unwrap();
+    let words: Vec<&str> = entry.split_whitespace().collect();
+    let start = words.iter().position(|word| *word == "Use").unwrap() + 1;
+    let end = words[start..]
+        .iter()
+        .position(|word| *word == "for")
+        .unwrap()
+        + start;
+    let listed: Vec<&str> = words[start..end]
+        .iter()
+        .filter(|word| **word != "or")
+        .map(|word| word.trim_end_matches(','))
+        .collect();
+    let dialects: Vec<&str> = Dialect::ALL.map(Dialect::name).into_iter().collect();
+    assert_eq!(listed, dialects);
 }
 
 #[test]
@@ -320,12 +407,8 @@ fn an_option_of_another_source_stops_the_start() {
 }
 
 #[test]
-fn the_help_lists_the_connection_options() {
-    let output = sqln(&["--help"]);
-    let text = String::from_utf8_lossy(&output.stdout);
-    for flag in OptionName::ALL.map(OptionName::flag) {
-        assert!(text.contains(flag), "{flag}");
-    }
+fn the_connection_options_of_the_help_stay_within_80_columns() {
+    let text = help_text();
     let section = text
         .lines()
         .skip_while(|line| !line.starts_with("Connection options"))

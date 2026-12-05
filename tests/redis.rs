@@ -9,6 +9,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::common::ctrl;
+use crate::common::wait_event;
+use crate::common::{Run, texts};
 use crossterm::event::{Event, KeyCode};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -19,14 +21,14 @@ use sqln::clipboard::MemoryClipboard;
 use sqln::complete::suggest;
 use sqln::connection::{Definition, Source};
 use sqln::connector::redis::{MAX_KEYS, keyspace_databases, reply_grid, split_words, value_page};
-use sqln::connector::target::{Engine, parse_uri};
+use sqln::connector::target::{Address, Engine, Tls, parse_uri};
 use sqln::connector::{ConnectError, Namespace, Session, network_connector};
 use sqln::editor::KeyboardMode;
 use sqln::exec::{
     ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, StatementStatus,
 };
 use sqln::form::{ConnectionForm, Field, Kind};
-use sqln::grid::{Budget, Row, Value};
+use sqln::grid::{Budget, Value};
 use sqln::sql::{Dialect, split};
 use sqln::store::config::{KindName, to_definition, to_entry};
 use sqln::table::TableFocus;
@@ -52,6 +54,7 @@ fn continuous_commands_are_known_by_their_words() {
         "XREAD BLOCK 0 STREAMS k $",
         "xread count 5 block 100 streams k 0",
         "XREADGROUP GROUP g c BLOCK 0 STREAMS k >",
+        "XREADGROUP GROUP g c BLOCK 0 STREAMS a b > >",
         "# comment\nMONITOR",
     ] {
         assert!(is_continuous(command, Dialect::Redis), "{command}");
@@ -60,6 +63,10 @@ fn continuous_commands_are_known_by_their_words() {
         "XREAD STREAMS BLOCK 0",
         "XREAD COUNT 1 STREAMS k 0",
         "XREADGROUP GROUP BLOCK BLOCK STREAMS k >",
+        "XREADGROUP GROUP g c BLOCK 0 STREAMS k 0",
+        "XREADGROUP GROUP g c BLOCK 0 STREAMS k 1526985054069-0",
+        "XREADGROUP GROUP g c BLOCK 0 STREAMS a b > 0",
+        "XREADGROUP GROUP g c BLOCK 0 STREAMS k $",
         "PUBLISH c m",
         "GET SUBSCRIBE",
         "\"MONITOR\"",
@@ -189,16 +196,6 @@ fn a_key_page_keeps_any_name() {
             "{line}"
         );
     }
-}
-
-fn texts(row: &Row) -> Vec<String> {
-    row.cells()
-        .map(|value| match value {
-            Value::Null => "NULL".to_owned(),
-            Value::Text(text) | Value::Number(text) => text.to_string(),
-            Value::Binary(_) => "BINARY".to_owned(),
-        })
-        .collect()
 }
 
 fn bulk(text: &str) -> Reply {
@@ -395,32 +392,6 @@ fn try_connect(uri: &str) -> Result<Box<dyn Session>, ConnectError> {
     runtime().block_on(connector.connect())
 }
 
-#[derive(Debug, Default)]
-struct Run {
-    columns: Vec<Vec<String>>,
-    rows: Vec<Row>,
-    statuses: Vec<StatementStatus>,
-    end: Option<ExecutionEnd>,
-    message: Option<String>,
-    commands: Vec<String>,
-}
-
-impl Run {
-    fn grid(&self) -> Vec<Vec<String>> {
-        self.rows.iter().map(texts).collect()
-    }
-
-    fn error(&self) -> &str {
-        self.statuses
-            .iter()
-            .find_map(|status| match status {
-                StatementStatus::Error(message) => Some(message.as_str()),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("no error: {self:?}"))
-    }
-}
-
 struct Harness {
     manager: Manager,
     events: Receiver<ExecEvent>,
@@ -442,14 +413,13 @@ impl Harness {
     }
 
     fn next(&mut self) -> ExecEvent {
+        self.wait_event(Some)
+    }
+
+    /// Reads events until `wanted` returns a value.
+    fn wait_event<R>(&mut self, wanted: impl FnMut(ExecEvent) -> Option<R>) -> R {
         let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            if let Ok(event) = self.events.try_recv() {
-                return event;
-            }
-            assert!(Instant::now() < deadline, "no event arrived");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        wait_event(&mut self.events, deadline, wanted)
     }
 
     fn start(&mut self, statements: &[&str]) -> u64 {
@@ -459,29 +429,7 @@ impl Harness {
     }
 
     fn collect(&mut self, execution: u64) -> Run {
-        let mut run = Run::default();
-        loop {
-            match self.next() {
-                ExecEvent::CommandLog {
-                    event: sqln::command_log::LogEvent::Started { text, .. },
-                    ..
-                } => run.commands.push(text),
-                ExecEvent::Columns { columns, .. } => run.columns.push(columns),
-                ExecEvent::Rows { rows, .. } => run.rows.extend(rows),
-                ExecEvent::StatementFinished { status, .. } => run.statuses.push(status),
-                ExecEvent::ExecutionFinished {
-                    execution: finished,
-                    end,
-                    message,
-                    ..
-                } if finished == execution => {
-                    run.end = Some(end);
-                    run.message = message;
-                    return run;
-                }
-                _ => {}
-            }
-        }
+        Run::collect(execution, || self.next())
     }
 
     fn run(&mut self, statements: &[&str]) -> Run {
@@ -499,10 +447,6 @@ impl Harness {
         run
     }
 
-    fn wait_started(&mut self) {
-        while !matches!(self.next(), ExecEvent::StatementStarted { .. }) {}
-    }
-
     /// Starts a run as a console does, so a continuous command is accepted.
     fn start_live(&mut self, statements: &[&str]) -> u64 {
         let statements = statements.iter().map(|text| (*text).to_owned()).collect();
@@ -516,32 +460,24 @@ impl Harness {
     /// Waits for the columns of a live result. They arrive after the server accepted the
     /// command.
     fn wait_columns(&mut self) -> (Vec<String>, Option<usize>) {
-        loop {
-            match self.next() {
-                ExecEvent::Columns { columns, live, .. } => return (columns, live),
-                ExecEvent::ExecutionFinished { end, message, .. } => {
-                    panic!("the run ended: {end:?} {message:?}")
-                }
-                _ => {}
+        self.wait_event(|event| match event {
+            ExecEvent::Columns { columns, live, .. } => Some((columns, live)),
+            ExecEvent::ExecutionFinished { end, message, .. } => {
+                panic!("the run ended: {end:?} {message:?}")
             }
-        }
+            _ => None,
+        })
     }
 
     /// Waits for rows until one of them matches.
     fn wait_row(&mut self, found: impl Fn(&[String]) -> bool) -> Vec<String> {
-        loop {
-            match self.next() {
-                ExecEvent::Rows { rows, .. } => {
-                    if let Some(row) = rows.iter().map(texts).find(|row| found(row)) {
-                        return row;
-                    }
-                }
-                ExecEvent::ExecutionFinished { end, message, .. } => {
-                    panic!("the run ended: {end:?} {message:?}")
-                }
-                _ => {}
+        self.wait_event(|event| match event {
+            ExecEvent::Rows { rows, .. } => rows.iter().map(texts).find(|row| found(row)),
+            ExecEvent::ExecutionFinished { end, message, .. } => {
+                panic!("the run ended: {end:?} {message:?}")
             }
-        }
+            _ => None,
+        })
     }
 
     /// Stops the live run and returns its end.
@@ -617,6 +553,70 @@ fn each_type_reaches_the_grid_by_its_shape() {
 
         let run = h.run_ok(&["LLEN shape:l"]);
         assert_eq!(run.rows[0].get(0).unwrap(), Value::Number("2"));
+    }
+}
+
+#[test]
+fn a_large_collection_reads_in_parts_until_the_grid_limit() {
+    for uri in uris() {
+        let settings = Settings {
+            row_cap: 1_500,
+            ..Settings::default()
+        };
+        let mut h = Harness::open(&uri, settings);
+        h.manager
+            .set_console_history(h.console, 1, "cache".to_owned());
+        h.run_ok(&["DEL part:h part:s part:l part:z"]);
+        let fields: Vec<String> = (0..2_500).map(|n| format!("f{n} v{n}")).collect();
+        let members: Vec<String> = (0..2_500).map(|n| format!("m{n}")).collect();
+        let scored: Vec<String> = (0..2_500).map(|n| format!("{n} m{n}")).collect();
+        h.run_ok(&[
+            &format!("HSET part:h {}", fields.join(" ")),
+            &format!("SADD part:s {}", members.join(" ")),
+            &format!("RPUSH part:l {}", members.join(" ")),
+            &format!("ZADD part:z {}", scored.join(" ")),
+        ]);
+
+        let run = h.run_ok(&["HGETALL part:h"]);
+        assert_eq!(run.columns, [["field", "value"]]);
+        assert_eq!(run.rows.len(), 1_500);
+        assert!(
+            run.commands.join("\n").contains("\"HSCAN\""),
+            "{:?}",
+            run.commands
+        );
+
+        let run = h.run_ok(&["SMEMBERS part:s"]);
+        assert_eq!(run.rows.len(), 1_500);
+        assert!(run.commands.join("\n").contains("\"SSCAN\""));
+
+        // A negative index counts from the end, and each part has its place.
+        let run = h.run_ok(&["LRANGE part:l -1200 -1"]);
+        assert_eq!(run.rows.len(), 1_200);
+        assert_eq!(run.grid()[0], ["m1300"]);
+        assert_eq!(run.grid()[1_199], ["m2499"]);
+
+        let run = h.run_ok(&["LRANGE part:l 0 -1"]);
+        assert_eq!(run.rows.len(), 1_500);
+        assert_eq!(run.grid()[1_000], ["m1000"]);
+
+        let run = h.run_ok(&["ZRANGE part:z 998 1001"]);
+        assert_eq!(run.grid(), [["m998"], ["m999"], ["m1000"], ["m1001"]]);
+
+        // A stop before the first item gives an empty range, as in Redis. A start at
+        // the limit of the type counts from the first item.
+        let run = h.run_ok(&["LRANGE part:l 0 -3000"]);
+        assert_eq!(run.columns, [["value"]]);
+        assert!(run.rows.is_empty());
+        let run = h.run_ok(&["ZRANGE part:z -5000 -3000"]);
+        assert!(run.rows.is_empty());
+        let run = h.run_ok(&["LRANGE part:l -9223372036854775808 1"]);
+        assert_eq!(run.grid(), [["m0"], ["m1"]]);
+
+        let run = h.run_ok(&["LRANGE part:l 5 2"]);
+        assert_eq!(run.columns, [["value"]]);
+        assert!(run.rows.is_empty());
+        h.run_ok(&["DEL part:h part:s part:l part:z"]);
     }
 }
 
@@ -805,6 +805,37 @@ fn xreadgroup_block_keeps_reading_new_entries() {
 }
 
 #[test]
+fn xreadgroup_with_an_id_runs_once_and_shows_the_pending_entries() {
+    for uri in uris() {
+        let mut h = open(&uri);
+        h.run_ok(&[
+            "DEL live:gp",
+            "XGROUP CREATE live:gp g $ MKSTREAM",
+            "XADD live:gp * f pending",
+            "XREADGROUP GROUP g c STREAMS live:gp >",
+        ]);
+        // The server answers an id at once, so a loop would ask it without a wait.
+        let execution = h.start_live(&["XREADGROUP GROUP g c BLOCK 0 STREAMS live:gp 0"]);
+        let run = h.collect(execution);
+        assert_eq!(run.end, Some(ExecutionEnd::Completed), "{run:?}");
+        assert!(format!("{run:?}").contains("pending"), "{run:?}");
+    }
+}
+
+#[test]
+fn xreadgroup_keeps_the_dollar_id_for_the_server_to_refuse() {
+    for uri in uris() {
+        let mut h = open(&uri);
+        h.run_ok(&["DEL live:gd", "XGROUP CREATE live:gd g $ MKSTREAM"]);
+        let execution = h.start_live(&["XREADGROUP GROUP g c BLOCK 0 STREAMS live:gd $"]);
+        // A rewritten ID makes the loop poll the server. The run would never end.
+        let run = h.collect(execution);
+        assert_eq!(run.end, Some(ExecutionEnd::Failed), "{run:?}");
+        assert!(run.error().contains("$ ID"), "{run:?}");
+    }
+}
+
+#[test]
 fn sync_shows_the_rdb_size_and_then_each_command() {
     for uri in uris() {
         for command in ["SYNC", "PSYNC ? -1"] {
@@ -918,13 +949,28 @@ fn the_cleanup_removes_the_client_state_between_executions() {
     }
 }
 
+/// Waits until the server shows that the client `id` is blocked in a command.
+fn wait_for_block(uri: &str, id: &str) {
+    let mut reader = open(uri);
+    let command = format!("CLIENT LIST ID {id}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let list = reader.run_ok(&[&command]).grid();
+        if list[0][0].contains("cmd=blpop") && list[0][0].contains("flags=b") {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{list:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn stop_ends_a_blocking_command_and_the_session_stays() {
     for uri in uris() {
         let mut h = open(&uri);
+        let id = h.run_ok(&["CLIENT ID"]).grid()[0][0].clone();
         let execution = h.start(&["BLPOP stop:none 0"]);
-        h.wait_started();
-        std::thread::sleep(Duration::from_millis(100));
+        wait_for_block(&uri, &id);
         h.manager.stop(h.console);
         let run = h.collect(execution);
         assert_eq!(run.end, Some(ExecutionEnd::Stopped), "{run:?}");
@@ -1381,6 +1427,55 @@ fn a_console_runs_commands_and_ignores_the_manual_mode() {
     }
 }
 
+/// Reads the catalog through a command before the connection. Nothing but the command
+/// reaches `server`.
+fn connect_through(definition: &mut Definition, server: u16) {
+    definition.pre_connect = Some(sqln_testkit::forwarding_command(server));
+    let connector = sqln::connector::open(definition);
+    runtime().block_on(async {
+        let mut session = connector.connect().await.unwrap();
+        session.read_catalog().await.unwrap();
+    });
+}
+
+#[test]
+fn a_command_before_the_connection_carries_the_session() {
+    for uri in uris() {
+        let mut target = parse_uri(&uri).unwrap();
+        let Address::Tcp { host, port } = &mut target.address else {
+            panic!("the test server has a port");
+        };
+        let server = *port;
+        // The host does not exist. The automatic TLS mode also sends its probe to the
+        // local port, and then connects without TLS.
+        *host = "db.invalid".into();
+        assert_eq!(target.tls, Tls::Auto);
+        connect_through(
+            &mut Definition::new("tunnel", Source::Network(target)),
+            server,
+        );
+    }
+}
+
+#[test]
+fn a_command_before_the_connection_keeps_the_host_name_for_tls() {
+    let (Ok(port), Ok(folder), Ok(_)) = (
+        std::env::var("SQLN_REDIS_TLS_PORT"),
+        std::env::var("SQLN_CERTS"),
+        std::env::var("SQLN_TEST_TLS"),
+    ) else {
+        println!("skipped: SQLN_TEST_TLS is not set");
+        return;
+    };
+    // Nothing listens on port 1, and the certificate names only `localhost`.
+    let uri = format!("rediss://:spike@localhost:1/0?sslrootcert={folder}/ca.crt");
+    let target = parse_uri(&uri).unwrap();
+    connect_through(
+        &mut Definition::new("tunnel", Source::Network(target)),
+        port.parse().unwrap(),
+    );
+}
+
 #[test]
 fn tls_verifies_the_server() {
     let (Ok(port), Ok(folder)) = (
@@ -1420,4 +1515,20 @@ fn tls_verifies_the_server() {
 
     let plain = format!("redis://:spike@localhost:{port}/0?sslmode=disable");
     assert!(try_connect(&plain).is_err());
+}
+
+#[test]
+fn a_stop_before_the_start_writes_nothing() {
+    use sqln_testkit::stop::{first_cell, refuse_stopped};
+    for uri in uris() {
+        let connector = network_connector(parse_uri(&uri).unwrap());
+        runtime().block_on(async {
+            let mut session = connector.connect().await.unwrap();
+            let session = session.as_mut();
+            first_cell(session, "DEL sqln:stop-start").await;
+            refuse_stopped(session, "SET sqln:stop-start 1", &[]).await;
+            let found = first_cell(session, "EXISTS sqln:stop-start").await;
+            assert_eq!(found.as_deref(), Some("0"));
+        });
+    }
 }

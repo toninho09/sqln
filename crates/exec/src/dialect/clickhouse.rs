@@ -1,6 +1,6 @@
 //! The completion words of ClickHouse SQL.
 
-use super::{Engine, Family, Features, Vocabulary};
+use super::{Engine, Family, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, STARTERS};
@@ -97,6 +97,7 @@ const VOCABULARY: Vocabulary = Vocabulary {
     integer_key_autoincrement: false,
     nulls_order: true,
     join_extra: "FULL JOIN",
+    query_end: &[],
 };
 
 impl Features for ClickHouse {
@@ -153,5 +154,9 @@ impl Features for ClickHouse {
 
     fn agent_name(&self) -> &'static str {
         "ClickHouse"
+    }
+
+    fn import(&self) -> Option<ImportStyle> {
+        Some(ImportStyle::Rows)
     }
 }

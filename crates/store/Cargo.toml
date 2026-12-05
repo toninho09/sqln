@@ -3,6 +3,7 @@ name = "sqln-store"
 description = "Configuration, scripts, credentials, and persistence of SQLN"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 

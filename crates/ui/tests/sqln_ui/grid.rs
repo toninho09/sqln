@@ -535,13 +535,34 @@ fn a_sink_drops_the_rows_after_the_stop_request() {
         index: 0,
     };
     let mut sink = ResultSink::new(key, events, budget.clone(), 1000);
-    sink.set_columns_blocking(vec!["a".to_owned()]);
+    sink.set_typed_columns_blocking(vec!["a".to_owned()], Vec::new());
     assert_eq!(sink.push_blocking(row(&["kept"])), Flow::Continue);
     let used = budget.used();
 
     sink.stop_token().cancel();
     assert_eq!(sink.push_blocking(row(&["dropped"])), Flow::Discard);
     assert_eq!(budget.used(), used);
+    assert_eq!(sink.finish_blocking().0, 1);
+}
+
+#[test]
+fn a_live_sink_keeps_the_rows_that_arrived_with_the_stop() {
+    let (events, _inbox) = tokio::sync::mpsc::channel::<ExecEvent>(8);
+    let budget = std::sync::Arc::new(Budget::new(1 << 20));
+    let key = StatementKey {
+        console: 1,
+        execution: 1,
+        index: 0,
+    };
+    let mut sink = ResultSink::new(key, events, budget, 1000);
+    sink.live();
+    sink.set_typed_columns_blocking(vec!["a".to_owned()], Vec::new());
+    sink.stop_token().cancel();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    runtime.block_on(sink.push_received(row(&["received"])));
+    assert_eq!(sink.push_blocking(row(&["later"])), Flow::Discard);
     assert_eq!(sink.finish_blocking().0, 1);
 }
 
@@ -990,7 +1011,7 @@ fn a_sink_sends_the_column_types_only_when_the_connector_gives_them() {
         Ok(ExecEvent::Columns { types, .. }) => types,
         other => panic!("{other:?}"),
     };
-    sink.set_columns_blocking(vec!["a".to_owned()]);
+    sink.set_typed_columns_blocking(vec!["a".to_owned()], Vec::new());
     assert!(types(&mut inbox).is_empty());
     sink.set_typed_columns_blocking(
         vec!["a".to_owned(), "b".to_owned()],

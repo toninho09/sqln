@@ -20,6 +20,7 @@ use sqln::exec::{ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, Stateme
 use sqln::grid::{Budget, Row, Value};
 use sqln::sql::Dialect;
 use sqln::ui::text;
+use sqln_testkit::next_event;
 use tokio::sync::mpsc::Receiver;
 
 struct Harness {
@@ -46,14 +47,7 @@ impl Harness {
         }
     }
     fn next(&mut self) -> ExecEvent {
-        let until = Instant::now() + Duration::from_secs(20);
-        loop {
-            if let Ok(event) = self.events.try_recv() {
-                return event;
-            }
-            assert!(Instant::now() < until);
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        next_event(&mut self.events, Instant::now() + Duration::from_secs(20))
     }
     fn query(&mut self, sql: &str) -> Vec<Row> {
         let execution = self.manager.run(

@@ -2,6 +2,83 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Screenshot generator in the repository — 2026-12-03
+
+The user asks to keep the generator of the documentation images, so that an agent can run it again.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Place and command | `scripts/screenshots/` and `make screenshots`, documented in `AGENTS.md` | A script outside the repository | User choice |
+| Clock | The generator replaces the texts of the clock before it draws the screen | A fake clock in the application | A fake clock changes the product only for the images |
+| Check and selection | Each run writes sheets of the images. `S` selects scenarios | Always run all scenarios | User choice |
+
+Implementation notes: the generator runs the debug binary in a pseudo-terminal and draws the screen with Python packages in `target/screenshots/venv`. It needs the fonts of macOS. The CI does not run it.
+
+## aws-lc-rs in the build for ScyllaDB — 2026-12-03
+
+The `rustls-023` feature of the `scylla` driver turns on the default features of `rustls`, and those include `aws-lc-rs`. The driver has no TLS feature without them. This entry is an exception to the **TLS provider** row of "Libraries".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| `aws-lc-rs` in the build | Accept it. The connector gives the driver a `ClientConfig` of `sqln_session::connector::tls`, with `ring` | A fork of the driver; the OpenSSL feature of the driver; no TLS for Cassandra | User choice. The runtime keeps one provider |
+
+Implementation notes: with two providers in `rustls`, `ClientConfig::builder()` fails without a process provider. No code of SQLN calls it, and the `reqwest` clients use `tls_backend_preconfigured`. `mysql_async` calls it, so the MySQL connector calls `tls::install_ring` before a TLS connection.
+
+## TLS tests one group at a time — 2026-12-03
+
+In a Docker with 4.9 GiB of memory, the full TLS stack failed because Kafka did not become healthy. Each run of the integration script also left new volumes. The user approved the suggestions below.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| TLS on the computer of a developer | `make test-integration TLS=1` starts the TLS services of each group with the group, and creates the certificates | All services at the same time, as the CI | User choice. One group needs less memory |
+| Volumes | Each group ends with `down --volumes`, as the CI does | Keep the volumes | User choice. The volumes hold only test data |
+
+## Maintenance checks — 2026-12-02
+
+The user approved suggestions about the build, the CI, the dialects, and the tests.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Dependency audit | `cargo-deny` checks the advisories, locally with `make audit` and in the CI | No audit | User choice |
+| `RUSTSEC-2026-0543` | An exception in `deny.toml`. SQLN moves from `chrono` to `jiff` or `time` in a later change | A migration in the same change | The advisory reports no vulnerability. The arrow crates also use `chrono`, so the exception stays while they do |
+| Minimum Rust version | Each manifest declares 1.99 | No declared version | An old toolchain fails with a clear message |
+| Pull requests | The jobs run on a pull request only for a fork | A run for each pull request | A branch of this repository already has the run of its push |
+| Dialect checks | Code outside the dialect modules matches on `Dialect::language` | Comparisons of `Dialect` values | The compiler makes a new language handle each place |
+| Large test files | One folder for each large file of `tests/`, with one file for each area, in the same test target | New test targets | A test is easier to find, and the link time stays |
+| Waits in tests | A test waits for a condition. A fixed time stays where the test proves that nothing happens, or where no signal exists | Fixed waits for an event | A slow machine does not make the test fail |
+## Check of unused public items — 2026-11-30
+
+The compiler does not report a `pub` item that no other crate uses, or a variant of a `pub` enum that no code builds. Removed features left such code behind. The user approved a check with a list of exceptions for the tests, and then its extension to enum variants.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Check | `scripts/check-unused-pub.sh` fails when no production code uses a `pub` function, type, constant, static, or trait. `make lint` runs it, so the CI runs it too | — | User choice |
+| Enum variants | The check also fails when no production code builds a variant of a `pub` enum. A pattern and a comparison do not build a variant. An enum with `Deserialize` and a `#[default]` variant pass | Count each use of the name | A `match` names each variant, so a count of uses never finds a dead one |
+| Doubt | A variant passes when its line is not clearly a pattern or a comparison | Report it | A wrong report would block correct code |
+| Exceptions | `scripts/unused-pub-allow.txt` lists the items and the variants that only the tests use. An entry that the check does not need fails | Ignore each item that a test uses | Each test hook is a choice, and the list stays short |
+
+Implementation notes: the script compares names with POSIX `awk`, without a build, and it reads the line format of rustfmt. It misses an item whose name has another use, and a dead variant in a pattern with one element on each line. It does not examine struct fields and modules. The first run on the variants found `StatementStatus::Running`, which no code built: a statement gets a status only at its end.
+
+## Kafka filter report without a broker — 2026-11-29
+
+The user approved a report of the Kafka filter on messages built in memory, with numbers but without a target. It replaces nothing: the latency targets stay in `tests/latency.rs`, and the other reports stay in `benches/`.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Kafka filter | `benches/kafka_filter.rs` builds 100,000 messages of 50 to 100 bytes in memory, examines each as a read does (the JSON that `needs()` allows, then the filter), prints messages per second for six rows (four filters, a baseline that only parses the value JSON, and the same filter through one blocking task per batch of 256 messages), runs in `make bench`, and never fails | A target in `tests/latency.rs` that fails; a broker in Docker | User choice. The numbers vary by machine, and the read runs out of the interface thread |
+| Shared harness | `benches/measure/mod.rs` holds `Bench`, `times`, `median`, `print_row`, `scaled`, and the run rules; `hot_paths.rs` and `kafka_filter.rs` load it | A copy of the block in each bench | One place for the run count, the measure time, and the table |
+
+## Database tests that must run — 2026-11-28
+
+A review found database tests that the CI never ran, and tests that skipped without a word. The user approved the suggestion below.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Filters and skips | The integration script and the CI fail when a filter matches no test, or when a database test skips | A green run with skipped tests | User choice |
+| Read list of Elasticsearch | A test with both real servers sends each `POST` path of the read list with bodies that write | Only tests without a server | User choice. A server can read a path in another way than SQLN |
+
+Implementation notes: `plan()` in `scripts/test-integration.sh` is the only list of the database tests, and the CI runs it with `--running`. A group allows the skips of the variables that it leaves out. The test of the read list also writes without the read rule, to prove that it sees a write.
+
 ## Release profile and global allocator — 2026-11-20
 
 `[profile.release]` had no settings, so releases had no cross-crate optimization and 16 codegen units. The user chose fat LTO, and a new allocator only if a measure proves it.

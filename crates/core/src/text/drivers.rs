@@ -1,9 +1,7 @@
-//! Redis, Databricks, ClickHouse, libSQL, and DuckDB.
+//! Redis, Databricks, ClickHouse, libSQL, MongoDB, and DuckDB.
 
 pub const FORM_REDIS_DATABASE: &str = "The Redis database must be a number.";
 pub const FORM_REDIS_SCHEMAS: &str = "Each Redis database must be a number.";
-pub const FORM_DATABRICKS_SOCKET: &str =
-    "A Databricks connection needs the host name of the workspace, not a socket.";
 pub const DATABRICKS_BAD_WAREHOUSE: &str =
     "The warehouse id must have only letters and digits. Copy it from the SQL warehouse page.";
 pub const DATABRICKS_READ_ONLY: &str = "This connection is read only. Databricks keeps no session state, so SQLN refuses the write here.";
@@ -35,12 +33,12 @@ pub const CLICKHOUSE_NO_TRANSACTIONS: &str =
     "ClickHouse connections do not support transactions in SQLN. Run each statement alone.";
 pub const CLICKHOUSE_REFUSED: &str =
     "ClickHouse refused the user or the password. Check them and try again.";
-pub const CLICKHOUSE_CANCELED: &str = "ClickHouse canceled the statement.";
 pub const CLICKHOUSE_BAD_ANSWER: &str = "ClickHouse sent an answer that SQLN cannot read.";
 pub fn clickhouse_status(status: u16) -> String {
     format!("ClickHouse answered with HTTP status {status}.")
 }
-pub fn form_http_socket(source: &str) -> String {
+/// The refusal of a socket for a source that `Engine::accepts_socket` refuses.
+pub fn socket_refused(source: &str) -> String {
     format!("A {source} connection needs a host name, not a socket.")
 }
 pub const LIBSQL_NO_DATABASE: &str =
@@ -50,6 +48,7 @@ pub const LIBSQL_REFUSED: &str =
     "The libSQL server refused the token. Make a new token and try again.";
 pub const LIBSQL_BAD_ANSWER: &str = "The libSQL server sent an answer that SQLN cannot read.";
 pub const LIBSQL_CANCELED: &str = "SQLN stopped the wait for the libSQL server. The server can complete the statement, and SQLN closed the session.";
+pub const LIBSQL_OTHER_HOST: &str = "The libSQL server sent the session to another host. SQLN does not send the token to another host, so it closed the session. An open transaction ended without a commit. Check the address of the connection.";
 pub const LIBSQL_STREAM_CLOSED: &str = "The libSQL server closed the session, because it was idle for too long. An open transaction ended without a commit. Run the statement again.";
 pub fn libsql_status(status: u16) -> String {
     format!("The libSQL server answered with HTTP status {status}.")
@@ -113,3 +112,88 @@ pub fn redis_subscribed(channel: &str, count: &str) -> String {
 pub fn redis_unknown_type(kind: &str) -> String {
     format!("SQLN cannot show a value of type {kind}. Use the console.")
 }
+pub const MONGODB_BAD_DATABASE: &str = "The MongoDB database name needs 1 to 63 characters, without spaces and without / \\ . \" $ * < > : | ?.";
+pub const MONGODB_ONE_HOST: &str =
+    "Write one host. For a replica set, add replicaSet=<name>, or use mongodb+srv://.";
+pub const MONGODB_CLIENT_FILE: &str = "MongoDB reads the client certificate and its key from one PEM file. Put both in one file, and give that file as the certificate and as the key.";
+pub const MONGODB_REFUSED: &str = "MongoDB refused the user or the password. Check them and the authSource parameter, and try again.";
+pub const MONGODB_NO_TRANSACTIONS: &str =
+    "MongoDB connections do not support transactions in SQLN. Run each statement alone.";
+pub const MONGODB_READ_ONLY: &str = "This connection is read only, and this MongoDB command can write. SQLN runs only the known reads here.";
+pub const MONGODB_CANCELED: &str = "MongoDB stopped the command.";
+/// The end of a write that is not one unit, such as `updateMany`.
+pub const WRITE_STOPPED: &str =
+    "The server can have changed some documents before the stop. It does not undo them.";
+pub const MONGODB_NO_SORT_CLICK: &str = "Write a sort document in Order, such as {age: -1}.";
+pub const MONGODB_NO_ROOTS: &str =
+    "SQLN found no system root certificates for MongoDB. Give the CA file of the server.";
+
+pub const CASSANDRA_BAD_KEYSPACE: &str =
+    "The keyspace name must have 1 to 48 ASCII letters, digits, or underscores.";
+pub const CASSANDRA_REFUSED: &str =
+    "Cassandra refused the user or the password. Check them and try again.";
+pub const CASSANDRA_NO_TRANSACTIONS: &str =
+    "Cassandra connections do not support transactions. Use a BATCH statement.";
+pub const CASSANDRA_READ_ONLY: &str = "This connection is read only, and this CQL statement can write. SQLN runs only the known reads here.";
+pub const CASSANDRA_CANCELED: &str = "SQLN stopped the wait. The server can still complete the statement, because CQL has no cancel.";
+pub fn cassandra_no_parameter_type(kind: &str) -> String {
+    format!(
+        "SQLN cannot send a parameter of the CQL type {kind}. Write the value in the statement."
+    )
+}
+pub fn cassandra_bad_parameter(name: &str, kind: &str) -> String {
+    format!("The parameter :{name} is not a valid {kind} value.")
+}
+pub fn cassandra_parameter_count(markers: usize, values: usize) -> String {
+    format!("The statement has {markers} markers, but {values} parameters have values.")
+}
+
+pub const ELASTIC_NO_DATABASE: &str =
+    "An Elasticsearch connection has no database. Write the index in the console.";
+pub const ELASTIC_BAD_CLOUD_ID: &str =
+    "The Cloud ID is not valid. Copy it again from the Elastic Cloud console.";
+pub const ELASTIC_CLOUD_ID_AND_HOST: &str =
+    "Use a Cloud ID or a host, not both. The Cloud ID gives the host.";
+pub const ELASTIC_REFUSED: &str =
+    "The server refused the user, the password, or the API key. Check them and try again.";
+pub const ELASTIC_NO_TRANSACTIONS: &str =
+    "Elasticsearch connections do not support transactions. Run each statement alone.";
+pub const ELASTIC_READ_ONLY: &str = "This connection is read only, and this request can write. SQLN runs only the known reads here.";
+pub const ELASTIC_CANCELED: &str = "The server stopped the request.";
+pub const ELASTIC_CANCEL_CLOSED: &str = "The server did not let SQLN cancel the task, so SQLN closed the connection. A search stops on the server; other tasks can continue. Ask for the monitor and cancel_task privileges.";
+pub const ELASTIC_NO_SORT_CLICK: &str = "Write the order in Order, such as created:desc,_id.";
+pub const ELASTIC_BAD_ANSWER: &str = "The server sent an answer that SQLN cannot read.";
+pub const ELASTIC_PARAMETERS_REST: &str =
+    "Query parameters work only in SQL statements. Write the values in the JSON body.";
+pub const ELASTIC_STRUCTURE_ONE_PAGE: &str =
+    "This structure has one page. Use the console to read the whole answer.";
+pub const ELASTIC_ALL_OR_NOTHING: &str = "Elasticsearch has no transactions, so All or nothing is not available. Use By batch or Log errors.";
+pub const ELASTIC_WINDOW_FIX: &str =
+    "Use a filter or an order to reach the hits after the first 10,000.";
+pub fn elastic_status(status: u16) -> String {
+    format!("The server answered with HTTP status {status}.")
+}
+pub fn elastic_old_version(product: &str, version: &str) -> String {
+    format!(
+        "{product} {version} has no support in SQLN. Some features can fail. Use Elasticsearch 8 or newer, or OpenSearch 2 or newer."
+    )
+}
+pub fn elastic_hits_note(shown: usize, total: u64, at_least: bool) -> String {
+    let more = if at_least { "at least " } else { "" };
+    format!(
+        "The grid shows {shown} of {more}{total} hits. Use size and from in the body to read other hits."
+    )
+}
+pub fn elastic_bulk_rejected(rejected: usize, total: usize) -> String {
+    format!("The server refused {rejected} of {total} documents. See the response for the reasons.")
+}
+pub fn elastic_failed_shards(failed: u64) -> String {
+    format!("The answer is not complete: {failed} shards failed.")
+}
+pub const ELASTIC_TIMED_OUT: &str =
+    "The answer is not complete: the server stopped the search at its time limit.";
+pub const ELASTIC_PARTIAL: &str = "The answer is not complete: a part of the query failed.";
+pub const ELASTIC_FIRST_PAGE: &str = "This is the first page, and the answer has more rows. To read all the rows, write the SQL without the request.";
+pub const ELASTIC_TOO_LARGE: &str = "The answer is larger than the memory limit of a result. Ask for fewer hits, such as a smaller size.";
+pub const ELASTIC_NO_VERSION: &str = "SQLN cannot read the version of the server, because the account cannot read GET /. SQL statements use the Elasticsearch endpoint.";
+pub const ELASTIC_NO_VERSION_OPENSEARCH: &str = "SQLN cannot read the version of the server, because the account cannot read GET /. The OpenSearch SQL endpoint answered, so SQL statements use it.";

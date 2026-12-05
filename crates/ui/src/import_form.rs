@@ -8,8 +8,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::export::{Delimiter, NullText, resolve_path};
 use crate::import::statement::{Target, TargetColumn, is_binary_type};
 use crate::import::{
-    DEFAULT_ERROR_LIMIT, Encoding, ImportChoices, ImportFormat, ImportJob, ImportMode,
-    ImportProgress, Item, Probe, ReadOptions, log_path,
+    DEFAULT_ERROR_LIMIT, DEFAULT_RECORD_MIB, Encoding, ImportChoices, ImportFormat, ImportJob,
+    ImportMode, ImportProgress, Item, Probe, ReadOptions, log_path,
 };
 use crate::line_input::LineInput;
 use crate::settings::{next_choice, next_optional};
@@ -50,6 +50,8 @@ pub enum Field {
     Columns,
     Mode,
     Batch,
+    /// The largest record of the file, in MiB.
+    Record,
     Log,
     ErrorLimit,
     /// The rows of the preview.
@@ -127,6 +129,7 @@ pub struct ImportForm {
     pub preview: (usize, usize),
     file: LineInput,
     batch: LineInput,
+    record: LineInput,
     log: LineInput,
     limit: LineInput,
     table: ImportTable,
@@ -144,6 +147,14 @@ pub struct ImportForm {
     stamp: String,
 }
 
+/// The modes of a `_bulk` import, which has no transaction to undo the whole file.
+const DOCUMENT_MODES: [ImportMode; 2] = [ImportMode::ByBatch, ImportMode::LogErrors];
+
+/// Returns true when the import sends documents with `_bulk`.
+fn is_documents(dialect: Dialect) -> bool {
+    crate::dialect::features(dialect).import() == Some(crate::dialect::ImportStyle::Documents)
+}
+
 impl ImportForm {
     /// The focus starts on the path, because the dialog needs a file first.
     pub fn new(table: ImportTable, choices: &ImportChoices, stamp: &str) -> Self {
@@ -153,6 +164,8 @@ impl ImportForm {
         }
         let mut batch = LineInput::default();
         batch.set(&choices.batch.to_string());
+        let mut record = LineInput::default();
+        record.set(&choices.record_mib.to_string());
         let mut limit = LineInput::default();
         limit.set(&DEFAULT_ERROR_LIMIT.to_string());
         let options = ReadOptions {
@@ -161,9 +174,11 @@ impl ImportForm {
             delimiter: choices.delimiter,
             null_text: choices.null_text,
             dialect: table.dialect,
+            record_mib: choices.record_mib,
             ..ReadOptions::default()
         };
         let mapping = vec![None; table.columns.len()];
+        let documents = is_documents(table.dialect);
         Self {
             focus: Field::File,
             section: Section::File,
@@ -172,14 +187,20 @@ impl ImportForm {
             header: options.header,
             delimiter: options.delimiter,
             null_text: options.null_text,
-            mode: ImportMode::default(),
-            note: None,
+            // A `_bulk` import has no transaction, so it starts by batch.
+            mode: if documents {
+                ImportMode::ByBatch
+            } else {
+                ImportMode::default()
+            },
+            note: documents.then(|| text::ELASTIC_ALL_OR_NOTHING.to_owned()),
             mapping,
             column: 0,
             preview: (0, 0),
             requested: (full_path(file.text()), options),
             file,
             batch,
+            record,
             log: LineInput::default(),
             limit,
             table,
@@ -230,9 +251,15 @@ impl ImportForm {
             },
             Section::Columns => vec![Field::Columns],
             Section::Options if self.mode == ImportMode::LogErrors => {
-                vec![Field::Mode, Field::Batch, Field::Log, Field::ErrorLimit]
+                vec![
+                    Field::Mode,
+                    Field::Batch,
+                    Field::Log,
+                    Field::ErrorLimit,
+                    Field::Record,
+                ]
             }
-            Section::Options => vec![Field::Mode, Field::Batch],
+            Section::Options => vec![Field::Mode, Field::Batch, Field::Record],
             Section::Preview => vec![Field::Preview],
         }
     }
@@ -242,6 +269,7 @@ impl ImportForm {
         match field {
             Field::File => Some(&self.file),
             Field::Batch => Some(&self.batch),
+            Field::Record => Some(&self.record),
             Field::Log => Some(&self.log),
             Field::ErrorLimit => Some(&self.limit),
             _ => None,
@@ -252,6 +280,7 @@ impl ImportForm {
         match self.focus {
             Field::File => Some(&mut self.file),
             Field::Batch => Some(&mut self.batch),
+            Field::Record => Some(&mut self.record),
             Field::Log => Some(&mut self.log),
             Field::ErrorLimit => Some(&mut self.limit),
             _ => None,
@@ -338,7 +367,18 @@ impl ImportForm {
                     NullText::Word => NullText::Empty,
                 };
             }
-            Field::Mode => self.mode = next_choice(&ImportMode::ALL, self.mode, forward),
+            Field::Mode => {
+                let documents = is_documents(self.table.dialect);
+                let modes: &[ImportMode] = if documents {
+                    &DOCUMENT_MODES
+                } else {
+                    &ImportMode::ALL
+                };
+                self.mode = next_choice(modes, self.mode, forward);
+                if documents {
+                    self.note = Some(text::ELASTIC_ALL_OR_NOTHING.to_owned());
+                }
+            }
             Field::Columns => self.change_source(forward),
             Field::Preview => self.scroll_columns(forward),
             _ => {}
@@ -346,7 +386,7 @@ impl ImportForm {
     }
 
     fn is_number_field(&self) -> bool {
-        matches!(self.focus, Field::Batch | Field::ErrorLimit)
+        matches!(self.focus, Field::Batch | Field::Record | Field::ErrorLimit)
     }
 
     pub fn paste(&mut self, value: &str) {
@@ -460,6 +500,11 @@ impl ImportForm {
         self.file.text()
     }
 
+    /// The record limit, or the default while the field has no valid number.
+    fn record_mib(&self) -> usize {
+        Self::number(&self.record, text::FIELD_IMPORT_RECORD).unwrap_or(DEFAULT_RECORD_MIB)
+    }
+
     fn read_options(&self) -> ReadOptions {
         ReadOptions {
             format: self.format,
@@ -469,6 +514,7 @@ impl ImportForm {
             null_text: self.null_text,
             dialect: self.table.dialect,
             keep_source: false,
+            record_mib: self.record_mib(),
         }
     }
 
@@ -476,6 +522,9 @@ impl ImportForm {
     /// so a read does not start at each key.
     pub fn probe_request(&mut self) -> Option<ProbeRequest> {
         if self.focus == Field::File && !std::mem::take(&mut self.read_now) {
+            return None;
+        }
+        if self.focus == Field::Record {
             return None;
         }
         let path = full_path(self.file.text());
@@ -536,7 +585,10 @@ impl ImportForm {
         self.reading = None;
         self.format = probe.options.format;
         self.delimiter = probe.options.delimiter;
-        self.requested.1 = self.read_options();
+        // Only the file gives these two. Another field can have a new value since the
+        // request, and it needs its own read.
+        self.requested.1.format = probe.options.format;
+        self.requested.1.delimiter = probe.options.delimiter;
         if self.source_columns() != probe.columns {
             self.mapping = self.map_columns(&probe.columns);
         }
@@ -559,7 +611,9 @@ impl ImportForm {
     /// Returns the work of the dialog, or the text of the first problem.
     pub fn job(&self) -> Result<ImportJob, String> {
         let path = self.source_path()?;
-        if self.is_reading() {
+        // The columns and the mapping belong to the file and the options of the last read.
+        let current = (Some(&path), self.read_options());
+        if self.is_reading() || current != (self.requested.0.as_ref(), self.requested.1) {
             return Err(text::IMPORT_READING.to_owned());
         }
         if self.source_columns().is_empty() {
@@ -579,6 +633,7 @@ impl ImportForm {
             return Err(text::IMPORT_NO_MAPPING.to_owned());
         }
         let batch = Self::number(&self.batch, text::FIELD_IMPORT_BATCH)?;
+        Self::number(&self.record, text::FIELD_IMPORT_RECORD)?;
         let error_limit = Self::number(&self.limit, text::FIELD_IMPORT_LIMIT)?;
         let log = full_path(self.log.text())
             .filter(|_| self.mode == ImportMode::LogErrors)
@@ -610,6 +665,7 @@ impl ImportForm {
             delimiter: self.delimiter,
             null_text: self.null_text,
             batch: batch.unwrap_or(ImportChoices::default().batch),
+            record_mib: self.record_mib(),
             folder: source.parent().map(Path::to_path_buf),
         }
     }

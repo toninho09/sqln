@@ -1,4 +1,4 @@
-use super::{BASE, Backslash, BinaryLiteral, SqlDialect, Syntax};
+use super::{BASE, Backslash, BinaryLiteral, Language, SqlDialect, Syntax};
 use crate::catalog::RelationRef;
 use crate::sql::Dialect;
 use crate::sql::escape_literal;
@@ -31,6 +31,10 @@ const SYNTAX: Syntax = Syntax {
 };
 
 impl SqlDialect for Postgres {
+    fn language(&self) -> Language {
+        Language::Sql
+    }
+
     fn syntax(&self) -> &'static Syntax {
         &SYNTAX
     }

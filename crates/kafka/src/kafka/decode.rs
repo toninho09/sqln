@@ -2,10 +2,13 @@
 //! starts with the byte 0 and a schema id of 4 bytes. The decoder never loses the bytes:
 //! a failure keeps them and gives a notice.
 
+use std::collections::HashMap;
 use std::io::Cursor;
+use std::sync::{Arc, OnceLock};
 
 use prost_reflect::{DynamicMessage, MessageDescriptor};
 use serde_json::Value as Json;
+use tokio_util::sync::CancellationToken;
 
 use super::registry::{Parsed, RegistryClient, main_file};
 use crate::text;
@@ -16,10 +19,11 @@ pub enum Decoded {
     Null,
     Text(String),
     Bytes(Vec<u8>),
-    /// A payload of the registry, as JSON.
+    /// A payload of the registry, as JSON. Its text is written on the first read, because
+    /// a projection can drop the column that shows it.
     Json {
         json: Json,
-        text: String,
+        text: OnceLock<String>,
         id: u32,
         kind: &'static str,
     },
@@ -31,7 +35,7 @@ impl Decoded {
         match self {
             Decoded::Null | Decoded::Bytes(_) => None,
             Decoded::Text(text) => Some(text),
-            Decoded::Json { text, .. } => Some(text),
+            Decoded::Json { json, text, .. } => Some(text.get_or_init(|| json.to_string())),
         }
     }
 
@@ -127,36 +131,88 @@ fn with_schema(parsed: &Parsed, payload: &[u8]) -> Result<Json, String> {
     }
 }
 
+/// The schema lookups of one read. An id that the registry does not know, or a schema that
+/// SQLN cannot read, keeps its text for the rest of the read, so a message with the same id
+/// does not ask the registry again. Another failure keeps nothing. A lookup ends when the
+/// read stops.
+pub struct Lookups<'a> {
+    registry: Option<&'a RegistryClient>,
+    stop: CancellationToken,
+    failed: HashMap<u32, String>,
+}
+
+impl<'a> Lookups<'a> {
+    pub fn new(registry: Option<&'a RegistryClient>, stop: CancellationToken) -> Self {
+        Self {
+            registry,
+            stop,
+            failed: HashMap::new(),
+        }
+    }
+
+    /// Returns the schema of an id, or the reason for its failure. A stop gives the stop
+    /// text and keeps no failure.
+    async fn schema(&mut self, registry: &RegistryClient, id: u32) -> Result<Arc<Parsed>, String> {
+        if let Some(message) = self.failed.get(&id) {
+            return Err(message.clone());
+        }
+        let found = tokio::select! {
+            // A stop is checked first, so a stopped read sends no request.
+            biased;
+            () = self.stop.cancelled() => {
+                return Err(text::KAFKA_EVAL_STOPPED.to_owned());
+            }
+            found = registry.schema(id) => found,
+        };
+        // A registry does not change the schema of an id, so a missing or unreadable schema
+        // stays. Another failure can end, so the next message asks again.
+        if let Err(message) = &found
+            && [
+                text::KAFKA_REGISTRY_NO_SCHEMA,
+                text::KAFKA_REGISTRY_BAD_SCHEMA,
+                text::KAFKA_REGISTRY_DEEP,
+            ]
+            .contains(&message.as_str())
+        {
+            self.failed.insert(id, message.clone());
+        }
+        found
+    }
+}
+
 /// Decodes a key or a value. The second item is a notice for a payload that the
 /// registry could not decode.
-pub async fn decode(
-    bytes: Option<&[u8]>,
-    registry: Option<&RegistryClient>,
-) -> (Decoded, Option<String>) {
+pub async fn decode(bytes: Option<&[u8]>, lookups: &mut Lookups<'_>) -> (Decoded, Option<String>) {
     let Some(bytes) = bytes else {
         return (Decoded::Null, None);
     };
-    let (Some(registry), [0, a, b, c, d, payload @ ..]) = (registry, bytes) else {
+    let (Some(registry), [0, a, b, c, d, payload @ ..]) = (lookups.registry, bytes) else {
         return (plain(bytes), None);
     };
     let id = u32::from_be_bytes([*a, *b, *c, *d]);
-    let decoded = match registry.schema(id).await {
-        Ok(parsed) => with_schema(&parsed, payload).map(|json| (json, parsed.kind())),
+    let decoded = match lookups.schema(registry, id).await {
+        Ok(parsed) => with_schema(&parsed, payload).map(|json| {
+            // A JSON Schema payload is JSON text. The cell keeps that text, because the
+            // parsed value can change a large number or the digits of a decimal. Another
+            // kind writes the text of the value on its first read.
+            let text = match (&*parsed, std::str::from_utf8(payload)) {
+                (Parsed::Json { .. }, Ok(text)) => OnceLock::from(text.to_owned()),
+                _ => OnceLock::new(),
+            };
+            (json, text, parsed.kind())
+        }),
         Err(message) => Err(message),
     };
     match decoded {
-        Ok((json, kind)) => {
-            let text = json.to_string();
-            (
-                Decoded::Json {
-                    json,
-                    text,
-                    id,
-                    kind,
-                },
-                None,
-            )
-        }
+        Ok((json, text, kind)) => (
+            Decoded::Json {
+                json,
+                text,
+                id,
+                kind,
+            },
+            None,
+        ),
         // A framed payload is binary, so it stays bytes.
         Err(message) => (
             Decoded::Bytes(bytes.to_vec()),
@@ -175,8 +231,15 @@ pub fn decode_with(parsed: &Parsed, bytes: &[u8]) -> Result<Json, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::registry::parse;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::{TcpListener, TcpStream};
+
+    use super::super::registry::{VaultRead, parse};
     use super::*;
+    use crate::connector::target::{Registry, Secret};
 
     #[test]
     fn zigzag_reads_negative_and_positive_numbers() {
@@ -255,14 +318,155 @@ mod tests {
         assert_eq!(json, serde_json::json!({"a": 1}));
     }
 
+    #[test]
+    fn the_text_of_a_json_payload_is_written_on_its_first_read_only() {
+        let json = serde_json::json!({"id": 7});
+        let decoded = Decoded::Json {
+            json,
+            text: OnceLock::new(),
+            id: 1,
+            kind: "avro",
+        };
+        assert!(matches!(&decoded, Decoded::Json { text, .. } if text.get().is_none()));
+        assert_eq!(decoded.text(), Some(r#"{"id":7}"#));
+        let first = decoded.text().unwrap().as_ptr();
+        assert_eq!(decoded.text().unwrap().as_ptr(), first);
+        assert_eq!(decoded.schema(), Some("1 avro".to_owned()));
+    }
+
+    /// The answer of a registry that has no schema with the id.
+    const NOT_FOUND: &str =
+        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+    /// Reads a request up to the end of its head.
+    async fn read_head(socket: &mut TcpStream) {
+        let mut head = Vec::new();
+        let mut chunk = [0u8; 512];
+        while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+            match socket.read(&mut chunk).await {
+                Ok(0) | Err(_) => return,
+                Ok(read) => head.extend_from_slice(&chunk[..read]),
+            }
+        }
+    }
+
+    /// Starts a registry on the loopback address. It counts each request. It answers with
+    /// `answer`, or it never answers when `answer` is `None`.
+    async fn test_registry(answer: Option<&'static str>) -> (RegistryClient, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let requests = Arc::new(AtomicUsize::new(0));
+        let count = requests.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let count = count.clone();
+                tokio::spawn(async move {
+                    read_head(&mut socket).await;
+                    count.fetch_add(1, Ordering::SeqCst);
+                    match answer {
+                        Some(answer) => {
+                            let _ = socket.write_all(answer.as_bytes()).await;
+                        }
+                        None => std::future::pending::<()>().await,
+                    }
+                });
+            }
+        });
+        let target = Registry {
+            url,
+            user: String::new(),
+            password: None,
+        };
+        let vault: VaultRead = Arc::new(|_: &str| -> Result<Option<Secret>, String> { Ok(None) });
+        (RegistryClient::new(&target, vault).unwrap(), requests)
+    }
+
     #[tokio::test]
     async fn without_a_registry_bytes_stay_text_or_bytes() {
-        let (text, notice) = decode(Some(b"hello"), None).await;
+        let mut lookups = Lookups::new(None, CancellationToken::new());
+        let (text, notice) = decode(Some(b"hello"), &mut lookups).await;
         assert_eq!(text.text(), Some("hello"));
         assert!(notice.is_none());
-        let (bytes, _) = decode(Some(&[0, 0, 0, 0, 1, 0xff]), None).await;
+        let (bytes, _) = decode(Some(&[0, 0, 0, 0, 1, 0xff]), &mut lookups).await;
         assert!(matches!(bytes, Decoded::Bytes(ref data) if data == &[0, 0, 0, 0, 1, 0xff]));
-        let (null, _) = decode(None, None).await;
+        let (null, _) = decode(None, &mut lookups).await;
         assert!(matches!(null, Decoded::Null));
+    }
+
+    #[tokio::test]
+    async fn a_failed_schema_asks_the_registry_once_for_the_read() {
+        let (registry, requests) = test_registry(Some(NOT_FOUND)).await;
+        let mut lookups = Lookups::new(Some(&registry), CancellationToken::new());
+        // The magic byte and the schema id 9, then one byte of payload.
+        let framed = [0u8, 0, 0, 0, 9, 1];
+        let (first, first_notice) = decode(Some(&framed[..]), &mut lookups).await;
+        let (second, second_notice) = decode(Some(&framed[..]), &mut lookups).await;
+        assert!(matches!(first, Decoded::Bytes(_)));
+        assert!(matches!(second, Decoded::Bytes(_)));
+        assert!(first_notice.is_some());
+        assert_eq!(first_notice, second_notice);
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_json_schema_value_keeps_the_text_of_its_payload() {
+        const JSON_SCHEMA: &str = "HTTP/1.1 200 OK\r\nContent-Length: 35\r\n\
+                                   Connection: close\r\n\r\n{\"schema\":\"{}\",\"schemaType\":\"JSON\"}";
+        let (registry, _) = test_registry(Some(JSON_SCHEMA)).await;
+        let mut lookups = Lookups::new(Some(&registry), CancellationToken::new());
+        let payload = r#"{"amount": 10.50, "id": 123456789012345678901234}"#;
+        let mut framed = vec![0u8, 0, 0, 0, 9];
+        framed.extend_from_slice(payload.as_bytes());
+        let (decoded, notice) = decode(Some(&framed[..]), &mut lookups).await;
+        assert!(notice.is_none(), "{notice:?}");
+        assert_eq!(decoded.text(), Some(payload));
+        assert_eq!(decoded.schema().as_deref(), Some("9 json"));
+    }
+
+    #[tokio::test]
+    async fn a_schema_that_sqln_cannot_read_asks_the_registry_once_for_the_read() {
+        const UNKNOWN_KIND: &str = "HTTP/1.1 200 OK\r\nContent-Length: 33\r\n\
+                                    Connection: close\r\n\r\n{\"schema\":\"x\",\"schemaType\":\"XML\"}";
+        let (registry, requests) = test_registry(Some(UNKNOWN_KIND)).await;
+        let mut lookups = Lookups::new(Some(&registry), CancellationToken::new());
+        let framed = [0u8, 0, 0, 0, 9, 1];
+        let (_, first_notice) = decode(Some(&framed[..]), &mut lookups).await;
+        let (_, second_notice) = decode(Some(&framed[..]), &mut lookups).await;
+        assert!(first_notice.is_some());
+        assert_eq!(first_notice, second_notice);
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn another_failure_asks_the_registry_again_for_the_next_message() {
+        const UNAVAILABLE: &str = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\
+                                   Connection: close\r\n\r\n";
+        let (registry, requests) = test_registry(Some(UNAVAILABLE)).await;
+        let mut lookups = Lookups::new(Some(&registry), CancellationToken::new());
+        let framed = [0u8, 0, 0, 0, 9, 1];
+        let (_, first_notice) = decode(Some(&framed[..]), &mut lookups).await;
+        let (_, second_notice) = decode(Some(&framed[..]), &mut lookups).await;
+        assert!(first_notice.is_some());
+        assert_eq!(first_notice, second_notice);
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_stop_ends_a_lookup_that_waits_for_the_registry() {
+        let (registry, _requests) = test_registry(None).await;
+        let stop = CancellationToken::new();
+        let mut lookups = Lookups::new(Some(&registry), stop.clone());
+        let framed = [0u8, 0, 0, 0, 9, 1];
+        let canceller = stop.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            canceller.cancel();
+        });
+        let decoded = tokio::time::timeout(
+            Duration::from_secs(5),
+            decode(Some(&framed[..]), &mut lookups),
+        )
+        .await;
+        assert!(decoded.is_ok(), "the lookup kept waiting after the stop");
     }
 }

@@ -6,7 +6,7 @@ use crate::connector::kafka::TOPICS;
 use crate::connector::{Session, SessionContext};
 use crate::grid::Budget;
 use crate::sink::Captured;
-use crate::sql::Dialect;
+use crate::sql::dialect::Language;
 use crate::structure::{Scope, Section, structure_sql};
 use std::sync::{Arc, Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -76,7 +76,7 @@ impl Manager {
                 let read=async {
                     lease.session().apply_context(&SessionContext {read_only:true,..Default::default()}).await.map_err(|_| "Cannot prepare the metadata session.")?;
                     let catalog=lease.session().read_catalog_of(&schemas).await.map_err(|_| "Cannot read the catalog. Check access and refresh.")?;
-                    if dialect==Dialect::Kafka {
+                    if dialect.language()==Language::Kafka {
                         let mut fields=Vec::new();
                         for topic in topics.iter().filter(|topic| catalog.relation(Some(TOPICS),topic).is_some()) {
                             // A registry failure sends the topic without fields; the
@@ -88,6 +88,9 @@ impl Manager {
                         return kafka_snapshot(&catalog,&fields,&budget).map(Arc::new);
                     }
                     let mut builder=Builder::new(&catalog,&budget)?;
+                    // MongoDB and Elasticsearch have no SQL metadata, so the AI gets only
+                    // the names of the catalog.
+                    if dialect.is_command_line() { return Ok(Arc::new(builder.finish())); }
                     for schema in &catalog.schemas {
                         lease.session().apply_context(&SessionContext {read_only:true,schema:Some(schema.name.clone()),only_schema:true}).await.map_err(|_| "Cannot select the metadata schema.")?;
                         let relation=RelationRef {schema:schema.name.clone(),relation:String::new()};

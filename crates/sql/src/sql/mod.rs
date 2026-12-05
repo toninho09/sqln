@@ -1,11 +1,15 @@
 //! SQL text analysis. This module accepts incomplete text and never fails.
 
 mod classify;
+pub mod cql;
 pub mod diagnostics;
 pub mod dialect;
+pub mod elasticsearch;
 mod format;
 mod lexer;
 pub mod literal;
+pub mod mongodb;
+mod no_where;
 pub mod parameters;
 mod risk;
 mod statement;
@@ -13,12 +17,13 @@ mod subquery;
 
 pub use classify::{
     changes_state, changes_without_result, counts_rows, first_keyword, is_continuous,
-    is_known_kafka_read, is_known_redis_read, is_plain_read, is_secret, lacks_where,
+    is_known_kafka_read, is_known_read, is_known_redis_read, is_plain_read, is_secret,
     reads_or_writes_stdio, removes_prepared_statements, with_row_limit,
 };
 pub use format::format_statement;
 pub use lexer::{Lexer, Token, TokenKind, tokenize};
-pub use risk::run_risk;
+pub use no_where::lacks_where;
+pub use risk::{RunRisk, run_risk};
 pub use statement::{Statement, split, split_tokens, statement_at};
 pub use subquery::subquery_at;
 
@@ -26,6 +31,14 @@ pub use subquery::subquery_at;
 pub enum Dialect {
     Postgres,
     MySql,
+    /// MySQL with the mode `NO_BACKSLASH_ESCAPES`, which a session reads from the server:
+    /// a backslash inside a string is a plain character. The user cannot choose it, so
+    /// `ALL` does not hold it.
+    MySqlNoBackslash,
+    /// MySQL with the mode `ANSI_QUOTES`: `"…"` is a name, not a string.
+    MySqlAnsiQuotes,
+    /// MySQL with the modes `ANSI_QUOTES` and `NO_BACKSLASH_ESCAPES`.
+    MySqlAnsiNoBackslash,
     Sqlite,
     DuckDb,
     /// Redis and Valkey commands. This text is not SQL.
@@ -35,10 +48,16 @@ pub enum Dialect {
     /// Databricks SQL on a SQL warehouse.
     Databricks,
     ClickHouse,
+    /// The MongoDB shell subset of SQLN. This text is not SQL.
+    Mongodb,
+    /// Elasticsearch and OpenSearch: REST requests of the Kibana console, and SQL.
+    Elasticsearch,
+    /// CQL of Cassandra and ScyllaDB.
+    Cassandra,
 }
 
 impl Dialect {
-    pub const ALL: [Dialect; 8] = [
+    pub const ALL: [Dialect; 11] = [
         Dialect::Postgres,
         Dialect::MySql,
         Dialect::Sqlite,
@@ -47,19 +66,49 @@ impl Dialect {
         Dialect::Kafka,
         Dialect::Databricks,
         Dialect::ClickHouse,
+        Dialect::Mongodb,
+        Dialect::Elasticsearch,
+        Dialect::Cassandra,
     ];
 
     /// Returns the name of the dialect on the command line.
     pub fn name(self) -> &'static str {
         match self {
             Dialect::Postgres => "postgres",
-            Dialect::MySql => "mysql",
+            Dialect::MySql
+            | Dialect::MySqlNoBackslash
+            | Dialect::MySqlAnsiQuotes
+            | Dialect::MySqlAnsiNoBackslash => "mysql",
             Dialect::Sqlite => "sqlite",
             Dialect::DuckDb => "duckdb",
             Dialect::Redis => "redis",
             Dialect::Kafka => "kafka",
             Dialect::Databricks => "databricks",
             Dialect::ClickHouse => "clickhouse",
+            Dialect::Mongodb => "mongodb",
+            Dialect::Elasticsearch => "elasticsearch",
+            Dialect::Cassandra => "cassandra",
+        }
+    }
+
+    /// Returns the dialect without the modes of a server session, so two connections to
+    /// the same kind of database compare equal. Each MySQL mode gives `MySql`.
+    pub fn base(self) -> Self {
+        match self {
+            Dialect::MySqlNoBackslash
+            | Dialect::MySqlAnsiQuotes
+            | Dialect::MySqlAnsiNoBackslash => Dialect::MySql,
+            dialect => dialect,
+        }
+    }
+
+    /// Returns the MySQL dialect of the modes that a session reads from `@@SESSION.sql_mode`.
+    pub fn mysql_with_modes(no_backslash: bool, ansi_quotes: bool) -> Self {
+        match (no_backslash, ansi_quotes) {
+            (false, false) => Dialect::MySql,
+            (true, false) => Dialect::MySqlNoBackslash,
+            (false, true) => Dialect::MySqlAnsiQuotes,
+            (true, true) => Dialect::MySqlAnsiNoBackslash,
         }
     }
 
@@ -68,10 +117,13 @@ impl Dialect {
         Self::ALL.into_iter().find(|dialect| dialect.name() == name)
     }
 
-    /// Returns true for a source with native commands and `#` line comments.
-    /// Kafka also accepts SELECT, without the relational SQL features.
+    /// Returns true for a source with native commands instead of SQL. Redis and Kafka
+    /// use `#` line comments, and Kafka also accepts SELECT, without the relational SQL
+    /// features. MongoDB uses its shell subset. Elasticsearch takes REST requests, and its
+    /// SQL statements have their own rules in `sql::elasticsearch`. CQL looks like SQL,
+    /// but it has no joins, subqueries, or `OFFSET`.
     pub fn is_command_line(self) -> bool {
-        matches!(self, Dialect::Redis | Dialect::Kafka)
+        self.language() != dialect::Language::Sql
     }
 }
 

@@ -180,6 +180,36 @@ impl App {
     ) -> Reply {
         let index = self.agent_target(console)?;
         let connection = self.tabs.consoles[index].connection.ok_or_else(missing)?;
+        // The split, the checks, and the literals of the SQL need the dialect of the server.
+        if !self.dialect_known(connection) {
+            let failed = self
+                .pending
+                .dialect_failures
+                .iter()
+                .position(|(item, _)| *item == connection)
+                .map(|place| self.pending.dialect_failures.remove(place).1);
+            if let Some(reason) = failed {
+                // The next request reads the mode again.
+                return Err(Error::new(
+                    "server_mode_pending",
+                    &format!(
+                        "SQLN could not read the server mode of this connection: {}. Tell the user to check the connection. Submit the operation again to read it again.",
+                        reason.trim_end_matches('.')
+                    ),
+                ));
+            }
+            self.authorize(
+                connection,
+                Use::Dialect {
+                    connection,
+                    wait: None,
+                },
+            );
+            return Err(Error::new(
+                "server_mode_pending",
+                "SQLN is opening a session to read the server mode of this connection. Submit the operation again.",
+            ));
+        }
         let item = self.connection(connection).ok_or_else(missing)?;
         let dialect = item.dialect;
         // The connection value wins over Max scan of the settings.
@@ -730,7 +760,6 @@ fn statement_value(
     fix: Option<Fix>,
 ) -> Value {
     let state = match status {
-        StatementStatus::Running => "running",
         StatementStatus::Success => "success",
         StatementStatus::Error(_) => "error",
         StatementStatus::NotExecuted => "not_executed",

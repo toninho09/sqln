@@ -7,10 +7,20 @@ set -eu
 
 public_docs="
 README.md
+docs/GETTING_STARTED.md
+docs/CONNECTIONS.md
+docs/CONSOLES.md
+docs/DATA.md
+docs/SETTINGS.md
+docs/CLI.md
+docs/SECURITY.md
 docs/AI_COMPLETION.md
 docs/ARCHITECTURE.md
 docs/FEATURE-MAP.md
 docs/KAFKA.md
+docs/MONGODB.md
+docs/ELASTICSEARCH.md
+docs/CASSANDRA.md
 docs/KEYMAP.md
 docs/MCP.md
 docs/RESULTS.md
@@ -32,6 +42,7 @@ for file in $public_docs; do
   sed -E \
     -e "s#\]\((docs/)?($internal)\.md#]($blob/docs/\\2.md#g" \
     -e "s#\]\((\.github/[^)#]+)#]($blob/\\1#g" \
+    -e "s#\]\((scripts/[^)#]+)#]($blob/\\1#g" \
     -e "s#\]\((LICENSE-[^)#]+)#]($blob/\\1#g" \
     -e "s#\]\((\\.\\./README\\.md)#](../index.md#g" \
     "$root/$file" > "$src/$file"

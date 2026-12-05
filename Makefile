@@ -2,32 +2,46 @@
 
 Q = --quiet
 
-.PHONY: fmt lint test test-integration bench check coverage docs docs-serve
+.PHONY: fmt lint test test-integration bench check audit coverage docs docs-serve screenshots
 
 # Format all source files.
 fmt:
 	@cargo fmt --all
 
 # Run the linters. Use the test profile to reuse dependency builds.
+# P narrows Clippy to one package, for example P=sqln-ui. The format check, the
+# test-file check, and the check of unused pub code always cover the workspace.
 lint:
 	@cargo fmt --all --check
 	@scripts/check-test-files.sh
-	@cargo clippy --workspace --all-targets --profile test $(Q) -- -D warnings
+	@scripts/check-unused-pub.sh
+	@cargo clippy $(if $(P),-p $(P),--workspace) --all-targets --profile test $(Q) -- -D warnings
 
 # Run the tests of all workspace crates. The database tests skip without the Docker stack.
+# P narrows to one package, T to one test target (sqln for tests/, sqln_<crate>
+# for the tests of a crate), and F to the tests whose name contains F, for example
+# P=sqln T=sqln F=persist::. With one of them, cargo test runs the selection and
+# the target fails when no test matched. Without them, the complete default suite
+# runs through scripts/test-summary.sh, which prints one summary line.
 test:
-	@scripts/test-summary.sh --tests
+	@if [ -z "$(P)$(T)$(F)" ]; then exec scripts/test-summary.sh --tests; fi; \
+	output="$$(cargo test $(if $(P),-p $(P),--workspace) $(if $(T),--test $(T)) $(F) 2>&1)"; status=$$?; \
+	printf '%s\n' "$$output"; \
+	if [ "$$status" -eq 0 ] && ! printf '%s\n' "$$output" | grep -Eq '^running [1-9][0-9]* tests?$$'; then \
+		echo "make test: no test matched P='$(P)' T='$(T)' F='$(F)'" >&2; exit 1; \
+	fi; \
+	exit "$$status"
 
-# Run all tests with the Docker databases up, then stop them. Slow; run only for integration changes.
+# Run the database tests, one group of Docker databases at a time. DB selects
+# groups, for example DB="sql mongodb". TLS=1 adds the TLS services of each group.
+# Slow; run only for integration changes.
 test-integration:
-	@docker compose -f compose.test.yaml up -d --wait
-	@. scripts/test-env.sh && scripts/test-summary.sh --tests; status=$$?; \
-	docker compose -f compose.test.yaml down; \
-	exit $$status
+	@scripts/test-integration.sh $(if $(TLS),--tls) $(DB)
 
 # Print the performance and memory reports, then run the tests in tests/latency.rs (release build). Slow; run only on request.
 bench:
 	@cargo bench --bench hot_paths
+	@cargo bench --bench kafka_filter
 	@cargo bench --bench memory
 	@cargo bench --bench rss
 	@cargo test --release --test sqln -- latency:: --nocapture --test-threads=1
@@ -35,6 +49,21 @@ bench:
 # Delivery gate: linters plus the full test suite. Slow; run once, at task end.
 check: lint
 	@scripts/test-summary.sh
+
+# Write the images of the documentation into docs/images. Needs macOS, python3, and
+# the font in scripts/screenshots/README.md. S selects scenarios, for example S=settings.
+screenshots:
+	@cargo build $(Q)
+	@test -x target/screenshots/venv/bin/python || python3 -m venv target/screenshots/venv
+	@target/screenshots/venv/bin/pip install --quiet --disable-pip-version-check -r scripts/screenshots/requirements.txt
+	@target/screenshots/venv/bin/python -B scripts/screenshots/run.py $(S)
+
+# Check the dependencies against the RustSec advisories. The exceptions are in
+# deny.toml. Needs cargo-deny and the network.
+audit:
+	@command -v cargo-deny >/dev/null 2>&1 || { \
+		echo "make audit needs cargo-deny: cargo install cargo-deny --locked"; exit 1; }
+	@cargo deny check advisories
 
 # Print the test coverage. Writes lcov and HTML under target/coverage. Needs
 # cargo-llvm-cov (cargo install cargo-llvm-cov) and the llvm-tools-preview

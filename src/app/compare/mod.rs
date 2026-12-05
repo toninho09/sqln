@@ -421,7 +421,8 @@ impl App {
         let Some(index) = self.compare_index() else {
             return;
         };
-        if self.cancel_agent_console(self.tabs.compares[index].sides[0].id) {
+        let id = self.tabs.compares[index].sides[0].id;
+        if self.stop_export(id) || self.cancel_agent_console(id) {
             return;
         }
         let ids: Vec<ConsoleId> = self.tabs.compares[index]
@@ -447,7 +448,7 @@ impl App {
     /// Closes a compare tab, and its rows leave the budget. The tab at the same place of
     /// the tab row takes the screen.
     pub(super) fn close_compare(&mut self, index: usize) {
-        self.close_item(Tab::Compare(index), |app| &mut app.tabs.compares);
+        self.close_or_ask(Tab::Compare(index));
     }
 
     /// Applies an action to the compare on screen. It returns false for an action that the

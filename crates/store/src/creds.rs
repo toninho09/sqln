@@ -41,7 +41,7 @@ impl Destination {
             user: target.user.clone(),
             // The automatic mode keeps the identity of its first attempt, so a saved
             // password stays valid after this mode arrived.
-            tls: target.tls.first_try(&target.address),
+            tls: target.first_tls(),
         })
     }
 }
@@ -90,6 +90,9 @@ impl Identity {
             Engine::Databricks => "databricks",
             Engine::ClickHouse => "clickhouse",
             Engine::Libsql => "libsql",
+            Engine::Mongodb => "mongodb",
+            Engine::Elasticsearch => "elasticsearch",
+            Engine::Cassandra => "cassandra",
         };
         let address =
             serde_json::to_string(&self.destination.address).map_err(|_| VaultError::Failed)?;
@@ -406,11 +409,6 @@ impl<V: Vault> Credentials<V> {
     pub fn forget_session(&mut self, identity: &Identity) {
         self.session.remove(identity);
     }
-
-    /// Only an explicit, separately confirmed action must call this operation.
-    pub fn delete_from_vault(&self, identity: &Identity) -> Result<bool, VaultError> {
-        self.vault.delete(identity)
-    }
 }
 
 #[cfg(test)]
@@ -437,6 +435,9 @@ mod tests {
                 tls: Tls::Disabled,
                 kafka: Default::default(),
                 databricks: Default::default(),
+                mongodb: Default::default(),
+                elastic: Default::default(),
+                local_port: None,
             }),
         );
         let identity = Identity::of(&key, &definition).unwrap();

@@ -98,14 +98,14 @@ impl Writer {
         if self.removals {
             self.statement(sql);
         } else {
-            let text = format!("{sql};");
             self.lines
-                .extend(text.lines().map(|line| format!("-- {line}")));
+                .push(crate::text::sql_comment(&format!("{sql};")));
         }
     }
 
     fn note(&mut self, text: String) {
-        self.lines.push(format!("-- SQLN: {text}"));
+        self.lines
+            .push(crate::text::sql_comment(&format!("SQLN: {text}")));
     }
 }
 
@@ -673,6 +673,20 @@ fn rebuild(writer: &mut Writer, from: &Table, to: &Table) {
         ));
         return;
     };
+    // SQLite gives no expression of a generated column, so a kept one would lose it.
+    if !writer.removals
+        && let Some(column) = to
+            .columns
+            .iter()
+            .find(|column| column.generated.is_some() && from.column(&column.name).is_none())
+    {
+        writer.note(format!(
+            "the target column {}.{} is generated, so it cannot rebuild the table without \
+             the removals",
+            to.name, column.name
+        ));
+        return;
+    }
     let temporary = format!("{REBUILD_PREFIX}{}", from.name);
     let new = writer.table(&temporary);
     let old = writer.table(&to.name);

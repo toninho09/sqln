@@ -46,3 +46,33 @@ async fn tidb_sessions_return_clean_to_the_pool() {
     assert_eq!(session.transaction_state().await, TransactionState::None);
     assert_eq!(session.reset().await, ResetOutcome::Clean);
 }
+
+/// The preparation of a statement with parameters is its own request. A stop before the
+/// start must hold on both paths.
+#[tokio::test]
+async fn a_stop_before_the_start_writes_nothing() {
+    use sqln_sql::sql::parameters::{Kind, Parameter};
+    use sqln_testkit::stop::{first_cell, refuse_stopped};
+    for name in ["SQLN_TEST_MYSQL", "SQLN_TEST_TIDB"] {
+        let Ok(uri) = std::env::var(name) else {
+            println!("skipped: {name} is not set");
+            continue;
+        };
+        let connector = MySqlConnector::new(parse_uri(&uri).unwrap());
+        let mut session = connector.connect().await.unwrap();
+        let session = session.as_mut();
+        first_cell(session, "DROP TABLE IF EXISTS t_stop_start").await;
+        first_cell(session, "CREATE TABLE t_stop_start (a INT)").await;
+        refuse_stopped(session, "INSERT INTO t_stop_start VALUES (1)", &[]).await;
+        let one = Parameter {
+            name: "a".to_owned(),
+            kind: Kind::Number,
+            value: "1".to_owned(),
+        };
+        let insert = "INSERT INTO t_stop_start VALUES (?)";
+        refuse_stopped(session, insert, &[one]).await;
+        let count = first_cell(session, "SELECT COUNT(*) FROM t_stop_start").await;
+        assert_eq!(count.as_deref(), Some("0"), "{name}");
+        first_cell(session, "DROP TABLE t_stop_start").await;
+    }
+}

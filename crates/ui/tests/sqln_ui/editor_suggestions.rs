@@ -48,6 +48,43 @@ fn tab_accepts_and_does_not_insert_a_tab() {
 }
 
 #[test]
+fn a_command_that_changes_the_text_closes_the_list() {
+    let mut f = Fixture::conventional("");
+    f.write("sel");
+    assert!(f.editor.suggestions().is_some());
+    // The comment command moves the word. The old places of the list do not apply.
+    f.editor.toggle_comment();
+    assert!(f.editor.suggestions().is_none());
+    f.press(key(Tab));
+    assert!(f.text().starts_with("-- sel"), "{:?}", f.text());
+    assert!(!f.text().contains("select"), "{:?}", f.text());
+}
+
+#[test]
+fn an_agent_edit_that_shortens_the_text_keeps_the_list_anchor_in_bounds() {
+    let mut f = Fixture::conventional("SELECT * FROM ");
+    f.editor.set_cursor(Index2::new(0, 14));
+    f.write("us");
+    assert!(f.editor.suggestions().is_some());
+    // The list starts at byte 14. The new text has 1 byte, so the old places of the
+    // list are past its end. The next frame must not panic.
+    let edit = sqln_exec::agent::Edit {
+        start: sqln_exec::agent::Position { line: 0, column: 0 },
+        end: sqln_exec::agent::Position {
+            line: 0,
+            column: 16,
+        },
+        text: "S".into(),
+    };
+    f.editor
+        .apply_agent_edits(f.editor.revision(), &[edit])
+        .unwrap();
+    assert_eq!(f.text(), "S");
+    assert_eq!(f.editor.list_anchor_chars(), 0);
+    assert!(f.editor.suggestions().is_none());
+}
+
+#[test]
 fn enter_breaks_the_line_and_closes_the_list() {
     let mut f = Fixture::conventional("");
     f.write("sel");

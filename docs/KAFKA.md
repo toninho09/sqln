@@ -45,7 +45,8 @@ kafka://localhost:9092?group=reads-billing
 - `kafkas` verifies the server certificate with the system roots. Add `ca=<file>` for a private CA.
 - `registry=<url>` points to the Schema Registry. The form has the same field, with an optional user.
 - `registry_user=<user>` or `--registry-user <user>` sets the user of the registry on the command line. SQLN asks for its password on the terminal.
-- `max_scan=<n>` or `--max-scan <n>` sets the max scan of a command-line connection. `--execute` refuses it, because a batch read reads all messages.
+- `max_scan=<n>` or `--max-scan <n>` sets the max scan of a command-line connection. `--execute` and `describe` refuse it, because they read all messages.
+- `batch_messages=<n>` or `--batch-messages <n>`, and `batch_bytes=<n>` or `--batch-bytes <n>`, bound the batches of a command-line connection. `describe` refuses them.
 - `group=<id>` sets the `group.id` that reads report to the cluster. Without it, reads use `sqln-read`. SQLN never joins the group and never commits.
 - `topics=<patterns>` limits the topics of the catalog. The form has the same **Topics** field, and `config.json` has `topics`.
 
@@ -113,6 +114,8 @@ SELECT * FROM orders WHERE value.status = 'failed' LIMIT 100 SCAN 50000;
 ```
 
 A read without its own `SCAN` gets `SCAN 100000` at its end, also with `LIMIT` or a start, because `LIMIT` counts only the matches and a start does not end the read. **Kafka max scan** in Settings (`maxScan`) changes the number, and the **Max scan** field of a connection replaces it for that connection. Messages shows the added `SCAN`, and the editor text stays the same. An export and `sqln --execute` read all messages, as they also skip the row cap. Write your own `SCAN` to read more.
+
+A read with a filter or with selected columns examines its messages in batches, and one task for blocking work examines each batch. **Batch messages** and **Batch bytes** in Settings bound a batch, 256 messages and 1048576 bytes of them by default; `batchMessages` and `batchBytes` of a connection in `config.json` replace them for that connection, and so do `--batch-messages`, `--batch-bytes`, `batch_messages=`, and `batch_bytes=` on the command line. One message or one byte is the least. The connection form has no field for them, and a change reaches the connections that open after it. `LIMIT` and `SCAN` still stop at the message that reaches them, and Stop still answers within one message.
 
 ## Watch new messages as they arrive
 
@@ -572,6 +575,8 @@ The AI completion works in a Kafka console, as in a SQL console. See [AI complet
 
 An MCP agent gets the same guide in `syntax.Kafka` of its first `get_context`. It reads the fields of a topic with `describe`, and it runs finite reads without full access. `TAIL` and `EMIT CHANGES` do not run through MCP.
 An agent read follows the **Max scan** rule of [Read a finite number of messages](#read-a-finite-number-of-messages), and each result tells the agent how its read ended. See [MCP](MCP.md).
+
+Without the interface, `sqln help kafka` prints the syntax guide, `sqln describe <target>` lists the topics and groups, and `sqln describe <target> <topic>` writes the fields of the topic.
 
 ## Common recipes
 

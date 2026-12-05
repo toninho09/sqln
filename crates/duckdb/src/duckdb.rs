@@ -10,12 +10,13 @@ use async_trait::async_trait;
 use duckdb::arrow::array::Array;
 use duckdb::arrow::datatypes::DataType;
 use duckdb::arrow::util::display::array_value_to_string;
+use duckdb::types::Decimal;
 use duckdb::{AccessMode, Config, Connection, InterruptHandle, ToSql};
 use tokio::sync::{Mutex, oneshot};
 
 use super::{
     Canceller, ConnectError, Connector, ErrorKind, ExecError, Fix, ResetOutcome, Session,
-    SessionContext, StatementEnd, TransactionCommand, TransactionState,
+    SessionContext, StatementEnd, TransactionCommand, TransactionState, check_stop,
 };
 use crate::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 use crate::connector::duckdb::*;
@@ -23,40 +24,12 @@ use crate::grid::{RowWriter, Value};
 use crate::sink::{Flow, ResultSink};
 use crate::sql::{
     Dialect, TokenKind, changes_state, changes_without_result, counts_rows, is_plain_read,
-    quote_identifier, tokenize,
+    quote_identifier, quote_literal, tokenize,
 };
 use crate::text;
 use crate::trace::{self, TraceContext};
 
 const MAIN_SCHEMA: &str = "main";
-
-/// The suffixes that DuckDB reads as a file of another format. `Connection::open` of one of
-/// them does not fail: it starts one database in memory, so a table of the session would
-/// disappear at the end without a word. The user reads these files with `read_csv`,
-/// `read_parquet`, or `read_json` from a database.
-const EXTERNAL_SUFFIXES: &[&str] = &["csv", "tsv", "parquet", "json", "jsonl", "ndjson"];
-
-/// Refuses a file of another format, and names the statement that reads it.
-fn refuse_external_file(path: &Path) -> Result<(), ConnectError> {
-    let Some(suffix) = path.extension().and_then(|suffix| suffix.to_str()) else {
-        return Ok(());
-    };
-    let suffix = suffix.to_ascii_lowercase();
-    if !EXTERNAL_SUFFIXES.contains(&suffix.as_str()) {
-        return Ok(());
-    }
-    let reader = match suffix.as_str() {
-        "parquet" => "read_parquet",
-        "json" | "jsonl" | "ndjson" => "read_json",
-        _ => "read_csv",
-    };
-    Err(ConnectError::new(format!(
-        "{} is not a DuckDB database. Open a database file, and read this file with \
-         SELECT * FROM {reader}('{}').",
-        path.display(),
-        path.display()
-    )))
-}
 
 /// Opens the one database of a connector. Every session clones this connection, so all
 /// of them share one instance: a second `Connection::open` of the same file would make an
@@ -72,7 +45,6 @@ fn open(target: &DuckdbTarget) -> Result<Connection, ConnectError> {
         .map_err(|error| ConnectError::new(error.to_string()))?;
     match &target.source {
         DuckdbSource::File(path) => {
-            refuse_external_file(path)?;
             // The driver creates a missing file, so the permission must come first.
             if !path.exists() && !target.allow_create {
                 return Err(ConnectError::new(format!(
@@ -85,6 +57,55 @@ fn open(target: &DuckdbTarget) -> Result<Connection, ConnectError> {
         }
         DuckdbSource::Memory => Connection::open_in_memory_with_flags(config)
             .map_err(|error| ConnectError::new(error.to_string())),
+        DuckdbSource::Data(path) => open_data(path),
+    }
+}
+
+/// Opens one database in memory with a view of a data file. DuckDB cannot open a database
+/// in memory read-only, so the sessions of a read-only connection refuse the changes.
+fn open_data(path: &Path) -> Result<Connection, ConnectError> {
+    let refused = |reason: &str| ConnectError::new(format!("{reason}: {}", path.display()));
+    if !path.is_file() {
+        return Err(refused("The data file does not exist"));
+    }
+    let text = path
+        .to_str()
+        .ok_or_else(|| refused("The path of the data file is not UTF-8"))?;
+    // DuckDB reads these characters as a pattern, so the view could read another file.
+    if text.contains(['*', '?', '[']) {
+        return Err(refused(
+            "DuckDB reads *, ?, and [ in a path as a pattern. Rename the file or its folder",
+        ));
+    }
+    let file = quote_literal(text, Dialect::DuckDb);
+    let read = match DataFormat::of(path) {
+        Some(DataFormat::Parquet) => format!("read_parquet({file})"),
+        Some(DataFormat::Json) => format!("read_json({file})"),
+        Some(DataFormat::Tsv) => format!("read_csv({file}, delim = '\t')"),
+        Some(DataFormat::Csv) | None => format!("read_csv({file})"),
+    };
+    let name = quote_identifier(&view_name(path), Dialect::DuckDb);
+    let failed = |error: duckdb::Error| ConnectError::new(error.to_string());
+    let connection = Connection::open_in_memory().map_err(failed)?;
+    connection
+        .execute_batch(&format!("CREATE VIEW {name} AS SELECT * FROM {read}"))
+        .map_err(failed)?;
+    Ok(connection)
+}
+
+/// Returns the name of the view of a data file: the name of the file without its suffix,
+/// with `_` for each character that a plain name cannot hold.
+fn view_name(path: &Path) -> String {
+    let stem = path.file_stem().map(|stem| stem.to_string_lossy());
+    let name: String = stem
+        .unwrap_or_default()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '_' })
+        .collect();
+    match name.chars().next() {
+        None => "data".to_owned(),
+        Some(first) if first.is_numeric() => format!("t_{name}"),
+        Some(_) => name,
     }
 }
 
@@ -265,6 +286,7 @@ impl Connector for DuckdbConnector {
             interrupt: Arc::new(Interrupt(interrupt)),
             memory,
             read_only: self.target.read_only,
+            read_only_target: self.target.read_only,
             trace,
         }))
     }
@@ -518,19 +540,44 @@ fn transaction_word(sql: &str) -> Option<Control> {
     }
 }
 
+/// Converts the text of a number to an exact `DECIMAL`, the type of a literal with the same
+/// digits. Returns `None` when DuckDB cannot hold the digits.
+fn exact_decimal(text: &str) -> Option<Decimal> {
+    let (negative, unsigned) = text
+        .strip_prefix('-')
+        .map_or((false, text), |rest| (true, rest));
+    let (mantissa, exponent) = unsigned.split_once(['e', 'E']).unwrap_or((unsigned, "0"));
+    let exponent: i64 = exponent.parse().ok()?;
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let mut digits: i128 = format!("{whole}{fraction}").parse().ok()?;
+    // The scale counts the digits after the point, less the exponent.
+    let mut scale = i64::try_from(fraction.len()).ok()?.checked_sub(exponent)?;
+    if scale < 0 {
+        digits = digits.checked_mul(10_i128.checked_pow(u32::try_from(-scale).ok()?)?)?;
+        scale = 0;
+    }
+    let scale = u8::try_from(scale).ok()?;
+    let width = digits
+        .checked_ilog10()
+        .map_or(1, |log| log + 1)
+        .max(u32::from(scale));
+    let value = if negative { -digits } else { digits };
+    Decimal::new(u8::try_from(width).ok()?, scale, value).ok()
+}
+
 fn parameter_value(parameter: &crate::sql::parameters::Parameter) -> Box<dyn ToSql> {
     use crate::sql::parameters::Kind;
     match parameter.kind {
         Kind::Null => Box::new(duckdb::types::Null),
         Kind::Boolean => Box::new(parameter.value == "true"),
-        // A text value in a number keeps its digits: the binding of a text would make the
-        // database compare text with the type of the column, and a large integer loses
-        // precision on the way. A number out of the range of `i128` keeps its text.
+        // An integer binds as `HUGEINT`. Another number binds as an exact `DECIMAL`: a
+        // float rounds 1.005 to 1.00, and a text would make the database compare text with
+        // the column type. A number that DuckDB cannot hold keeps its text.
         Kind::Number => match parameter.value.parse::<i128>() {
             Ok(number) => Box::new(number),
-            Err(_) => match parameter.value.parse::<f64>() {
-                Ok(number) => Box::new(number),
-                Err(_) => Box::new(parameter.value.clone()),
+            Err(_) => match exact_decimal(&parameter.value) {
+                Some(decimal) => Box::new(decimal),
+                None => Box::new(parameter.value.clone()),
             },
         },
         Kind::Text => Box::new(parameter.value.clone()),
@@ -545,6 +592,7 @@ fn run(
 ) -> Result<StatementEnd, ExecError> {
     let mut statement = conn.prepare(sql).map_err(exec_error)?;
     let values: Vec<Box<dyn ToSql>> = parameters.iter().map(parameter_value).collect();
+    check_stop(&sink)?;
     // The prepared statement tells the shape, but DuckDB answers every row change with
     // one `Count` column, also under `WITH`: a change without `RETURNING` goes through
     // `execute`, because the `Count` row belongs to the statement, not to the user.
@@ -745,6 +793,9 @@ struct DuckdbSession {
     /// The read-only choice of the connection arrives at each reservation. A DuckDB
     /// connection cannot change its access mode, so a write is refused here.
     read_only: bool,
+    /// True for a read-only target. The view of a data file lives in a writable database
+    /// in memory, so only this refusal protects it.
+    read_only_target: bool,
 }
 
 impl DuckdbSession {
@@ -783,7 +834,7 @@ impl Session for DuckdbSession {
     }
 
     async fn apply_context(&mut self, context: &SessionContext) -> Result<(), ExecError> {
-        self.read_only = context.read_only;
+        self.read_only = context.read_only || self.read_only_target;
         let (reply, answer) = oneshot::channel();
         self.ask(Request::Context(context.clone(), reply), answer)
             .await

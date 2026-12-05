@@ -2,6 +2,8 @@
 //! its meaning under any setting of the session.
 
 use crate::clipboard::base64_bytes;
+use crate::dialect::ImportStyle;
+use crate::sql::elasticsearch::{ID_COLUMN, bulk_head, bulk_item};
 use crate::sql::literal::{binary_literal, bytes_literal, text_literal};
 use crate::sql::{Dialect, quote_identifier};
 use crate::text;
@@ -43,8 +45,21 @@ fn hex_digits(value: &str) -> Option<&str> {
 }
 
 impl Target {
+    /// Returns true when each batch is one `_bulk` request of documents.
+    pub fn documents(&self) -> bool {
+        crate::dialect::features(self.dialect).import() == Some(ImportStyle::Documents)
+    }
+
+    /// Writes the text between two rows.
+    pub fn separator(&self) -> &'static str {
+        if self.documents() { "\n" } else { ", " }
+    }
+
     /// Writes the text before the rows.
     pub fn head(&self) -> String {
+        if self.documents() {
+            return bulk_head(&self.table);
+        }
         let names: Vec<String> = self
             .columns
             .iter()
@@ -74,8 +89,30 @@ impl Target {
         })
     }
 
+    /// Writes one document of a `_bulk` request. The `_id` column gives its id, and
+    /// each other value goes as text.
+    fn document(&self, cells: &[Option<String>]) -> Result<String, String> {
+        let mut id = None;
+        let mut fields = Vec::with_capacity(self.columns.len());
+        for column in &self.columns {
+            let value = cells.get(column.source).and_then(Option::as_deref);
+            if value.is_some_and(|value| value.contains('\0')) {
+                return Err(text::import_nul(&column.name));
+            }
+            if column.name == ID_COLUMN {
+                id = value;
+            } else {
+                fields.push((column.name.as_str(), value));
+            }
+        }
+        Ok(bulk_item(id, &fields))
+    }
+
     /// Writes the values of one row, or the reason that the row cannot go.
     pub fn values(&self, cells: &[Option<String>]) -> Result<String, String> {
+        if self.documents() {
+            return self.document(cells);
+        }
         let mut values = String::from("(");
         for (index, column) in self.columns.iter().enumerate() {
             if index > 0 {

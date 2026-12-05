@@ -12,10 +12,10 @@
 
 #[path = "../tests/common/mod.rs"]
 mod common;
+mod measure;
 
 use std::cell::{OnceCell, RefCell};
 use std::fs::{self, File};
-use std::hint::black_box;
 use std::io::{self, BufWriter};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -49,12 +49,8 @@ use sqln::ui::console::draw_grid;
 use sqln::ui::draw_editor;
 use sqln::ui::theme::Theme;
 
-/// The time that one key can take, with its frame.
-const TARGET: Duration = Duration::from_millis(50);
-const MIN_RUNS: usize = 3;
-const MAX_RUNS: usize = 30;
-/// A measure adds runs until this time ends.
-const MEASURE_TIME: Duration = Duration::from_secs(2);
+use measure::{Bench, TARGET, print_header};
+
 const MIB: usize = 1024 * 1024;
 
 const SCRIPT_LINE: &str =
@@ -71,105 +67,6 @@ const READ_SQL: &str = "WITH d(n) AS (SELECT 0 UNION ALL SELECT 1 UNION ALL SELE
     UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) \
     SELECT a.n + 10 * b.n + 100 * c.n + 1000 * e.n + 10000 * f.n, \
     'a text value of a usual size', a.n * 2 FROM d a, d b, d c, d e, d f;";
-
-#[derive(Default)]
-struct Bench {
-    filter: Option<String>,
-    /// The steps above the target, with their median.
-    over: Vec<(String, Duration)>,
-}
-
-/// Returns the sorted times of a work, with a new state before each run.
-fn times<S, T>(mut prepare: impl FnMut() -> S, mut work: impl FnMut(&mut S) -> T) -> Vec<Duration> {
-    let started = Instant::now();
-    let mut times = Vec::new();
-    while times.len() < MIN_RUNS || (times.len() < MAX_RUNS && started.elapsed() < MEASURE_TIME) {
-        let mut state = prepare();
-        let run = Instant::now();
-        let output = work(&mut state);
-        times.push(run.elapsed());
-        black_box(output);
-    }
-    times.sort();
-    times
-}
-
-fn median(times: &[Duration]) -> Duration {
-    times[times.len() / 2]
-}
-
-fn print_row(name: &str, times: &[Duration], note: &str) {
-    let (middle, worst) = (median(times), times[times.len() - 1]);
-    println!(
-        "{name:<58} {:>10} {:>10}  {note}",
-        format!("{middle:.1?}"),
-        format!("{worst:.1?}")
-    );
-}
-
-impl Bench {
-    fn skips(&self, name: &str) -> bool {
-        let filter = self.filter.as_deref();
-        filter.is_some_and(|part| !name.contains(part))
-    }
-
-    fn report_step(&mut self, name: &str, times: &[Duration]) {
-        let over = median(times) > TARGET;
-        print_row(name, times, if over { "OVER" } else { "" });
-        if over {
-            self.over.push((name.to_owned(), median(times)));
-        }
-    }
-
-    /// Measures interface work that needs a new state before each run.
-    fn step<S, T>(
-        &mut self,
-        name: &str,
-        prepare: impl FnMut() -> S,
-        work: impl FnMut(&mut S) -> T,
-    ) {
-        if !self.skips(name) {
-            self.report_step(name, &times(prepare, work));
-        }
-    }
-
-    /// Measures interface work that can repeat on one state.
-    fn key<S, T>(
-        &mut self,
-        name: &str,
-        prepare: impl FnOnce() -> S,
-        mut work: impl FnMut(&mut S) -> T,
-    ) {
-        if !self.skips(name) {
-            let mut state = prepare();
-            self.report_step(name, &times(|| (), |()| work(&mut state)));
-        }
-    }
-
-    /// Measures work out of the interface thread. `amount` counts `unit` in one run.
-    fn rate<S, T>(
-        &mut self,
-        name: &str,
-        (amount, unit): (usize, &str),
-        prepare: impl FnMut() -> S,
-        work: impl FnMut(&mut S) -> T,
-    ) {
-        if !self.skips(name) {
-            let times = times(prepare, work);
-            let rate = scaled(amount as f64 / median(&times).as_secs_f64());
-            print_row(name, &times, &format!("{rate} {unit}/s"));
-        }
-    }
-}
-
-fn scaled(rate: f64) -> String {
-    match rate {
-        rate if rate >= 1e9 => format!("{:.1} G", rate / 1e9),
-        rate if rate >= 1e6 => format!("{:.1} M", rate / 1e6),
-        rate if rate >= 1e3 => format!("{:.1} k", rate / 1e3),
-        rate => format!("{rate:.0}"),
-    }
-}
 
 /// Types a letter and erases it, in turns, and draws a frame after each key.
 struct Screen {
@@ -446,16 +343,26 @@ fn json_document(bytes: usize) -> String {
 fn grid(bench: &mut Bench) {
     let area = Rect::new(0, 0, 120, 30);
     let theme = Theme::ansi();
-    let mut at_end = false;
-    bench.key(
-        "grid/jump over 2,000 columns and draw",
+    // One direction per measure, each from a settled window: a jump to the far end moves
+    // the window, and a jump back finds the cursor before it. In one measure that
+    // alternated the two, the median fell on one side of their two costs.
+    let jump = |tab: &mut ResultTab, buffer: &mut Buffer, column: usize| {
+        tab.view.move_to(0, column, &tab.table, false);
+        draw_grid(buffer, area, tab, true, &theme);
+    };
+    bench.step(
+        "grid/jump to the last of 2,000 columns and draw",
         || (result(100, WIDE_TABLE), Buffer::empty(area)),
-        |(tab, buffer)| {
-            at_end = !at_end;
-            let column = if at_end { WIDE_TABLE - 1 } else { 0 };
-            tab.view.move_to(0, column, &tab.table, false);
-            draw_grid(buffer, area, tab, true, &theme);
+        |(tab, buffer)| jump(tab, buffer, WIDE_TABLE - 1),
+    );
+    bench.step(
+        "grid/jump back to the first of 2,000 columns and draw",
+        || {
+            let (mut tab, mut buffer) = (result(100, WIDE_TABLE), Buffer::empty(area));
+            jump(&mut tab, &mut buffer, WIDE_TABLE - 1);
+            (tab, buffer)
         },
+        |(tab, buffer)| jump(tab, buffer, 0),
     );
     bench.key(
         "grid/row window of 2,000 columns",
@@ -910,13 +817,8 @@ fn export(bench: &mut Bench) {
 }
 
 fn main() {
-    // `cargo bench` adds `--bench`, so the filter is the first text without a dash.
-    let filter = std::env::args().skip(1).find(|arg| !arg.starts_with('-'));
-    let mut bench = Bench {
-        filter,
-        ..Bench::default()
-    };
-    println!("{:<58} {:>10} {:>10}  note", "measure", "median", "worst");
+    let mut bench = Bench::from_args();
+    print_header();
     sql(&mut bench);
     editor(&mut bench);
     grid(&mut bench);
@@ -927,9 +829,10 @@ fn main() {
     navigator(&mut bench);
     export(&mut bench);
 
-    bench.over.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
+    let over = bench.over();
+    over.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
     println!("\nSteps over the target of {TARGET:?}, the slowest first:");
-    for (name, time) in &bench.over {
+    for (name, time) in over.iter() {
         println!("{time:>10.1?}  {name}");
     }
 }

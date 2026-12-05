@@ -8,6 +8,7 @@ use sqln::connector::{Connector, TransactionCommand};
 use sqln::console::MessageLevel;
 use sqln::exec::{ConsoleId, ExecEvent, Manager, RunOptions, Settings};
 use sqln::grid::Budget;
+use sqln_testkit::next_event;
 use tokio::sync::mpsc::{self, Receiver};
 
 fn started(id: u64, text: &str) -> LogEvent {
@@ -469,19 +470,15 @@ impl Harness {
     fn until(&mut self, done: impl Fn(&ExecEvent) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            if let Ok(event) = self.events.try_recv() {
-                let finished = done(&event);
-                if let ExecEvent::CommandLog { target, event } = event
-                    && let Some(history) = self.histories.get_mut(&target)
-                {
-                    history.on_event(event);
-                }
-                if finished {
-                    return;
-                }
-            } else {
-                assert!(Instant::now() < deadline, "no event arrived");
-                std::thread::sleep(Duration::from_millis(1));
+            let event = next_event(&mut self.events, deadline);
+            let finished = done(&event);
+            if let ExecEvent::CommandLog { target, event } = event
+                && let Some(history) = self.histories.get_mut(&target)
+            {
+                history.on_event(event);
+            }
+            if finished {
+                return;
             }
         }
     }

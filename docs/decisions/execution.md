@@ -2,13 +2,68 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Stop after "Keep waiting" — 2026-12-03
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| A new stop after "Keep waiting" | **Stop** or a close of the console opens the question of the connection close again | No effect; close at once | User choice. Each stop has a visible effect |
+
+## Cassandra help topic and shorter README — 2026-12-03
+
+The user asks for `sqln help cassandra` and for a shorter README.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Cassandra guide | `sqln help cassandra` prints `crates/sql/src/sql/cql/guide.md`. AI completion and MCP of a Cassandra or ScyllaDB connection also read it, as with Kafka | Keep the one CQL line for AI completion and MCP; send the guide without such a connection | User choice |
+| Long README sections | New guides hold the details: `docs/GETTING_STARTED.md`, `docs/CONNECTIONS.md`, `docs/CONSOLES.md`, `docs/DATA.md`, `docs/SETTINGS.md`, `docs/CLI.md` (the command line), and `docs/SECURITY.md` (credentials and TLS). The Kafka language stays in `docs/KAFKA.md`. The README links to each guide | Keep them in the README | The README stays a short start |
+
+## Command line for scripts and agents — 2026-12-03
+
+The user asks for the commands that developers and agents miss on the command line, and approves the points below.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| `connections list` | `--output json` writes one array with `name`, `scope`, `kind`, `readOnly`, and `production`. TSV stays the default | TSV only | User choice. An agent sees the protections before it uses a connection |
+| `--read-only` with `-c` | Valid with `--execute` and in the interface, for this start only. Nothing of it is saved, and the form shows the saved value. SQLN still refuses the other connection options | `--execute` only; refuse it | User choice. A script or a session protects a writable connection without a change of the file |
+| `describe <object>` | All sections of the structure view, one result set for each section | Columns only | User choice |
+| Format of `describe` | TSV with a header. `--output csv\|json` selects another format | JSON by default; no default | User choice |
+
+Rules that follow the current behavior:
+
+- `sqln describe (<target> | -c <name>) [<object>] [--schema <name>] [--ddl]` reads in a read-only session and creates no database. Without an object, it lists the visible schemas of a saved connection and the current schema.
+- `describe` gives the fields of a Kafka topic. It refuses an object of Redis or MongoDB, and `--ddl` on a source without DDL.
+- `sqln connections test <name>` opens one session inside the connect limit and runs no SQL.
+- `describe` takes `--read-only`, `--connect-timeout`, `--sql-timeout`, and `--registry-user` of the connection options, and refuses the others: they change nothing in a read.
+- A Kafka consumer group has the kind `group` in the list of `describe`.
+- Both commands use the password and trust rules of `--execute`. `--yes` never gives trust.
+- `sqln help [topic]`, `sqln <command> --help`, and `sqln version` print and leave. The topics `kafka`, `mongodb`, `elasticsearch`, and `cassandra` are the syntax guides of the AI completion and MCP.
+- A usage error prints the reason and `Run sqln --help for the usage.`, without the help.
+- A file named `help`, `version`, or `describe` needs `./`.
+- Exit statuses: `0` success, `1` failure or refusal, `2` invalid arguments.
+
+Implementation notes: the structure queries of DuckDB and libSQL are reads of the read-only check. The foreign key query of DuckDB groups each selected column.
+
+This entry changes the "`connections list`" point of [Connection by name on the command line](#connection-by-name-on-the-command-line--2026-12-02) and the "Target" point of [Connection options on the command line](#connection-options-on-the-command-line--2026-11-27).
+
+## Connection by name on the command line — 2026-12-02
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| `sqln -c <name>` | Opens the interface, restores the tabs, and then opens or selects a console of the connection, as `Enter` in the explorer. No SQL runs | Replace the restored tabs | User choice |
+| With a target | Refused | One wins | No value changes without a message |
+| With `--script` | The file opens on that connection, without the question | Ask the connection | The command line already names it |
+| `connections list` | One line for each connection: name, scope, and kind, with tabs between them. No address and no password. `--project <folder>` selects the project of another folder, as the other commands do | JSON; a fixed project folder | Shell completions and scripts read it, also from another folder |
+| `completions` | `bash`, `zsh`, and `fish` scripts from the option list. The names come from `connections list` | Static names | The names stay current |
+
+Implementation notes: `sqln_store::store::config::find_connection` is the one search by name, for the batch and the interface. `connections list [--project <folder>]` takes the same `--project` as the batch. A file named `connections` or `completions` needs `./`.
+
 ## Connection options on the command line — 2026-11-27
 
 The user asks that a command-line target takes the options of the connection form, and approves the points below.
 
 | Point | Decision | Rejected | Reason |
 |---|---|---|---|
-| Syntax | Flags and parameters of the connection text: `--read-only` (`read_only=`), `--production` (`production=`), `--pool` (`pool=`), `--connect-timeout` (`connect_timeout=`), `--sql-timeout` (`sql_timeout=`), `--idle-timeout` (`idle_timeout=`), `--registry-user` (`registry_user=`), `--max-scan` (`max_scan=`). SQLite has only flags: `--foreign-keys on\|off` and `--busy-timeout` | Flags only; parameters only | User choice |
+| Syntax | Flags and parameters of the connection text: `--read-only` (`read_only=`), `--production` (`production=`), `--pool` (`pool=`), `--connect-timeout` (`connect_timeout=`), `--sql-timeout` (`sql_timeout=`), `--idle-timeout` (`idle_timeout=`), `--registry-user` (`registry_user=`), `--max-scan` (`max_scan=`), `--batch-messages` (`batch_messages=`), and `--batch-bytes` (`batch_bytes=`). SQLite has only flags: `--foreign-keys on\|off` and `--busy-timeout` | Flags only; parameters only | User choice |
 | Options | Limits and protection, the SQLite and DuckDB file options, and the Kafka registry user, registry password, and max scan | Name, theme, icon, folder, and schemas | User choice. A command-line connection is not saved |
 | Values | The form rules: a pool and a connect timeout greater than 0; 0 seconds removes the SQL limit and keeps idle sessions open; switches take `true`, `false`, `on`, or `off` | — | One rule for the form and the command line |
 | Same option twice | Refused, with the flag and the parameter in the message. A repeated flag or parameter is also refused | The flag wins | No value changes without a message |
@@ -67,7 +122,7 @@ This request reopens point 5 of "Redis and Valkey — 2026-10-31" and the refusa
 
 | Point | Approved rule |
 |---|---|
-| Commands | `SUBSCRIBE`, `PSUBSCRIBE`, `SSUBSCRIBE`, `MONITOR`, `SYNC`, `PSYNC`, and `XREAD` or `XREADGROUP` with `BLOCK` before `STREAMS` |
+| Commands | `SUBSCRIBE`, `PSUBSCRIBE`, `SSUBSCRIBE`, `MONITOR`, `SYNC`, `PSYNC`, `XREAD` with `BLOCK` before `STREAMS`, and `XREADGROUP` with `BLOCK` and `>` for each stream. A group with another id runs one time (2026-12-03) |
 | Display | The result grid of the console grows until **Stop** |
 | Limit | At the row cap or at a full budget, the oldest rows leave the grid; the summary shows the count of dropped rows |
 | Script | The continuous command must be the last command of the run; otherwise the run is refused with a reason |
@@ -85,7 +140,7 @@ These choices follow the rules above on the points the rules left open.
 | Stop | The sink has a stop token; the connector waits for it with the network and ends by itself. The runner does not call the `Canceller` | The `Canceller` of the session | `CLIENT UNBLOCK` does not stop a subscriber |
 | Connection | Pub/Sub, `MONITOR`, `SYNC`, and `PSYNC` use their own connection, with the TLS rule of SQLN, RESP2, and no `SELECT`: those commands cross databases | The session connection | A stop closes that connection, and the session of the pool stays clean |
 | Reader | Own small RESP2 reader | Driver parser | `aio::Monitor::new` is private in `redis` 1.8, and the driver parser does not accept the RDB file |
-| `XREAD` | Runs again on the session connection. A `$` becomes the last entry that exists at the start; each answer moves the ID of its stream; a `>` stays. **Stop** sends `CLIENT UNBLOCK` | A second connection | No entry goes between two reads, and a stopped read keeps the session |
+| `XREAD` | Runs again on the session connection. A `$` of `XREAD` becomes the last entry that exists at the start; a `$` of `XREADGROUP` runs one time and the server refuses it; each answer moves the ID of its stream; a `>` stays. **Stop** sends `CLIENT UNBLOCK`, and the entries of an answer that comes with the stop still show (2026-12-03) | A second connection | No entry goes between two reads, and a stopped read keeps the session |
 | `PSYNC` | Sends `REPLCONF ACK` with the offset each second | No acknowledgment | The server closes a replica without acknowledgment after `repl-timeout` |
 | Columns | Pub/Sub: `received_at`, `kind`, `pattern`, `channel`, `message`. `MONITOR`: `time`, `database`, `client`, `command`. `SYNC`/`PSYNC`: `received_at`, `kind`, `value`. `XREAD`: `stream`, `id`, `fields` | One text column | Uses the grid search and copy |
 | Subscription answers | A notice in **Messages** | A row | The rows hold only messages |
@@ -168,7 +223,7 @@ The user requests named scalar parameters with a panel under the editor, as the 
 | Values | One value per name per execution, reused in every occurrence. Values stay in memory, per console, and never enter saved files | Persist values; share values between consoles | The saved work and the workspace formats stay without secrets |
 | Editor text | The editor keeps `:name`; the markers are written only for the driver | Replace the editor text with markers | The text of the user stays readable and reusable |
 | Bindings | PostgreSQL: extended protocol with prepared types and text parameter format. MySQL: prepared statements. SQLite: `raw_bind_parameter`. Decimal text binds as a string with a typed cast | Interpolate literals into the SQL | Native bindings separate values from SQL and keep injection out |
-| Number casting | MySQL: `CAST(? AS DECIMAL(p,s))` with the scale of the text, range-checked to 65/30. SQLite: `CAST(? AS NUMERIC)`. PostgreSQL: `numeric` parameter type | A driver float or int type | A float conversion loses digits; SQLite compares by type |
+| Number casting | MySQL: `CAST(? AS DECIMAL(p,s))` with the scale of the text, range-checked to 65/30. SQLite: `CAST(? AS NUMERIC)`. PostgreSQL: `numeric` parameter type. DuckDB: an exact `DECIMAL` binding with the digits and scale of the text | A driver float or int type | A float conversion loses digits; SQLite compares by type |
 | Result values | PostgreSQL keeps the text of the database, also for types without a decoder, through a transport adapter that requests text results for marked statements only | Binary results with per-type decoders | Preserves the decision "Grid values: database text", including extension types |
 | Mixing | `:name` cannot combine with native markers in one statement. The PostgreSQL `?' operator and array slices stay valid | Rewrite native markers | One binding path; rewriting risks changing the meaning |
 | Errors | The driver offset maps back to the editor text through the replacement ranges | Show the offset of the rewritten SQL | The editor underlines the place in the text of the user |

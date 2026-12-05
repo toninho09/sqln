@@ -227,6 +227,10 @@ impl Pool {
         self.inner.connector.dialect()
     }
 
+    pub fn dialect_known(&self) -> bool {
+        self.inner.connector.dialect_known()
+    }
+
     /// Returns the places in use and the limit.
     pub fn usage(&self) -> (usize, usize) {
         (self.inner.lock().busy, self.inner.limit)
@@ -277,6 +281,11 @@ impl Pool {
         self.inner.wake(&mut state);
         drop(state);
         drop(idle);
+    }
+
+    /// Stops what the connector keeps for its sessions.
+    pub async fn release(&self) {
+        self.inner.connector.release().await;
     }
 
     /// Waits for a place without a time limit. A drop of this future cancels the wait.

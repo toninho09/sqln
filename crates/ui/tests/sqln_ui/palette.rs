@@ -1,5 +1,6 @@
 //! The rows of the palette that open a field of a form.
 
+use sqln_core::catalog::RelationRef;
 use sqln_store::store::config::Preferences;
 use sqln_ui::form::Field;
 use sqln_ui::palette::{Command, Palette, PaletteRequest, Target};
@@ -41,6 +42,28 @@ fn a_field_row_asks_for_its_form_and_the_filter_reads_its_section() {
     assert_eq!(
         palette.choose(0),
         PaletteRequest::ConnectionField(7, Field::Pool)
+    );
+}
+
+#[test]
+fn a_row_of_a_relation_asks_for_its_tab() {
+    let relation = RelationRef {
+        schema: "main".to_owned(),
+        relation: "fruits".to_owned(),
+    };
+    let target = Target::Relation {
+        connection: 3,
+        relation: relation.clone(),
+        view: true,
+    };
+    let mut palette = Palette::new(vec![row(target, "View: main.fruits — one", "")]);
+    assert_eq!(
+        palette.choose(0),
+        PaletteRequest::Relation {
+            connection: 3,
+            relation,
+            view: true,
+        }
     );
 }
 

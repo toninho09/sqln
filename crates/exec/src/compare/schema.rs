@@ -498,9 +498,9 @@ impl Difference {
 /// stay out, and the keys and the indexes compare by their columns.
 pub fn diff(source: &SchemaModel, target: &SchemaModel) -> Vec<Difference> {
     let rule = Rule {
-        same_dialect: source.dialect == target.dialect,
+        same_dialect: source.dialect.base() == target.dialect.base(),
         // A key of SQLite has no name of its own.
-        by_definition: source.dialect != target.dialect
+        by_definition: source.dialect.base() != target.dialect.base()
             || family(source.dialect).is_some_and(|family| !family.named_keys()),
     };
     let names: BTreeSet<&String> = source.tables.keys().chain(target.tables.keys()).collect();

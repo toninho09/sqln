@@ -51,7 +51,6 @@ impl PostgresSession {
         parameters: &[Parameter],
         mut sink: ResultSink,
     ) -> Result<StatementEnd, ExecError> {
-        self.canceller.requested.store(false, Ordering::SeqCst);
         self.take_notices();
         let command = crate::sql::parameters::command(sql, parameters);
         let result = crate::trace::observe(
@@ -102,9 +101,6 @@ impl PostgresSession {
             .prepare_typed(&marked, &types)
             .await
             .map_err(map_error)?;
-        if self.canceller.requested.load(Ordering::SeqCst) {
-            return Err(ExecError::new(text::STOPPED_BEFORE_SEND));
-        }
         let has_columns = !statement.columns().is_empty();
         if has_columns {
             let columns = statement.columns();
@@ -120,6 +116,7 @@ impl PostgresSession {
             )
             .await;
         }
+        check_stop(sink)?;
         let stream = self
             .client
             .query_raw(&statement, parameters.iter().map(Bound))

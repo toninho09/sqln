@@ -98,8 +98,9 @@ impl App {
     }
 
     fn connection_can_import(&self, id: ConnectionId) -> bool {
-        self.connection(id)
-            .is_some_and(|item| !item.dialect.is_command_line() && !self.is_read_only(id))
+        self.connection(id).is_some_and(|item| {
+            crate::dialect::features(item.dialect).import().is_some() && !self.is_read_only(id)
+        })
     }
 
     /// Opens the table of a row, and then its dialog. The first page uses the tab, so
@@ -281,11 +282,22 @@ impl App {
 
     fn import_table_of(&self, tab: &TableTab, rows: &[GridRow]) -> Option<ImportTable> {
         let dialect = self.connection(tab.connection)?.dialect;
+        let documents = crate::dialect::features(dialect).import()
+            == Some(crate::dialect::ImportStyle::Documents);
+        let mut columns = rules::table_columns(rows);
+        // A document import names the index without quotes, and its `_id` column gives
+        // the id of each document.
+        let table = if documents {
+            columns.insert(0, rules::id_column());
+            tab.relation.relation.clone()
+        } else {
+            from_clause(&tab.relation, dialect)
+        };
         Some(ImportTable {
             name: tab.relation.relation.clone(),
-            table: from_clause(&tab.relation, dialect),
+            table,
             dialect,
-            columns: rules::table_columns(rows),
+            columns,
         })
     }
 
@@ -329,7 +341,11 @@ impl App {
         match action {
             ImportAction::None => {}
             ImportAction::Cancel => self.modals.import_form = None,
-            ImportAction::Import => self.confirm_import(),
+            ImportAction::Import => {
+                // The columns must come from the current file, also after a click.
+                self.request_probe();
+                self.confirm_import();
+            }
             ImportAction::Browse => self.open_browser(),
         }
         self.request_probe();
@@ -403,10 +419,17 @@ impl App {
     }
 
     pub(super) fn start_import(&mut self) {
-        let Some(form) = self.modals.import_form.take() else {
+        let Some(form) = &mut self.modals.import_form else {
             return;
         };
-        let Ok(job) = form.job() else {
+        let job = match form.job() {
+            Ok(job) => job,
+            Err(note) => {
+                form.note = Some(note);
+                return;
+            }
+        };
+        let Some(form) = self.modals.import_form.take() else {
             return;
         };
         self.save_import_choices(form.choices(&job.path));

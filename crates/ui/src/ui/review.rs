@@ -561,11 +561,7 @@ fn draw_bar(
     // The place goes first, so a narrow bar keeps it.
     let (place, count) = review.place();
     let noun = if count == 1 { "change" } else { "changes" };
-    let mut title = format!(" {place}/{count} {noun} · {}", review.label);
-    if !review.note.is_empty() {
-        title.push_str(&format!(" · {}", review.note));
-    }
-    title.push(' ');
+    let title = format!(" {place}/{count} {noun} · {} ", review.label);
     let title = crate::grid::printable(&title);
     // The buttons of one change sit at the change; the bar decides all changes.
     let buttons: Vec<(Control, &str, &str)> = vec![

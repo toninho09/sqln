@@ -1,0 +1,167 @@
+# Consoles and execution
+
+A console is a text editor attached to one connection.
+SQLN saves its text automatically.
+
+![Console with a join query and the result grid](images/query-console.png)
+
+## Open, name, and close consoles
+
+| You want to | Do this |
+|---|---|
+| Open a console | Move to a connection in the explorer and press `n`. |
+| Rename the console | Press `Ctrl+W N`. |
+| Use another connection | Press `Ctrl+W a`. |
+| Choose the database or schema | Press `Ctrl+W d`. |
+| Close the tab | Press `Ctrl+W c`. |
+| Save now | Press `Ctrl+S`. |
+
+A connection change keeps the text, cursor, and Messages history. It clears the results and the schema choice.
+SQLN refuses the change during an execution or an open transaction.
+
+A script without a connection cannot run. Attach it to a connection first.
+
+## Write SQL
+
+The editor has two modes. Conventional mode is the default. Select Vim mode in [Settings](SETTINGS.md#general).
+See [Editor keys](../README.md#editor) for both modes.
+
+| Task | Key |
+|---|---|
+| Open suggestions | `Ctrl+Space` |
+| Format the selection or the statement | `Ctrl+W f` |
+| Comment or uncomment lines | `Ctrl+W /` |
+| Find and replace | `Ctrl+F`, then `Tab` |
+
+Formatting changes only line breaks and spaces. One undo reverts it.
+
+![Autocomplete list with the columns of the customers table](images/autocomplete.png)
+
+Suggestions use the catalog of the connection: schemas, tables, views, columns, aliases, keywords, types, and functions.
+
+### Syntax warnings
+
+SQLN checks SQL syntax 400 ms after you stop typing. The check runs locally and runs no SQL.
+A row below the editor shows the warning. Warnings never block a run.
+The parser can be wrong. See [the limits](UI.md#local-sql-syntax-warnings).
+Use **Show SQL syntax warnings** in the palette to read the full report.
+
+## Run
+
+| Scope | Key | Rule |
+|---|---|---|
+| Selection or statement at the cursor | `F5`, `Ctrl+W e`, or `Ctrl+Enter` | A selection wins. |
+| Whole script | `Shift+F5` or `Ctrl+W s` | Ignores the selection. |
+| Smallest subquery at the cursor | Palette: **Run subquery** | Asks first. |
+| Stop | `Ctrl+W x` | The database must answer. Stop is not a rollback. |
+
+A row above the editor shows the line range that runs.
+Each result tab has the number of its statement, such as `#1`. A new run of that statement replaces only its tab.
+A statement error, timeout, or stop ends the rest of the script.
+
+The **Messages** tab shows the commands, the results, the notices, and each added `LIMIT`.
+SQLN keeps that history in memory while the console is open.
+
+### Tab badges
+
+| Badge | Without color | State |
+|---|---|---|
+| `◐ 12.345s` | `\| 12.345s` | Running |
+| `✓` | `ok` | Finished |
+| `✗` | `ERR` | Error, timeout, or lost connection |
+| `■` | `stop` | Stopped |
+
+A run of 10 seconds or more rings the terminal bell. Change **Bell seconds** in Settings.
+
+## Confirmations
+
+SQLN asks before:
+
+- An `UPDATE` or `DELETE` without `WHERE`, also after `EXPLAIN ANALYZE` and the `ANALYZE` of MariaDB, which run the statement, in a `WITH` part, in a MySQL executable comment (`/*! … */`), in the body of a `DO` block, and after `PREPARE … AS` or the MySQL `PREPARE … FROM '…'`. An `EXECUTE` of a prepared statement does not ask. In MongoDB, an `updateMany` or a `deleteMany` with the empty filter `{}`.
+- Any change on a connection marked as **Production**.
+
+The focus starts on **Cancel**.
+
+![Confirmation window for a DELETE without WHERE](images/confirm-no-where.png)
+
+These checks help you. They are not a security boundary. Use database permissions and backups.
+
+## Query parameters
+
+Write `:name` in the SQL. A panel opens under the editor.
+SQLN sends the values apart from the SQL text, so a value cannot change the query.
+
+```sql
+SELECT * FROM orders
+WHERE total > :min_total AND status = :status;
+```
+
+![Parameters panel with two fields that have no value](images/parameters.png)
+
+| Step | Key |
+|---|---|
+| Focus the panel | `Ctrl+W P` |
+| Next or previous parameter | `Down`, `Up` |
+| Next or previous column | `Tab`, `Shift+Tab` |
+| Change the type | `Enter` or `Space` on the type |
+| Use empty text | `Enter` on the value |
+| Switch **Set** and **Unset** | `Enter` or `Space` on the state |
+| Return to the editor | `Esc` |
+
+- The types are **Text**, **Number**, **Boolean**, and **NULL**.
+- Each parameter of the statements that run needs a value. The focus moves to the first missing one.
+- Parameters work in SQLite, DuckDB, PostgreSQL, and MySQL consoles, and in the SQL statements of Elasticsearch.
+- Table filters have no parameters.
+- Query history keeps the `:name` text, not the values.
+
+## Query history
+
+Press `Ctrl+W H`.
+
+![Query history window with two earlier statements](images/history.png)
+
+- The list shows the statements of the console connection, newest first.
+- Each row shows success or failure, the age, and the start of the SQL.
+- Type words to filter. `Enter` inserts the statement at the cursor and does not run it.
+- History saves statements of saved connections only. It leaves out plans, imports, internal reads, and immediate repeats.
+- It leaves out statements that it recognizes as secrets. Other literals can still hold private data.
+- Turn it off with **Query history** in Settings. Old entries stay in `history.jsonl`.
+
+## Query plans
+
+![Plan tab with the steps of a SQLite query](images/query-plan.png)
+
+`Ctrl+W E` shows the plan without running the statement. `Ctrl+W A` runs it and shows real time and rows.
+See [Query plans](../README.md#query-plans) for the support of each database.
+
+## Transactions
+
+| Task | Key |
+|---|---|
+| Switch autocommit and manual mode | `Ctrl+W m` |
+| Commit | `Ctrl+W C` |
+| Roll back | `Ctrl+W R` |
+
+**Commit and roll back act at once, without a question.**
+Closing a console with an open transaction asks you to commit, roll back, or cancel.
+The status line shows the age of an open transaction after 1 minute. It uses the error color after 5 minutes.
+See [Transactions and execution](../README.md#transactions-and-execution) for the pool and row limits.
+
+## Repeat a run
+
+Run **Auto-refresh** from the palette. Choose Off, 1s, 2s, 5s, 10s, 30s, or 60s. **Cancel** and `Esc` keep the current choice.
+It repeats only reads. It turns off after a failure, a connection change, or in manual mode.
+
+## Saved consoles and SQL files
+
+- A saved console autosaves 500 ms after the last edit.
+- SQLN does not overwrite a script that another program changed. It reports the conflict.
+- **Open a SQL file as a console** (palette, or `--script <file>`) does not run the file.
+  SQLN asks whether to open a **copy** of the text, or a **link** to the file.
+  A linked console writes the file on each `Ctrl+S`. It has no autosave, and it closes with SQLN.
+
+## AI help
+
+AI completion is optional and off by default. See [AI completion](AI_COMPLETION.md).
+With a configured provider, `Ctrl+W M` explains the last error, and `Ctrl+W T` explains the plan on screen.
+To let a local assistant use SQLN, see [Local MCP assistant](MCP.md).

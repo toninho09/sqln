@@ -109,7 +109,6 @@ impl Explanation {
         }
         let mut remaining = limit.saturating_sub(used + 128).min(METADATA_LIMIT);
         let mut objects = Vec::new();
-        let mut omitted = 0;
         let mut reduced = false;
         if let Some(snapshot) = snapshot {
             for object in &snapshot.objects {
@@ -128,8 +127,6 @@ impl Explanation {
                 if size <= remaining {
                     remaining -= size;
                     objects.push(name);
-                } else {
-                    omitted += 1;
                 }
             }
             user["metadata"] = json!({"objects": objects, "reduced": reduced});
@@ -137,7 +134,6 @@ impl Explanation {
         if user.to_string().len() + system.len() > limit {
             return Err("The explanation exceeds the context limit. Increase Context tokens in Settings > Autocomplete.".into());
         }
-        let included = objects.len();
         let mut body = json!({
             "model": provider.model,
             "messages": [
@@ -150,12 +146,7 @@ impl Explanation {
         if let Some(effort) = provider.reasoning_effort.as_str() {
             body["reasoning_effort"] = Value::String(effort.to_owned());
         }
-        Ok(Prepared {
-            body,
-            included,
-            omitted,
-            reduced,
-        })
+        Ok(Prepared { body, reduced })
     }
 }
 
@@ -245,9 +236,9 @@ mod tests {
         let request = Explanation::error(Dialect::Postgres, "SELECT 1", "error");
         let prepared = request.prepare(&provider, Some(&snapshot)).unwrap();
         assert!(prepared.reduced);
-        assert!(prepared.omitted > 0);
         let content = prepared.body["messages"][1]["content"].as_str().unwrap();
         assert!(content.len() + request.system().len() <= 1024);
-        assert!(payload(&prepared)["metadata"].is_object());
+        let objects = payload(&prepared)["metadata"]["objects"].clone();
+        assert!(objects.as_array().unwrap().len() < 200, "{objects}");
     }
 }

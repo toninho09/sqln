@@ -15,6 +15,7 @@ pub fn binary_literal(digits: &str, dialect: Dialect) -> String {
     match dialect.syntax().binary_literal {
         BinaryLiteral::HexText => text_literal(&format!("\\x{digits}"), dialect),
         BinaryLiteral::XQuote => format!("X'{digits}'"),
+        BinaryLiteral::ZeroX => format!("0x{digits}"),
     }
 }
 
@@ -24,6 +25,7 @@ pub fn plain_binary_literal(digits: &str, dialect: Dialect) -> String {
     match dialect.syntax().binary_literal {
         BinaryLiteral::HexText => quote_literal(&format!("\\x{digits}"), dialect),
         BinaryLiteral::XQuote => format!("X'{digits}'"),
+        BinaryLiteral::ZeroX => format!("0x{digits}"),
     }
 }
 

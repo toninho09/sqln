@@ -3,6 +3,7 @@
 use crossterm::event::KeyEvent;
 
 use super::{App, Screen};
+use crate::catalog::{RelationKind, RelationRef};
 use crate::connector::{Namespace, TransactionState};
 use crate::console::Focus;
 use crate::exec::ConnectionId;
@@ -13,6 +14,7 @@ use crate::navigator::RowKind;
 use crate::palette::{Command, Palette, PaletteRequest, Target};
 use crate::plan::Explain;
 use crate::settings::{self, SECTIONS};
+use crate::sql::dialect::Language;
 use crate::structure::{has_locks, has_sessions};
 use crate::table::TableFocus;
 use crate::ui::form as form_ui;
@@ -437,6 +439,8 @@ impl App {
             .collect();
         commands.extend(self.connection_field_commands());
         commands.extend(self.setting_commands());
+        commands.extend(self.relation_commands());
+        commands.extend(self.console_commands());
         // Each help page is a row after the actions. The filter reads its full text.
         if self.command_available(Action::Help) {
             let help = self.help();
@@ -516,6 +520,66 @@ impl App {
             .collect()
     }
 
+    /// Returns a row for each relation of the catalogs in memory. It reads no database.
+    fn relation_commands(&self) -> Vec<Command> {
+        let mut commands = Vec::new();
+        for connection in &self.connections {
+            let Some(catalog) = &connection.catalog else {
+                continue;
+            };
+            let language = connection.dialect.language();
+            let place = fit(&printable(&connection.name), PALETTE_CONNECTION).0;
+            for schema in &catalog.schemas {
+                for relation in &schema.relations {
+                    let view = relation.kind == RelationKind::View;
+                    let word = relation_word(language, &schema.name, view);
+                    // The word of a Kafka row already names its schema.
+                    let name = if language == Language::Kafka {
+                        relation.name.clone()
+                    } else {
+                        format!("{}.{}", schema.name, relation.name)
+                    };
+                    commands.push(Command {
+                        target: Target::Relation {
+                            connection: connection.id,
+                            relation: RelationRef {
+                                schema: schema.name.clone(),
+                                relation: relation.name.clone(),
+                            },
+                            view,
+                        },
+                        label: text::go_to_command(word, &printable(&name), &place),
+                        key: None,
+                        words: String::new(),
+                    });
+                }
+            }
+        }
+        commands
+    }
+
+    /// Returns a row for each saved console of a connection.
+    fn console_commands(&self) -> Vec<Command> {
+        self.connections
+            .iter()
+            .flat_map(|connection| {
+                let place = fit(&printable(&connection.name), PALETTE_CONNECTION).0;
+                self.consoles_of(connection.id)
+                    .into_iter()
+                    .map(move |entry| Command {
+                        label: text::go_to_command(
+                            text::ROW_CONSOLE,
+                            &printable(&entry.meta.name),
+                            &place,
+                        ),
+                        target: Target::Console(Box::new(entry)),
+                        key: None,
+                        words: String::new(),
+                    })
+            })
+            .collect()
+    }
+
     /// Opens the connection form with the focus on a field. A connected form hides some
     /// fields: then the focus goes to `Disconnect`, with a note.
     fn open_connection_field(&mut self, id: ConnectionId, field: Field) {
@@ -565,6 +629,22 @@ impl App {
                 self.open_settings();
                 if let Some(form) = &mut self.modals.settings_form {
                     form.open_field(field);
+                }
+            }
+            PaletteRequest::Relation {
+                connection,
+                relation,
+                view,
+            } => {
+                self.modals.palette = None;
+                if !self.config_blocked() {
+                    self.open_relation(connection, relation, view, None);
+                }
+            }
+            PaletteRequest::Console(entry) => {
+                self.modals.palette = None;
+                if !self.config_blocked() {
+                    self.open_script(&entry);
                 }
             }
         }
@@ -665,5 +745,18 @@ impl App {
         let focus = self.shown_key(self.explorer_entry())?;
         let (key, label) = self.welcome_command(action, label)?;
         Some((format!("{focus} {key}"), label))
+    }
+}
+
+/// Returns the word of a relation of a source, as the explorer names it.
+fn relation_word(language: Language, schema: &str, view: bool) -> &'static str {
+    match language {
+        _ if view => text::ROW_VIEW,
+        Language::Sql | Language::Cql => text::ROW_TABLE,
+        Language::Redis => text::ROW_KEY,
+        Language::Kafka if schema == crate::connector::kafka::GROUPS => text::ROW_GROUP,
+        Language::Kafka => text::ROW_TOPIC,
+        Language::Mongodb => text::ROW_COLLECTION,
+        Language::Elasticsearch => text::ROW_INDEX,
     }
 }

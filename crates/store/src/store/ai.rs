@@ -42,28 +42,13 @@ impl Preferences {
     }
 }
 
-/// The provider kinds of saved settings. All kinds use the same
-/// OpenAI-compatible chat standard; Deepseek and Openrouter are legacy values
-/// that SQLN accepts and treats like Compatible.
+/// The provider kind of saved settings: an endpoint of the OpenAI-compatible chat
+/// standard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
-    Deepseek,
-    Openrouter,
     #[default]
     Compatible,
-}
-
-/// The protocol values of saved settings. The completion always uses the
-/// OpenAI chat standard. SQLN accepts the old values and ignores them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Protocol {
-    #[default]
-    Chat,
-    /// Accepts any unknown saved value, including the old `fim`.
-    #[serde(other)]
-    Fim,
 }
 
 /// The reasoning effort of the provider. `Off` sends no field, so the
@@ -130,9 +115,6 @@ pub struct Provider {
     pub model: String,
     #[serde(default)]
     pub base_url: String,
-    /// Legacy field of saved settings. New saves omit it.
-    #[serde(default, skip_serializing)]
-    pub protocol: Protocol,
     #[serde(default)]
     pub credential: Credential,
     #[serde(default = "default_context")]
@@ -160,7 +142,6 @@ impl Default for Provider {
             kind: Kind::Compatible,
             model: String::new(),
             base_url: String::new(),
-            protocol: Protocol::Chat,
             credential: Credential::None,
             context_window_tokens: default_context(),
             max_output_tokens: default_output(),
@@ -202,11 +183,9 @@ impl Provider {
     }
     fn api_base(&self) -> Result<String, String> {
         let endpoint = self.endpoint()?;
-        // A full completion URL is accepted once. The legacy FIM route maps
-        // to the chat route on the same base.
+        // A full completion URL is accepted once.
         let base = endpoint
             .strip_suffix("/chat/completions")
-            .or_else(|| endpoint.strip_suffix("/completions"))
             .unwrap_or(&endpoint);
         Ok(base.to_owned())
     }
@@ -231,9 +210,6 @@ impl Provider {
             return Err("Set context above output + 2048, output between 16 and 4096, and timeout between 1 and 600 seconds.".into());
         }
         match &self.credential {
-            Credential::None if self.kind != Kind::Compatible => {
-                Err("Select a vault key or a key file.".into())
-            }
             Credential::Vault {
                 endpoint: saved,
                 id,

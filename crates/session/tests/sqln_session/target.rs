@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use sqln_session::connector::target::{
-    Address, ClientCertificate, Engine, Secret, Tls, TlsFiles, parse_uri,
+    Address, ClientCertificate, Engine, Secret, Tls, TlsFiles, cloud_id_address, parse_uri,
 };
 
 #[test]
@@ -77,7 +77,7 @@ fn a_socket_comes_from_a_parameter() {
     let target = parse_uri("mysql://u@/d?socket=/tmp/mysql.sock").unwrap();
     assert_eq!(target.address, Address::Socket("/tmp/mysql.sock".into()));
     assert_eq!(target.tls, Tls::Auto);
-    assert_eq!(target.tls.first_try(&target.address), Tls::Disabled);
+    assert_eq!(target.first_tls(), Tls::Disabled);
     assert!(parse_uri("mysql://u@h/d?socket=/tmp/mysql.sock").is_err());
 }
 
@@ -86,9 +86,14 @@ fn without_a_choice_local_addresses_try_no_tls_first_and_remote_addresses_verify
     for host in ["localhost", "LOCALHOST", "127.0.0.1", "127.1.2.3", "[::1]"] {
         let target = parse_uri(&format!("postgres://u@{host}/d")).unwrap();
         assert_eq!(target.tls, Tls::Auto, "{host}");
+        assert_eq!(target.first_tls(), Tls::Disabled, "{host}");
+        // Regression: a command before the connection forwards the port to another
+        // machine, but it tried without TLS first.
+        let mut forwarded = target.clone();
+        forwarded.local_port = Some(40_000);
         assert_eq!(
-            target.tls.first_try(&target.address),
-            Tls::Disabled,
+            forwarded.first_tls(),
+            Tls::Verify(TlsFiles::default()),
             "{host}"
         );
     }
@@ -102,7 +107,7 @@ fn without_a_choice_local_addresses_try_no_tls_first_and_remote_addresses_verify
         let target = parse_uri(&format!("mysql://u@{host}/d")).unwrap();
         assert_eq!(target.tls, Tls::Auto, "{host}");
         assert_eq!(
-            target.tls.first_try(&target.address),
+            target.first_tls(),
             Tls::Verify(TlsFiles::default()),
             "{host}"
         );
@@ -251,10 +256,7 @@ fn a_redis_database_is_a_number() {
 fn a_remote_redis_address_verifies_tls_first() {
     let target = parse_uri("redis://cache.example.test").unwrap();
     assert_eq!(target.tls, Tls::Auto);
-    assert_eq!(
-        target.tls.first_try(&target.address),
-        Tls::Verify(TlsFiles::default())
-    );
+    assert_eq!(target.first_tls(), Tls::Verify(TlsFiles::default()));
 
     let target = parse_uri("redis://cache.example.test?sslmode=disable").unwrap();
     assert_eq!(target.tls, Tls::Disabled);
@@ -363,11 +365,16 @@ fn the_command_line_reads_the_connection_options_of_the_text() {
     assert_eq!(options.sql_timeout, Some(None), "0 removes the limit");
     assert_eq!(options.idle_timeout, Some(Some(Duration::from_secs(60))));
 
-    let (_, options) =
-        parse_uri_options("kafka://h?registry=https://r.test&registry_user=a%40b&max_scan=50")
-            .unwrap();
+    let (_, options) = parse_uri_options(
+        "kafka://h?registry=https://r.test&registry_user=a%40b&max_scan=50&batch_messages=16&batch_bytes=4096",
+    )
+    .unwrap();
     assert_eq!(options.registry_user.as_deref(), Some("a@b"));
     assert_eq!(options.max_scan, Some(50));
+    assert_eq!(
+        (options.batch_messages, options.batch_bytes),
+        (Some(16), Some(4096))
+    );
 }
 
 #[test]
@@ -391,6 +398,10 @@ fn a_bad_connection_option_names_the_parameter_and_not_the_value() {
         (
             "kafka://h?max_scan=0",
             "max_scan needs a number greater than 0.",
+        ),
+        (
+            "kafka://h?batch_bytes=0",
+            "batch_bytes needs a number greater than 0.",
         ),
         (
             "kafka://h?registry_user=",
@@ -439,4 +450,166 @@ fn an_option_in_the_text_and_in_its_flag_is_refused() {
     assert_eq!(merged.pool, Some(3));
     assert_eq!(merged.read_only, Some(true));
     assert!(merged.sql_timeout.is_some());
+}
+
+#[test]
+fn a_mongodb_text_keeps_the_driver_parameters() {
+    let target = parse_uri(
+        "mongodb://app:p%40ss@db.example.test/shop?authSource=admin&replicaSet=rs0&appName=x",
+    )
+    .unwrap();
+    assert_eq!(target.engine, Engine::Mongodb);
+    assert_eq!(target.password, Some(Secret::new("p@ss")));
+    assert_eq!(target.database.as_deref(), Some("shop"));
+    assert_eq!(
+        target.address,
+        Address::Tcp {
+            host: "db.example.test".into(),
+            port: 27017
+        }
+    );
+    assert!(!target.mongodb.srv);
+    assert_eq!(target.mongodb.param("authSource"), Some("admin"));
+    assert_eq!(target.mongodb.param("replicaSet"), Some("rs0"));
+    assert_eq!(target.tls, Tls::Auto);
+    // A server without accounts needs no user.
+    assert_eq!(parse_uri("mongodb://localhost").unwrap().user, "");
+}
+
+#[test]
+fn a_mongodb_srv_text_uses_tls_and_has_no_port() {
+    let target =
+        parse_uri("mongodb+srv://u:p@cluster0.abc.mongodb.net/?retryWrites=true&w=majority")
+            .unwrap();
+    assert!(target.mongodb.srv);
+    assert_eq!(target.tls, Tls::Verify(TlsFiles::default()));
+    assert_eq!(target.mongodb.param("w"), Some("majority"));
+    let target = parse_uri("mongodb+srv://u:p@cluster0.example.net/?tls=false").unwrap();
+    assert_eq!(target.tls, Tls::Disabled);
+    let error = parse_uri("mongodb+srv://u:p@cluster0.example.net:27017/").unwrap_err();
+    assert!(error.contains("no port"), "{error}");
+}
+
+#[test]
+fn mongodb_texts_that_sqln_cannot_use_give_a_reason() {
+    for (uri, reason) in [
+        ("mongodb://h1:27017,h2:27017/db", "one host"),
+        ("mongodb://h/a.b", "database name"),
+        (
+            "mongodb://h/db?maxPoolSize=5",
+            "Unknown connection parameter",
+        ),
+        ("mongodb://h/db?tls=yes", "true or false"),
+        ("mongodb://h/db?tls=true&sslmode=disable", "not both"),
+        ("postgres://u@h/d?authSource=admin", "only for mongodb"),
+        ("mongodb://h/db?host=/tmp/mongodb.sock", "not a socket"),
+    ] {
+        let error = parse_uri(uri).unwrap_err();
+        assert!(error.contains(reason), "{uri}: {error}");
+    }
+}
+
+#[test]
+fn both_search_schemes_open_elasticsearch_without_a_user() {
+    for uri in [
+        "elasticsearch://127.0.0.1",
+        "opensearch://search.example.test",
+    ] {
+        let target = parse_uri(uri).unwrap();
+        assert_eq!(target.engine, Engine::Elasticsearch);
+        assert!(matches!(target.address, Address::Tcp { port: 9200, .. }));
+        assert!(!target.elastic.api_key);
+    }
+    let target = parse_uri("elasticsearch://:a2V5@h?auth=apikey").unwrap();
+    assert!(target.elastic.api_key);
+    assert_eq!(target.password, Some(Secret::new("a2V5")));
+    assert!(
+        parse_uri("elasticsearch://h/orders").is_err(),
+        "no database"
+    );
+    assert!(parse_uri("postgres://u@h?auth=apikey").is_err());
+    assert!(parse_uri("elasticsearch://h?auth=token").is_err());
+}
+
+#[test]
+fn a_cloud_id_gives_the_host_and_always_uses_tls() {
+    assert_eq!(
+        cloud_id_address("my-deployment:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2").unwrap(),
+        ("abc123.us-east-1.aws.found.io".to_owned(), 443)
+    );
+    assert_eq!(
+        cloud_id_address("x:ZXUuZXhhbXBsZS5jbG91ZDo5MjQzJGVzOSRrYjk=").unwrap(),
+        ("es9.eu.example.cloud".to_owned(), 9243)
+    );
+    assert!(cloud_id_address("x:not base64!").is_err());
+    let target = parse_uri("elasticsearch://elastic:pw@?cloud_id=my-deployment:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2").unwrap();
+    assert_eq!(
+        target.address,
+        Address::Tcp {
+            host: "abc123.us-east-1.aws.found.io".into(),
+            port: 443
+        }
+    );
+    assert_eq!(target.tls, Tls::Verify(TlsFiles::default()));
+    assert!(target.elastic.cloud_id.is_some());
+    assert!(parse_uri("elasticsearch://h?cloud_id=my-deployment:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2").is_err());
+    assert!(parse_uri("elasticsearch://?cloud_id=my-deployment:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2&sslmode=disable").is_err());
+}
+
+#[test]
+fn both_cql_schemes_open_cassandra_with_an_optional_user_and_a_keyspace() {
+    for uri in ["cassandra://127.0.0.1", "scylladb://nodes.example.test"] {
+        let target = parse_uri(uri).unwrap();
+        assert_eq!(target.engine, Engine::Cassandra);
+        assert!(matches!(target.address, Address::Tcp { port: 9042, .. }));
+        assert_eq!(target.user, "");
+    }
+    let target = parse_uri("scylladb://sqln:secret@h:19042/shop_1").unwrap();
+    assert_eq!(target.user, "sqln");
+    assert_eq!(target.password, Some(Secret::new("secret")));
+    assert_eq!(target.database.as_deref(), Some("shop_1"));
+    assert!(matches!(target.address, Address::Tcp { port: 19042, .. }));
+    assert!(
+        parse_uri("cassandra://h/bad-name").is_err(),
+        "a bad keyspace"
+    );
+    assert!(
+        parse_uri(&format!("cassandra://h/{}", "k".repeat(49))).is_err(),
+        "a keyspace of more than 48 characters"
+    );
+    assert!(
+        parse_uri("cassandra://h?socket=/tmp/s").is_err(),
+        "no socket"
+    );
+}
+
+#[test]
+fn only_some_engines_take_a_socket_or_a_command_before_the_connection() {
+    for (engine, socket, pre_connect) in [
+        (Engine::Postgres, true, true),
+        (Engine::MySql, true, true),
+        (Engine::Redis, true, true),
+        (Engine::Kafka, false, false),
+        (Engine::Databricks, false, true),
+        (Engine::ClickHouse, false, true),
+        (Engine::Libsql, false, true),
+        (Engine::Mongodb, false, false),
+        (Engine::Elasticsearch, false, true),
+        (Engine::Cassandra, false, false),
+    ] {
+        assert_eq!(engine.accepts_socket(), socket, "{engine:?}");
+        assert_eq!(engine.accepts_pre_connect(), pre_connect, "{engine:?}");
+    }
+    for uri in [
+        "kafka://h?socket=/tmp/s",
+        "mongodb://h?socket=/tmp/s",
+        "clickhouse://u@h?socket=/tmp/s",
+    ] {
+        let error = parse_uri(uri).unwrap_err();
+        assert!(
+            error.ends_with("needs a host name, not a socket."),
+            "{error}"
+        );
+    }
+    assert!(parse_uri("postgres://u@/d?host=/tmp").is_ok());
 }

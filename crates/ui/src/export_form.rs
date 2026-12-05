@@ -387,7 +387,7 @@ impl ExportForm {
     }
 }
 
-/// Redis and Kafka have no tables, so they have no `INSERT`.
+/// The command-line dialects have no `INSERT`.
 fn formats_of(dialect: Dialect) -> Vec<ExportFormat> {
     ExportFormat::ALL
         .into_iter()

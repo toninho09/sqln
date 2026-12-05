@@ -317,8 +317,8 @@ struct Session {
     alive: CancellationToken,
     requested: Instant,
     level: Level,
-    /// True after `get_context` sent the Kafka guide to this session.
-    kafka_guide_sent: bool,
+    /// The dialects whose guide went to the agent in this session.
+    guides_sent: Vec<crate::sql::Dialect>,
 }
 
 /// What an authorized session can do. Each level includes the previous levels.
@@ -876,10 +876,7 @@ impl App {
             let gone = console
                 .editor
                 .review()
-                .is_some_and(|review| match &review.source {
-                    crate::editor::review::Source::Agent(id) => !waiting(id),
-                    crate::editor::review::Source::Ai => false,
-                });
+                .is_some_and(|review| !waiting(&review.proposal));
             if gone {
                 console.editor.take_review();
             }

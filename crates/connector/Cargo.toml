@@ -3,6 +3,7 @@ name = "sqln-connector"
 description = "All connectors of SQLN: the contract and the driver crates"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 
@@ -21,6 +22,9 @@ sqln-kafka = { workspace = true, optional = true }
 sqln-databricks = { workspace = true, optional = true }
 sqln-clickhouse = { workspace = true, optional = true }
 sqln-libsql = { workspace = true, optional = true }
+sqln-mongodb = { workspace = true, optional = true }
+sqln-elasticsearch = { workspace = true, optional = true }
+sqln-cassandra = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio.workspace = true
@@ -38,6 +42,9 @@ default = [
     "databricks",
     "clickhouse",
     "libsql",
+    "mongodb",
+    "elasticsearch",
+    "cassandra",
 ]
 postgres = ["dep:sqln-postgres"]
 mysql = ["dep:sqln-mysql"]
@@ -48,6 +55,9 @@ kafka = ["dep:sqln-kafka"]
 databricks = ["dep:sqln-databricks"]
 clickhouse = ["dep:sqln-clickhouse"]
 libsql = ["dep:sqln-libsql"]
+mongodb = ["dep:sqln-mongodb"]
+elasticsearch = ["dep:sqln-elasticsearch"]
+cassandra = ["dep:sqln-cassandra"]
 
 [lints]
 workspace = true

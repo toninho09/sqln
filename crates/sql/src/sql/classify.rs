@@ -1,6 +1,7 @@
 //! Statement classes that change how a connector reads a result.
 
 use super::Dialect;
+use super::dialect::Language;
 use super::lexer::{TokenKind, tokenize};
 
 const READ_STARTS: &[&str] = &[
@@ -52,7 +53,7 @@ const SYNTAX_WORDS: &[&str] = &[
 ];
 
 /// The main verbs of a statement. `WITH` comes before one of them.
-const VERBS: &[&str] = &[
+pub(super) const VERBS: &[&str] = &[
     "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "REPLACE", "VALUES", "TABLE",
 ];
 
@@ -199,6 +200,20 @@ const SECRET_WORDS: &[&str] = &[
 /// Redis commands that can hold a password. `MIGRATE` takes one after `AUTH` or `AUTH2`.
 const SECRET_COMMANDS: &[&str] = &["AUTH", "ACL", "HELLO", "MIGRATE"];
 
+/// The functions that the structure queries of SQLite and DuckDB call. A read-only
+/// connection of libSQL or DuckDB refuses a statement with another function call.
+const CATALOG_FUNCTIONS: &[&str] = &[
+    "DUCKDB_COLUMNS",
+    "DUCKDB_CONSTRAINTS",
+    "DUCKDB_INDEXES",
+    "LIST_AGGREGATE",
+    "LIST_CONTAINS",
+    "PRAGMA_FOREIGN_KEY_LIST",
+    "PRAGMA_INDEX_INFO",
+    "PRAGMA_INDEX_LIST",
+    "PRAGMA_TABLE_XINFO",
+];
+
 /// Common functions of the two network databases that change no data.
 const PURE_FUNCTIONS: &[&str] = &[
     "ABS",
@@ -309,40 +324,34 @@ pub(super) fn is_any(word: &str, list: &[&str]) -> bool {
 }
 
 /// Lists the words of the main level: outside parentheses and without comments.
-fn top_level_words(sql: &str, dialect: Dialect) -> Vec<&str> {
+pub(super) fn top_level_words(sql: &str, dialect: Dialect) -> Vec<&str> {
     let mut depth = 0_usize;
     let mut words = Vec::new();
+    // A word after `.` is a part of a name, such as `system.settings`, not a keyword.
+    let mut after_dot = false;
     for token in tokenize(sql, dialect) {
         let text = &sql[token.start()..token.end()];
         match token.kind {
             TokenKind::Punctuation if text == "(" => depth += 1,
             TokenKind::Punctuation if text == ")" => depth = depth.saturating_sub(1),
-            TokenKind::Word if depth == 0 => words.push(text),
+            TokenKind::Word if depth == 0 && !after_dot => words.push(text),
             _ => {}
+        }
+        if token.kind != TokenKind::Comment {
+            after_dot = token.kind == TokenKind::Punctuation && text == ".";
         }
     }
     words
 }
 
 /// Returns the verb of a statement. After `WITH`, it is the first verb of the main level.
-fn main_verb<'a>(words: &[&'a str]) -> Option<&'a str> {
+pub(super) fn main_verb<'a>(words: &[&'a str]) -> Option<&'a str> {
     let first = *words.first()?;
     if first.eq_ignore_ascii_case("WITH") {
         words.iter().copied().find(|word| is_any(word, VERBS))
     } else {
         Some(first)
     }
-}
-
-/// Returns true for `UPDATE` or `DELETE` without `WHERE` in the main level.
-/// A `WHERE` in a subquery does not limit the rows of the statement.
-pub fn lacks_where(sql: &str, dialect: Dialect) -> bool {
-    if dialect.is_command_line() {
-        return false;
-    }
-    let words = top_level_words(sql, dialect);
-    main_verb(&words).is_some_and(|verb| is_any(verb, &["UPDATE", "DELETE"]))
-        && !words.iter().any(|word| word.eq_ignore_ascii_case("WHERE"))
 }
 
 /// Returns the first word of a statement, after its comments. A statement that starts
@@ -373,41 +382,45 @@ pub fn is_known_kafka_read(sql: &str) -> bool {
 }
 
 /// Returns true for a statement that sends rows until the user stops it. A source with
-/// such commands adds its rule here. In Redis, `XREAD` and `XREADGROUP` with `BLOCK`
-/// before `STREAMS` read again after each answer. In Kafka, `TAIL` waits for messages.
+/// such commands adds its rule here. In Redis, `XREAD` with `BLOCK` before `STREAMS` reads
+/// again after each answer. `XREADGROUP` also needs `>` for each stream. In Kafka, `TAIL`
+/// waits for messages.
 pub fn is_continuous(sql: &str, dialect: Dialect) -> bool {
-    if dialect == Dialect::Kafka {
-        let tokens = tokenize(sql, dialect);
-        let mut code: Vec<_> = tokens
-            .iter()
-            .filter(|token| token.kind != TokenKind::Comment)
-            .collect();
-        let is_word = |token: &&super::Token, word: &str| {
-            token.kind == TokenKind::Word
-                && sql[token.start()..token.end()].eq_ignore_ascii_case(word)
-        };
-        if code.first().is_some_and(|token| is_word(token, "TAIL")) {
-            return true;
-        }
-        if code.last().is_some_and(|token| {
-            token.kind == TokenKind::Punctuation && &sql[token.start()..token.end()] == ";"
-        }) {
-            code.pop();
-        }
-        return code.len() >= 3
-            && is_word(&code[0], "SELECT")
-            && is_word(&code[code.len() - 2], "EMIT")
-            && is_word(&code[code.len() - 1], "CHANGES");
+    match dialect.language() {
+        Language::Redis => is_continuous_redis(sql),
+        Language::Kafka => is_continuous_kafka(sql),
+        // The agent and the connector of MongoDB find a command without an end.
+        Language::Sql | Language::Mongodb | Language::Elasticsearch | Language::Cql => false,
     }
-    if dialect != Dialect::Redis {
-        return false;
-    }
+}
+
+fn is_continuous_kafka(sql: &str) -> bool {
+    let dialect = Dialect::Kafka;
     let tokens = tokenize(sql, dialect);
-    let mut words = tokens
+    let mut code: Vec<_> = tokens
         .iter()
         .filter(|token| token.kind != TokenKind::Comment)
-        .map(|token| (token.kind, &sql[token.start()..token.end()]));
-    let Some((TokenKind::Word, command)) = words.next() else {
+        .collect();
+    let is_word = |token: &&super::Token, word: &str| {
+        token.kind == TokenKind::Word && sql[token.start()..token.end()].eq_ignore_ascii_case(word)
+    };
+    if code.first().is_some_and(|token| is_word(token, "TAIL")) {
+        return true;
+    }
+    if code.last().is_some_and(|token| {
+        token.kind == TokenKind::Punctuation && &sql[token.start()..token.end()] == ";"
+    }) {
+        code.pop();
+    }
+    code.len() >= 3
+        && is_word(&code[0], "SELECT")
+        && is_word(&code[code.len() - 2], "EMIT")
+        && is_word(&code[code.len() - 1], "CHANGES")
+}
+
+fn is_continuous_redis(sql: &str) -> bool {
+    let words = redis_words(sql);
+    let Some(&(TokenKind::Word, command)) = words.first() else {
         return false;
     };
     if is_any(command, REDIS_CONTINUOUS) {
@@ -416,34 +429,86 @@ pub fn is_continuous(sql: &str, dialect: Dialect) -> bool {
     if !is_any(command, &["XREAD", "XREADGROUP"]) {
         return false;
     }
+    let mut block = false;
+    let mut at = 1;
     // The group and the consumer after `GROUP` are names, so they can be `BLOCK`.
-    while let Some((kind, word)) = words.next() {
+    while let Some(&(kind, word)) = words.get(at) {
         if word.eq_ignore_ascii_case("STREAMS") {
-            return false;
+            break;
         }
         if word.eq_ignore_ascii_case("GROUP") {
-            words.nth(1);
+            at += 2;
         } else if kind == TokenKind::Word && word.eq_ignore_ascii_case("BLOCK") {
-            return true;
+            block = true;
+        }
+        at += 1;
+    }
+    if !block || at >= words.len() {
+        return false;
+    }
+    if command.eq_ignore_ascii_case("XREAD") {
+        return true;
+    }
+    // A group waits only for new entries: the server answers an id at once with the
+    // entries that wait for an acknowledgement.
+    let streams = &words[at + 1..];
+    !streams.is_empty()
+        && streams.len().is_multiple_of(2)
+        && streams[streams.len() / 2..]
+            .iter()
+            .all(|&(_, id)| id == ">")
+}
+
+/// Splits a Redis command into its words, without comments. Tokens without a space between
+/// them are one word, so an id such as `1-0` stays one word. The kind is the kind of the
+/// first token.
+fn redis_words(sql: &str) -> Vec<(TokenKind, &str)> {
+    let mut words: Vec<(TokenKind, usize, usize)> = Vec::new();
+    for token in tokenize(sql, Dialect::Redis) {
+        if token.kind == TokenKind::Comment {
+            continue;
+        }
+        match words.last_mut() {
+            Some(last) if last.2 == token.start() => last.2 = token.end(),
+            _ => words.push((token.kind, token.start(), token.end())),
         }
     }
-    false
+    words
+        .into_iter()
+        .map(|(kind, start, end)| (kind, &sql[start..end]))
+        .collect()
 }
 
 /// Returns true for a statement that a production connection confirms: it is not a
 /// plain read and it does not control the session.
 pub fn changes_state(sql: &str, dialect: Dialect) -> bool {
-    if dialect == Dialect::Redis {
-        return redis_changes_state(sql);
+    match dialect.language() {
+        Language::Redis => redis_changes_state(sql),
+        Language::Cql => super::cql::changes_state(sql),
+        Language::Kafka | Language::Mongodb | Language::Elasticsearch => {
+            !is_known_read(sql, dialect)
+        }
+        Language::Sql => {
+            let words = top_level_words(sql, dialect);
+            !is_plain_read(sql, dialect)
+                && !words
+                    .first()
+                    .is_some_and(|word| is_any(word, SESSION_WORDS))
+        }
     }
-    if dialect == Dialect::Kafka {
-        return !is_known_kafka_read(sql);
+}
+
+/// Returns true only for a statement that is known to read: a known command of a
+/// command-line source, or a plain read of SQL.
+pub fn is_known_read(sql: &str, dialect: Dialect) -> bool {
+    match dialect.language() {
+        Language::Redis => is_known_redis_read(sql),
+        Language::Kafka => is_known_kafka_read(sql),
+        Language::Mongodb => super::mongodb::is_known_read(sql),
+        Language::Elasticsearch => super::elasticsearch::is_known_read(sql),
+        Language::Cql => super::cql::is_known_read(sql),
+        Language::Sql => is_plain_read(sql, dialect),
     }
-    let words = top_level_words(sql, dialect);
-    !is_plain_read(sql, dialect)
-        && !words
-            .first()
-            .is_some_and(|word| is_any(word, SESSION_WORDS))
 }
 
 /// Returns true when the end of the statement at the row cap can use a cancellation.
@@ -451,6 +516,17 @@ pub fn changes_state(sql: &str, dialect: Dialect) -> bool {
 /// returns false: the reader then consumes the rows, and this only costs time.
 pub fn is_plain_read(sql: &str, dialect: Dialect) -> bool {
     let tokens = tokenize(sql, dialect);
+    // MySQL and MariaDB run the text of an executable comment, which can write.
+    if dialect.syntax().executable_comment
+        && tokens.iter().any(|token| {
+            token.kind == TokenKind::Comment
+                && ["/*!", "/*M!"]
+                    .iter()
+                    .any(|start| sql[token.start()..token.end()].starts_with(start))
+        })
+    {
+        return false;
+    }
     let code: Vec<_> = tokens
         .iter()
         .filter(|token| token.kind != TokenKind::Comment)
@@ -475,7 +551,8 @@ pub fn is_plain_read(sql: &str, dialect: Dialect) -> bool {
             continue;
         }
         let qualified = index > 0 && word(index - 1) == ".";
-        let known = is_any(text, SYNTAX_WORDS) || (is_any(text, PURE_FUNCTIONS) && !qualified);
+        let function = is_any(text, PURE_FUNCTIONS) || is_any(text, CATALOG_FUNCTIONS);
+        let known = is_any(text, SYNTAX_WORDS) || (function && !qualified);
         let name = matches!(token.kind, TokenKind::Word | TokenKind::QuotedIdentifier);
         if name && (token.kind == TokenKind::QuotedIdentifier || !known) {
             return false;
@@ -490,6 +567,10 @@ const LIMIT_STARTS: &[&str] = &["SELECT", "WITH", "VALUES", "TABLE"];
 /// A main-level word that already limits the rows, or that refuses a `LIMIT` after it.
 const LIMIT_BLOCKERS: &[&str] = &["LIMIT", "OFFSET", "FETCH", "FOR", "LOCK"];
 
+/// The main-level words that come after `LIMIT` when `Syntax::settings_after_limit` is
+/// set.
+const SETTINGS_WORDS: &[&str] = &["SETTINGS", "FORMAT"];
+
 /// Returns the statement with `LIMIT rows` at its end, so the server plans for few rows.
 /// Only a plain read without its own limit changes: a `LIMIT` would change the effect of
 /// an unknown function, as a cancellation does.
@@ -499,7 +580,10 @@ pub fn with_row_limit(sql: &str, dialect: Dialect, rows: usize) -> Option<String
     }
     let words = top_level_words(sql, dialect);
     let accepts = words.first().is_some_and(|word| is_any(word, LIMIT_STARTS))
-        && !words.iter().any(|word| is_any(word, LIMIT_BLOCKERS));
+        && !words.iter().any(|word| {
+            is_any(word, LIMIT_BLOCKERS)
+                || (dialect.syntax().settings_after_limit && is_any(word, SETTINGS_WORDS))
+        });
     // The new line keeps the clause out of a line comment at the end.
     accepts.then(|| format!("{}\nLIMIT {rows}", sql.trim_end()))
 }
@@ -507,13 +591,19 @@ pub fn with_row_limit(sql: &str, dialect: Dialect, rows: usize) -> Option<String
 /// Returns true for a statement that can hold a secret. The check reads words, so a
 /// secret inside a string does not count.
 pub fn is_secret(sql: &str, dialect: Dialect) -> bool {
+    let commands: &[&str] = match dialect.language() {
+        Language::Mongodb => return super::mongodb::is_secret(sql),
+        Language::Elasticsearch => return super::elasticsearch::is_secret(sql),
+        Language::Redis => SECRET_COMMANDS,
+        Language::Sql | Language::Kafka | Language::Cql => &[],
+    };
     let tokens = tokenize(sql, dialect);
     let mut words = tokens
         .iter()
         .filter(|token| token.kind == TokenKind::Word)
         .map(|token| &sql[token.start()..token.end()]);
     let command = words.next().unwrap_or("");
-    (dialect == Dialect::Redis && is_any(command, SECRET_COMMANDS))
+    is_any(command, commands)
         || is_any(command, SECRET_WORDS)
         || words.any(|word| is_any(word, SECRET_WORDS))
 }

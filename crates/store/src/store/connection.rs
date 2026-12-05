@@ -55,6 +55,9 @@ pub struct Definition {
     /// The schemas, or the Redis databases, that the catalog keeps. An empty list keeps
     /// all. The current schema always stays.
     pub schemas: Vec<String>,
+    /// The command that runs before the connection, such as `ssh -L`. It forwards a
+    /// local port that SQLN chooses.
+    pub pre_connect: Option<String>,
 }
 
 impl Definition {
@@ -73,6 +76,7 @@ impl Definition {
             icon: None,
             folder: None,
             schemas: Vec::new(),
+            pre_connect: None,
         }
     }
 
@@ -98,6 +102,7 @@ impl Definition {
             Source::Duckdb(target) => Source::Duckdb(DuckdbTarget {
                 source: match &target.source {
                     DuckdbSource::File(path) => DuckdbSource::File(self.resolve(path)),
+                    DuckdbSource::Data(path) => DuckdbSource::Data(self.resolve(path)),
                     memory => memory.clone(),
                 },
                 ..target.clone()
@@ -132,7 +137,7 @@ impl Definition {
     /// Returns a definition for a DuckDB file, with the file name as its name.
     pub fn duckdb(target: DuckdbTarget) -> Self {
         let name = match &target.source {
-            DuckdbSource::File(path) => path
+            DuckdbSource::File(path) | DuckdbSource::Data(path) => path
                 .file_name()
                 .unwrap_or(path.as_os_str())
                 .to_string_lossy()
@@ -184,6 +189,8 @@ impl Definition {
             ),
             (OptionName::RegistryUser, kafka, "Kafka"),
             (OptionName::MaxScan, kafka, "Kafka"),
+            (OptionName::BatchMessages, kafka, "Kafka"),
+            (OptionName::BatchBytes, kafka, "Kafka"),
             (
                 OptionName::ConnectTimeout,
                 matches!(self.source, Source::Network(_)),
@@ -233,6 +240,12 @@ impl Definition {
             Source::Network(target) => {
                 if options.max_scan.is_some() {
                     target.kafka.max_scan = options.max_scan;
+                }
+                if options.batch_messages.is_some() {
+                    target.kafka.batch_messages = options.batch_messages;
+                }
+                if options.batch_bytes.is_some() {
+                    target.kafka.batch_bytes = options.batch_bytes;
                 }
                 if let Some(user) = &options.registry_user {
                     let registry = target.kafka.registry.as_mut().ok_or(
@@ -286,14 +299,6 @@ impl Definition {
         }
     }
 
-    /// Returns true when a change of `other` needs a closed connection.
-    pub fn same_access(&self, other: &Self) -> bool {
-        self.source == other.source
-            && self.read_only == other.read_only
-            && self.max_connections == other.max_connections
-            && self.connect_timeout == other.connect_timeout
-    }
-
     /// Writes the destination, without the password.
     pub fn summary(&self) -> String {
         match &self.source {
@@ -305,6 +310,7 @@ impl Definition {
             },
             Source::Duckdb(target) => match &target.source {
                 DuckdbSource::File(path) => format!("DuckDB {}", path.display()),
+                DuckdbSource::Data(path) => format!("DuckDB view of {}", path.display()),
                 DuckdbSource::Memory => "DuckDB :memory: (until disconnect)".to_owned(),
             },
             Source::Network(target) => {

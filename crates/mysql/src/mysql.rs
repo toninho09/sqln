@@ -1,6 +1,7 @@
 //! MySQL connector. The text protocol keeps the text of the database in each value.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ use super::target::{Address, NetworkTarget, Tls};
 use super::{
     Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Fix, MAX_NOTICES,
     Namespace, ResetOutcome, Session, SessionContext, StatementEnd, TlsRefusal, TransactionCommand,
-    TransactionState, describe, tls,
+    TransactionState, check_stop, describe, tls,
 };
 use crate::catalog::{
     Catalog, Columns, ForeignKey, KeyColumn, Relation, RelationKind, RelationRef, Schema,
@@ -75,6 +76,8 @@ fn ssl_options(tls_mode: &Tls) -> Result<Option<SslOpts>, ConnectError> {
     let Tls::Verify(files) = tls_mode else {
         return Ok(None);
     };
+    // The driver makes its own TLS configuration with the provider of the process.
+    tls::install_ring();
     let mut options = SslOpts::default();
     options = match &files.ca {
         Some(ca) => {
@@ -160,18 +163,30 @@ fn driver_options(target: &NetworkTarget) -> Result<Opts, ConnectError> {
         .db_name(target.database.clone())
         .tcp_keepalive(Some(TCP_KEEPALIVE))
         // The driver can move to a local socket that the user did not ask for.
-        .prefer_socket(false)
-        .ssl_opts(ssl_options(&target.tls)?);
+        .prefer_socket(false);
+    let mut ssl = ssl_options(&target.tls)?;
     builder = match &target.address {
-        Address::Tcp { host, port } => builder.ip_or_hostname(host.clone()).tcp_port(*port),
+        Address::Tcp { host, port } => {
+            let (dial, dial_port) = target.dial(host, *port);
+            if target.local_port.is_some() {
+                // The certificate must still name the host of the connection.
+                ssl = ssl.map(|ssl| ssl.with_danger_tls_hostname_override(Some(host.clone())));
+            }
+            builder.ip_or_hostname(dial.to_owned()).tcp_port(dial_port)
+        }
         Address::Socket(path) => builder.socket(Some(path.display().to_string())),
     };
+    builder = builder.ssl_opts(ssl);
     Ok(builder.into())
 }
 
 pub struct MySqlConnector {
     target: NetworkTarget,
     auto_tls: AutoTls,
+    /// The dialect of the modes that the last session read from the server.
+    dialect: Mutex<Dialect>,
+    /// True after the first session read the mode.
+    mode_read: AtomicBool,
 }
 
 impl MySqlConnector {
@@ -179,8 +194,26 @@ impl MySqlConnector {
         Self {
             target,
             auto_tls: AutoTls::default(),
+            dialect: Mutex::new(Dialect::MySql),
+            mode_read: AtomicBool::new(false),
         }
     }
+}
+
+/// Returns the dialect of the modes of the session that change the lexical rules:
+/// `NO_BACKSLASH_ESCAPES` and `ANSI_QUOTES`. A failed read fails the session: the checks
+/// of a text cannot guess the mode.
+async fn read_dialect(conn: &mut Conn, address: &Address) -> Result<Dialect, ConnectError> {
+    let mode = conn
+        .query_first::<String, _>("SELECT @@SESSION.sql_mode")
+        .await
+        .map_err(|error| connect_error(&error, address))?
+        .unwrap_or_default();
+    let has = |name: &str| mode.split(',').any(|item| item.eq_ignore_ascii_case(name));
+    Ok(Dialect::mysql_with_modes(
+        has("NO_BACKSLASH_ESCAPES"),
+        has("ANSI_QUOTES"),
+    ))
 }
 
 /// Opens one session with the resolved TLS mode of `target`.
@@ -202,13 +235,18 @@ async fn connect_once(target: NetworkTarget) -> Result<MySqlSession, ConnectErro
         status_is_current: true,
         connect_notice: None,
         trace: None,
+        dialect: Dialect::MySql,
     })
 }
 
 #[async_trait]
 impl Connector for MySqlConnector {
     fn dialect(&self) -> Dialect {
-        Dialect::MySql
+        *self.dialect.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn dialect_known(&self) -> bool {
+        self.mode_read.load(Ordering::Relaxed)
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -223,7 +261,17 @@ impl Connector for MySqlConnector {
     async fn connect(&self) -> Result<Box<dyn Session>, ConnectError> {
         let (mut session, notice) = self.auto_tls.connect(&self.target, connect_once).await?;
         session.connect_notice = notice;
+        let dialect = read_dialect(session.conn(), &self.target.address).await?;
+        *self.dialect.lock().unwrap_or_else(PoisonError::into_inner) = dialect;
+        self.mode_read.store(true, Ordering::Relaxed);
+        // The local value keeps the mode of this session, also when two sessions open
+        // together.
+        session.dialect = dialect;
         Ok(Box::new(session))
+    }
+
+    async fn release(&self) {
+        self.auto_tls.forget();
     }
 }
 
@@ -456,6 +504,8 @@ struct MySqlSession {
     /// The notice of the connection, such as a fallback to no TLS. The first statement
     /// shows it in **Messages**.
     connect_notice: Option<&'static str>,
+    /// The dialect of the mode of the session, which the analysis of a statement uses.
+    dialect: Dialect,
 }
 
 impl MySqlSession {
@@ -531,12 +581,14 @@ impl MySqlSession {
     ) -> Result<Outcome, ExecError> {
         let free = self.transaction == TransactionState::None;
         let canceller = self.canceller();
+        let dialect = self.dialect;
+        check_stop(sink)?;
         let result = self
             .conn()
             .query_iter(sql)
             .await
             .map_err(|error| exec_error(&error, sql))?;
-        Self::consume(result, sql, sink, free, canceller).await
+        Self::consume(result, sql, sink, free, (canceller, dialect)).await
     }
 
     async fn consume<P: mysql_async::prelude::Protocol>(
@@ -544,7 +596,7 @@ impl MySqlSession {
         sql: &str,
         sink: &mut ResultSink,
         free: bool,
-        canceller: Arc<dyn Canceller>,
+        (canceller, dialect): (Arc<dyn Canceller>, Dialect),
     ) -> Result<Outcome, ExecError> {
         let mut outcome = Outcome::default();
         let mut stopped_at_cap = false;
@@ -581,12 +633,12 @@ impl MySqlSession {
                 }
                 let flow = sink.push(row_values(&mut writer, &row)).await;
                 storing = flow == Flow::Continue;
-                if flow == Flow::Stop && free && is_plain_read(sql, Dialect::MySql) {
+                if flow == Flow::Stop && free && is_plain_read(sql, dialect) {
                     stopped_at_cap = canceller.cancel().await.is_ok();
                 }
             }
             sink.close_result().await;
-            if columns.is_empty() && counts_rows(sql, Dialect::MySql) {
+            if columns.is_empty() && counts_rows(sql, dialect) {
                 outcome.changed = Some(result.affected_rows());
             }
             if result.is_empty() {
@@ -720,12 +772,19 @@ impl Session for MySqlSession {
         let read = crate::trace::observe(self.trace.clone(), command, async {
             let free = self.transaction == TransactionState::None;
             let canceller = self.canceller();
-            let result = self
-                .conn()
-                .exec_iter(sql, values)
+            let dialect = self.dialect;
+            // The preparation is its own request, so a stop can come after it.
+            let conn = self.conn();
+            let statement = conn
+                .prep(sql)
                 .await
                 .map_err(|error| exec_error(&error, sql))?;
-            Self::consume(result, sql, &mut sink, free, canceller).await
+            check_stop(&sink)?;
+            let result = conn
+                .exec_iter(statement, values)
+                .await
+                .map_err(|error| exec_error(&error, sql))?;
+            Self::consume(result, sql, &mut sink, free, (canceller, dialect)).await
         })
         .await;
         self.finish_read(sql, read, sink).await
@@ -945,6 +1004,9 @@ mod tests {
             tls,
             kafka: KafkaOptions::default(),
             databricks: DatabricksOptions::default(),
+            mongodb: Default::default(),
+            elastic: Default::default(),
+            local_port: None,
         }
     }
 

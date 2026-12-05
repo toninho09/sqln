@@ -3,6 +3,7 @@
 pub const TITLE_EXPORT: &str = "Export";
 pub const TITLE_EXPORT_EXISTS: &str = "File exists";
 pub const TITLE_EXPORT_PART: &str = "Incomplete export";
+pub const TITLE_EXPORT_NOT_SAVED: &str = "Export not saved";
 pub const BUTTON_EXPORT: &str = "Export";
 pub const OPTION_EXPORT_REPLACE: &str = "Replace";
 pub const OPTION_EXPORT_KEEP: &str = "Keep";
@@ -34,6 +35,20 @@ pub const EXPORT_ALL_SOURCE: &str =
 pub const EXPORT_RESULT_CLOSED: &str = "The result closed before the end of the export.";
 pub const EXPORT_DELETED: &str = "The incomplete file is deleted.";
 pub const EXPORT_STOPPED: &str = "The export stopped before the first row.";
+pub const TITLE_COPY_AS: &str = "Copy as";
+pub const COPY_IN_ONE_COLUMN: &str = "An IN list needs one column. Select cells of one column.";
+pub const COPY_IN_ONLY_NULL: &str = "An IN list needs a value. The selection holds only NULL.";
+/// The target of `INSERT` for a result without a table.
+pub const COPY_PLACEHOLDER_TABLE: &str = "table_name";
+pub const COPY_PLACEHOLDER_NOTICE: &str = "Replace table_name with the name of the table.";
+
+pub fn copy_skipped_nulls(count: usize) -> String {
+    format!(
+        "The list leaves out {}.",
+        super::plural(count, "NULL value")
+    )
+}
+
 pub const TITLE_IMPORT: &str = "Import";
 pub const TITLE_IMPORT_DONE: &str = "Import complete";
 pub const TITLE_IMPORT_FAILED: &str = "Import not complete";
@@ -45,6 +60,7 @@ pub const FIELD_IMPORT_MODE: &str = "On failure";
 pub const FIELD_IMPORT_BATCH: &str = "Rows per batch";
 pub const FIELD_IMPORT_LOG: &str = "Log file";
 pub const FIELD_IMPORT_LIMIT: &str = "Error limit";
+pub const FIELD_IMPORT_RECORD: &str = "Record (MiB)";
 pub const VALUE_IMPORT_UTF8: &str = "UTF-8";
 pub const VALUE_IMPORT_WINDOWS_1252: &str = "Windows-1252";
 pub const VALUE_IMPORT_ALL: &str = "All or nothing";
@@ -68,6 +84,8 @@ pub const IMPORT_NOT_OBJECT: &str = "This value is not a JSON object.";
 pub const IMPORT_NOT_ARRAY: &str = "A JSON file must hold an array of objects.";
 pub const IMPORT_JSON_OPEN: &str = "The JSON file ends before its array ends.";
 pub const IMPORT_LOST: &str = "The connection stopped. The last batch has an unknown state.";
+pub const IMPORT_COLUMNS_CHANGED: &str =
+    "The columns of the file changed after the dialog read it. Open the import again.";
 pub const IMPORT_TASK_FAILED: &str = "The import task stopped.";
 
 pub fn export_selection(rows: usize, columns: usize) -> String {
@@ -189,6 +207,17 @@ pub fn import_bad_lot(first: u64, last: u64, reason: &str) -> String {
     format!("The batch of lines {first} to {last} failed: {reason}")
 }
 
+/// The end of a `_bulk` request without an answer of the server.
+pub fn import_unknown_lot(first: u64, last: u64) -> String {
+    format!("The server can have saved some documents of lines {first} to {last}.")
+}
+
+pub fn import_large_record(line: u64, mib: u64) -> String {
+    format!(
+        "The record of line {line} is larger than {mib} MiB. Check its quotes and its brackets, or increase {FIELD_IMPORT_RECORD} in Options."
+    )
+}
+
 pub fn import_error_limit(limit: usize) -> String {
     format!("The import stopped after {limit} errors.")
 }
@@ -203,6 +232,19 @@ pub fn export_failed(reason: &str) -> String {
 
 pub fn export_choices_failed(reason: &str) -> String {
     format!("The export choices are not saved: {reason}")
+}
+
+/// Asks about an export whose file did not get its name. `reason` is `None` when another
+/// program created the file during the export.
+pub fn export_not_saved(rows: usize, path: &str, reason: Option<&str>) -> String {
+    match reason {
+        Some(reason) => format!(
+            "SQLN wrote {rows} rows, but did not save them as {path}: {reason}. Close the program that uses the file, then try again."
+        ),
+        None => format!(
+            "Another program created {path} during the export. Move that file and try again, replace it with the {rows} rows, or delete the export."
+        ),
+    }
 }
 
 /// Asks about the rows of an export that did not end. `failure` holds the reason.

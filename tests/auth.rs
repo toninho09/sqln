@@ -98,6 +98,9 @@ fn definition() -> Definition {
             tls: Tls::Disabled,
             kafka: Default::default(),
             databricks: Default::default(),
+            mongodb: Default::default(),
+            elastic: Default::default(),
+            local_port: None,
         }),
     )
 }
@@ -139,7 +142,7 @@ impl Fixture {
         )
         .unwrap();
         if trusted {
-            Trust::new(&store).confirm(&identity, None).unwrap();
+            Trust::new(&store).confirm(&identity, None, None).unwrap();
         }
         let app = App::new(
             Options {
@@ -170,7 +173,7 @@ impl Fixture {
         };
         let identity = Identity::of(&key, &self.definition).unwrap();
         Trust::new(&self.store)
-            .confirm(&identity, Some(&old))
+            .confirm(&identity, Some(&old), None)
             .unwrap();
         fs::rename(self.store.global.config_file(), copied.config_file()).unwrap();
         self.store.project = Some(copied);
@@ -655,6 +658,55 @@ fn global_plaintext_is_not_silently_treated_as_a_passwordless_connection() {
 }
 
 #[test]
+fn an_edited_plaintext_connection_keeps_its_credential_reference() {
+    let mut f = Fixture::new(CredentialName::GlobalPlainText, true);
+    f.edit();
+    f.focus(Field::Host);
+    f.paste(".changed");
+    f.focus(Field::Save);
+    f.code(KeyCode::Enter);
+    f.wait(|f| f.app.form().is_none());
+    let config = fs::read_to_string(f.store.global.config_file()).unwrap();
+    assert!(config.contains(".changed"), "{config}");
+    assert!(config.contains("globalPlainText"), "{config}");
+    assert_eq!(
+        f.app.connections()[0].credential,
+        CredentialName::GlobalPlainText
+    );
+}
+
+#[test]
+fn a_new_password_on_a_plaintext_connection_does_not_keep_the_old_reference() {
+    let mut f = Fixture::new(CredentialName::GlobalPlainText, true);
+    f.edit();
+    f.focus(Field::Password);
+    f.paste(PASSWORD);
+    f.focus(Field::Save);
+    f.code(KeyCode::Enter);
+    f.wait(|f| f.app.form().is_none());
+    // The file of plain text keeps the old password, so the reference leaves it.
+    let config = fs::read_to_string(f.store.global.config_file()).unwrap();
+    assert!(!config.contains("globalPlainText"), "{config}");
+    assert_eq!(f.app.connections()[0].credential, CredentialName::Session);
+}
+
+#[test]
+fn a_renamed_plaintext_connection_keeps_its_credential_reference() {
+    let mut f = Fixture::new(CredentialName::GlobalPlainText, true);
+    f.edit();
+    f.focus(Field::Name);
+    f.paste(".renamed");
+    f.focus(Field::Save);
+    f.code(KeyCode::Enter);
+    f.wait(|f| f.app.form().is_none());
+    // The name is not a part of the identity of the credential.
+    assert_eq!(
+        f.app.connections()[0].credential,
+        CredentialName::GlobalPlainText
+    );
+}
+
+#[test]
 fn no_tcp_connection_starts_before_trust_and_password_are_confirmed() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -690,6 +742,49 @@ fn no_tcp_connection_starts_before_trust_and_password_are_confirmed() {
     });
     drop(accepted);
     f.idle();
+}
+
+#[test]
+fn a_command_before_the_connection_runs_only_after_its_confirmation() {
+    let report = std::env::temp_dir().join(format!("sqln-command-{}", uuid::Uuid::new_v4()));
+    let mut definition = definition();
+    definition.pre_connect = Some(format!(
+        "echo run >> '{}' # $SQLN_LOCAL_PORT",
+        report.display()
+    ));
+    // The destination is known. The command is not.
+    let mut f = Fixture::with_definition(definition, CredentialName::None, true);
+    f.run();
+    f.sees("Confirm command");
+    assert!(f.screen().contains("echo run"), "{}", f.screen());
+    f.code(KeyCode::Esc);
+    f.idle();
+    assert!(!report.exists());
+    f.code(KeyCode::F(5));
+    f.sees("Confirm command");
+    f.confirm();
+    f.sees("ended before");
+    assert_eq!(fs::read_to_string(&report).unwrap(), "run\n");
+    f.idle();
+    // The same text runs without a question.
+    f.code(KeyCode::F(5));
+    f.wait(|_| fs::read_to_string(&report).unwrap() == "run\nrun\n");
+    f.idle();
+    let _ = fs::remove_file(report);
+}
+
+#[test]
+fn a_command_that_a_form_saves_still_needs_its_confirmation() {
+    let mut f = Fixture::new(CredentialName::None, true);
+    f.edit();
+    f.focus(Field::PreConnect);
+    f.paste("true # $SQLN_LOCAL_PORT");
+    f.focus(Field::Save);
+    f.code(KeyCode::Enter);
+    f.sees("Confirm command");
+    f.code(KeyCode::Esc);
+    let trust = fs::read_to_string(f.store.global.dir.join("trust.json")).unwrap();
+    assert!(!trust.contains("SQLN_LOCAL_PORT"), "{trust}");
 }
 
 #[test]
@@ -1211,4 +1306,39 @@ fn the_palette_offers_the_command_that_deletes_the_saved_password() {
     f.idle();
     f.prefix('h');
     paste_palette(&mut f, "deletePassword");
+}
+
+#[test]
+fn an_edited_connection_turns_the_auto_refresh_off_without_a_password_question() {
+    let mut f = Fixture::new(CredentialName::Session, true);
+    f.run();
+    f.sees("Password · test-db");
+    f.enter_password(false);
+    f.idle();
+    f.app.on_event(Event::Key(ctrl('p')));
+    f.paste("autorefresh");
+    f.code(KeyCode::Enter);
+    // Cancel and Off come first.
+    f.code(KeyCode::Right);
+    f.code(KeyCode::Right);
+    f.code(KeyCode::Enter);
+    assert!(f.app.console().auto_refresh.is_some(), "{}", f.screen());
+
+    f.edit();
+    f.focus(Field::Host);
+    f.paste(".changed");
+    f.focus(Field::Save);
+    f.code(KeyCode::Enter);
+    f.wait(|f| f.app.form().is_none());
+    assert!(f.app.console().auto_refresh.is_some());
+
+    f.app.tick_at(Instant::now() + Duration::from_secs(2));
+    f.step();
+    let screen = f.screen();
+    assert!(f.app.console().auto_refresh.is_none(), "{screen}");
+    assert!(
+        screen.contains("not ready. Run this tab first."),
+        "{screen}"
+    );
+    assert!(!screen.contains("Password · "), "{screen}");
 }

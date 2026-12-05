@@ -33,7 +33,8 @@ Each crate depends only on the crates below it in this graph. Cargo refuses a cy
 sqln-core ← sqln-sql ← sqln-session ─┬─ sqln-postgres, sqln-mysql, sqln-sqlite,
 sqln-vault                           │  sqln-duckdb, sqln-redis, sqln-kafka,
                                      │  sqln-databricks, sqln-clickhouse,
-                                     │  sqln-libsql ──────────────────────────────┐
+                                     │  sqln-libsql, sqln-mongodb, sqln-elasticsearch,
+                                     │  sqln-cassandra                                ┐
                                      ├─ sqln-store ← sqln-exec ─┬─ sqln-ui ───────┤
                                      │                          └─ sqln-runtime ──┤
                                      └─ sqln-connector ────────────────────────────┴─ sqln
@@ -43,15 +44,15 @@ sqln-vault                           │  sqln-duckdb, sqln-redis, sqln-kafka,
 |---|---|---|
 | `sqln-core` | `crates/core` | `catalog`, `clipboard`, `failure`, `filter_list`, `find`, `grid`, `input`, `limited`, `line_input`, `log`, `mark_list`, `message`, `progress`, `sink`, `text`, `wrap` |
 | `sqln-sql` | `crates/sql` | `sql`, `structure` |
-| `sqln-session` | `crates/session` | `connector` (the contract, connection targets, `tls`, `http` (the `reqwest` client of the HTTP connectors), `words`, the SQLite catalog queries that both SQLite drivers use, and the parts of the Kafka and Redis drivers that need no driver library), `pool`, `trace` |
+| `sqln-session` | `crates/session` | `connector` (the contract, connection targets, `tls`, `tunnel` (the command before a connection), `http` (the `reqwest` client of the HTTP connectors), `words`, the SQLite catalog queries that both SQLite drivers use, and the parts of the Kafka and Redis drivers that need no driver library), `pool`, `trace` |
 | `sqln-vault` | `crates/vault` | The system vault. `sqln-store` and `sqln-kafka` use it |
-| `sqln-postgres`, `sqln-mysql`, `sqln-sqlite`, `sqln-duckdb`, `sqln-redis`, `sqln-kafka`, `sqln-databricks`, `sqln-clickhouse`, `sqln-libsql` | `crates/<driver>` | One connector each, with its driver library. `sqln-databricks` uses `reqwest` and the Arrow crates. `sqln-clickhouse` uses the HTTP interface of ClickHouse, and `sqln-libsql` uses the Hrana protocol over HTTP; both use `reqwest` only |
+| `sqln-postgres`, `sqln-mysql`, `sqln-sqlite`, `sqln-duckdb`, `sqln-redis`, `sqln-kafka`, `sqln-databricks`, `sqln-clickhouse`, `sqln-libsql`, `sqln-mongodb`, `sqln-elasticsearch`, `sqln-cassandra` | `crates/<driver>` | One connector each, with its driver library. `sqln-databricks` uses `reqwest` and the Arrow crates. `sqln-clickhouse` uses the HTTP interface of ClickHouse, and `sqln-libsql` uses the Hrana protocol over HTTP; both use `reqwest` only. `sqln-mongodb` uses the official `mongodb` driver, and `sqln_sql::sql::mongodb` reads its shell subset. `sqln-elasticsearch` uses the REST API with `reqwest` only, and `sqln_sql::sql::elasticsearch` reads the REST requests and the SQL statements of its console. `sqln-cassandra` uses the `scylla` driver for Cassandra and ScyllaDB, and `sqln_sql::sql::cql` holds the read rules and the page text of CQL |
 | `sqln-connector` | `crates/connector` | Facade: `connector` joins the contract and the drivers at the old paths. `connector::open` opens the connector of a saved definition. Each driver is an optional feature; without one, `open` returns `connector::Unavailable`, which keeps the dialect and explains the missing feature on connect |
 | `sqln-store` | `crates/store` | `creds`, `script_file`, `store`, `trust` |
 | `sqln-exec` | `crates/exec` | `agent`, `ai`, `analysis`, `arrange`, `command_log`, `compare`, `complete`, `connection`, `data_edit`, `definition`, `diagram`, `dialect`, `exec` (types only), `export`, `import`, `plan` |
 | `sqln-runtime` | `crates/runtime` | `exec`: the types of `sqln-exec` and `Manager`, with the console tasks and jobs |
 | `sqln-ui` | `crates/ui` | `browser`, `compare_tab`, `console`, `diagram_tab`, `edit_form`, `editor`, `export_form`, `form`, `generate`, `help`, `history`, `import_form`, `navigator`, `palette`, `parameters`, `result`, `settings`, `tab_item`, `table`, `ui` |
-| `sqln` | root, `src/` | `app`, `batch`, `mcp`, `terminal`, and the binary |
+| `sqln` | root, `src/` | `app`, `batch`, `cli`, `mcp`, `terminal`, and the binary |
 
 A change recompiles the changed crate and the crates above it in the graph:
 
@@ -79,11 +80,12 @@ Each integration test is in the lowest crate that has all its dependencies:
 
 - A crate with integration tests has one test binary, `tests/sqln_<crate>/main.rs`. `sqln-store` also has the `vault_probe` target, a manual probe that the vault scripts run.
 - A test that needs a driver lists the driver crate, or `sqln-connector`, as a dev-dependency. Only the test build depends on it.
-- `tests/` of the `sqln` crate holds the tests that use `App` or the `sqln` binary. They form one test binary, `sqln`, with `tests/sqln.rs` as its root. Run one file with its module name, for example `cargo test --test sqln -- servers::`.
+- `tests/` of the `sqln` crate holds the tests that use `App` or the `sqln` binary. They form one test binary, `sqln`, with `tests/sqln.rs` as its root. Run one file with its module name, for example `cargo test --test sqln -- servers::`. A large file keeps its shared helpers and has one file per area in the folder with its name, for example `tests/servers/catalog.rs`.
 - A crate without unit tests has `test = false`, so it links no unit test binary. `scripts/check-test-files.sh` fails if such a crate has a unit test.
-- `sqln-testkit` holds the shared helpers. Its `mock` feature adds the fake connector, and its `editor` feature adds the editor fixture. The macros `temp_dir!`, `temp_db!`, and `temp_db_path!` read the folder of the calling test binary.
+- `scripts/check-unused-pub.sh` fails if no production code uses a `pub` item or builds a variant of a `pub` enum. `scripts/unused-pub-allow.txt` lists the items and the variants that only the tests use.
+- `sqln-testkit` holds the shared helpers. Its `mock` feature adds the fake connector, its `editor` feature adds the editor fixture, its `events` feature adds `next_event` and `wait_event`, the waits for an event with a deadline, its `run` feature adds `Run`, the result of an execution from its events, and its `stop` feature adds the contract of a stop before the start and includes `events`. `forward::forwarding_command` gives a command before a connection that forwards the local port in the database tests. The macros `temp_dir!`, `temp_db!`, and `temp_db_path!` read the folder of the calling test binary. `TempDir` gives a folder with a unique name in the folder of the system, and removes it at the drop; a unit test, which has no folder of a test binary, uses it.
 
-Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unwrap_used`, `expect_used`, `dbg_macro`, and `todo`. Production code handles a missing value with `let ... else`, or with a status message when the user waits for a result. A real invariant uses `#[expect(clippy::expect_used, reason = "...")]` on the function. Test code may unwrap: `clippy.toml` allows it in `#[test]` functions, and the roots of the test binaries, the benches, and `sqln-testkit` allow it for their helpers. Each `unsafe` block has a local `#[allow(unsafe_code)]` and a `SAFETY` comment.
+Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unwrap_used`, `expect_used`, `dbg_macro`, and `todo`. Production code handles a missing value with `let ... else`, or with a status message when the user waits for a result. A real invariant uses `#[expect(clippy::expect_used, reason = "...")]` on the function. Test code may unwrap: `clippy.toml` allows it in `#[test]` functions, and the roots of the test binaries, the benches, and `sqln-testkit` allow it for their helpers. Each `unsafe` block has a local `#[allow(unsafe_code)]` or `#[expect(unsafe_code)]` and a `SAFETY` comment.
 
 | Module | Responsibility |
 |---|---|
@@ -127,14 +129,15 @@ Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unw
 | `diagram` | ER diagram: catalog queries, model, layout of boxes and lines, Mermaid text. `diagram_tab` holds the state of a diagram tab |
 | `compare` | Structure and data compare: catalog queries, model of a schema, differences, sync DDL, rows by key, and the dialog. `compare_tab` holds the state of a compare tab |
 | `line_input` | Single-line text field, used by the filter bar fields |
-| `batch` | One noninteractive instruction, saved-name resolution, terminal authorization, credentials, and CSV/JSON delivery |
+| `batch` | The commands without the interface: `--execute`, `describe`, and `connections test`; saved-name resolution, terminal authorization, credentials, and result delivery |
+| `cli` | The commands that only write to standard output: `help`, `connections list`, and `completions` |
 | `exec` | Executions, scripts, cap, and cancellation |
 | `sink` | Result sink, statement keys, and read limits |
 | `progress` | Read counts that the screen shows during a read |
 | `pool` | Limit, queue, reservation, and cleaning |
-| `connector` | Contract and PostgreSQL, MySQL, SQLite, DuckDB, Redis/Valkey, Kafka, Databricks, ClickHouse, and libSQL connectors, with the Schema Registry client and the field paths of a schema (`kafka/fields.rs`), which are the columns of a topic |
+| `connector` | Contract and PostgreSQL, MySQL, SQLite, DuckDB, Redis/Valkey, Kafka, Databricks, ClickHouse, libSQL, MongoDB, Elasticsearch, and Cassandra/ScyllaDB connectors, with the Schema Registry client and the field paths of a schema (`kafka/fields.rs`), which are the columns of a topic |
 | `grid` | Rows in one block each (`row`), widths, search, budget, TSV, and readable JSON shape (`json`) |
-| `export` | Export formats and temporary file. `export_form` holds the modal form |
+| `export` | Export formats and temporary file, and the text of **Copy as** (`copy`). `export_form` holds the modal form |
 | `import` | File readers, `INSERT` text, batches, and the error log. `import_form` holds the modal form |
 | `find` | Text comparison of the two searches |
 | `clipboard` | System clipboard and OSC 52 |
@@ -143,7 +146,7 @@ Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unw
 | `script_file` | Saved state of a console: hash, line ending, save wait, and write problem |
 | `creds` | Credential identities, session passwords, and the vault adapters, with `zeroize` |
 | `vault` | System vault access, without provider text in its errors |
-| `trust` | Confirmed destinations and known paths |
+| `trust` | Confirmed destinations, known paths, and confirmed commands before a connection |
 | `settings` | Form of the preferences per scope, with the autocomplete provider fields |
 | `log` | Optional event log, without SQL or values |
 
@@ -163,9 +166,10 @@ A feature can keep its decisions in a `rules` module that reads plain data (conn
 `store` keeps the folders and files. It does not depend on `app` or `ui`.
 Its configuration reader uses driver-independent connector target types.
 
-### Batch execution
+### Commands without the interface
 
-`main` selects `batch` for `--execute` before it creates application or terminal state.
+`main` selects `batch` for `--execute`, `describe`, and `connections test` before it creates application or terminal state.
+The three commands share `batch::Access`, so they resolve a connection, check its trust, and get its password in the same way.
 `batch` loads the same configuration and connection definitions, then uses `exec::Manager` and the existing pools.
 `sql::run_risk` supplies the risk analysis for both `app::guard` and `batch`.
 Terminal questions use `/dev/tty`, not the SQL input or the data output. Trust remains separate from `--yes`.
@@ -182,7 +186,14 @@ The executor shares cancellation and the statement deadline with the output adap
 The deadline starts with the statement and stays active through the final output flush, even after the database returns.
 Password questions write to the controlling terminal. The terminal input uses the poll backend, including when stdin is redirected.
 SIGINT and SIGTERM feed the existing stop command. A transaction that remains open is rolled back and the execution fails.
-Batch execution writes no history, console, workspace, or preference state. Explicit trust confirmation uses the existing private atomic store.
+The three commands write no history, console, workspace, or preference state. Explicit trust confirmation uses the existing private atomic store.
+A command before a connection asks on `/dev/tty` before its first run, and `--yes` does not authorize it.
+`store::config::find_connection` resolves the name of `--connection` for the batch and for the interface.
+`--read-only` with a saved connection changes a copy of the definition. The interface keeps the key of that connection, and `App::connection_settings` and `App::is_read_only` apply the rule, so no save writes it.
+
+`batch::describe` opens a read-only session. It reads the catalog with `Manager::load_catalog`, the sections of an object with `structure_sql`, the fields of a Kafka topic with `Manager::load_columns`, and a DDL with `definition::definition_sql`.
+A read outside a console waits for one event and watches the signals. `batch::check` uses `Manager::test_connection`.
+The help topics of the query languages are the `guide.md` files, which `cli::guide` also gives to the MCP agent.
 
 ### Local assistant operations
 
@@ -210,7 +221,7 @@ It does not use the default platform verifier or additional bundled roots.
 
 AI completion is separate from MCP. `app/ai` captures the editor interval and revisions, checks destination consent, and coordinates the request. The suggestion list holds two AI rows: the plain row starts a request at once, and the request row opens a one-line modal whose text travels as `request` in the body. `editor/ai` exposes immutable targets and applies a proposal through the existing single-undo edit path. Local `complete` suggestions remain independent of providers.
 
-`exec/ai` reads complete structural metadata through the credential gate and an independent pool lease. A Kafka snapshot holds the topics and groups of the catalog, and the field paths of the recent focus topics only. `ai::instruction` writes the system message: the common rules, then the language of the dialect, which is the guide of `connector/kafka/guide.md` for Kafka. `ai::focus_topic` finds the topic of the statement at the cursor through `complete::statement_topic`. Snapshots count against the shared budget and follow catalog refresh generations. Unknown session states close their leases. `ai` serializes OpenAI-compatible chat requests, reduces oversized context deterministically, and bounds HTTP responses. Credential files are read again for each request. Vault keys use a separate `sqln-ai` service. Calls, preparation, and diff construction stay off the interface thread.
+`exec/ai` reads complete structural metadata through the credential gate and an independent pool lease. A Kafka snapshot holds the topics and groups of the catalog, and the field paths of the recent focus topics only. `ai::instruction` writes the system message: the common rules, then the language of the dialect, which is the guide of `connector/kafka/guide.md` for Kafka, of `sqln_sql::sql::mongodb::GUIDE` (`crates/sql/src/sql/mongodb/guide.md`) for MongoDB, of `sqln_sql::sql::elasticsearch::GUIDE` (`crates/sql/src/sql/elasticsearch/guide.md`) for Elasticsearch, and of `sqln_sql::sql::cql::GUIDE` (`crates/sql/src/sql/cql/guide.md`) for Cassandra. `ai::focus_topic` finds the topic of the statement at the cursor through `complete::statement_topic`. Snapshots count against the shared budget and follow catalog refresh generations. Unknown session states close their leases. `ai` serializes OpenAI-compatible chat requests, reduces oversized context deterministically, and bounds HTTP responses. Credential files are read again for each request. Vault keys use a separate `sqln-ai` service. Calls, preparation, and diff construction stay off the interface thread.
 
 `ui/ai` renders the request dialog, the waiting states, and scoped settings. A response shows ghost text at the cursor of its console, through the [inline review](#inline-review) model. A review changes the buffer only when the user accepts a change, with checked revisions and no execution. Pending responses never take another dialog's focus.
 
@@ -238,7 +249,7 @@ See [local syntax warnings](UI.md#local-sql-syntax-warnings) for coverage and li
 
 | Part | Responsibility |
 |---|---|
-| `store::file` | `write_atomic`, `write_private_atomic` (exclusive temporary and permission `0600` on Unix), hash, locks, and cleanup of old `.tmp` files |
+| `store::file` | `write_atomic` and `write_private_atomic` (an exclusive temporary file with a unique name, which never follows a link; permission `0600` on Unix for the private one), hash, locks, and cleanup of old `.tmp` files |
 | `store::config` | Reading with `serde`, validation, precedence, `Definition` of each entry, and `change_connections` (reread under lock, change, and write) |
 | `store::themes` | `themes/<id>.json`: one custom theme per file, load with notes, save and removal under `locks/themes.lock` with the hash of the load, the manifest hash of the folder, and its stamp of names, sizes, and dates |
 | `store::scripts` | `.sql` and `.json` files of a console, list and its cache (`ListCache`), lock per console, copy between scopes, and line ending |
@@ -337,6 +348,14 @@ A Kafka tab uses the same path, without SQL:
 1. A topic tab reads `SQLN.TOPIC <topic> 500 [WHERE <filter>]` per `connector::kafka::page_text`. That text is not a console command. The session reads older windows of offsets until 500 matches, and it sends them newest first.
 2. A group tab reads `GROUP <id>`, the lag command of the console.
 3. `TableTab::filter_only` keeps the `WHERE` field of a topic tab and removes `ORDER BY` and sorting. The tab has one page.
+
+A MongoDB collection tab uses the shell subset:
+
+1. `table::page_sql` builds `db.getSiblingDB("<db>").getCollection("<name>").find(<filter>).sort(<order>).skip(<offset>).limit(<amount>)` per `sql::mongodb::collection_page`. **Filter** and **Order** must each be one document, and each one has its own lines, so a `//` comment cannot remove the rest.
+2. The count reads `countDocuments(<filter>)` per `sql::mongodb::collection_count`.
+3. The grid has one column, `document`, so a click on its header does not sort. The tab shows the reason.
+
+An Elasticsearch index tab reads `GET /<index>/_search?from=<offset>&size=<amount>&q=<filter>&sort=<order>` per `sql::elasticsearch::index_page`, and the count reads `_count`. **Filter** is a Lucene query string. The grid has the columns `_index`, `_id`, and `_source`, so a click on a header explains **Order**. Its structure is one request without a page.
 
 ### Grid editing
 
@@ -494,6 +513,7 @@ trait Connector: Send + Sync {
     fn dialect(&self) -> Dialect;
     fn capabilities(&self) -> Capabilities;
     async fn connect(&self) -> Result<Box<dyn Session>, ConnectError>;
+    async fn release(&self) {}
 }
 
 trait Session: Send {
@@ -516,6 +536,7 @@ trait Session: Send {
 ```
 
 The `async-trait` crate makes `Box<dyn Session>` possible.
+`release` stops what the connector keeps for its sessions. **Disconnect** and the removal of a connection call it through `Pool::release`. Only `connector::tunnel::TunnelConnector` uses it.
 `ExecError` and `ConnectError` carry an `ErrorKind`: `Syntax`, `Permission`, `Auth`, `Connection`, `Timeout`, `Canceled`, `Resource`, `Unsupported`, or `Other`. Each driver reads it from the code of its library or server (SQLSTATE, MySQL error number, SQLite and DuckDB result code, Redis error kind, Databricks error code or HTTP status), never from the message text. A `Connection` error closes the session in the runner, because its state is unknown. `ConnectError::password_refused` stays separate from `Auth`: a rule such as `pg_hba.conf` is `Auth`, but a new password does not change it.
 `ExecError` and `ConnectError` also carry `fix: Option<Fix>`, the configuration that can correct the failure. `Fix` and `Failure` (a message and its fix) live in `sqln_core::failure`, with the hint texts, and `sqln_session::connector` exports them. A driver reads the fix from a code; `connector::fix::network_fix` reads it from an `io::Error` or a `rustls` certificate error, and `AutoTls` adds the fix of an explicit TLS mode and of a host name that does not resolve, and keeps `Port` only when each address of the host refuses it. The runner adds `SqlTimeout` and decides the source of a read-only refusal. `StatementFinished` and `ExecutionFinished` carry the fix to **Messages**, the agent replies, and batch stderr. The catalog and column reads put the hint at the end of their one-line message.
 `read_foreign_keys` and `read_referencing_keys` have an empty default, so a source without keys does not write them. `Manager::load_columns` reads both lists together with the columns, and a key failure does not fail the columns. A key that reaches a relation has the shape of a key that leaves it: `columns` are the columns of the relation, and `target` is the other table.
@@ -527,6 +548,7 @@ The DDL of an object runs in a task of the pool that only that read uses (`app/d
 Cancellation and pagination enter that declaration when a source needs them, because the connectors use the same contract on those points.
 Each console has a Tokio task, which keeps the session between executions while the transaction stays open.
 The task keeps the future of `run` alive after a cancellation, to read the database response.
+Each driver calls `check_stop` just before it sends the statement, without an `await` between the two. A stop that came first ends the statement with `STOPPED_BEFORE_SEND`, and nothing reaches the database. SQLite and DuckDB run in their own threads, so a short time stays between the check and the start. A server can also miss a cancel that arrives before it starts the statement.
 Closing the connection is the only case that abandons that future.
 
 | Database | Cancellation | Cleaning | Transaction state |
@@ -539,18 +561,22 @@ Closing the connection is the only case that abandons that future.
 | Kafka | Nothing: the read watches the stop token of the sink | Nothing: each read owns its consumer | Always `None`: each command only reads |
 | Databricks | `POST /statements/{id}/cancel`; `run` polls the status to the final state | Back to the catalog of the connection, without a schema | Always `None`: the API has no session |
 | ClickHouse | `KILL QUERY WHERE query_id = …` in a request without the session | A new `session_id`, and back to the database of the connection | Always `None`: the source has no transactions |
+| MongoDB | `$currentOp` finds the operation by the `sqln-<uuid>` key at the start of its comment, then `killOp` | Back to the database of the connection; the driver client keeps the connections | Always `None`: the source has no transactions in SQLN |
+| Cassandra/ScyllaDB | Ends the wait only: CQL has no cancel request. The session stays | Back to the keyspace of the connection; without one, close the session after a `USE` | Always `None`: the source has no transactions |
 | libSQL | Ends the wait only: Hrana cannot stop a statement, so the session closes | `close` of the Hrana stream; the next statement opens a new stream | `get_autocommit` on the open stream; `None` without a stream |
 
 Databricks sends each statement with `EXTERNAL_LINKS` and `ARROW_STREAM`. The session polls the status, then downloads one result part at a time, inside `ResultSink::memory_limit`, and sends the rows of each Arrow batch before the next download. A second client downloads the links, so the token never goes to cloud storage.
 
 ClickHouse sends each statement with `default_format=TabSeparatedWithNamesAndTypes`, a `query_id`, and the `session_id` of the session, and reads the answer line by line. A line longer than `ResultSink::memory_limit` fails. An error in the middle of the answer ends the statement. A read-only session sends `readonly=2`.
 
+Cassandra/ScyllaDB opens one driver session for each SQLN session, with one connection for each node. A statement without parameters goes with `query_iter`; a statement with parameters is prepared, and each text becomes the type of its marker. The driver reads the result one page at a time. A page of a table tab is the text `SQLN.PAGE <offset> <count>` with the `SELECT` on the next line: the session drops `offset` rows and sends `count`. A read-only session refuses each statement that is not a known read of `sqln_sql::sql::cql`.
+
 libSQL sends `POST /v3/pipeline` with the `baton` of the stream. The whole answer of a statement must fit in `ResultSink::memory_limit`. `sqld` refuses `PRAGMA query_only`, so a read-only session refuses a write with the shared check, as Databricks does.
 
 `run` sends one statement, delivers the rows to `ResultSink`, and obeys the `Flow::Stop` return.
 One statement may deliver several results, such as `CALL` in MySQL, and the cap applies to each one.
 `ResultSink` sends `ResultDone` at the end of each result.
-`set_columns` starts a result without types. `set_typed_columns` also sends the database type of each column: PostgreSQL, MySQL, SQLite, DuckDB, Databricks, ClickHouse, and libSQL send it, and Redis and Kafka do not. Only the MCP replies show the types.
+`set_columns` starts a result without types. `set_typed_columns` also sends the database type of each column: PostgreSQL, MySQL, SQLite, DuckDB, Databricks, ClickHouse, Cassandra/ScyllaDB, and libSQL send it, and Redis, Kafka, MongoDB, and Elasticsearch do not. Only the MCP replies show the types.
 Dropping `ResultSink` returns the rows still in the batch to the budget.
 `ResultSink` applies the cap and the budget, and gathers the rows in batches of 200.
 `ResultSink::track` gives the screen a `ReadProgress` with the columns of the next result. The connector writes its atomic counts, and the screen reads them at each frame, so the counts never use the event queue. Kafka uses it for its reads.
@@ -562,6 +588,20 @@ The variant serves presentation only, such as aligning numbers.
 `Value::binary` classifies binary bytes once, before they reach the interface. The wrapper preserves the original bytes.
 A preview reads only the visible prefix. TSV encoding borrows selected values without cloning the selection.
 
+### Command before a connection
+
+`connector::open` wraps the connector of a network driver in `tunnel::TunnelConnector` when the definition has `pre_connect`.
+
+1. Nothing starts at construction. The first session chooses a free port on `127.0.0.1`.
+2. `sh -c` runs a wrapper with the command of the user, with `SQLN_LOCAL_PORT`, `SQLN_HOST`, and `SQLN_PORT`.
+3. The child calls `setsid`, so the command has no terminal and has its own process group.
+4. The wrapper holds a pipe on its standard input. The end of the pipe stops the group, also after a kill of SQLN.
+5. The connector tries the local port each 100 ms while the command runs. The connect limit of the pool ends the wait.
+6. The command stays after the first session. A failure or a cancel of that session drops it. A command that ended starts again at the next session.
+7. A release ends each connect in progress. So **Disconnect** does not wait for the connect limit of a command that opens no port.
+
+`NetworkTarget::local_port` exists only at run time, and `NetworkTarget::dial` gives the address of the TCP traffic. The host of the connection stays for TLS, trust, the password, and the vault account. PostgreSQL sends `hostaddr`. MySQL connects to the local address with the host name for TLS. Redis dials the local address. `connector::http` keeps the name in the URL and the `Host` header, resolves it to `127.0.0.1`, uses HTTP/1.1, and uses no system proxy. `connector::auto_tls` runs no probe of the real host.
+
 ### Dialects
 
 `Dialect` names the language of a source. Per-dialect behavior stays in one place, so a new dialect does not need changes in the code that uses it.
@@ -569,19 +609,23 @@ A preview reads only the visible prefix. TSV encoding borrows selected values wi
 - `sqln_sql::sql::dialect` has one file for each dialect. Each file implements `SqlDialect`, and `Dialect::sql()` is the only `match` that chooses the file.
 - `Syntax` holds the lexical rules (comments, quotes, escapes, parameter markers) and the rules that SQLN uses to write SQL (identifier quote, literals, booleans). The lexer reads it once for each text, not for each token.
 - `SqlDialect` holds the behavior that data cannot express: the `sqlparser` dialect, the text literal, the marker of a named parameter, the catalog queries of the structure tab, and the session signals. `None` means that the source does not have the feature, and the interface hides it (for example, `structure::has_sessions`).
-- `sqln_exec::dialect` has one file for each dialect too. Each file implements `Features`, and `dialect::features()` is the only `match` that chooses the file. `Vocabulary` holds the completion words: keywords, statement starters, types, functions, and the grammar choices (`ILIKE`, `ALTER TABLE` actions, column options, `NULLS FIRST`, the extra join). `Features` also gives the completion of command arguments, command lines, and SELECT statements of the command line, the plan (`PlanSyntax`: the `EXPLAIN` texts and the `PlanFormat` of the answer), the diagram queries, the AI language line and comment query, and the `Engine`, which names the mark of the icon set. Long per-dialect code, such as a plan reader or the Kafka line completion, can stay in its feature module as a function. The dialect file chooses it.
-- The schema compare, the DDL of an object (`definition`), and the data edit have many small differences, so the dialect file chooses a `dialect::Family` (`Postgres`, `MySql`, or `Sqlite`), and these modules match on the family. A dialect like MySQL takes an existing family. A new family needs a new arm in each `match` on `Family`, and the compiler shows each one. A source without a family (DuckDB, Redis, Kafka, Databricks, ClickHouse) has no compare queries, no DDL, and no data edit. libSQL uses the `Sqlite` dialect, so it takes the `Sqlite` family.
+- `sqln_exec::dialect` has one file for each dialect too. Each file implements `Features`, and `dialect::features()` is the only `match` that chooses the file. `Vocabulary` holds the completion words: keywords, statement starters, types, functions, and the grammar choices (`ILIKE`, `ALTER TABLE` actions, column options, `NULLS FIRST`, the extra join, the words at the end of a query). `Features` also gives the completion of command arguments, command lines, and SELECT statements of the command line, the plan (`PlanSyntax`: the `EXPLAIN` texts and the `PlanFormat` of the answer), the diagram queries, the AI language line and comment query, and the `Engine`, which names the mark of the icon set. Long per-dialect code, such as a plan reader or the Kafka line completion, can stay in its feature module as a function. The dialect file chooses it.
+- The schema compare, the DDL of an object (`definition`), and the data edit have many small differences, so the dialect file chooses a `dialect::Family` (`Postgres`, `MySql`, or `Sqlite`), and these modules match on the family. A dialect like MySQL takes an existing family. A new family needs a new arm in each `match` on `Family`, and the compiler shows each one. A source without a family (DuckDB, Redis, Kafka, Databricks, ClickHouse, MongoDB, Elasticsearch, Cassandra) has no compare queries, no DDL, and no data edit. libSQL uses the `Sqlite` dialect, so it takes the `Sqlite` family.
+- `SqlDialect::language` gives the `Language` of the text: `Sql`, `Cql`, `Redis`, `Kafka`, `Mongodb`, or `Elasticsearch`. `Cql` is a command-line language whose statements complete as SQL. The splitter, the lexer, the statement classes, the read policy of the agent, and the table tab match on it. A new language adds a variant, and the compiler shows each `match`.
 - The traits have no default methods. The compiler shows each item that a new dialect must decide.
-- Code outside these modules reads the rules and does not compare `Dialect` values. The exception is the command-line paths of Redis and Kafka, which use `Dialect::is_command_line`.
+- A server mode can change the lexical rules. `Dialect::MySqlNoBackslash` is MySQL with `NO_BACKSLASH_ESCAPES`, `Dialect::MySqlAnsiQuotes` is MySQL with `ANSI_QUOTES` (`"…"` is a name), and `Dialect::MySqlAnsiNoBackslash` has both modes (`Dialect::mysql_with_modes`): the MySQL connector reads `@@SESSION.sql_mode` when it opens a session, and `Connector::dialect` then gives the dialect. A failed read fails the session. The application takes it at the end of a run and of a catalog read (`App::sync_dialect`), so the consoles of the connection split and color the text with it. Until the first session reads the mode, `Connector::dialect_known` is false: a run first opens a session with `Manager::read_dialect` and plans and checks the text after `ExecEvent::DialectRead`, and an agent request gets `server_mode_pending`. `Dialect::base` gives `MySql`, for the checks that compare two connections. `Dialect::ALL` does not hold these dialects, because the user cannot choose them.
+- Code outside these modules reads the rules and does not compare `Dialect` values. A command-line path matches on `Dialect::language`, or uses `Dialect::is_command_line`.
 
 #### Add a database
 
 1. Create the driver crate `crates/<driver>/` and implement `Connector` and `Session`. Set its `Capabilities`.
-2. Add the `Engine` variant (network) or a `Source` variant (file), and connect it in `sqln_connector::connector`.
+2. Add the `Engine` variant (network) or a `Source` variant (file), and connect it in `sqln_connector::connector`. For a network source, decide `Engine::accepts_socket` and `Engine::accepts_pre_connect`: the URI, `config.json`, and the form read them.
 3. Add the `Dialect` variant. The compiler then shows the two dispatch matches and the `Engine` sites.
 4. Add `crates/sql/src/sql/dialect/<name>.rs` with its `Syntax` and `SqlDialect`.
 5. Add `crates/exec/src/dialect/<name>.rs` with its `Vocabulary` and `Features`. Choose an existing `Family`, or `None`.
-6. Add the database service to `compose.test.yaml` and the integration tests of the driver crate.
+6. Add the Cargo feature in `crates/connector/Cargo.toml` and the root `Cargo.toml`, and in the feature loop of the CI.
+7. Add the `kind` of `config.json` (`store::config::KindName`), the engine name of the vault account (`store::creds`), the form type (`ui::form::Kind` and its order), and the icon marks of each icon set.
+8. Add the database service to `compose.test.yaml`, its variables to `scripts/test-env.sh`, the integration tests of the driver crate, and their group in `scripts/test-integration.sh`. A TLS service also goes in `tls_services()` of that script. The CI runs the plan of all groups. Add a test with `sqln_testkit::stop::refuse_stopped`.
 
 ## 5. Script execution
 
@@ -628,11 +672,11 @@ The consoles of a connection share its settings through `Binding`. A save in Set
 4. **Stop** cancels only the stop token. The connector ends by itself; the 5-second deadline still closes a session that does not answer.
 5. `ResultTab::append_live` reserves each row in the budget. At the cap or at a full budget, the oldest rows leave the grid, and the cursor, the selection, and the search stay on their rows.
 
-Redis opens its own connection for Pub/Sub, `MONITOR`, `SYNC`, and `PSYNC`, with RESP2 and `connector::redis::live`. `XREAD` and `XREADGROUP` with `BLOCK` run again on the session connection and stop with `CLIENT UNBLOCK`.
+Redis opens its own connection for Pub/Sub, `MONITOR`, `SYNC`, and `PSYNC`, with RESP2 and `connector::redis::live`. `XREAD` with `BLOCK`, and `XREADGROUP` with `BLOCK` and `>`, run again on the session connection and stop with `CLIENT UNBLOCK`.
 
 Kafka `TAIL` assigns the partitions to its own consumer, without a commit, and waits for messages until the stop token. It calls `ResultSink::flush` after 200 ms without a message.
 
-Kafka evaluates message expressions in a blocking task, so the runner can process cancellation and its statement deadline. The expression visitor generates Cartesian combinations on demand and checks the stop token during traversal. `connector/kafka/filter/evaluation.rs` bounds temporary generated text and projection buffers per read, using `ResultSink::memory_limit`. `filter/functions.rs` holds the function table, the argument checks, and the function evaluation; the parser, the completion, and the keyword colors read the names from that table. `filter/time.rs` reads `INTERVAL` texts and `TO_CHAR` formats. `filter::Meta` carries `NOW()` and the received bytes of each message to the filter and the projection. This ceiling applies to live, export, and streaming delivery too; it does not cap total output. Projection serialization writes each list item directly into a bounded text buffer and sends no partial row on failure.
+Kafka evaluates the expressions of a batch of messages in one blocking task, so the runner can process cancellation and its statement deadline: the first message of a batch waits as before, the others come only when the consumer already holds them, up to 256 messages or 1 MiB of them (`batchMessages` and `batchBytes` of the connection). The visitor checks the stop token on each message, so Stop answers within one message, and the rows before a stop reach the sink. The JSON of the key, of the value, and of the headers is parsed once per message, only for a filter or a column that reads it; the headers are built only for a reader of them. The expression visitor generates Cartesian combinations on demand and checks the stop token during traversal. `connector/kafka/filter/evaluation.rs` bounds temporary generated text and projection buffers per read, using `ResultSink::memory_limit`. `filter/functions.rs` holds the function table, the argument checks, and the function evaluation; the parser, the completion, and the keyword colors read the names from that table. `filter/time.rs` reads `INTERVAL` texts and `TO_CHAR` formats. `filter::Meta` carries `NOW()` and the received bytes of each message to the filter and the projection. This ceiling applies to live, export, and streaming delivery too; it does not cap total output. Projection serialization writes each list item directly into a bounded text buffer and sends no partial row on failure.
 
 `Canceller::cancel` returns after the database handles the request.
 In PostgreSQL, that requires reading until the server closes the request connection.
@@ -763,7 +807,9 @@ No scope receives `password`. The plain-text authorized password stays in `crede
 
 | Field | Values |
 |---|---|
-| `kind` | `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, or `libsql` |
+| `kind` | `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `elasticsearch`, or `cassandra` |
+| `elasticAuth` | Optional, only for `elasticsearch`. `basic` (the default) or `apiKey`: the password field holds an API key |
+| `cloudId` | Optional, only for `elasticsearch`. The Elastic Cloud ID, which gives the host and the port, and always uses TLS |
 | `credential` | `vault`, `session`, `globalPlainText`, or `none` |
 | `tls.mode` | `verify` or `disabled` |
 | `theme` | Optional. A value of `theme` of `preferences`. Without the field, the connection uses the default theme |
@@ -775,18 +821,21 @@ No scope receives `password`. The plain-text authorized password stays in `crede
 | `consumerGroup` | Optional, only for `kafka`. The `group.id` of the reads, without spaces or control characters. Without the field, the reads use `sqln-read`. SQLN never joins the group and never commits |
 | `maxScan` | Optional, only for `kafka`. A number greater than 0: the `SCAN` that SQLN adds to a read without its own `SCAN`, from a console or an MCP agent. Without the field, the read gets `maxScan` of the preferences, 100000 by default |
 | `warehouse` | Required for `databricks`, and refused for other kinds. The SQL warehouse id, with only ASCII letters and digits. `host` is the workspace host, `database` is the optional start catalog, and the token is the password |
+| `srv` | Optional, only for `mongodb`. `true` for a `mongodb+srv` host, which has SRV records and no port |
+| `mongodbOptions` | Optional, only for `mongodb`. The driver parameters `authSource`, `authMechanism`, `replicaSet`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, and `directConnection`, as an object of texts |
 | `topics` | Optional, only for `kafka`. A list of topic patterns that the catalog shows: `*` matches any text, and `!` at the start removes topics. Without the field, or with an empty list, the catalog shows all topics. Reads of other topics still run |
+| `preConnect` | Optional, only for network connections without a socket, and not for `kafka` or `mongodb`. One line: the command that runs before the connection. It must use `SQLN_LOCAL_PORT`, and an HTTP source needs a host name |
 
 The `globalPlainText` value exists only in the global scope.
 The value `sqlTimeoutSeconds: null` runs without a deadline, and the absence of the field means 30 seconds.
-`idleTimeoutSeconds` defaults to 300. A value of 0 disables idle expiry. It does not close a reserved transaction session.
+`idleTimeoutSeconds` defaults to 300. The value `null` disables idle expiry. It does not close a reserved transaction session. A time limit of 0 invalidates the file.
 
 Reading rules, according to the code:
 
 - `version` is required and equals 1. An unknown field invalidates the file.
 - All fields of `preferences` are optional, and `keymap` has the `conventional` and `vim` sections.
 - `preferences.export` keeps the choices of the export modal: `format`, `header`, `delimiter`, `nullText`, `bom`, `grouped`, `batch`, and `folder`. The application writes that field when it confirms an export, and it is valid only in the global file.
-- `preferences.import` keeps the choices of the import modal: `encoding`, `header`, `delimiter`, `nullText`, `batch`, and `folder`. It exists only in the global file, as `preferences.export` does.
+- `preferences.import` keeps the choices of the import modal: `encoding`, `header`, `delimiter`, `nullText`, `batch`, `recordMib`, and `folder`. The default of `recordMib` (16) stays out of the file. It exists only in the global file, as `preferences.export` does.
 - An absent `credential` means `none`. An absent `pool` means 5 connections.
 - A repeated `id` or `name` in the same file invalidates the file. The name ignores case.
 - A relative path (`file`, `caFile`, `clientCert`, `clientKey`) stays as the user wrote it in the file. The resolution happens at connection open.
@@ -863,10 +912,11 @@ locks/
 A connection receives `"production": true` to show the badge and confirm the changes. The field leaves the file when it equals `false`.
 
 `trust.json` keeps the confirmed destinations and the known paths of the projects.
-The implemented format has `version: 1`, `destinations`, and `projects`.
+The implemented format has `version: 1`, `destinations`, `projects`, and the optional `commands`.
 Each destination includes engine, TCP address or socket, user, and TLS configuration, without a password.
 Each project records `connectionId` and a list of canonical `paths`.
 The path does not take part in the vault account; a new path needs a separate confirmation.
+Each entry of `commands` records `connectionId`, the canonical project folder when the connection is of a project, and the exact text of the command. A file without a confirmed command has no `commands` key.
 `Trust::required` does not create files. An invalid or unreadable file returns an error, without authorizing the destination.
 `Trust::confirm` takes `locks/trust.lock`, rereads the file, and writes with a hash check.
 The file and its temporary file have permission `0600` on Unix.

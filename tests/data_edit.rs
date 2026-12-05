@@ -129,6 +129,30 @@ fn pending_values_keep_originals_and_discard_needs_no_free_memory() {
 }
 
 #[test]
+fn a_new_row_reserves_its_cost_and_its_removal_keeps_the_budget_exact() {
+    let budget = Arc::new(Budget::new(1000));
+    let original = row(&[Value::Number("1"), Value::Text("old")]);
+    let Reservation::Accepted(bytes) = budget.reserve(&original) else {
+        panic!()
+    };
+    let mut table = ResultTable::new(vec!["id".into(), "value".into()]);
+    table.append(vec![original], bytes);
+    let mut edits = Edits::default();
+    let index = edits.new_row(&mut table, &budget).unwrap();
+    edits
+        .set_insert(&mut table, index, 1, Value::Text("new"), &budget)
+        .unwrap();
+    edits.toggle_delete(&mut table, index, &budget).unwrap();
+    assert_eq!(budget.used(), table.bytes);
+    edits.new_row(&mut table, &budget).unwrap();
+    edits.discard(&mut table, &budget).unwrap();
+    assert!(edits.is_empty());
+    assert_eq!(budget.used(), table.bytes);
+    budget.release(table.bytes);
+    assert_eq!(budget.used(), 0);
+}
+
+#[test]
 fn restoring_a_value_removes_the_pending_change() {
     let budget = Arc::new(Budget::new(1000));
     let original = row(&[Value::Text("old")]);
@@ -603,6 +627,34 @@ fn a_budget_refusal_keeps_the_original_value_and_releases_temporary_snapshots() 
     );
     assert_eq!(table.rows[0], original);
     assert!(edits.is_empty());
+    assert_eq!(budget.used(), table.bytes);
+    budget.release(table.bytes);
+}
+
+#[test]
+fn a_budget_refusal_of_a_delete_mark_keeps_the_cell_changes() {
+    let budget = Arc::new(Budget::new(1000));
+    let original = row(&[Value::Text("old")]);
+    let Reservation::Accepted(bytes) = budget.reserve(&original) else {
+        panic!()
+    };
+    let mut table = ResultTable::new(vec!["value".into()]);
+    table.append(vec![original.clone()], bytes);
+    let mut edits = Edits::default();
+    edits
+        .set(&mut table, 0, 0, Value::Text("new"), &budget)
+        .unwrap();
+    budget.set_limit(budget.used());
+    assert!(edits.toggle_delete(&mut table, 0, &budget).is_err());
+    assert_eq!(table.rows[0].get(0), Some(Value::Text("new")));
+    assert_eq!(edits.rows[&0].original.row, original);
+    assert!(edits.changed(0, 0));
+    // With free memory, the delete wins and the row shows its original values.
+    budget.set_limit(1000);
+    edits.toggle_delete(&mut table, 0, &budget).unwrap();
+    assert_eq!(table.rows[0], original);
+    assert!(!edits.changed(0, 0));
+    edits.discard(&mut table, &budget).unwrap();
     assert_eq!(budget.used(), table.bytes);
     budget.release(table.bytes);
 }

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::agent::{Edit, EditMode};
-use crate::editor::review::{Review, Source, diff_hunks};
+use crate::editor::review::{Review, diff_hunks};
 use crate::grid::printable;
 use crate::ui::text;
 use serde_json::json;
@@ -339,7 +339,13 @@ impl App {
             return;
         };
         let (console, session) = (proposal.console, proposal.session.clone());
-        let Some(index) = self.console_index(console) else {
+        let revision = proposal.revision;
+        // A key in the same batch of input can change the text before the next check
+        // of the proposals. Its changes apply only to the text that the agent read.
+        let Some(index) = self
+            .console_index(console)
+            .filter(|index| self.tabs.consoles[*index].editor.revision() == revision)
+        else {
             self.status = Some(text::AGENT_PROPOSAL_GONE.into());
             return;
         };
@@ -349,9 +355,9 @@ impl App {
         let open = self.tabs.consoles[index]
             .editor
             .review()
-            .map(|r| r.source.clone());
+            .map(|r| r.proposal.clone());
         match open {
-            Some(Source::Agent(open)) if open == id => return,
+            Some(open) if open == id => return,
             Some(_) => self.close_review(),
             None => {}
         }
@@ -364,7 +370,7 @@ impl App {
             return;
         };
         let label = format!("MCP {}", self.agent.client(&session));
-        let mut review = Review::diff(Source::Agent(id.into()), label, hunks);
+        let mut review = Review::diff(id.into(), label, hunks);
         review.keys = self.review_keys(text::AGENT_LATER);
         self.tabs.consoles[index].editor.start_review(review);
         self.agent.reviewing.insert(id.into());
@@ -388,7 +394,7 @@ impl App {
             console
                 .editor
                 .review()
-                .is_some_and(|review| review.source == Source::Agent(id.into()))
+                .is_some_and(|review| review.proposal == id)
         })
     }
 

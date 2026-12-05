@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::common::mock::{MockConnector, RunHandler};
-use sqln::catalog::ColumnNote;
+use sqln::catalog::{Catalog, ColumnNote, Relation, Schema};
 use sqln::connector::StatementEnd;
 use sqln::connector::kafka::GUIDE;
 use sqln::grid::Value as Cell;
@@ -25,6 +25,18 @@ fn kafka_harness() -> Harness {
         })
     });
     let connector = MockConnector::new(Dialect::Kafka, handler);
+    let schema = |name: &str, relation: &str| Schema {
+        name: name.into(),
+        relations: vec![Relation {
+            name: relation.into(),
+            ..Relation::default()
+        }],
+        ..Schema::default()
+    };
+    connector.set_catalog(Catalog {
+        schemas: vec![schema("topics", "orders"), schema("groups", "billing")],
+        current_schema: Some("topics".into()),
+    });
     connector.set_columns(
         "orders",
         vec!["value.status".into(), "value.total".into()],
@@ -171,7 +183,9 @@ fn describe_reads_the_fields_of_a_kafka_topic() {
         )
         .unwrap_err();
     assert_eq!(error.code, "unsupported");
-    assert!(error.message.contains("kind topic"), "{}", error.message);
+    for part in ["kind topic", "GROUP <id>"] {
+        assert!(error.message.contains(part), "{part}: {}", error.message);
+    }
     // The plain form: the kind topic, without a schema.
     let reply = h
         .tool(json!({"method":"describe","connection_id":connection,
@@ -191,6 +205,37 @@ fn describe_reads_the_fields_of_a_kafka_topic() {
     assert_eq!(job["status"], "completed", "{job}");
     let topic: Value = serde_json::from_str(job["artifact"]["text"].as_str().unwrap()).unwrap();
     assert_eq!(topic["topic"], "orders", "{job}");
+}
+
+#[test]
+fn the_catalog_names_topics_and_groups_by_their_own_kinds() {
+    let mut h = kafka_harness();
+    h.authorize();
+    let connection = h.connection();
+    // A fresh read and a cached read give the same kinds.
+    for refresh in [true, false] {
+        let catalog = catalog_of(
+            &mut h,
+            json!({"method":"describe","connection_id":connection,"refresh":refresh}),
+        )
+        .unwrap();
+        let schemas = &catalog["schemas"];
+        assert_eq!(schemas[0]["name"], "topics", "{catalog}");
+        let topic = &schemas[0]["relations"][0];
+        assert_eq!(topic["name"], "orders", "{refresh}: {catalog}");
+        assert_eq!(topic["kind"], "topic", "{refresh}: {catalog}");
+        assert_eq!(schemas[1]["name"], "groups", "{catalog}");
+        let group = &schemas[1]["relations"][0];
+        assert_eq!(group["name"], "billing", "{refresh}: {catalog}");
+        assert_eq!(group["kind"], "group", "{refresh}: {catalog}");
+
+        let reply = h
+            .tool(json!({"method":"describe","connection_id":connection,
+                "object":{"name":topic["name"],"kind":topic["kind"]}}))
+            .unwrap();
+        let job = h.wait_job(reply["job_id"].as_str().unwrap());
+        assert_eq!(job["status"], "completed", "{job}");
+    }
 }
 
 #[test]

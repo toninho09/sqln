@@ -5,7 +5,8 @@ use super::{App, DialogAction, Overlay};
 use crate::connector::{TransactionCommand, TransactionState};
 use crate::console::{AfterTransaction, Focus, Phase};
 use crate::editor::{FormatOutcome, RunPlan, RunRefusal, RunScope};
-use crate::exec::{ConnectionId, RunOptions};
+use crate::exec::{ConnectionId, ConsoleId, RunOptions};
+use crate::grid::printable;
 use crate::input::Action;
 use crate::plan::Explain;
 use crate::sql::{first_keyword, is_plain_read};
@@ -20,6 +21,25 @@ pub(super) enum RunTarget {
     Plan {
         analyze: bool,
     },
+}
+
+/// A run that waits for a session to read the dialect of the server, such as the MySQL
+/// mode `NO_BACKSLASH_ESCAPES`. The split and the checks of its text need that dialect.
+pub(super) struct DialectWait {
+    pub(super) connection: ConnectionId,
+    pub(super) console: ConsoleId,
+    target: RunTarget,
+    ask: bool,
+    /// The text, cursor, and selection of the run. A change during the wait cancels the
+    /// run, so the statement that runs is the one that the user chose.
+    point: RunPoint,
+}
+
+/// The revision of the text, the cursor, and the selection of an editor.
+type RunPoint = (u64, edtui::Index2, Option<(edtui::Index2, edtui::Index2)>);
+
+fn run_point(editor: &crate::editor::SqlEditor) -> RunPoint {
+    (editor.revision(), editor.cursor(), editor.selection_range())
 }
 
 impl App {
@@ -132,6 +152,26 @@ impl App {
     }
 
     pub(super) fn plan_and_run(&mut self, index: usize, target: RunTarget, ask: bool) {
+        if let Some(connection) = self.tabs.consoles[index].connection
+            && !self.dialect_known(connection)
+        {
+            let console = &self.tabs.consoles[index];
+            let wait = DialectWait {
+                connection,
+                console: console.id,
+                target,
+                ask,
+                point: run_point(&console.editor),
+            };
+            self.authorize(
+                connection,
+                super::auth::Use::Dialect {
+                    connection,
+                    wait: Some(wait),
+                },
+            );
+            return;
+        }
         let scope = match target {
             RunTarget::Statements(scope) => scope,
             RunTarget::Plan { .. } => RunScope::Default,
@@ -298,7 +338,7 @@ impl App {
         if self.stop_export(id) {
             return;
         }
-        if self.cancel_auth_console(id) {
+        if self.cancel_auth_console(id) || self.cancel_dialect_wait(id) {
             if self.tabs.consoles[index].closing {
                 self.close_step(id);
             }
@@ -312,6 +352,107 @@ impl App {
             manager.stop(console.id);
             console.phase = Phase::Stopping;
         }
+    }
+
+    /// Returns false until a session of the connection reads the part of the dialect that
+    /// the server gives.
+    pub(super) fn dialect_known(&self, connection: ConnectionId) -> bool {
+        self.manager
+            .as_ref()
+            .is_none_or(|manager| manager.dialect_known(connection))
+    }
+
+    /// Opens a session that reads the dialect of the server. The console of the run waits
+    /// until the answer.
+    pub(super) fn start_dialect_read(
+        &mut self,
+        connection: ConnectionId,
+        wait: Option<DialectWait>,
+    ) {
+        if let Some(wait) = wait {
+            let Some(console) = self
+                .console_by_id(wait.console)
+                .filter(|console| console.connection == Some(connection))
+            else {
+                self.status = Some(text::DIALECT_READ_OTHER_CONNECTION.to_owned());
+                return;
+            };
+            console.phase = Phase::Waiting;
+            self.pending
+                .dialects
+                .retain(|item| item.console != wait.console);
+            self.pending.dialects.push(wait);
+            self.status = Some(text::DIALECT_READING.to_owned());
+        }
+        if let Some(manager) = &self.manager {
+            manager.read_dialect(connection);
+        }
+    }
+
+    /// Takes the dialect that the new session read, then plans and checks each run that
+    /// waited for it.
+    pub(super) fn on_dialect_read(
+        &mut self,
+        connection: ConnectionId,
+        result: &Result<(), String>,
+    ) {
+        self.sync_dialect(connection);
+        let known = self.dialect_known(connection);
+        let (waits, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending.dialects)
+            .into_iter()
+            .partition(|wait| wait.connection == connection);
+        self.pending.dialects = kept;
+        for wait in waits {
+            let Some(index) = self.console_index(wait.console).filter(|index| {
+                let console = &self.tabs.consoles[*index];
+                console.connection == Some(connection) && console.phase == Phase::Waiting
+            }) else {
+                continue;
+            };
+            let console = &mut self.tabs.consoles[index];
+            console.phase = Phase::Idle;
+            match result {
+                // A read that did not give the mode would start the wait again.
+                Ok(()) if !known => {
+                    self.status = Some(text::DIALECT_NOT_READ.to_owned());
+                }
+                Ok(()) if run_point(&console.editor) == wait.point => {
+                    self.plan_and_run(index, wait.target, wait.ask);
+                }
+                Ok(()) => self.status = Some(text::DIALECT_READ_MOVED.to_owned()),
+                Err(_) => {}
+            }
+        }
+        match result {
+            Ok(()) => {
+                self.pending
+                    .dialect_failures
+                    .retain(|(item, _)| *item != connection);
+            }
+            Err(reason) => {
+                let reason = printable(reason);
+                self.status = Some(text::dialect_read_failed(&reason));
+                // The next agent request of the connection gets the reason.
+                self.pending
+                    .dialect_failures
+                    .retain(|(item, _)| *item != connection);
+                self.pending.dialect_failures.push((connection, reason));
+            }
+        }
+    }
+
+    /// Stops the wait of a run for the dialect of the server. Returns false when the
+    /// console has no such wait.
+    fn cancel_dialect_wait(&mut self, console: ConsoleId) -> bool {
+        let count = self.pending.dialects.len();
+        self.pending.dialects.retain(|wait| wait.console != console);
+        if self.pending.dialects.len() == count {
+            return false;
+        }
+        if let Some(console) = self.console_by_id(console) {
+            console.phase = Phase::Idle;
+        }
+        true
     }
 
     pub(super) fn transaction(&mut self, command: TransactionCommand) {

@@ -1,4 +1,4 @@
-use super::{BASE, Backslash, SqlDialect, Syntax};
+use super::{BASE, Backslash, Language, SqlDialect, Syntax};
 use crate::catalog::RelationRef;
 use crate::grid::hex;
 use crate::sql::Dialect;
@@ -7,6 +7,16 @@ use crate::sql::quote_literal;
 use crate::structure::{Scope, Section, SessionSignal, name_literal};
 
 pub struct MySql;
+
+/// MySQL with a server mode that changes the lexical rules: `NO_BACKSLASH_ESCAPES` reads a
+/// backslash inside a string as a plain character, and `ANSI_QUOTES` reads `"…"` as a
+/// name. Only the lexical rules differ. The parser and the formatter keep the rules of
+/// MySQL, so a string that ends with a backslash does not format.
+pub struct MySqlMode(&'static Syntax);
+
+pub static NO_BACKSLASH: MySqlMode = MySqlMode(&NO_BACKSLASH_SYNTAX);
+pub static ANSI_QUOTES: MySqlMode = MySqlMode(&ANSI_QUOTES_SYNTAX);
+pub static ANSI_NO_BACKSLASH: MySqlMode = MySqlMode(&ANSI_NO_BACKSLASH_SYNTAX);
 
 /// The condition on a schema column that keeps only the schemas of the user. TiDB gives
 /// the system schemas in capital letters and compares them by case, and it adds
@@ -31,10 +41,67 @@ const SYNTAX: Syntax = Syntax {
     delimiter_command: true,
     identifier_quote: '`',
     literal_backslash: true,
+    executable_comment: true,
     ..BASE
 };
 
+const NO_BACKSLASH_SYNTAX: Syntax = Syntax {
+    string_backslash: Backslash::Never,
+    literal_backslash: false,
+    ..SYNTAX
+};
+
+/// A name in `"…"` reads no backslash escape, as a name in backticks.
+const ANSI_QUOTES_SYNTAX: Syntax = Syntax {
+    double_quote_string: false,
+    ..SYNTAX
+};
+
+const ANSI_NO_BACKSLASH_SYNTAX: Syntax = Syntax {
+    double_quote_string: false,
+    ..NO_BACKSLASH_SYNTAX
+};
+
+impl SqlDialect for MySqlMode {
+    fn language(&self) -> Language {
+        MySql.language()
+    }
+
+    fn syntax(&self) -> &'static Syntax {
+        self.0
+    }
+
+    fn parser(&self) -> Option<&'static dyn sqlparser::dialect::Dialect> {
+        MySql.parser()
+    }
+
+    fn text_literal(&self, value: &str) -> String {
+        MySql.text_literal(value)
+    }
+
+    fn parameter_marker(&self, number: usize, parameter: &mut Parameter) -> Result<String, String> {
+        MySql.parameter_marker(number, parameter)
+    }
+
+    fn structure_sql(
+        &self,
+        scope: Scope,
+        relation: &RelationRef,
+        section: Section,
+    ) -> Option<String> {
+        MySql.structure_sql(scope, relation, section)
+    }
+
+    fn signal_sql(&self, signal: SessionSignal, session: u64) -> Option<String> {
+        MySql.signal_sql(signal, session)
+    }
+}
+
 impl SqlDialect for MySql {
+    fn language(&self) -> Language {
+        Language::Sql
+    }
+
     fn syntax(&self) -> &'static Syntax {
         &SYNTAX
     }

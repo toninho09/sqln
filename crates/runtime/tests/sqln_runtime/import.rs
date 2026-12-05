@@ -16,6 +16,7 @@ use sqln_exec::import::{
 use sqln_runtime::exec::{ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings};
 use sqln_session::connector::sqlite::SqliteTarget;
 use sqln_sql::sql::Dialect;
+use sqln_testkit::next_event;
 use sqln_testkit::{temp_db, temp_db_path, temp_dir};
 use tokio::sync::mpsc::Receiver;
 
@@ -768,12 +769,7 @@ impl Harness {
         let deadline = Instant::now() + Duration::from_secs(30);
         let mut rows = Vec::new();
         loop {
-            assert!(Instant::now() < deadline, "no event arrived");
-            let Ok(event) = self.events.try_recv() else {
-                std::thread::sleep(Duration::from_millis(1));
-                continue;
-            };
-            match event {
+            match next_event(&mut self.events, deadline) {
                 ExecEvent::Rows { rows: batch, .. } => rows.extend(batch),
                 ExecEvent::ExecutionFinished {
                     execution: id,
@@ -1249,4 +1245,81 @@ fn a_blank_line_of_a_table_of_one_column_returns_null() {
         h.query("SELECT a, typeof(a) FROM copy ORDER BY rowid"),
         h.query("SELECT a, typeof(a) FROM t ORDER BY rowid")
     );
+}
+
+/// Counts the bytes that a reader takes from an endless record.
+struct Endless {
+    head: Cursor<Vec<u8>>,
+    read: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl std::io::Read for Endless {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let mut count = self.head.read(buffer)?;
+        if count == 0 {
+            buffer.fill(b'x');
+            // A line end now and then: an open quote also goes on after it.
+            buffer[0] = b'\n';
+            count = buffer.len();
+        }
+        self.read
+            .fetch_add(count as u64, std::sync::atomic::Ordering::Relaxed);
+        Ok(count)
+    }
+}
+
+#[test]
+fn a_record_above_the_limit_ends_the_read_with_its_line() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    for (kind, head, rows) in [
+        (ImportFormat::Csv, "a\n1\n2\n\"open", 2),
+        (
+            ImportFormat::Json,
+            "[{\"a\":1},\n{\"a\":2},\n\n{\"a\":\"open",
+            2,
+        ),
+    ] {
+        let read = Arc::new(AtomicU64::new(0));
+        let endless = Endless {
+            head: Cursor::new(head.as_bytes().to_vec()),
+            read: read.clone(),
+        };
+        let options = ReadOptions {
+            record_mib: 1,
+            ..format(kind)
+        };
+        let source: Input = Box::new(std::io::BufReader::new(endless));
+        let mut reader = FileReader::new(source, &options, &names(&["a"])).unwrap();
+        for _ in 0..rows {
+            assert!(matches!(reader.next_item(), Ok(Some(Item::Row(_)))));
+        }
+        let error = reader.next_item().unwrap_err();
+        assert_eq!(error, sqln_core::text::import_large_record(4, 1));
+        assert!(read.load(Ordering::Relaxed) < 2 * 1024 * 1024);
+    }
+}
+
+#[test]
+fn a_record_has_the_size_of_the_limit_at_most() {
+    let mib = 1024 * 1024;
+    let options = |kind| ReadOptions {
+        record_mib: 1,
+        header: false,
+        ..format(kind)
+    };
+    // The record of a line counts its line end, and the quotes of a value count too.
+    let lines = |size: usize| format!("{}\n1\n", "x".repeat(size - 1));
+    let json_line = |size: usize| format!("{{\"a\":\"{}\"}}\n", "x".repeat(size - 9));
+    let array = |size: usize| format!("[{{\"a\":\"{}\"}}]", "x".repeat(size - 8));
+    let check = |kind, text: String, fits: bool| {
+        let source = input(text.as_bytes());
+        let mut reader = FileReader::new(source, &options(kind), &names(&["a"])).unwrap();
+        let item = reader.next_item();
+        assert_eq!(item.is_ok(), fits, "{kind:?}: {:?}", item.err());
+    };
+    for (size, fits) in [(mib, true), (mib + 1, false)] {
+        check(ImportFormat::Csv, lines(size), fits);
+        check(ImportFormat::JsonLines, json_line(size), fits);
+        check(ImportFormat::Json, array(size), fits);
+    }
 }

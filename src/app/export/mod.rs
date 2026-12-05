@@ -5,14 +5,17 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 mod rules;
+mod runs;
+
+pub(super) use self::runs::Exports;
 
 use self::rules::{Ending, console_all_rows, destination_of, result_in, shown_path};
-use super::{App, DialogAction};
+use super::{App, DialogAction, Picker, PickerKind};
 use crate::console::{Phase, RunClock, Signal};
 use crate::exec::{
     ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, RunOptions, StatementStatus,
 };
-use crate::export::{ExportOptions, ExportWriter, time_stamp};
+use crate::export::{CopyFormat, ExportOptions, ExportWriter, copy_text, time_stamp};
 use crate::export_form::{AllRows, ExportForm, ExportRequest, ExportSource, RowChoice};
 use crate::input::Action;
 use crate::result::ResultTab;
@@ -30,13 +33,14 @@ enum Work {
         rows: Range<usize>,
         columns: Range<usize>,
     },
-    /// A dialog asks what to do with an incomplete file.
+    /// A question asks what to do with the file. See `runs::Owner`.
     Asking,
 }
 
-pub(super) struct ExportRun {
+struct ExportRun {
     console: ConsoleId,
     destination: PathBuf,
+    replace: bool,
     writer: ExportWriter,
     work: Work,
     /// The reason of a failed read.
@@ -50,6 +54,7 @@ pub(super) struct ExportRead {
     pub parameters: Vec<crate::sql::parameters::Parameter>,
     pub schema: Option<String>,
     pub destination: PathBuf,
+    pub replace: bool,
     pub options: ExportOptions,
 }
 
@@ -91,7 +96,7 @@ impl App {
 
     /// Returns true when an export uses the results of this tab.
     pub(super) fn has_export(&self, id: ConsoleId) -> bool {
-        self.background.exports.iter().any(|run| run.console == id)
+        self.background.exports.uses(id)
     }
 
     pub(super) fn tab_run(&mut self, id: ConsoleId) -> Option<(&mut Phase, &mut RunClock)> {
@@ -125,6 +130,68 @@ impl App {
             AllRows::Available
         } else {
             console_all_rows(self.console(), result, dialect)
+        }
+    }
+
+    /// Opens the formats of "Copy as" for the selection, or for the cell at the cursor.
+    pub(super) fn open_copy_as(&mut self) {
+        let rows = self
+            .active_result()
+            .is_some_and(|result| !result.table.rows.is_empty());
+        let Some(dialect) = self.tab_connection().map(|item| item.dialect) else {
+            return;
+        };
+        if !rows {
+            return;
+        }
+        let formats = CopyFormat::offered(dialect);
+        self.modals.picker = Some(Picker {
+            items: formats
+                .iter()
+                .map(|format| text::copy_format_name(*format).to_owned())
+                .collect(),
+            kind: PickerKind::CopyAs { formats },
+            title: text::TITLE_COPY_AS.to_owned(),
+            cursor: 0,
+            loading: false,
+        });
+    }
+
+    /// Copies the selection in a format. A note tells what the text does not hold.
+    pub(super) fn copy_as(&mut self, format: CopyFormat) {
+        let (Some(source), Some(result)) = (self.export_source(), self.active_result()) else {
+            return;
+        };
+        // Only a table tab has a target for `INSERT`.
+        let placeholder = source.table.is_empty();
+        let table = if placeholder {
+            text::COPY_PLACEHOLDER_TABLE
+        } else {
+            &source.table
+        };
+        let copied = copy_text(
+            &result.table,
+            result.view.target(),
+            format,
+            table,
+            source.dialect,
+        );
+        let copied = match copied {
+            Ok(copied) => copied,
+            Err(reason) => {
+                self.status = Some(reason);
+                return;
+            }
+        };
+        self.copy(&copied.text);
+        let note = if format == CopyFormat::SqlInsert && placeholder {
+            Some(text::COPY_PLACEHOLDER_NOTICE.to_owned())
+        } else {
+            (copied.skipped_nulls > 0).then(|| text::copy_skipped_nulls(copied.skipped_nulls))
+        };
+        if let (Some(status), Some(note)) = (&mut self.status, note) {
+            status.push(' ');
+            status.push_str(&note);
         }
     }
 
@@ -189,8 +256,8 @@ impl App {
                 let used = self
                     .background
                     .exports
-                    .iter()
-                    .any(|run| run.destination == path);
+                    .position(|run| run.destination == path)
+                    .is_some();
                 if used {
                     Err(text::EXPORT_IN_USE.to_owned())
                 } else {
@@ -203,7 +270,7 @@ impl App {
                     form.note = Some(note);
                 }
             }
-            Ok(path) if path.exists() => self.show_dialog(
+            Ok(path) if path.symlink_metadata().is_ok() => self.show_dialog(
                 text::TITLE_EXPORT_EXISTS,
                 text::export_exists(&shown_path(&path)),
                 vec![
@@ -211,11 +278,11 @@ impl App {
                     (text::OPTION_EXPORT_REPLACE, DialogAction::ExportReplace),
                 ],
             ),
-            Ok(_) => self.start_export(),
+            Ok(_) => self.start_export(false),
         }
     }
 
-    pub(super) fn start_export(&mut self) {
+    pub(super) fn start_export(&mut self, replace: bool) {
         let Some(form) = self.modals.export_form.take() else {
             return;
         };
@@ -225,19 +292,30 @@ impl App {
         };
         self.save_export_choices(form.choices(&destination));
         if form.rows == RowChoice::AllRows {
-            self.request_read(destination, options);
+            self.request_read(destination, replace, options);
         } else {
-            self.write_loaded(form.rows, destination, options);
+            self.write_loaded(form.rows, destination, replace, options);
         }
     }
 
     /// Asks for the credentials of the connection, as a page or a run does.
-    fn request_read(&mut self, destination: PathBuf, options: ExportOptions) {
+    fn request_read(&mut self, destination: PathBuf, replace: bool, options: ExportOptions) {
         let id = self.active_tab_id();
         let source = match self.table() {
-            Some(tab) => tab
-                .read_sql(options.dialect)
-                .map(|sql| (sql, None, Some(tab.connection))),
+            Some(tab) => {
+                let Some(sql) = tab.read_sql(options.dialect) else {
+                    self.status = Some(
+                        if tab.structure.is_some() {
+                            text::STRUCTURE_REFUSED
+                        } else {
+                            text::TABLE_TEXT_REFUSED
+                        }
+                        .to_owned(),
+                    );
+                    return;
+                };
+                Some((sql, None, Some(tab.connection)))
+            }
             None => {
                 let console = self.console();
                 console.results.get(console.active).and_then(|result| {
@@ -269,6 +347,7 @@ impl App {
             parameters,
             schema,
             destination,
+            replace,
             options,
         };
         self.authorize(connection, super::auth::Use::Export { console: id, read });
@@ -282,6 +361,7 @@ impl App {
             parameters,
             schema,
             destination,
+            replace,
             options,
         } = read;
         let writer = match ExportWriter::create(&destination, options) {
@@ -316,9 +396,10 @@ impl App {
             *phase = Phase::Waiting;
             clock.start();
         }
-        self.background.exports.push(ExportRun {
+        self.background.exports.start(ExportRun {
             console: id,
             destination,
+            replace,
             writer,
             work: Work::Reading(execution),
             failure: None,
@@ -330,7 +411,13 @@ impl App {
             || self.tabs.consoles.iter().any(|console| console.id == id)
     }
 
-    fn write_loaded(&mut self, choice: RowChoice, destination: PathBuf, options: ExportOptions) {
+    fn write_loaded(
+        &mut self,
+        choice: RowChoice,
+        destination: PathBuf,
+        replace: bool,
+        options: ExportOptions,
+    ) {
         let id = self.active_tab_id();
         let console = self.console();
         let index = console.active;
@@ -359,9 +446,10 @@ impl App {
             *phase = Phase::Running;
             clock.start();
         }
-        self.background.exports.push(ExportRun {
+        self.background.exports.start(ExportRun {
             console: id,
             destination,
+            replace,
             writer,
             work: Work::Writing {
                 result: index,
@@ -374,10 +462,7 @@ impl App {
 
     /// Returns true when an export has rows of the grid to write.
     pub(super) fn exports_have_work(&self) -> bool {
-        self.background
-            .exports
-            .iter()
-            .any(|run| matches!(run.work, Work::Writing { .. }))
+        self.background.exports.has_writes()
     }
 
     /// Writes rows of the grid until the deadline.
@@ -392,7 +477,7 @@ impl App {
 
     /// Returns true at the end of the rows of one export.
     fn write_slice(&mut self, index: usize, deadline: Instant) -> bool {
-        let run = &mut self.background.exports[index];
+        let run = self.background.exports.run_mut(index);
         let Work::Writing {
             result,
             rows,
@@ -401,17 +486,15 @@ impl App {
         else {
             return false;
         };
-        let Some(source) = result_in(&self.tabs.tables, &self.tabs.consoles, run.console, *result)
-        else {
+        let Some(source) = result_in(&self.tabs, run.console, *result) else {
             run.failure = Some(text::EXPORT_RESULT_CLOSED.to_owned());
             return true;
         };
         for row in rows.by_ref() {
-            let cells = source.table.rows.get(row);
-            let Some(cells) = cells.filter(|cells| cells.columns() >= columns.end) else {
+            let Some(cells) = source.table.cells_in(row, columns) else {
+                run.failure = Some(text::EXPORT_RESULT_CLOSED.to_owned());
                 return true;
             };
-            let cells = cells.cells().skip(columns.start).take(columns.len());
             if !run.writer.write_row(cells) {
                 return true;
             }
@@ -429,7 +512,7 @@ impl App {
             return false;
         };
         let reading = |run: &ExportRun| matches!(run.work, Work::Reading(id) if id == execution);
-        let Some(index) = self.background.exports.iter().position(reading) else {
+        let Some(index) = self.background.exports.position(reading) else {
             return false;
         };
         match event {
@@ -443,7 +526,7 @@ impl App {
             ExecEvent::StatementFinished {
                 status: StatementStatus::Error(message),
                 ..
-            } => self.background.exports[index].failure = Some(message.clone()),
+            } => self.background.exports.run_mut(index).failure = Some(message.clone()),
             ExecEvent::ConfirmClose { console, .. } => {
                 self.on_signal(*console, Signal::ConfirmClose);
             }
@@ -460,29 +543,12 @@ impl App {
     pub(super) fn stop_export(&mut self, id: ConsoleId) -> bool {
         let writing =
             |run: &ExportRun| run.console == id && matches!(run.work, Work::Writing { .. });
-        let Some(index) = self.background.exports.iter().position(writing) else {
+        let Some(index) = self.background.exports.position(writing) else {
             return false;
         };
         let run = self.background.exports.remove(index);
         self.end_export(run, ExecutionEnd::Stopped, None);
         true
-    }
-
-    /// Removes the file of a tab that closes.
-    pub(super) fn discard_export(&mut self, id: ConsoleId) {
-        self.background.exports.retain(|run| {
-            if run.console == id {
-                run.writer.discard();
-            }
-            run.console != id
-        });
-    }
-
-    /// Removes the files of the exports that the exit of the application ends.
-    pub(super) fn discard_exports(&mut self) {
-        for run in self.background.exports.drain(..) {
-            run.writer.discard();
-        }
     }
 
     fn end_export(&mut self, mut run: ExportRun, end: ExecutionEnd, message: Option<String>) {
@@ -503,7 +569,7 @@ impl App {
             .is_some_and(|console| console.closing);
         match rules::ending(closing, end, failure.as_deref(), run.writer.rows()) {
             Ending::Discard => run.writer.discard(),
-            Ending::Promote => self.promote_export(&run),
+            Ending::Promote => self.promote_export(run),
             Ending::Refused(message) => {
                 run.writer.discard();
                 self.status = Some(message);
@@ -518,59 +584,92 @@ impl App {
         );
     }
 
-    fn promote_export(&mut self, run: &ExportRun) {
-        self.status = Some(match run.writer.promote(&run.destination) {
-            Ok(()) => text::export_done(run.writer.rows(), &shown_path(&run.destination)),
-            Err(error) => {
-                run.writer.discard();
-                text::export_failed(&error.to_string())
+    /// Gives the file its final name. After a failure, a question keeps the rows: the
+    /// first option tries again and changes no other file, so `Esc` loses nothing.
+    fn promote_export(&mut self, run: ExportRun) {
+        let result = if run.replace {
+            run.writer.promote(&run.destination)
+        } else {
+            run.writer.promote_new(&run.destination)
+        };
+        let path = shown_path(&run.destination);
+        let error = match result {
+            Ok(()) => {
+                self.status = Some(text::export_done(run.writer.rows(), &path));
+                return;
             }
-        });
+            Err(error) => error,
+        };
+        let appeared = !run.replace && error.kind() == std::io::ErrorKind::AlreadyExists;
+        let reason = (!appeared).then(|| error.to_string());
+        let body = text::export_not_saved(run.writer.rows(), &path, reason.as_deref());
+        let id = run.console;
+        let mut options = vec![(text::OPTION_RETRY, DialogAction::ExportKeep(id))];
+        if appeared {
+            options.push((
+                text::OPTION_EXPORT_REPLACE,
+                DialogAction::ExportReplacePart(id),
+            ));
+        }
+        options.push((text::OPTION_EXPORT_DELETE, DialogAction::ExportDelete(id)));
+        self.background.exports.ask(run);
+        self.show_dialog(text::TITLE_EXPORT_NOT_SAVED, body, options);
     }
 
-    /// The first option keeps the disk as it was before the export.
-    fn ask_about_part(&mut self, mut run: ExportRun, failure: Option<&str>) {
+    /// The first option keeps the partial file, so `Esc` deletes nothing. It keeps the
+    /// choice of the start: a file that another program wrote during the export stays.
+    fn ask_about_part(&mut self, run: ExportRun, failure: Option<&str>) {
         let id = run.console;
-        let body = text::export_part(run.writer.rows(), failure, run.destination.exists());
-        run.work = Work::Asking;
-        self.background.exports.push(run);
+        let body = text::export_part(run.writer.rows(), failure, run.replace);
+        self.background.exports.ask(run);
         self.show_dialog(
             text::TITLE_EXPORT_PART,
             body,
             vec![
-                (text::OPTION_EXPORT_DELETE, DialogAction::ExportDelete(id)),
                 (text::OPTION_EXPORT_KEEP, DialogAction::ExportKeep(id)),
+                (text::OPTION_EXPORT_DELETE, DialogAction::ExportDelete(id)),
             ],
         );
     }
 
-    fn take_asking(&mut self, id: ConsoleId) -> Option<ExportRun> {
-        let asking = |run: &ExportRun| run.console == id && matches!(run.work, Work::Asking);
-        let index = self.background.exports.iter().position(asking)?;
-        Some(self.background.exports.remove(index))
+    pub(super) fn keep_export(&mut self, id: ConsoleId) {
+        if let Some(run) = self.background.exports.take_answered(id) {
+            self.promote_export(run);
+        }
+        self.continue_exit_after_export();
     }
 
-    pub(super) fn keep_export(&mut self, id: ConsoleId) {
-        if let Some(run) = self.take_asking(id) {
-            self.promote_export(&run);
+    /// The user chose to replace the file that appeared during the export.
+    pub(super) fn replace_with_export(&mut self, id: ConsoleId) {
+        if let Some(mut run) = self.background.exports.take_answered(id) {
+            run.replace = true;
+            self.promote_export(run);
         }
+        self.continue_exit_after_export();
     }
 
     pub(super) fn delete_export(&mut self, id: ConsoleId) {
-        if let Some(run) = self.take_asking(id) {
+        if let Some(run) = self.background.exports.take_answered(id) {
             run.writer.discard();
             self.status = Some(text::EXPORT_DELETED.to_owned());
         }
+        self.continue_exit_after_export();
+    }
+
+    /// A quit that waited for the question of an export goes on after the answer.
+    fn continue_exit_after_export(&mut self) {
+        if self.exiting {
+            self.continue_exit();
+        }
+    }
+
+    pub(super) fn is_exporting(&self, id: ConsoleId) -> bool {
+        self.background.exports.running(id).is_some()
     }
 
     /// Returns the progress of the tab on screen for the hint row.
     pub(super) fn export_progress(&self) -> Option<String> {
-        let id = self.active_tab_id();
-        let run = self
-            .background
-            .exports
-            .iter()
-            .find(|run| run.console == id && !matches!(run.work, Work::Asking))?;
+        let run = self.background.exports.running(self.active_tab_id())?;
         Some(text::export_progress(
             run.writer.rows(),
             &shown_path(&run.destination),

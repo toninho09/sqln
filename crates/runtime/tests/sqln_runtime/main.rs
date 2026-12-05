@@ -3,6 +3,7 @@
 // Each file in this folder is a mod below; scripts/check-test-files.sh enforces it.
 
 mod ai_schema;
+mod elastic_import;
 mod exec;
 mod import;
 mod pool;

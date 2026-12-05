@@ -159,7 +159,7 @@ impl App {
             && self.editor_has_focus()
             && self
                 .active_connection()
-                .is_some_and(|c| c.dialect != crate::sql::Dialect::Redis)
+                .is_some_and(|c| c.dialect.language() != crate::sql::dialect::Language::Redis)
             && !self.console().is_busy()
             && !self.association_pending(self.console().id)
             && self.console().editor.review().is_none()

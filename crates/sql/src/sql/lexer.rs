@@ -1,5 +1,7 @@
+use std::cell::Cell;
+
 use super::Dialect;
-use super::dialect::{Backslash, Syntax};
+use super::dialect::{Backslash, Language, Syntax};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenKind {
@@ -34,27 +36,43 @@ impl Token {
 }
 
 /// Produces tokens from text. A statement splitter can set `pos` to skip text.
+#[derive(Clone)]
 pub struct Lexer<'a> {
     sql: &'a str,
-    dialect: Dialect,
+    language: Language,
     syntax: &'static Syntax,
     pub pos: usize,
     previous: Option<Token>,
     kafka_select: bool,
     command_start: bool,
+    /// The last line that `line_end` found: a byte of the line and the end of the line.
+    line: Cell<(usize, usize)>,
 }
 
 impl<'a> Lexer<'a> {
     pub fn new(sql: &'a str, dialect: Dialect) -> Self {
         Self {
             sql,
-            dialect,
+            language: dialect.language(),
             syntax: dialect.syntax(),
             pos: 0,
             previous: None,
             kafka_select: false,
             command_start: true,
+            line: Cell::new((1, 0)),
         }
+    }
+
+    /// Returns the end of the line of `start`. It keeps the result, because a scan for
+    /// each token of a long line takes quadratic time.
+    fn line_end(&self, start: usize) -> usize {
+        let (from, end) = self.line.get();
+        if (from..=end).contains(&start) {
+            return end;
+        }
+        let end = skip_line(self.sql.as_bytes(), start);
+        self.line.set((start, end));
+        end
     }
 
     fn read_token(&self, start: usize) -> (TokenKind, usize, bool) {
@@ -64,8 +82,11 @@ impl<'a> Lexer<'a> {
         let syntax = self.syntax;
         let byte = bytes[start];
 
-        if self.dialect.is_command_line() {
-            return self.read_command_token(start);
+        match self.language {
+            Language::Mongodb => return self.read_mongodb_token(start),
+            Language::Elasticsearch => return self.read_elasticsearch_token(start),
+            Language::Redis | Language::Kafka => return self.read_command_token(start),
+            Language::Sql | Language::Cql => {}
         }
         if bytes[start..].starts_with(b"--")
             && (!syntax.dash_comment_needs_space
@@ -74,6 +95,9 @@ impl<'a> Lexer<'a> {
             return (Comment, skip_line(bytes, start), false);
         }
         if syntax.hash_comment && byte == b'#' {
+            return (Comment, skip_line(bytes, start), false);
+        }
+        if syntax.slash_comment && bytes[start..].starts_with(b"//") {
             return (Comment, skip_line(bytes, start), false);
         }
         if bytes[start..].starts_with(b"/*") {
@@ -93,7 +117,8 @@ impl<'a> Lexer<'a> {
             }
             b'"' => {
                 let string = syntax.double_quote_string;
-                let (end, closed) = skip_quoted(bytes, start, b'"', string);
+                let backslash = string && syntax.string_backslash != Backslash::Never;
+                let (end, closed) = skip_quoted(bytes, start, b'"', backslash);
                 (if string { String } else { QuotedIdentifier }, end, closed)
             }
             b'`' if syntax.backtick_identifier => {
@@ -121,7 +146,7 @@ impl<'a> Lexer<'a> {
     /// line, because `#` is a valid part of a key. Only Kafka SELECT permits multiline quotes.
     fn read_command_token(&self, start: usize) -> (TokenKind, usize, bool) {
         let bytes = self.sql.as_bytes();
-        let line_end = skip_line(bytes, start);
+        let line_end = self.line_end(start);
         match bytes[start] {
             b'#' if self.starts_line(start) => (TokenKind::Comment, line_end, false),
             quote @ (b'"' | b'\'') => {
@@ -130,7 +155,7 @@ impl<'a> Lexer<'a> {
                 } else {
                     line_end
                 };
-                let name = self.dialect == Dialect::Kafka
+                let name = self.language == Language::Kafka
                     && quote == b'"'
                     && start > 0
                     && bytes[start - 1] == b'.';
@@ -146,12 +171,122 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /// Reads a token of the MongoDB shell: `//` and `/* */` comments, quotes that end
+    /// at the line end, `/re/` after a delimiter, and names with `$`.
+    fn read_mongodb_token(&self, start: usize) -> (TokenKind, usize, bool) {
+        let bytes = self.sql.as_bytes();
+        let line_end = self.line_end(start);
+        if bytes[start..].starts_with(b"//") {
+            return (TokenKind::Comment, line_end, false);
+        }
+        if bytes[start..].starts_with(b"/*") {
+            let (end, closed) = skip_block_comment(bytes, start, false);
+            return (TokenKind::Comment, end, closed);
+        }
+        match bytes[start] {
+            quote @ (b'"' | b'\'') => {
+                let (end, closed) = skip_quoted(&bytes[..line_end], start, quote, true);
+                (TokenKind::String, end, closed)
+            }
+            b'/' if self.previous.is_none_or(|token| {
+                token.kind == TokenKind::Punctuation
+                    && matches!(bytes[token.start()], b'(' | b',' | b':' | b'[')
+            }) =>
+            {
+                let (end, closed) = skip_regex(&bytes[..line_end], start);
+                (TokenKind::String, end, closed)
+            }
+            b'$' => {
+                let mut end = start + 1;
+                while end < bytes.len() && is_word_byte(bytes[end]) {
+                    end += 1;
+                }
+                (TokenKind::Word, end, true)
+            }
+            _ => read_plain(bytes, start),
+        }
+    }
+
+    /// Reads a token of an Elasticsearch console: the path of a request line as one
+    /// string, `"""` texts, JSON strings that end at the line end, SQL strings, and the
+    /// comments `#`, `//`, `--`, and `/* */`.
+    fn read_elasticsearch_token(&self, start: usize) -> (TokenKind, usize, bool) {
+        let bytes = self.sql.as_bytes();
+        if let Some(end) = self.request_path_end(start) {
+            return (TokenKind::String, end, true);
+        }
+        let line_end = self.line_end(start);
+        if bytes[start..].starts_with(b"\"\"\"") {
+            return match self.sql[start + 3..].find("\"\"\"") {
+                Some(offset) => (TokenKind::String, start + 3 + offset + 3, true),
+                None => (TokenKind::String, self.before_request(start), false),
+            };
+        }
+        if bytes[start] == b'#'
+            || bytes[start..].starts_with(b"//")
+            || bytes[start..].starts_with(b"--")
+        {
+            return (TokenKind::Comment, line_end, false);
+        }
+        if bytes[start..].starts_with(b"/*") {
+            let (end, closed) = skip_block_comment(bytes, start, false);
+            return (TokenKind::Comment, end, closed);
+        }
+        match bytes[start] {
+            b'"' => {
+                let (end, closed) = skip_quoted(&bytes[..line_end], start, b'"', true);
+                (TokenKind::String, end, closed)
+            }
+            b'\'' => {
+                let (end, closed) = skip_quoted(bytes, start, b'\'', false);
+                let end = if closed {
+                    end
+                } else {
+                    self.before_request(start)
+                };
+                (TokenKind::String, end, closed)
+            }
+            _ => read_plain(bytes, start),
+        }
+    }
+
+    /// Returns the end of the line before the next request line, or the end of the text.
+    /// A text without its closing quote ends there, so it does not hide the requests
+    /// after it.
+    fn before_request(&self, start: usize) -> usize {
+        let bytes = self.sql.as_bytes();
+        let mut end = self.line_end(start);
+        while end < bytes.len() {
+            let next = skip_line(bytes, end + 1);
+            if super::elasticsearch::request_line(&self.sql[end + 1..next]).is_some() {
+                break;
+            }
+            end = next;
+        }
+        end
+    }
+
+    /// Returns the end of the path when `start` is the path of a request line: the
+    /// token before it is a method at the start of its line, and the line holds only
+    /// the method and the path.
+    fn request_path_end(&self, start: usize) -> Option<usize> {
+        let previous = self
+            .previous
+            .filter(|token| token.kind == TokenKind::Word)?;
+        let between = &self.sql[previous.end()..start];
+        if between.contains('\n') || !self.starts_line(previous.start()) {
+            return None;
+        }
+        let line_end = self.line_end(start);
+        super::elasticsearch::request_line(&self.sql[previous.start()..line_end])?;
+        let end = self.sql[start..line_end]
+            .find(|c: char| c.is_ascii_whitespace())
+            .map_or(line_end, |offset| start + offset);
+        Some(end)
+    }
+
     fn starts_line(&self, start: usize) -> bool {
-        self.sql[..start]
-            .bytes()
-            .rev()
-            .find(|byte| !matches!(byte, b' ' | b'\t' | b'\r'))
-            .is_none_or(|byte| byte == b'\n')
+        starts_line(self.sql, start)
     }
 
     fn after_word(&self, start: usize) -> bool {
@@ -188,7 +323,7 @@ impl Iterator for Lexer<'_> {
             start: u32::try_from(start).ok()?,
             end: u32::try_from(end).ok()?,
         };
-        if self.dialect == Dialect::Kafka && kind != TokenKind::Comment {
+        if self.language == Language::Kafka && kind != TokenKind::Comment {
             let starts_command = self.command_start
                 || (!self.kafka_select
                     && self
@@ -258,6 +393,34 @@ fn skip_quoted(bytes: &[u8], open: usize, quote: u8, backslash: bool) -> (usize,
     (bytes.len(), false)
 }
 
+/// Skips `/pattern/flags`. A `/` inside `[...]` does not end the pattern.
+fn skip_regex(bytes: &[u8], open: usize) -> (usize, bool) {
+    let mut pos = open + 1;
+    let mut class = false;
+    while pos < bytes.len() {
+        match bytes[pos] {
+            b'\\' => pos += 2,
+            b'[' => {
+                class = true;
+                pos += 1;
+            }
+            b']' => {
+                class = false;
+                pos += 1;
+            }
+            b'/' if !class => {
+                pos += 1;
+                while pos < bytes.len() && bytes[pos].is_ascii_alphabetic() {
+                    pos += 1;
+                }
+                return (pos, true);
+            }
+            _ => pos += 1,
+        }
+    }
+    (bytes.len(), false)
+}
+
 fn skip_bracket(bytes: &[u8], open: usize) -> (usize, bool) {
     match bytes[open..].iter().position(|byte| *byte == b']') {
         Some(offset) => (open + offset + 1, true),
@@ -283,6 +446,15 @@ fn skip_block_comment(bytes: &[u8], open: usize, nested: bool) -> (usize, bool) 
         }
     }
     (bytes.len(), false)
+}
+
+/// Returns true when only spaces stand before a byte on its line.
+pub(super) fn starts_line(sql: &str, at: usize) -> bool {
+    sql[..at]
+        .bytes()
+        .rev()
+        .find(|byte| *byte == b'\n' || !byte.is_ascii_whitespace())
+        .is_none_or(|byte| byte == b'\n')
 }
 
 fn skip_line(bytes: &[u8], open: usize) -> usize {

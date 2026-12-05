@@ -11,7 +11,7 @@ use tokio::sync::oneshot;
 
 use super::{
     Canceller, ConnectError, Connector, ErrorKind, ExecError, Fix, ResetOutcome, Session,
-    SessionContext, StatementEnd, TransactionCommand, TransactionState,
+    SessionContext, StatementEnd, TransactionCommand, TransactionState, check_stop,
 };
 use crate::catalog::{
     Catalog, ForeignKey, KeyColumn, RelationRef, Schema, add_objects, group_foreign_keys,
@@ -303,7 +303,8 @@ fn run(
             types,
         );
     }
-    let read = read_rows(&mut statement, read_only, &mut sink);
+    // SQLite ignores an interrupt before the statement starts.
+    let read = check_stop(&sink).and_then(|()| read_rows(&mut statement, read_only, &mut sink));
     drop(statement);
 
     let changed = (!read_only && !has_columns).then(|| conn.changes());

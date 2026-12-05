@@ -114,7 +114,6 @@ pub const WELCOME_ADD: &str = "Add a connection";
 pub const WELCOME_RUN: &str = MENU_RUN;
 pub const WELCOME_SCRIPT: &str = MENU_SCRIPT;
 pub const WELCOME_SUGGESTIONS: &str = "Show suggestions";
-pub const WELCOME_SUGGESTIONS_KEY: &str = "Ctrl+Space";
 pub const WELCOME_COMMANDS: &str = "Show all commands";
 pub const WELCOME_KEYS: &str = "Show help";
 
@@ -170,6 +169,21 @@ pub fn setting_command(label: &str, value: Option<&str>, section: &str) -> Strin
     field_command(SETTING_ROW, label, value, section)
 }
 
+/// The words that start the palette row of a relation, or of a saved console.
+pub const ROW_TABLE: &str = "Table";
+pub const ROW_VIEW: &str = "View";
+pub const ROW_KEY: &str = "Key";
+pub const ROW_TOPIC: &str = "Topic";
+pub const ROW_GROUP: &str = "Group";
+pub const ROW_COLLECTION: &str = "Collection";
+pub const ROW_INDEX: &str = "Index";
+pub const ROW_CONSOLE: &str = "Console";
+
+/// Returns the palette row of a relation or a console: `Table: public.users — prod`.
+pub fn go_to_command(word: &str, name: &str, connection: &str) -> String {
+    format!("{word}: {name} — {connection}")
+}
+
 /// The note of a connected form that does not show the field that the palette opens.
 pub fn disconnect_to_change(label: &str) -> String {
     format!("Disconnect to change {label}.")
@@ -188,7 +202,6 @@ pub fn group_name(group: Group) -> &'static str {
     }
 }
 pub const MENU_FOLLOW: &str = "Follow a key";
-pub const CONTROL_RUN: &str = MENU_RUN;
 pub const CONTROL_SCRIPT: &str = MENU_SCRIPT;
 pub const CONTROL_STOP: &str = "Stop";
 /// The button at the right end of the main tabs. It quits as `Ctrl+W q`.

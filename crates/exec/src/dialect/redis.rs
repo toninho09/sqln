@@ -1,6 +1,6 @@
 //! Redis and Valkey commands. Only the command words apply.
 
-use super::{Engine, Family, Features, Vocabulary};
+use super::{Engine, Family, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::REDIS;
@@ -24,6 +24,7 @@ const VOCABULARY: Vocabulary = Vocabulary {
     integer_key_autoincrement: false,
     nulls_order: true,
     join_extra: "FULL JOIN",
+    query_end: &[],
 };
 
 impl Features for Redis {
@@ -79,5 +80,9 @@ impl Features for Redis {
 
     fn agent_name(&self) -> &'static str {
         "Redis"
+    }
+
+    fn import(&self) -> Option<ImportStyle> {
+        None
     }
 }

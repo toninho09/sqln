@@ -14,10 +14,13 @@ fn agent_dialect_names_stay_fixed() {
     assert_eq!(
         sorted,
         [
+            "Cassandra",
             "ClickHouse",
             "Databricks",
             "DuckDb",
+            "Elasticsearch",
             "Kafka",
+            "MongoDB",
             "MySql",
             "Postgres",
             "Redis",
@@ -25,4 +28,9 @@ fn agent_dialect_names_stay_fixed() {
         ]
     );
     assert_eq!(features(Dialect::Kafka).agent_name(), "Kafka");
+    assert_eq!(features(Dialect::Mongodb).agent_name(), "MongoDB");
+    assert_eq!(
+        features(Dialect::Elasticsearch).agent_name(),
+        "Elasticsearch"
+    );
 }

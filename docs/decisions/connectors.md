@@ -2,6 +2,235 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Answers of the branch review — 2026-12-04
+
+A review of the branch found five behaviors that no decision covered. The owner chose each answer.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| The MySQL mode `ANSI_QUOTES` | The session reads it from `@@SESSION.sql_mode` with `NO_BACKSLASH_ESCAPES`. With the mode, `"…"` is a name without backslash escapes, for the split, the colors, and the checks | Refuse a MySQL text with a backslash inside double quotes; keep the rules | User choice. On a server with the mode, `SELECT 1 AS "\"; DELETE …` was one read to the old rules |
+| A MongoDB write of each document | `updateMany` or `deleteMany` with the empty filter `{}`, also in `runCommand`, gets the question of a statement without `WHERE` | Keep the question only for SQL | User choice. The write changes each document, as a SQL `DELETE` without `WHERE` |
+| Automatic TLS through a command before the connection | The connection counts as remote: it tries verified TLS first, and the fallback without TLS shows the notice | Keep the rule of the host, so `localhost` tries without TLS | User choice. The command forwards the port to another machine, so the traffic after it can leave the machine |
+| A write in a `DO` block or a prepared statement | SQLN reads the body of a `DO` block and asks for an `UPDATE` or a `DELETE` without `WHERE` in it. `PREPARE … AS`, or the MySQL `PREPARE … FROM '…'`, with such a write asks at the `PREPARE`. `PREPARE … FROM` with a variable or an expression does not ask, because SQLN does not read its text. `EXECUTE` does not ask | `DO` and `EXECUTE` always ask on a connection with writes; keep no question | User choice. The body of a `DO` block is a string, so the check did not see its write |
+| OpenSearch account without the `monitor` privilege | After a refused `GET /`, SQLN sends `SELECT 1` to `/_plugins/_sql`. A success chooses the OpenSearch endpoint. Another answer keeps the Elasticsearch endpoint. The note tells which one | Always the Elasticsearch endpoint | User choice. Each SQL statement of such an OpenSearch account failed |
+
+Implementation notes: `Dialect::mysql_with_modes` gives the dialect of the two modes. `sql::mongodb::lacks_filter` finds the write of each document. `NetworkTarget::first_tls` gives the first TLS mode. `probe_opensearch` of `sqln-elasticsearch` sends the probe. `lacks_where` also reads the statement after `EXPLAIN` with `ANALYZE` or `ANALYSE`, and after the `ANALYZE` of MariaDB. `sql/no_where.rs` holds the check: it also reads a part in parentheses, such as `WITH d AS (DELETE …)`, and the text of a MySQL executable comment.
+
+## The MySQL mode before the first check — 2026-12-04
+
+This decision replaces the rule "The text before the first session uses the MySQL rules with backslash escapes" of "Driver answers of the second project review".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| The checks before the first session of a MySQL connection | Before the first split and check of a text, SQLN opens a session of the connection, which reads `@@SESSION.sql_mode`. The run then splits and checks the text with that mode. The session stays idle for the run. The console shows the wait, and **Stop** ends it. A failed connection or a failed read of the mode runs nothing and gives the reason. An agent request in that state starts the read and gets `server_mode_pending`, so the agent submits it again | Check the text with both MySQL rules and refuse it when the results differ; keep the rules with backslash escapes until the first session | User choice. On a server with `NO_BACKSLASH_ESCAPES`, a text such as `SELECT 'a\'; DELETE …` was one read to the old rules, so the production question and the agent policy did not see the `DELETE` |
+
+Implementation notes: `Connector::dialect_known` is false until a session reads the mode, and a failed read fails the session. `TunnelConnector` reports the dialect of the driver that opened its last session. The command line `--execute` reads the mode after the password, then splits and checks the text again with it. A change of the text, the cursor, or the selection during the wait cancels the run with its reason. After a failed read, the next agent request gets `server_mode_pending` with the reason, and the request after it reads the mode again. The internal reads of the agent, such as a definition, also wait for the mode, because their literals use it.
+
+## Driver answers of the second project review — 2026-12-04
+
+A second review of the project found driver behavior that no decision covered. The owner chose each answer.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Large Redis replies | `HGETALL` and `SMEMBERS` read with `HSCAN` and `SSCAN`, and `LRANGE` and `ZRANGE` by index read parts of 1,000 items. The read stops when the grid takes no more rows. A hash or a set that changes during the read can show an item twice, as `SCAN` does | Read the whole reply; refuse a large reply | User choice. A collection with millions of items no longer fills the memory before the data budget stops it |
+| The MySQL mode `NO_BACKSLASH_ESCAPES` | A session reads `@@SESSION.sql_mode` when it opens. With the mode, the connection takes the dialect `MySqlNoBackslash`, so the split, the colors, and the checks before a run read a backslash as a plain character. The text before the first session uses the MySQL rules with backslash escapes. A `SET sql_mode` in a console does not change the dialect | Ask the production confirmation for each MySQL text with a backslash inside quotes while the mode is unknown | User choice (suggestion 3). The fallback waits for a decision of the owner |
+| Automatic TLS on a remote address | Stays: an answer of the server that it has no TLS gives a connection without TLS, with the notice (confirmed) | Refuse a password without TLS; ask before the first connection | User choice. The rule of "Automatic TLS — 2026-11-26" stays |
+| MongoDB update document | `updateOne` and `updateMany` take a document that starts with a `$` operator, or a pipeline. `replaceOne` refuses `$` operators. SQLN refuses the other form before the run | Send the document as the server takes it | Same rule as `mongosh`. The server replaces the whole document, so the user loses fields without a warning |
+
+Implementation notes: `RedisSession::read_paged` selects the commands. `read_range` resolves a negative index with `LLEN` or `ZCARD`. A stop before the first item gives an empty range, as the server does. It each part keeps the other words of the command, so `WITHSCORES` keeps its shape. `collection_command` of `sql::mongodb` refuses the update document. `Connector::release` calls `AutoTls::forget` after a disconnect. The next connect tries the first mode again, so a server without TLS gives the fallback notice again in **Messages**.
+
+## Driver answers of the project review — 2026-12-03
+
+A review of the project found driver behavior that no decision covered. The owner chose each answer.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| MongoDB stop key | The comment of a command is `sqln-<uuid>`, or `sqln-<uuid> <text>` when the user writes a `comment`. A comment that is not text becomes its JSON text after the key (confirmed 2026-12-04). **Stop** kills the operation whose comment starts with the key | Always `sqln-<uuid>`; refuse the stop on the server; the comment of the user as the key | User choice. Two consoles with one comment cannot stop each other, and the text of the user stays on the server |
+| libSQL `base_url` | The session follows a `base_url` only on the host of the connection. The answer that names another host still shows its results, with the reason as a notice. Then the session closes, and the token does not go to that host (2026-12-04) | Follow any `https` host; drop the results of that answer | User choice. The token goes only to the host that the user configured. The statement already ran on the server, so its results stay |
+| Cassandra negative scale | Up to `grid::MAX_EXPONENT` (4096) zeros, the text writes the zeros (`5` with scale -2 is `500`). Above it, the text uses the exponent form (`5E+4097`) | Always the exponent form | User choice. The usual values keep their text, and a large scale cannot fill the memory |
+| ClickHouse 25.10 and older | A row whose text looks like `Code: … DB::Exception` still reads as an error | `wait_end_of_query=1`; no text check | User choice. Without the check, an error in the middle of a result could pass as data. 25.11 and newer use the exception tag |
+| Redis `XREADGROUP` with an id | Only `>` for each stream is continuous. Another id runs one time and shows the entries that wait for an acknowledgement, as `redis-cli` does | Refuse; a pause between the reads | User choice. The server answers an id at once, so a loop asked it without a wait |
+| Redis entries at a stop | The entries of an answer that comes with **Stop** still show | Drop them | User choice. A group already counts them as delivered |
+| Redis bytes in a list | A value that is not UTF-8 inside a list or a map shows in the hexadecimal form of a binary cell (`0xFF00`) | U+FFFD; a notice | User choice. The bytes stay visible |
+| DuckDB parameter above 38 digits | A decimal parameter with up to 38 digits binds as `DECIMAL`. A longer number binds as text, and DuckDB converts it or reports the error | A `DOUBLE`; a refusal, as MySQL does | User choice. No digit is lost in silence |
+
+Implementation notes: `MongoCanceller` keeps the key, and `$currentOp` matches `^sqln-<uuid>( |$)`. `hrana::same_host` compares the hosts; the port can differ. `Stream::other_host` marks the session as broken after the answer, so the next request fails with `LIBSQL_OTHER_HOST` and the reset discards the session. `sql::is_continuous` holds the Redis rule, so the runner, the auto-refresh, and the driver agree. `ResultSink::push_received` keeps a row of a live result after the stop.
+
+## Cassandra and ScyllaDB connector — 2026-12-03
+
+The user asks for Cassandra and ScyllaDB. The two speak the same protocol, so one type, **Cassandra/ScyllaDB**, serves both, as **Redis/Valkey** does.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Scope | Read and run, with named parameters. No transactions, grid edit, plan, diagram, compare, or import | Read only; the full set | User choice |
+| Pages of a table tab | CQL has no `OFFSET`. Page N runs the read again and drops the rows of the earlier pages, as the value pages of Redis | The paging state of the driver; one page only | User choice. A page keeps its place after a sort or a filter |
+| Topology | The whole cluster: the driver finds and uses each node. The command before the connection is refused, as for Kafka and MongoDB | One node only | User choice. The nodes give their own addresses |
+| Schemes | `cassandra://` and `scylladb://`, port 9042 | One scheme | User choice |
+| Keyspace case | The keyspace of a connection keeps the text of the user. The server refuses a name that it does not store | Fold the name to lowercase, as `cqlsh` does for a name without quotes | User choice. The field cannot tell a quoted name from a name that `cqlsh` folds |
+
+Implementation choices, without a new business rule:
+
+| Point | Decision | Reason |
+|---|---|---|
+| Driver | `scylla` 1.x, which serves Cassandra and ScyllaDB, with its `rustls-023` feature | The driver of ScyllaDB is the maintained driver for Rust. See "aws-lc-rs in the build for ScyllaDB" in the build decisions |
+| Sessions | One driver session for each SQLN session, with one connection for each node and without the schema data of the driver | `USE` and the keyspace selector of the console stay in the session, as in SQL |
+| Cleanup | The session returns to the keyspace of the connection. Without one, a session after a `USE` closes | As MySQL. CQL cannot leave a keyspace |
+| Language | `Language::Cql`: a command-line dialect. Each statement completes as SQL. `BEGIN … APPLY BATCH` is one statement, and `//` starts a comment | Formatting, subqueries, `INSERT` export, diagram, compare, and import stay off |
+| Read only | A fixed list of reads on the client: `SELECT`, `DESCRIBE`, `DESC`, and `LIST`. `USE` changes the session only. The agents use the same list | The server has no read-only session |
+| Stop | The stop ends the wait of the statement, and the session stays clean | CQL has no cancel request |
+| TLS | Automatic TLS tries one mode only. The driver checks the certificate against the address of each node. SQLN also accepts the host name of the connection for that check | Certificates name hosts, and the driver knows only addresses |
+| Socket | Refused | The protocol has no socket |
+
+Known limits:
+
+- A write that a stop ends can still happen on the server.
+- The count of a table tab is `SELECT count(*)`, which reads the table. A large table can reach the timeout of the server; the error shows.
+- The structure of the connection includes the system keyspaces, because CQL has no condition that leaves them out.
+- The commands of `cqlsh`, such as `CONSISTENCY`, `COPY`, and `SOURCE`, are not CQL and the server refuses them.
+- The driver opens its pool at the address that each node gives. Behind a NAT or a port forward, that address must be reachable from SQLN.
+
+Implementation notes: the crate is `sqln-cassandra`. The text of a table page is `SQLN.PAGE <offset> <count>`, then the `SELECT` on the next line (`sqln_sql::sql::cql`). Only the connector reads it. A parameter becomes `?`, and the connector converts each text to the type of its marker in the prepared statement. The errors take their kind from the code of the server.
+
+## A command before the connection — 2026-12-02
+
+The user asks for access through `ssh`, `kubectl`, or a cloud proxy. This entry reopens the SSH tunnel that the [initial plan](../INITIAL_PLAN.md) left out.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Form of the tunnel | One command of the user, with a free local port in `SQLN_LOCAL_PORT`, and the address of the connection in `SQLN_HOST` and `SQLN_PORT`. The command must use `SQLN_LOCAL_PORT` and stay in the foreground | An own SSH client; SSH fields | One field covers `ssh`, `kubectl`, and proxies, with the configuration of the user |
+| Names | TLS, trust, and the password use the host of the connection. Only the TCP traffic goes to `127.0.0.1` | Write `127.0.0.1` as the host | User choice. The certificate check stays complete |
+| Sources | PostgreSQL, MySQL, Redis, ClickHouse, libSQL, Elasticsearch, and Databricks. Kafka and MongoDB refuse the command | All network sources | User choice. Their brokers and members give their own addresses |
+| Refused | A socket, an HTTP source with an IP address as host, a text of several lines, and a text without `SQLN_LOCAL_PORT` | Try anyway | The traffic would not reach the local port |
+| Life | The command starts at the first session. One command serves a connection. A command that ended starts again at the next session. It stops on **Disconnect**, on a change of the connection, and at the end of SQLN | Start with the application | Nothing starts before a use |
+| Process | `sh -c`, in its own session without a terminal. A pipe on its standard input stops each process of the command, also after a kill of SQLN | A process group only | A password question of `ssh` cannot draw on the screen, and no process stays |
+| Command line | No flag for a URI target | `--pre-connect` | User choice |
+
+Implementation notes: `sqln_session::connector::tunnel` wraps the connector of the driver. `NetworkTarget::local_port` exists only at run time. The HTTP sources keep the name in the URL and in the `Host` header, and they use HTTP/1.1. libSQL ignores the `base_url` of an answer, because the command forwards one address. The tail of the standard error (2 KiB) goes to the failure message, never to a log. One `unsafe` block calls `setsid` in the child.
+
+## Data files open as views — 2026-12-02
+
+This entry replaces the refusal of a `CSV`, `Parquet`, or `JSON` file by DuckDB. It also changes one rule of the early DuckDB record: a bare path of a data file is now a DuckDB target, not a SQLite file.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Open | `sqln sales.csv`, `duckdb:sales.csv`, or a saved DuckDB connection opens a database in memory with a view of the file. CSV, TSV, JSON, JSONL, NDJSON, and Parquet | Refuse with the reader | User choice |
+| Features | The `parquet` and `json` features of DuckDB are in the build | CSV only | User choice |
+| View name | The file name without its suffix. Another character becomes `_`, and a leading digit gets `t_` | A fixed name | The name tells the source |
+| Pattern characters | A path with `*`, `?`, or `[` is refused with the reason | Pass it to DuckDB | DuckDB would read other files |
+| Read only | The sessions refuse a change | The access mode of the database | A database in memory cannot open read only |
+
+## Stop before the start of a statement — 2026-11-28
+
+A stop could get lost between the request of the user and the start of the statement. The user approved one rule for all the drivers.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Stop before the start | Each driver checks the stop just before it sends the statement, and refuses it | A check in some drivers only | User choice |
+
+Implementation notes: `check_stop` in `sqln_session::connector` reads the stop token of the sink. It replaces the flag of PostgreSQL and the check of SQLite. A MySQL statement with parameters has its preparation as its own step. Each driver has a test with `sqln_testkit::stop`.
+
+## Existing ids in an Elasticsearch import — 2026-11-28
+
+A review found that an import with an `_id` column replaced the documents with the same id. The rule of the import is "The import only adds rows".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| An `_id` that exists | The `create` action of `_bulk`. The server refuses the document, as a database refuses a repeated key. **Log errors** writes it to the log, and **By batch** stops | Replace the document with `index` | User choice. No import removes data |
+
+## Failed requests of an Elasticsearch import — 2026-11-28
+
+A review found that the log mode sent each row again after a failed `_bulk` request. This entry completes the **Import** row of "Elasticsearch and OpenSearch connector".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| A whole `_bulk` request fails, such as HTTP 504 or 429 | The import ends in each mode. The report gives the reason and the lines that the server can have saved | Write the lines to the log and continue | User choice. The server does not tell which documents it saved. The log never holds a saved line |
+
+## Large Int64 values of MongoDB — 2026-11-28
+
+A review found that a copied `Int64` beyond 2^53 lost digits when the console read it back. This entry completes the **JSON form** row of "MongoDB connector".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| `Int64` in a document | `{"$numberLong": "…"}` only outside ±(2^53 − 1). Other `Int64` values stay plain numbers | `$numberLong` for each `Int64`; the console reads large whole numbers as `Int64`; no change | User choice. The value never changes, and common values stay easy to read. The BSON type of a smaller value can become `Int32` or double |
+
+## Elasticsearch and OpenSearch connector — 2026-11-28
+
+**Defined:** the user asked for an Elasticsearch and OpenSearch connector and approved the points below in a review of the plan.
+
+| Point | Approved decision |
+|---|---|
+| Console input | REST requests of the Kibana console and SQL. A line with a method and exactly one path starts a request; other text is SQL. `DELETE FROM` is SQL |
+| Type | One type, Elasticsearch/OpenSearch, after MongoDB. `GET /` chooses the SQL endpoint (`_sql` or `_plugins/_sql`) |
+| Grid | A search shows `_index`, `_id`, and `_source`; aggregations take one more row. SQL, ES|QL, PPL, and flat lists are tables; other answers are one `response` row |
+| Sign in | User and password, API key (`auth=apikey`, `elasticAuth`), and Elastic Cloud ID (`cloud_id`, `cloudId`). No AWS SigV4 |
+| Explorer | One schema, `indices`: indices (tables), aliases and data streams (views). Names with a `.` first stay hidden |
+| Index tab | Lucene query string in **Filter**, `field:dir` list in **Order**, pages with `from` and `size` |
+| Reads | A fixed list of methods and endpoints. Read only, production, agents, and auto-refresh use it |
+| Stop | `X-Opaque-Id` finds the task, and `_tasks/<id>/_cancel` stops it. Without the privilege, SQLN closes the connection |
+| Import | `_bulk` without a transaction: only By batch and Log errors. The `_id` column gives the id. `Session::take_rejected` gives the refused documents, so the log mode does not send the batch again |
+| Versions | Elasticsearch 8 and newer, OpenSearch 2 and newer; an older version shows a note |
+
+### Known limitations of Elasticsearch
+
+- No transactions, grid edit, plan, diagram, compare, or export of all rows.
+- A structure tab has one page. A comment cannot stand on the line of a method.
+- A request body goes as written; values of an import go as text, and the mapping converts them.
+
+## MongoDB connector — 2026-11-27
+
+**Defined:** the user asked for a MongoDB connector with the least effort that is still complete, and approved the points below.
+This request reopens the rule "MongoDB, Redis, and Kafka stay out of the first version" for MongoDB. This entry adds `sqln-mongodb` to the driver list of "Driver crates, connector contract, and runtime".
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Console input | A subset of the `mongosh` syntax: `db.<collection>.<method>(...)`, `db.getCollection("name")`, `db.getSiblingDB("name")`, `db.runCommand`, `db.adminCommand`, `show dbs`, and `show collections` | Only the JSON of `runCommand` | The text of `mongosh` and Compass works without change |
+| Grid | One column, `document`, with each document as relaxed Extended JSON. A count or a list of values uses the column `value` | One column for each top-level field; flat paths such as `address.city` | User choice. Least effort; no field is lost |
+| JSON form | Relaxed Extended JSON 2.0, such as `{"$oid": "…"}` and `{"$date": "…"}`. The console reads it back | The `mongosh` form `ObjectId('…')` | User choice. Valid JSON for the export, `jq`, and JSON viewers |
+| Writes | The console runs the write methods. No grid edit and no transactions | Grid edit by `_id`; read only | User choice. A grid edit must keep the BSON type of each value |
+| Collection tab | **Filter** takes a filter document and **Order** takes a sort document. The count uses `countDocuments`. A click on a header does not sort and explains the sort document | Pages only | User choice. Reuses the fields of the table tab |
+| Client certificate | The certificate and the key must be one PEM file, given as both paths | SQLN writes the two files in a temporary file | User choice. The private key is never copied |
+| SRV | `mongodb+srv://` works, with the `dns-resolver` feature of the driver | One host with a port only | User choice. The connection text of Atlas works |
+| Read only | A fixed list of reads in the client: the read methods, an `aggregate` without `$out` or `$merge`, and the read commands of `runCommand`. The agents and the auto-refresh use the same list | Hide the option, as in Kafka | User choice. MongoDB does not mark its commands as reads |
+| AI and MCP | The AI completion and the MCP agents get a short guide (`syntax.MongoDB`). Without full access, an agent runs only the reads of the list. `watch()` and `$changeStream` are refused | MongoDB stays out, as Redis | User choice |
+| `use <db>` | Refused: "Use the database selector of the console." | Change the selector | User choice. The session goes back to the pool, as with `AUTH` in Redis |
+| Start database | `test`, as in `mongosh`, when the connection names none. `authSource` and `replicaSet` are parameters of the connection text and of `config.json` | `admin`, and a field in the form | User choice |
+| Destructive commands | Without confirmation | Ask for confirmation | Same rule as `DROP` and Redis |
+
+Implementation decisions:
+
+| Point | Decision | Reason |
+|---|---|---|
+| Driver | `mongodb` 3.10 with `compat-3-3-0`, `bson-3`, `rustls-tls`, and `dns-resolver`. The crate uses `mongodb::bson` (bson 3) and adds no `bson` dependency | bson 2 turns on the `preserve_order` feature of `serde_json`, and Cargo would give that feature to the whole build, so the `KEYS` of Kafka would lose its alphabetical order. rustls 0.23 and ring are already in the lock |
+| Reader | `sqln_sql::sql::mongodb` reads the statements into a value tree that keeps the order of the fields. No `serde_json::Value` and no json5 | MongoDB reads the command name from the first field and a sort from the field order. `serde_json` of the workspace sorts keys, and its `preserve_order` feature would change Kafka |
+| Statement end | A `;` outside brackets, or a line end outside brackets when the next line does not start with `.`. Comments are `//` and `/* */` | A method chain can continue on the next line |
+| Numbers | A whole number in the 32-bit range is an `Int32`, and other numbers are doubles. `NumberLong` gives an `Int64` | The rule of `mongosh` |
+| Client | One driver client for each connector, checked with `ping` at each connect. A session holds the database of a console and its read rule. The cleanup returns to the database of the connection and gives `Clean` | The driver keeps the connections. A session has no server state |
+| Direct connection | One host without `replicaSet`, without `+srv`, and without `directConnection` uses `directConnection=true` | The rule of `mongosh`. A member of a replica set in Docker works with its local address |
+| Host list | Refused: "Write one host. For a replica set, add replicaSet=<name>, or use mongodb+srv://." | `Address` holds one host. One seed finds the other members |
+| Parameters | `authSource`, `authMechanism`, `replicaSet`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, and `directConnection` go to the driver. `tls=true` or `tls=false` is the same as `sslmode=verify-full` or `sslmode=disable`. Other names are refused | The connection text of Atlas has `retryWrites`, `w`, and `appName` |
+| TLS roots | Without a CA file, the system roots verify the server. SQLN writes them to a new private folder while the client starts, then removes the folder | The driver reads roots only from a file, and it uses only its bundled roots without a file. Same roots as Kafka |
+| Automatic TLS | The first attempt only, as in Kafka and Databricks. `mongodb+srv` uses TLS without a choice | The driver gives no clear signal of a server without TLS |
+| Cancel | Each command gets the comment `sqln-<uuid>`. A comment of the user follows the key: `sqln-<uuid> <text>` (2026-12-03). Stop finds the operation whose comment starts with the key, with `$currentOp`, and runs `killOp`. A user can kill an own operation without a special role | The drop of a request leaves the operation on the server |
+| Error kinds | From the server code: 18 Auth, 13 Permission, 11601, 11600, 175, and 237 Canceled, 50 Timeout, 2, 9, 14, 59, and 40415 Syntax | The contract reads codes, never texts |
+| Writes | `insert` and `delete` show `n`; `update` shows `nModified` plus the upserted documents. A `writeErrors` or `writeConcernError` answer is an error | A write answers `ok: 1` also when a document fails |
+| Explorer | The databases of `listDatabases` with `authorizedDatabases`, then the collections and views of `listCollections` with `authorizedCollections`. The database of the session is always on the list. The `system.` collections stay hidden. The columns of a collection are `document` | An empty database is not on the server list. A command can still read the `system.` collections |
+| Dialect | `Dialect::Mongodb` is a command-line dialect. Formatting, parameters, subqueries, `INSERT` export, diagram, compare, and import are off | These features need SQL |
+| Form | The type **MongoDB** after Redis/Valkey, with the **SRV record** flag, which hides the port. The parameters of the connection text stay through an edit | One new field |
+| `config.json` | New kind `mongodb`, with the optional keys `srv` and `mongodbOptions`. `version` stays 1 | Same rule as Databricks and Kafka. Older SQLN binaries refuse the new keys |
+| Tests | `mongo:8.0` with authentication, and `mongodb-tls` in the `tls` profile, in `compose.test.yaml` and the CI | The driver runs against a real server |
+
+### Known limitations of MongoDB
+
+- No transactions, grid edit, parameters, plan, diagram, compare, or import.
+- `readPreference` applies to the reads of the consoles and the collection tabs, because the driver does not apply it to a command. `retryReads`, `retryWrites`, and `w` do not apply to these commands.
+- A missing field and `null` differ only inside the JSON text.
+- `skip` reads the skipped documents, so a late page is slow, as `OFFSET` in SQL.
+- The AI completion gets the names of the collections, without their fields.
+- Without a CA file, only the system roots verify the server, without the bundled roots.
+- One host for each connection. Use `replicaSet=` or `mongodb+srv://` for a replica set.
+- A wrong password and an unknown user give the same error.
+- The JavaScript of `mongosh` (variables, functions, loops) does not run.
+
 ## ClickHouse and libSQL connectors — 2026-11-27
 
 The user asked for ClickHouse and libSQL (Turso) connectors, and approved the plan below. This entry adds `sqln-clickhouse` and `sqln-libsql` to the driver list of "Driver crates, connector contract, and runtime".
@@ -181,7 +410,7 @@ The user asked to mark, in the configuration of a connection, the schemas of Pos
 | 8. Patterns | Exact names only, with case | `tenant_*` | Not necessary now |
 | 9. Tree note | `(filtered)` after the name of a connection with a list | No note | The user sees why a schema is not there. `Loading` and `Failed` come first |
 | 10. Place | First field of **Options**. The label is **Schemas** for PostgreSQL and **Databases** for MySQL and Redis. The `...` button and `Ctrl+O` open the list | Own section | The form of an open connection keeps two sections |
-| 11. List keys | Write to filter, `Up` and `Down`, `Space` marks, `Enter` writes the field, `Esc` cancels. A click marks a row | Other keys | Same keys as the other lists |
+| 11. List keys | Write to filter, `Up` and `Down`, `Space` marks, `Enter` writes the field, `Esc` cancels. A click marks a row | Other keys | Same keys as the other lists of marks. A list with one choice, such as the name list of the compare dialog, keeps `Space` as text of the filter |
 | 12. Field text | Names with commas between them, such as `public, sales`. Spaces, empty names, and repeats go away. A Redis name must be a number | A list of lines | One line, as the other fields |
 | 13. `config.json` | `"schemas": ["public", "sales"]`. A missing or empty list shows all. `version` stays 1 | A new version | Same rule as `idleTimeoutSeconds` |
 

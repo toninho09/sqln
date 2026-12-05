@@ -2,6 +2,58 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## An export whose file does not get its name — 2026-12-04
+
+The rename at the end of an export can fail: another program uses the destination, or created it during the export. SQLN deleted the complete file, so the rows were lost.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Failed rename | The **Export not saved** window gives the reason and keeps the rows: **Try again**, **Replace** (only for a file that another program created during the export), **Delete**. `Esc` tries again and changes no other file | Save under a free name beside the destination; delete and report the failure | User choice. The rows of a finished export must not be lost |
+| Lock | The temporary file stays locked while the window waits, so the cleanup of another export keeps it | — | Same rule as the partial file |
+| Quit while a question waits | The quit waits for the answer of the question of an export (**Export not saved** or **Incomplete export**), then goes on | Delete the rows | User choice |
+| Close or quit during the export of a table or compare tab | Asks **Cancel** or **Stop and close**, as "Close during the export" says for each export | Close without a question | The rule of the export decisions; the compare tab did not apply it |
+| Signal or closed terminal while a question waits | No one can answer, so the rows get the first free name of `<file>.partial`, `<file>.partial-2`, …, beside the destination. That name replaces no file | Delete the rows | User choice. The rows stay, and no file changes |
+
+## A project settings file that links outside the project — 2026-12-04
+
+A cloned repository can hold `.sqln/config.json` as a link to a file outside the project. A save of the project settings replaced that file.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Project scope | A save refuses a settings file whose real path is outside the project folder, with the reason (`PROJECT_CONFIG_OUTSIDE`). A link inside the project still works | Refuse each link; follow the link | User choice. A cloned project must not change a file outside it |
+| Global scope | No change: the save writes the target of the link, such as a file in a folder of dotfiles | — | The user made the link |
+
+Implementation notes: `config::change_file` compares the real path of the file with the real path of the project. `write_atomic` and `write_private_atomic` create a new temporary file with a unique name, so they never follow a link that another program left, and `write_atomic` keeps the permissions of the file that it replaces. An export keeps its part locked until the user keeps or deletes it, so the cleanup of another export does not remove it.
+
+## A connection save keeps the changes of another program — 2026-12-03
+
+A reload keeps the old definition of a connection in use. The next save of its form wrote all the old values back.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Save of a saved connection | The form keeps the connection as it opened. The save reads the file again under its lock and writes only the values that the user changed. The other values of the file stay | Load the new definition at the disconnection; write the whole entry | User choice. A change of another program is never lost in silence |
+| Same value on both sides | The save stops with the reason, and the form stays open: reload the files, then make the change again. An entry that another program removed stays removed | Overwrite | Same rule as the settings window (`SETTINGS_CHANGED_OUTSIDE`) |
+
+| Definition in memory after the merge | When the file keeps values of another program, the connection in memory takes the entry of the file. It keeps the password and the permission to create the database file (`allow_create`) of the form, if the file did not change the path (2026-12-04) | Drop the permission | User choice. The file does not keep the permission, and the user gave it in the form |
+| Save of a connection in use | The save writes only the values that need no new session. The connection in memory keeps its other values until a reload of the files while the connection is not in use (2026-12-04) | Load the whole entry at the save | User choice. The sessions in use must not change under the user |
+
+Implementation notes: `config::merge_connection` compares the JSON of three entries: the base, the form, and the file. An object such as `tls` merges key by key. The change of the credential reference after a vault write uses the same merge.
+
+## The key `preConnect` — 2026-12-02
+
+The command before a connection is the optional key `preConnect` of a connection in `config.json`. `version` stays 1. An older SQLN refuses a file with the key, and a `trust.json` with `commands`.
+
+## Record limit of the import — 2026-11-28
+
+A review found that an open quote in a CSV file, or an open value in a JSON file, put the rest of the file in memory. The user chose 16 MiB and asked for a limit that can change.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Limit | 16 MiB for each record. A larger record ends the import with the line of its start and the reason | 64 MiB; no limit | User choice. The preview already read at most 16 MiB |
+| Change | The user can change the limit | A fixed limit | User choice |
+
+Implementation notes: the field **Record (MiB)** in Options and the key `preferences.import.recordMib` are implementation choices. They follow **Rows per batch**. The limit applies in each failure mode, because a fault of the file ends its read. The preview reads the larger of 16 MiB and the limit, so the first record fits. The default value stays out of `config.json`. An older SQLN refuses a file with another value, as it does for each new key.
+
 ## Checks of files without reads — 2026-11-20
 
 The check of each second read and hashed `config.json` and every theme file, and each refresh of the navigator read every identity file of the saved consoles on the interface thread.
@@ -205,7 +257,7 @@ These choices follow the rules above on the points the rules left open.
 - `is_plain_read` refuses an unknown function. `SELECT my_function(x)` stays with Loaded rows.
 - All rows reads the data of now, which can differ from the grid.
 - The CSV does not neutralize formulas such as `=SUM(...)`, because the project does not change values.
-- The final rename of the temporary file does not check the target again.
+- A confirmed replacement applies to the path. The final rename does not check if the file at that path changed.
 
 ## Files and saving
 

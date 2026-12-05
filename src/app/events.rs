@@ -458,6 +458,9 @@ impl App {
                 self.on_columns_loaded(connection, &relation, columns, (foreign_keys, referencing));
             }
             ExecEvent::ConnectionTested { test, result } => self.on_connection_tested(test, result),
+            ExecEvent::DialectRead { connection, result } => {
+                self.on_dialect_read(connection, &result);
+            }
             ExecEvent::Disconnected { connection } => self.on_disconnected(connection),
             ExecEvent::IdleClosed { connection } => self.on_idle_closed(connection),
             ExecEvent::PasswordRefused { connection, pool } => {
@@ -465,8 +468,12 @@ impl App {
                 self.on_password_refused(connection, pool);
             }
             event => {
-                if let ExecEvent::ExecutionFinished { end, .. } = &event {
+                if let ExecEvent::ExecutionFinished { end, console, .. } = &event {
                     crate::log::event(&format!("execution finished: {end:?}"));
+                    let connection = self.tabs.consoles.iter().find(|item| item.id == *console);
+                    if let Some(connection) = connection.and_then(|item| item.connection) {
+                        self.sync_dialect(connection);
+                    }
                 }
                 self.on_console_event(event);
             }

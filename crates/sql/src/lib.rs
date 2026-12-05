@@ -4,4 +4,4 @@
 pub mod sql;
 pub mod structure;
 
-pub(crate) use sqln_core::{catalog, grid, limited};
+pub(crate) use sqln_core::{catalog, grid, limited, text};

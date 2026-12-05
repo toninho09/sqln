@@ -468,11 +468,78 @@ fn a_data_compare_lists_the_rows_and_its_script_makes_the_target_equal() {
 }
 
 #[test]
-fn a_data_compare_refuses_a_table_without_a_key_and_a_missing_column() {
+fn a_data_compare_exports_its_differences() {
+    let mut f = Fixture::new("compare-export", DATA_SOURCE, DATA_TARGET);
+    f.dialog(&[RowKind::Table], "prices");
+    f.compare();
+    let path = temp_dir!("compare-export-output").join("differences.csv");
+
+    f.char('e');
+    assert!(f.screen().contains("Loaded rows (4)"));
+    f.code(KeyCode::Tab);
+    f.code(KeyCode::Tab);
+    for _ in 0..100 {
+        f.code(KeyCode::Backspace);
+    }
+    f.app.on_event(Event::Paste(path.display().to_string()));
+    for _ in 0..5 {
+        f.code(KeyCode::Tab);
+    }
+    f.code(KeyCode::Enter);
+    f.idle();
+
+    let csv = fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!("{error}:\n{}", f.screen());
+    });
+    assert_eq!(
+        csv,
+        "Change,id,name,price,note\n\"update name, note\",2,old name,3,x\n  target,2,name,3,\ndelete,4,gone,9,\ninsert,3,new,1,it's\n"
+    );
+}
+
+#[test]
+fn a_close_during_the_export_of_a_compare_asks_first() {
+    // Regression: the close of a compare tab, and the quit, stopped its export without
+    // the question of a running tab.
+    let mut f = Fixture::new("compare-export-close", DATA_SOURCE, DATA_TARGET);
+    f.dialog(&[RowKind::Table], "prices");
+    f.compare();
+    let path = temp_dir!("compare-export-close-output").join("differences.csv");
+    f.char('e');
+    f.code(KeyCode::Tab);
+    f.code(KeyCode::Tab);
+    for _ in 0..100 {
+        f.code(KeyCode::Backspace);
+    }
+    f.app.on_event(Event::Paste(path.display().to_string()));
+    for _ in 0..5 {
+        f.code(KeyCode::Tab);
+    }
+    f.code(KeyCode::Enter);
+    assert!(
+        f.app.compare().is_some_and(|tab| tab.is_busy()),
+        "{}",
+        f.screen()
+    );
+    f.press(ctrl('w'));
+    f.char('c');
+    let screen = f.screen();
+    assert!(screen.contains("Stop and close"), "{screen}");
+    // The first option keeps the tab, and the export ends.
+    f.code(KeyCode::Esc);
+    assert!(f.app.compare().is_some());
+    f.idle();
+    assert!(path.exists());
+}
+
+#[test]
+fn a_data_compare_refuses_a_table_without_a_key_a_missing_column_or_another_key() {
     let mut f = Fixture::new(
         "compare-data-refused",
-        "CREATE TABLE loose(a TEXT); CREATE TABLE wide(id INTEGER PRIMARY KEY, b TEXT);",
-        "CREATE TABLE loose(a TEXT); CREATE TABLE wide(id INTEGER PRIMARY KEY);",
+        "CREATE TABLE loose(a TEXT); CREATE TABLE wide(id INTEGER PRIMARY KEY, b TEXT); \
+         CREATE TABLE keyed(id INTEGER PRIMARY KEY, b TEXT);",
+        "CREATE TABLE loose(a TEXT); CREATE TABLE wide(id INTEGER PRIMARY KEY); \
+         CREATE TABLE keyed(id INTEGER, b TEXT);",
     );
     let reason = |f: &Fixture| {
         let tab = f.app.compare().unwrap();
@@ -485,6 +552,13 @@ fn a_data_compare_refuses_a_table_without_a_key_and_a_missing_column() {
     f.dialog(&[RowKind::Table], "wide");
     f.compare();
     assert_eq!(reason(&f), Some(text::compare_missing_column("b")));
+    // A target without the key of the source could change more than one row.
+    f.dialog(&[RowKind::Table], "keyed");
+    f.compare();
+    assert_eq!(
+        reason(&f),
+        Some(text::compare_other_key(&["id".to_owned()]))
+    );
 }
 
 #[test]

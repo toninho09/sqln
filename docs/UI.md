@@ -172,8 +172,11 @@ Accept creates the project in the current directory. Refuse keeps only the globa
 At startup, the application reopens the tabs of the last session, in the same order and with the same active tab.
 The **Reopen tabs** option of the Settings dialog (`reopenTabs` in `config.json`) turns that off. The default is on.
 
-`sqln file.db` and `sqln postgres://user@host/database` open a connection for this session only.
+`sqln file.db`, `sqln data.parquet`, and `sqln postgres://user@host/database` open a connection for this session only.
 In that case, the saved tabs do not open, the **Create project** question does not appear, and nothing goes to the files.
+A data file (CSV, TSV, JSON, JSON Lines, or Parquet) opens a DuckDB database in memory with a view of the file.
+`sqln -c <name>` opens the saved tabs, and then opens or selects a console of the connection, as `Enter` in the explorer does. It runs no SQL.
+With `--read-only`, the status bar starts with `<name> is read-only in this session. Start without --read-only to write.` The connection form keeps the saved value.
 The project uses the list of its `workspace.json`. Without a project, the application uses the global list.
 No tab runs SQL or opens a connection at startup.
 A console without text does not come back, because it has no file. A tab whose connection left the form also does not come back.
@@ -269,7 +272,7 @@ The panel needs no rows when the connection offers no parameters, as Redis and V
 A click on `×` or on the column after it closes the tab, with the questions of `Ctrl+W c`.
 Closing another tab does not change the tab on screen. Closing the last tab shows the home screen.
 A tab cut by the line does not show `×`. A click on it opens the whole tab.
-**Quit:** the right end of the tab row holds the `Quit` button, in the style of the console buttons (`[Quit]` without color). A click quits as `Ctrl+W q`: a running statement or an open transaction asks first. The button is also on the home screen, and the tabs stop one column before it.
+**Quit:** the right end of the tab row holds the `Quit` button, in the style of the console buttons (`[Quit]` without color). A click quits as `Ctrl+W q`: a running statement, an export of a table or compare tab, or an open transaction asks first. The button is also on the home screen, and the tabs stop one column before it.
 
 **Hint line:** each key uses the style of the keys of the `Ctrl+W` menu, and the effect uses the hint color.
 Two spaces separate the commands. Without color, the key is bold and the effect is dim.
@@ -534,6 +537,13 @@ The `F` key follows a foreign key of the row of the cursor. With one key, it goe
 `→` marks a key that leaves the table, and `←` marks a key of another table that reads the row. The keys of the column of the cursor come first, and a key with `NULL` in the row stays out.
 The choice opens the tab of the other table with a filter such as `"customer_id" = 1`. An open tab of that table gets the focus and the new filter, keeps its `ORDER BY`, and reads the first page. A busy tab refuses.
 The keys of a table arrive with its columns. When they are not in memory, `F` reads them first and then acts.
+The `+` key keeps the rows with the value of the cell of the cursor, and `-` leaves them out. The `WHERE` field gets the condition, and the table reads at once:
+
+```text
+WHERE    [(active = true) AND "name" <> 'Ana'                                    ]
+```
+
+A `NULL` cell gives `IS NULL` or `IS NOT NULL`. A `WHERE` field with a line comment, an open quote, or a semicolon refuses the action, with the reason.
 The `c` key counts the rows of the applied filter, and the summary starts to show `100 of 12,345 rows loaded`. The key only acts when more rows exist to load.
 The count uses the deadline, Stop, the pool queue, and the password of a page, and does not change the grid. **Apply filters** and **Clear filters** clear the total, and sorting keeps the total.
 The warning line shows the risk of the unstable order, or the message of the last query.
@@ -732,6 +742,22 @@ A data compare has the label `name (data)`. The grid has a `Change` column and t
 - A source table that does not fit in the data budget ends the compare with the reason, and no result.
 - The script uses the literals of the target, so a data compare also works between two dialects.
 
+### Copy as
+
+`C` in the grid, or **Copy as** in the palette, opens a list. It copies the selected cells, or the cell of the cursor.
+
+```text
+┌ Copy as ───────────────────┐
+│ CSV                        │
+│ JSON                       │
+│ Markdown table             │
+│ SQL INSERT                 │
+│ IN (...) list              │
+└────────────────────────────┘
+```
+
+CSV and Markdown have a header. The `IN` list needs cells of one column, and it leaves out `NULL`, with a note. A console result writes `INSERT INTO table_name`, with a note. Redis, Kafka, MongoDB, and Elasticsearch offer only the first three formats.
+
 ### Export
 
 `e` in the grid, or **Export the result to a file** in the palette, opens the modal. The export covers the active result and generates a file.
@@ -769,12 +795,12 @@ Redis, Valkey, and Kafka offer only the loaded rows, without SQL INSERT.
 
 The modal has 72 columns and grows to 140 on a larger screen, with 8 free columns. The height does not change, because it already shows all the fields.
 The **File** field accepts `~` and a path relative to the current folder, and creates the missing folders. The extension follows the format until the user edits the path.
-An existing file asks for **Replace** or **Cancel**.
+An existing file asks for **Replace** or **Cancel**. Without confirmation, an export does not replace a file that appears later.
 The `...` button and `Ctrl+O` open the file explorer.
 
 After **Export**, the modal closes, the tab becomes busy, and the hint line shows the written rows. Each tab can have one export, and the modal refuses a destination in use.
 **All rows** has no time limit, and **Stop** cancels. The grid keeps the result.
-The write uses `<name>.tmp` and renames at the end. After **Stop** or an error, a window offers **Delete** and **Keep**. Without written rows, the temporary file disappears without a question.
+The write uses `<name>.tmp` and renames at the end. After **Stop** or an error, a window offers **Keep** and **Delete**, and `Esc` keeps the file. When the rename fails, the **Export not saved** window offers **Try again**, **Replace** (only when another program created the file during the export), and **Delete**, and `Esc` tries again. Without written rows, the temporary file disappears without a question. A close of the tab during the export asks first, as a running console does.
 
 ### Import
 
@@ -797,7 +823,7 @@ The modal has 78 columns and grows to 140 on a larger screen, with 8 free column
 The sections are **File**, **Format**, **Columns**, **Options**, and **Preview**.
 **File** reads the path when the focus leaves the field. The name of the file and its first line choose the format and the delimiter, and the user can change them.
 **Columns** starts with a mapping by name, or by position in a file without a header. A table column with **ignore** keeps its default.
-**Options** starts with **All or nothing** in each dialog. **Log errors** adds the log path, with the `...` button and `Ctrl+O`, and the error limit.
+**Options** starts with **All or nothing** in each dialog. **Record (MiB)** is the size limit of one record, with 16 as its default. A larger record ends the import with its line. **Log errors** adds the log path, with the `...` button and `Ctrl+O`, and the error limit.
 **Preview** shows the first 50 rows with the current choices, and a row with a problem shows its reason.
 
 After **Import**, the modal closes, the tab becomes busy, and the hint line shows the progress. **Stop** ends the import.
@@ -878,16 +904,19 @@ The form has a sidebar, as the Settings dialog has. Each section shows its own f
 | Address | Host, Port, and Database; or the URI; or the SQLite file |
 | Credentials | User, Password, and Credential |
 | Security | TLS, CA file, client certificate, and client key |
-| Options | Schemas (Databases in MySQL, ClickHouse, and Redis), SQLite foreign keys and busy limit, Kafka consumer group and topics, Pool, Read only (not in Kafka), Production, Connect limit, Statement limit, Idle limit, Theme, and Icon |
+| Options | Schemas (Databases in MySQL, ClickHouse, and Redis; Keyspaces in Cassandra/ScyllaDB), SQLite foreign keys and busy limit, Kafka consumer group and topics, Pool, Read only (not in Kafka), Production, Connect limit, Run before connecting, Statement limit, Idle limit, Theme, and Icon |
 
 A section without fields stays out of the sidebar, so SQLite has no Credentials and no Security. DuckDB shows File and Schemas, and it has no busy timeout or foreign keys.
 Databricks shows Catalog and Warehouse in Address, and Token in place of User and Password. The Schemas field holds `catalog.schema` names.
 ClickHouse shows the fields of MySQL: its databases are the schemas of the explorer. libSQL shows Host and Port in Address, and Token in place of User and Password; it has no Database and no Schemas field.
-The **Type** choice has this order: PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, DuckDB, and Kafka.
+The **Type** choice has this order: PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, DuckDB, and Kafka. MongoDB adds the **SRV record** flag after **Host**, and the flag hides **Port**.
+Elasticsearch/OpenSearch adds **Cloud ID** before **Host**, and a Cloud ID hides **Host** and **Port**. It has no **Database**. **Sign in with** chooses **User and password** or **API key**; **API key** hides **User** and names the password field **API key**.
+Cassandra/ScyllaDB names **Database** as **Keyspace**. Its **User** is optional.
 The buttons stay at the bottom of each section.
 All sections keep the height of the largest section, so the window does not move. The width starts at 76 columns, grows to 140 columns on a larger screen, and leaves 8 columns free.
 The form of a connected connection also has the sidebar: General holds the name, and Options holds the schemas, the theme, the icon, and the production mark.
 A save or a test with a bad value opens the section of the field and puts the focus on it.
+**Run before connecting** holds one command, such as `ssh -N -o BatchMode=yes -L $SQLN_LOCAL_PORT:$SQLN_HOST:$SQLN_PORT bastion`. The field is not on files, sockets, Kafka, MongoDB, and Cassandra/ScyllaDB. A save or a test refuses a command without `SQLN_LOCAL_PORT`.
 **Idle limit** closes a session that waits in the pool for that time, with 300 seconds as the default and 0 for no limit. A console with an open transaction keeps its session.
 **Schemas** holds the schemas, or the databases, that the connection shows, with commas between them. Empty shows all. `Ctrl+O` or the `...` button reads the names from the server and opens a list with a mark on each row. The current schema always appears. A connection with a list shows `(filtered)` in the explorer.
 
@@ -1220,6 +1249,22 @@ Cancel prevents sending the operation that awaits those credentials.
 └──────────────────────────────────────────────────────────┘
 ```
 
+A connection with **Run before connecting** asks before the first run of the command, and again when its text or the project folder changes. A command that the form saved also asks.
+
+```text
+┌─ Confirm command ────────────────────────────────────────────────────┐
+│ app                                                                  │
+│ PostgreSQL app_user@db.internal:5432 · auto TLS                      │
+│ Confirm this destination before SQLN sends credentials. A new        │
+│ project path also needs confirmation.                                │
+│ SQLN runs this command on your computer before it connects. Trust it │
+│ only if you know it.                                                 │
+│ Command: ssh -N -L $SQLN_LOCAL_PORT:$SQLN_HOST:$SQLN_PORT bastion    │
+│                                                                      │
+│ [Cancel]  [Trust command]                                            │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
 ### Password prompt
 
 Start with session-only use, with the save option unchecked.
@@ -1288,7 +1333,7 @@ The switch happens in the editor itself, so the selection and the history contin
 ```
 
 The **Editor** section includes **Autocomplete** and **Undo limit**, with 64 MiB per console as the conventional undo default.
-The **Results** section includes **Limit in SQL**, on by default, **Kafka max scan**, 100000 by default, and **System commands**, off by default. **Kafka max scan** is the `SCAN` that a Kafka read without its own `SCAN` gets; the **Max scan** field of a Kafka connection replaces it. See [Kafka](KAFKA.md#read-a-finite-number-of-messages).
+The **Results** section includes **Limit in SQL**, on by default, **Kafka max scan**, 100000 by default, **Batch messages** and **Batch bytes**, 256 and 1048576 by default, which bound the batches of a Kafka read, and **System commands**, off by default. **Kafka max scan** is the `SCAN` that a Kafka read without its own `SCAN` gets; the **Max scan** field of a Kafka connection replaces it. See [Kafka](KAFKA.md#read-a-finite-number-of-messages).
 **System commands** only filters the Messages view.
 
 The **MCP** section has the MCP fields. See [MCP settings](MCP.md#mcp-settings).
@@ -1509,6 +1554,15 @@ After the commands, the palette lists each field of the current connection form 
 The current connection is the explorer row while the explorer has the focus, else the connection of the open tab. A connection without a saved definition has no rows.
 A field row opens its form on the section of the field, with the focus on the field. A connected connection opens the restricted form. When that form does not show the field, the focus goes to **Disconnect**, with the note "Disconnect to change <field>."
 For example, `pool limit` finds **Connection: Pool limit = 5 — prod**.
+After the fields, the palette lists each relation of the catalogs in memory, and each saved console. A relation opens its table tab, and a console opens or selects its tab. The palette connects nothing, so a connection without a loaded catalog shows only its consoles.
+
+```text
+╭─ Commands ───────────────────────────────────────────╮
+│ > users                                              │
+│ Table: public.users — prod                           │
+│ Console: users-report — prod                         │
+╰──────────────────────────────────────────────────────╯
+```
 The window has 64 columns and 12 list rows, and grows to 100 columns and 30 rows on a larger screen. It stays on top.
 
 ```text
@@ -1535,7 +1589,7 @@ The screen takes no text, and the commands of a tab have no effect. `Ctrl+W q` q
                         │                         \___ \| | | | |   |  \| |
                         │                          ___) | |_| | |___| |\  |
                         │                         |____/ \__\_\_____|_| \_|
-                        │                                   0.6.0
+                        │                                   0.7.0
                         │                            No console is open
                         │
                         │                 Ctrl+W h a  Add a connection
@@ -1549,7 +1603,7 @@ The screen takes no text, and the commands of a tab have no effect. `Ctrl+W q` q
 
 Without a connection, the screen shows **No connection yet**, without the **Open a console** row.
 With the explorer hidden, the first row is `Ctrl+W b` **Show the explorer**, the status line shows `HOME`,
-and `Ctrl+W b` gives the focus to the explorer again. An area too short for the logo shows `SQLN 0.6.0` instead.
+and `Ctrl+W b` gives the focus to the explorer again. An area too short for the logo shows `SQLN 0.7.0` instead.
 
 ### Welcome screen
 
@@ -1557,7 +1611,7 @@ The screen appears over an editor without text. It keeps no state and captures n
 The first typed character removes the screen.
 
 ```text
-           SQLN 0.6.0
+           SQLN 0.7.0
            Write SQL here
 
                    F5  Run the statement

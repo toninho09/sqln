@@ -22,6 +22,9 @@ const MIN_COLUMN_WIDTH: usize = 4;
 pub const COLUMN_GAP: usize = 3;
 /// The limit of a width that the user sets.
 const MAX_MANUAL_WIDTH: usize = 200;
+/// The largest power of ten that a number keeps in its decimal form. A larger exponent
+/// stays in the exponent form, so a value cannot fill the memory with zeros.
+pub const MAX_EXPONENT: i64 = 4096;
 
 /// A value keeps the text of the database. The variant only guides the presentation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,6 +196,20 @@ impl ResultTable {
         }
     }
 
+    /// Returns the cells of a row inside a range of columns. It returns `None` for a row
+    /// that the table does not have, and for a row without its last values.
+    pub fn cells_in<'a>(
+        &'a self,
+        row: usize,
+        columns: &std::ops::Range<usize>,
+    ) -> Option<impl Iterator<Item = Value<'a>> + use<'a>> {
+        let row = self
+            .rows
+            .get(row)
+            .filter(|row| row.columns() >= columns.end)?;
+        Some(row.cells().skip(columns.start).take(columns.len()))
+    }
+
     pub fn width(&self, column: usize) -> usize {
         self.manual[column].unwrap_or(self.natural[column])
     }
@@ -352,15 +369,20 @@ impl GridView {
         }
         if self.col < self.left {
             self.left = self.col;
-        }
-        while self.left < self.col {
-            let used: usize = (self.left..=self.col)
-                .map(|column| table.width(column) + COLUMN_GAP)
-                .sum();
-            if used <= width {
-                break;
+        } else if self.left < self.col {
+            // The window that fits ends at the cursor. One walk back from it finds its
+            // start, instead of summing the range again for each column that leaves.
+            let floor = self.left;
+            let (mut left, mut used) = (self.col, table.width(self.col) + COLUMN_GAP);
+            while left > floor {
+                let with_previous = used + table.width(left - 1) + COLUMN_GAP;
+                if with_previous > width {
+                    break;
+                }
+                left -= 1;
+                used = with_previous;
             }
-            self.left += 1;
+            self.left = left;
         }
     }
 }

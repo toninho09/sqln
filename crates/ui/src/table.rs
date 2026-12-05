@@ -21,8 +21,9 @@ use crate::grid::{Budget, Row, Value, row_cost};
 use crate::input::SuggestionKeys;
 use crate::line_input::{Edit, LineInput};
 use crate::result::ResultTab;
+use crate::sql::dialect::Language;
 use crate::sql::literal::value_literal;
-use crate::sql::{Dialect, TokenKind, quote_identifier, split, tokenize};
+use crate::sql::{Dialect, TokenKind, cql, quote_identifier, split, tokenize};
 use crate::structure::{Scope, Section, SessionSignal, Structure, signal_sql, structure_sql};
 use crate::ui::text;
 
@@ -176,8 +177,15 @@ fn from_where(dialect: Dialect, relation: &RelationRef, filter: &str) -> String 
 /// Builds the query of the rows of a filter. It returns `None` for a filter that does
 /// not make one statement.
 pub fn count_sql(dialect: Dialect, relation: &RelationRef, filter: &str) -> Option<String> {
-    let sql = format!("SELECT COUNT(*){}", from_where(dialect, relation, filter));
-    is_one_statement(&sql, dialect).then_some(sql)
+    match dialect.language() {
+        Language::Mongodb => crate::sql::mongodb::collection_count(relation, filter),
+        Language::Elasticsearch => Some(crate::sql::elasticsearch::index_count(relation, filter)),
+        // A Redis or Kafka tab never counts, and its text is not one SQL statement.
+        Language::Sql | Language::Cql | Language::Redis | Language::Kafka => {
+            let sql = format!("SELECT COUNT(*){}", from_where(dialect, relation, filter));
+            is_one_statement(&sql, dialect).then_some(sql)
+        }
+    }
 }
 
 /// Builds the query of all rows. Each clause starts a line, so a line comment in
@@ -205,21 +213,75 @@ pub fn page_sql(
     page_size: usize,
     offset: usize,
 ) -> Result<String, String> {
-    if dialect == Dialect::Redis {
-        return Ok(value_page(relation, offset, page_size.saturating_add(1)));
+    let count = page_size.saturating_add(1);
+    match dialect.language() {
+        Language::Redis => Ok(value_page(relation, offset, count)),
+        Language::Mongodb => {
+            crate::sql::mongodb::collection_page(relation, filter, order, offset, count)
+        }
+        Language::Elasticsearch => Ok(crate::sql::elasticsearch::index_page(
+            relation, filter, order, offset, count,
+        )),
+        Language::Kafka => {
+            // A Kafka tab has one page, so a later page reads nothing.
+            let count = if offset == 0 { page_size } else { 0 };
+            Ok(crate::connector::kafka::page_text(relation, filter, count))
+        }
+        Language::Sql => {
+            let mut sql = select_sql(dialect, relation, filter, order);
+            sql.push_str(&limit_clause(page_size, offset));
+            if is_one_statement(&sql, dialect) {
+                Ok(sql)
+            } else {
+                Err(text::TABLE_TEXT_REFUSED.to_owned())
+            }
+        }
+        // CQL has no `OFFSET`, so the connector skips the rows of the earlier pages.
+        Language::Cql => {
+            let sql = select_sql(dialect, relation, filter, order);
+            if is_one_statement(&sql, dialect) {
+                Ok(cql::page_text(&sql, offset, count))
+            } else {
+                Err(text::TABLE_TEXT_REFUSED.to_owned())
+            }
+        }
     }
-    if dialect == Dialect::Kafka {
-        // A Kafka tab has one page, so a later page reads nothing.
-        let count = if offset == 0 { page_size } else { 0 };
-        return Ok(crate::connector::kafka::page_text(relation, filter, count));
+}
+
+/// Writes the condition that keeps the rows with a value in a column. With `exclude`, it
+/// removes them. SQL rules apply, so a condition with `<>` also removes the `NULL` rows.
+pub fn value_condition(column: &str, value: Value<'_>, dialect: Dialect, exclude: bool) -> String {
+    let name = quote_identifier(column, dialect);
+    match (value, exclude) {
+        (Value::Null, false) => format!("{name} IS NULL"),
+        (Value::Null, true) => format!("{name} IS NOT NULL"),
+        (value, false) => format!("{name} = {}", value_literal(value, dialect)),
+        (value, true) => format!("{name} <> {}", value_literal(value, dialect)),
     }
-    let mut sql = select_sql(dialect, relation, filter, order);
-    sql.push_str(&limit_clause(page_size, offset));
-    if is_one_statement(&sql, dialect) {
-        Ok(sql)
-    } else {
-        Err(text::TABLE_TEXT_REFUSED.to_owned())
+}
+
+/// Adds a condition to the text of a `WHERE` field. The field holds one line, so a line
+/// comment would hide the condition, and a line break would change its value. The error
+/// is the reason that the user reads.
+pub fn and_filter(
+    current: &str,
+    condition: &str,
+    dialect: Dialect,
+) -> Result<String, &'static str> {
+    if condition.chars().any(char::is_control) {
+        return Err(text::VALUE_FILTER_LINES);
     }
+    let current = current.trim();
+    if current.is_empty() {
+        return Ok(condition.to_owned());
+    }
+    let line_comment = tokenize(current, dialect).iter().any(|token| {
+        token.kind == TokenKind::Comment && !current[token.start()..].starts_with("/*")
+    });
+    if line_comment || !is_one_statement(current, dialect) {
+        return Err(text::VALUE_FILTER_CURRENT);
+    }
+    Ok(format!("({current}) AND {condition}"))
 }
 
 /// One way from a row of a table tab to the rows that a key joins to it.
@@ -262,8 +324,7 @@ pub fn follow_choices(
             .map(|(column, target)| {
                 let place = columns.iter().position(|name| name == column)?;
                 let value = row.get(place).filter(|value| *value != Value::Null)?;
-                let name = quote_identifier(target, dialect);
-                Some(format!("{name} = {}", value_literal(value, dialect)))
+                Some(value_condition(target, value, dialect, false))
             })
             .collect();
         let Some(parts) = parts else {
@@ -539,7 +600,8 @@ impl TableTab {
         }
     }
 
-    /// Returns the query of the whole grid, without a page.
+    /// Returns the query of the whole grid, without a page. A filter or an order that
+    /// makes more than one statement gives `None`.
     pub fn read_sql(&self, dialect: Dialect) -> Option<String> {
         match &self.structure {
             Some(item) => structure_sql(dialect, item.scope, &self.relation, item.section),
@@ -548,13 +610,26 @@ impl TableTab {
                 &self.relation,
                 &self.applied_filter,
                 &self.applied_order,
-            )),
+            ))
+            .filter(|sql| is_one_statement(sql, dialect)),
         }
     }
 
     /// Builds the query of one page of this tab.
     fn page_sql(&self, dialect: Dialect, offset: usize) -> Result<String, String> {
         match &self.structure {
+            Some(_) if dialect.language() == Language::Cql => self
+                .read_sql(dialect)
+                .map(|sql| cql::page_text(&sql, offset, self.page_size.saturating_add(1)))
+                .ok_or_else(|| text::STRUCTURE_REFUSED.to_owned()),
+            // A request of a command-line source has no `LIMIT`, so its structure has
+            // one page.
+            Some(_) if dialect.is_command_line() && offset > 0 => {
+                Err(text::ELASTIC_STRUCTURE_ONE_PAGE.to_owned())
+            }
+            Some(_) if dialect.is_command_line() => self
+                .read_sql(dialect)
+                .ok_or_else(|| text::STRUCTURE_REFUSED.to_owned()),
             Some(_) => self
                 .read_sql(dialect)
                 .map(|sql| sql + &limit_clause(self.page_size, offset))
@@ -595,6 +670,19 @@ impl TableTab {
         )
     }
 
+    /// Returns the text of the `WHERE` field with a condition for the cell at the cursor
+    /// added to it.
+    pub fn value_filter(&self, dialect: Dialect, exclude: bool) -> Result<String, &'static str> {
+        let view = &self.result.view;
+        let table = &self.result.table;
+        let value = table.rows.get(view.row).and_then(|row| row.get(view.col));
+        let (value, column) = value
+            .zip(table.columns.get(view.col))
+            .ok_or(text::VALUE_FILTER_NO_CELL)?;
+        let condition = value_condition(column, value, dialect, exclude);
+        and_filter(self.filter.text(), &condition, dialect)
+    }
+
     /// Clears both fields, and it starts a query without a filter and an order.
     pub fn clear(&mut self, dialect: Dialect, budget: &Budget) -> Option<PageRequest> {
         self.filter.set("");
@@ -611,6 +699,17 @@ impl TableTab {
         budget: &Budget,
     ) -> Option<PageRequest> {
         if !self.filters || self.filter_only {
+            return None;
+        }
+        let refusal = match dialect.language() {
+            // A MongoDB tab has one column of documents, so the order needs a sort document.
+            Language::Mongodb => Some(text::MONGODB_NO_SORT_CLICK),
+            // An index tab shows `_source` as one column, so the order needs field names.
+            Language::Elasticsearch => Some(text::ELASTIC_NO_SORT_CLICK),
+            Language::Sql | Language::Cql | Language::Redis | Language::Kafka => None,
+        };
+        if let Some(refusal) = refusal {
+            self.message = Some(Message::info(refusal));
             return None;
         }
         let name = self.result.table.columns.get(column)?.clone();
@@ -1000,7 +1099,7 @@ impl TableTab {
             TableFocus::Order => ("ORDER BY", &self.order),
             TableFocus::Grid => return Vec::new(),
         };
-        let head = if dialect == Dialect::Kafka {
+        let head = if dialect.language() == Language::Kafka {
             format!(
                 "CONSUME {} {clause} ",
                 crate::connector::words::command_word(&self.relation.relation)

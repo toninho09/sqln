@@ -44,11 +44,16 @@ pub enum Connect {
 type NotedColumns = (String, Vec<String>, Vec<ColumnNote>);
 
 struct Inner {
-    dialect: Dialect,
+    /// A session can change it, as the MySQL mode `NO_BACKSLASH_ESCAPES` does.
+    dialect: Mutex<Dialect>,
+    /// The dialect that the first session reads from the server. Until then, the dialect
+    /// is unknown.
+    server_dialect: Mutex<Option<Dialect>>,
     connect: Mutex<Connect>,
     run: RunHandler,
     reset: Mutex<ResetOutcome>,
     opened: AtomicUsize,
+    released: AtomicUsize,
     /// The statements that reached the sessions, in order.
     statements: Mutex<Vec<String>>,
     capabilities: Capabilities,
@@ -60,6 +65,8 @@ struct Inner {
     commit_error: Mutex<Option<String>>,
     /// A catalog read that never answers, as a server that stops answering.
     catalog_hangs: std::sync::atomic::AtomicBool,
+    /// A state probe that cannot answer, as a server that stops answering after a statement.
+    state_unknown: std::sync::atomic::AtomicBool,
 }
 
 /// A connector whose sessions answer what a handler chooses.
@@ -78,17 +85,20 @@ impl MockConnector {
         capabilities: Capabilities,
     ) -> Self {
         Self(Arc::new(Inner {
-            dialect,
+            dialect: Mutex::new(dialect),
+            server_dialect: Mutex::new(None),
             connect: Mutex::new(Connect::Works),
             run,
             reset: Mutex::new(ResetOutcome::Clean),
             opened: AtomicUsize::new(0),
+            released: AtomicUsize::new(0),
             statements: Mutex::new(Vec::new()),
             capabilities,
             catalog: Mutex::new(Catalog::default()),
             columns: Mutex::new(Vec::new()),
             commit_error: Mutex::new(None),
             catalog_hangs: std::sync::atomic::AtomicBool::new(false),
+            state_unknown: std::sync::atomic::AtomicBool::new(false),
         }))
     }
 
@@ -121,6 +131,11 @@ impl MockConnector {
         *self.0.commit_error.lock().unwrap() = Some(message.to_owned());
     }
 
+    /// Makes each transaction state probe answer `Unknown`.
+    pub fn lose_transaction_state(&self) {
+        self.0.state_unknown.store(true, Ordering::SeqCst);
+    }
+
     /// Makes each catalog read wait without an end.
     pub fn hang_catalog(&self) {
         self.0.catalog_hangs.store(true, Ordering::SeqCst);
@@ -129,6 +144,22 @@ impl MockConnector {
     /// The count of the connections that opened.
     pub fn opened(&self) -> usize {
         self.0.opened.load(Ordering::SeqCst)
+    }
+
+    /// The count of the releases.
+    pub fn released(&self) -> usize {
+        self.0.released.load(Ordering::SeqCst)
+    }
+
+    /// Changes the dialect, as a server mode that a session reads.
+    pub fn set_dialect(&self, dialect: Dialect) {
+        *self.0.dialect.lock().unwrap() = dialect;
+    }
+
+    /// Keeps the dialect unknown until a session opens, as the MySQL mode that a session
+    /// reads from the server. The session then sets `dialect`.
+    pub fn read_dialect_on_connect(&self, dialect: Dialect) {
+        *self.0.server_dialect.lock().unwrap() = Some(dialect);
     }
 
     /// The statements that reached the sessions, in order.
@@ -140,7 +171,11 @@ impl MockConnector {
 #[async_trait]
 impl Connector for MockConnector {
     fn dialect(&self) -> Dialect {
-        self.0.dialect
+        *self.0.dialect.lock().unwrap()
+    }
+
+    fn dialect_known(&self) -> bool {
+        self.0.server_dialect.lock().unwrap().is_none()
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -154,11 +189,18 @@ impl Connector for MockConnector {
             Connect::Refuses(reason) => return Err(ConnectError::new(reason)),
             Connect::Works => {}
         }
+        if let Some(dialect) = self.0.server_dialect.lock().unwrap().take() {
+            *self.0.dialect.lock().unwrap() = dialect;
+        }
         self.0.opened.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(MockSession {
             inner: Arc::clone(&self.0),
             transaction: TransactionState::None,
         }))
+    }
+
+    async fn release(&self) {
+        self.0.released.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -183,6 +225,9 @@ impl Session for MockSession {
     }
 
     async fn transaction_state(&mut self) -> TransactionState {
+        if self.inner.state_unknown.load(Ordering::SeqCst) {
+            return TransactionState::Unknown;
+        }
         self.transaction
     }
 

@@ -5,11 +5,11 @@ use crate::sql::{Dialect, is_secret};
 use crate::store::history::STATEMENT_LIMIT;
 
 /// Returns whether a statement succeeded, or `None` for a statement that never reached
-/// the database or did not end.
+/// the database.
 pub(super) fn outcome(status: &StatementStatus) -> Option<bool> {
     match status {
         StatementStatus::Success => Some(true),
-        StatementStatus::NotExecuted | StatementStatus::Running => None,
+        StatementStatus::NotExecuted => None,
         _ => Some(false),
     }
 }
@@ -33,11 +33,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_statements_that_ended_are_noted() {
+    fn only_statements_that_ran_are_noted() {
         assert_eq!(outcome(&StatementStatus::Success), Some(true));
         assert_eq!(outcome(&StatementStatus::Error("e".into())), Some(false));
         assert_eq!(outcome(&StatementStatus::NotExecuted), None);
-        assert_eq!(outcome(&StatementStatus::Running), None);
     }
 
     #[test]

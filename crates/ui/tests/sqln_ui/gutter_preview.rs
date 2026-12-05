@@ -134,8 +134,8 @@ fn inline_review_keeps_its_own_gutter_styles() {
         std::time::Duration::from_millis(100),
     );
     f.editor.start_review(sqln_ui::editor::review::Review::diff(
-        sqln_ui::editor::review::Source::Ai,
-        "AI".into(),
+        "proposal".into(),
+        "MCP".into(),
         hunks,
     ));
     let buffer = draw(&mut f, &theme, 80, 24, true);

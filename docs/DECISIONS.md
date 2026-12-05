@@ -31,6 +31,45 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-12-04 | [An export whose file does not get its name](decisions/files-and-persistence.md#an-export-whose-file-does-not-get-its-name--2026-12-04) | Files and persistence |
+| 2026-12-04 | [A project settings file that links outside the project](decisions/files-and-persistence.md#a-project-settings-file-that-links-outside-the-project--2026-12-04) | Files and persistence |
+| 2026-12-04 | [Answers of the branch review](decisions/connectors.md#answers-of-the-branch-review--2026-12-04) | Connectors and sessions |
+| 2026-12-04 | [The MySQL mode before the first check](decisions/connectors.md#the-mysql-mode-before-the-first-check--2026-12-04) | Connectors and sessions |
+| 2026-12-04 | [Driver answers of the second project review](decisions/connectors.md#driver-answers-of-the-second-project-review--2026-12-04) | Connectors and sessions |
+| 2026-12-03 | [Stop after "Keep waiting"](decisions/execution.md#stop-after-keep-waiting--2026-12-03) | Execution |
+| 2026-12-03 | [A connection save keeps the changes of another program](decisions/files-and-persistence.md#a-connection-save-keeps-the-changes-of-another-program--2026-12-03) | Files and persistence |
+| 2026-12-03 | [Interface answers of the project review](decisions/interface.md#interface-answers-of-the-project-review--2026-12-03) | Interface |
+| 2026-12-03 | [Registry failures in one read](decisions/kafka.md#registry-failures-in-one-read--2026-12-03) | Kafka |
+| 2026-12-03 | [Driver answers of the project review](decisions/connectors.md#driver-answers-of-the-project-review--2026-12-03) | Connectors and sessions |
+| 2026-12-03 | [Screenshot generator in the repository](decisions/build-and-workspace.md#screenshot-generator-in-the-repository--2026-12-03) | Build and workspace |
+| 2026-12-03 | [Cassandra help topic and shorter README](decisions/execution.md#cassandra-help-topic-and-shorter-readme--2026-12-03) | Execution |
+| 2026-12-03 | [Cassandra and ScyllaDB connector](decisions/connectors.md#cassandra-and-scylladb-connector--2026-12-03) | Connectors and sessions |
+| 2026-12-03 | [aws-lc-rs in the build for ScyllaDB](decisions/build-and-workspace.md#aws-lc-rs-in-the-build-for-scylladb--2026-12-03) | Build and workspace |
+| 2026-12-03 | [Command line for scripts and agents](decisions/execution.md#command-line-for-scripts-and-agents--2026-12-03) | Execution |
+| 2026-12-03 | [TLS tests one group at a time](decisions/build-and-workspace.md#tls-tests-one-group-at-a-time--2026-12-03) | Build and workspace |
+| 2026-12-02 | [Copy as, and filter by value](decisions/results-and-grid.md#copy-as-and-filter-by-value--2026-12-02) | Results and grid |
+| 2026-12-02 | [The palette goes to tables and consoles](decisions/interface.md#the-palette-goes-to-tables-and-consoles--2026-12-02) | Interface |
+| 2026-12-02 | [A command before the connection](decisions/connectors.md#a-command-before-the-connection--2026-12-02) | Connectors and sessions |
+| 2026-12-02 | [Data files open as views](decisions/connectors.md#data-files-open-as-views--2026-12-02) | Connectors and sessions |
+| 2026-12-02 | [Connection by name on the command line](decisions/execution.md#connection-by-name-on-the-command-line--2026-12-02) | Execution |
+| 2026-12-02 | [Trust for the command before a connection](decisions/credentials.md#trust-for-the-command-before-a-connection--2026-12-02) | Credentials |
+| 2026-12-02 | [The key `preConnect`](decisions/files-and-persistence.md#the-key-preconnect--2026-12-02) | Files and persistence |
+| 2026-12-02 | [Maintenance checks](decisions/build-and-workspace.md#maintenance-checks--2026-12-02) | Build and workspace |
+| 2026-11-30 | [Removed values of saved AI settings](decisions/ai-mcp-agent.md#removed-values-of-saved-ai-settings--2026-11-30) | AI, MCP, and agent |
+| 2026-11-30 | [Kafka kinds in the MCP catalog](decisions/ai-mcp-agent.md#kafka-kinds-in-the-mcp-catalog--2026-11-30) | AI, MCP, and agent |
+| 2026-11-30 | [Removed key name gridKeepPrevious](decisions/results-and-grid.md#removed-key-name-gridkeepprevious--2026-11-30) | Results and grid |
+| 2026-11-30 | [Check of unused public items](decisions/build-and-workspace.md#check-of-unused-public-items--2026-11-30) | Build and workspace |
+| 2026-11-29 | [Read batches in one blocking task, headers on demand, and a faster case](decisions/kafka.md#read-batches-in-one-blocking-task-headers-on-demand-and-a-faster-case--2026-11-29) | Kafka |
+| 2026-11-29 | [Kafka filter report without a broker](decisions/build-and-workspace.md#kafka-filter-report-without-a-broker--2026-11-29) | Build and workspace |
+| 2026-11-28 | [Database tests that must run](decisions/build-and-workspace.md#database-tests-that-must-run--2026-11-28) | Build and workspace |
+| 2026-11-28 | [Stop before the start of a statement](decisions/connectors.md#stop-before-the-start-of-a-statement--2026-11-28) | Connectors and sessions |
+| 2026-11-28 | [Auto-refresh and transactions](decisions/interface.md#auto-refresh-and-transactions--2026-11-28) | Interface |
+| 2026-11-28 | [Existing ids in an Elasticsearch import](decisions/connectors.md#existing-ids-in-an-elasticsearch-import--2026-11-28) | Connectors and sessions |
+| 2026-11-28 | [Record limit of the import](decisions/files-and-persistence.md#record-limit-of-the-import--2026-11-28) | Files and persistence |
+| 2026-11-28 | [Failed requests of an Elasticsearch import](decisions/connectors.md#failed-requests-of-an-elasticsearch-import--2026-11-28) | Connectors and sessions |
+| 2026-11-28 | [Large Int64 values of MongoDB](decisions/connectors.md#large-int64-values-of-mongodb--2026-11-28) | Connectors and sessions |
+| 2026-11-28 | [Elasticsearch and OpenSearch connector](decisions/connectors.md#elasticsearch-and-opensearch-connector--2026-11-28) | Connectors and sessions |
+| 2026-11-27 | [MongoDB connector](decisions/connectors.md#mongodb-connector--2026-11-27) | Connectors and sessions |
 | 2026-11-27 | [ClickHouse and libSQL connectors](decisions/connectors.md#clickhouse-and-libsql-connectors--2026-11-27) | Connectors and sessions |
 | 2026-11-27 | [Compatible servers](decisions/connectors.md#compatible-servers--2026-11-27) | Connectors and sessions |
 | 2026-11-27 | [Groups in the help sidebar](decisions/interface.md#groups-in-the-help-sidebar--2026-11-27) | Interface |

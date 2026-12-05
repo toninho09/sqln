@@ -1,6 +1,6 @@
 //! ClickHouse SQL. A database of ClickHouse is the schema of the explorer.
 
-use super::{BASE, Backslash, SqlDialect, Syntax};
+use super::{BASE, Backslash, Language, SqlDialect, Syntax};
 use crate::catalog::RelationRef;
 use crate::sql::Dialect;
 use crate::sql::parameters::Parameter;
@@ -27,10 +27,15 @@ const SYNTAX: Syntax = Syntax {
     identifier_quote: '`',
     literal_backslash: true,
     booleans: ("true", "false"),
+    settings_after_limit: true,
     ..BASE
 };
 
 impl SqlDialect for ClickHouse {
+    fn language(&self) -> Language {
+        Language::Sql
+    }
+
     fn syntax(&self) -> &'static Syntax {
         &SYNTAX
     }

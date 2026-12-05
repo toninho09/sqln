@@ -521,16 +521,6 @@ impl SettingsForm {
             .map_or_else(String::new, |editor| editor.draft_id())
     }
 
-    /// The name of the editor draft, or the place of a theme under edit.
-    #[expect(
-        clippy::expect_used,
-        reason = "the screen asks only while the editor is open"
-    )]
-    pub fn theme_editor_name(&self) -> &LineInput {
-        let editor = self.themes.editor().expect("the theme editor is open");
-        &editor.name
-    }
-
     /// The label of the base choice of the editor.
     #[expect(
         clippy::expect_used,

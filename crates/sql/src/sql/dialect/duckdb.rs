@@ -1,4 +1,4 @@
-use super::{BASE, Backslash, SqlDialect, Syntax};
+use super::{BASE, Backslash, Language, SqlDialect, Syntax};
 use crate::catalog::RelationRef;
 use crate::sql::Dialect;
 use crate::sql::parameters::Parameter;
@@ -20,6 +20,10 @@ const SYNTAX: Syntax = Syntax {
 };
 
 impl SqlDialect for DuckDb {
+    fn language(&self) -> Language {
+        Language::Sql
+    }
+
     fn syntax(&self) -> &'static Syntax {
         &SYNTAX
     }
@@ -128,7 +132,8 @@ fn foreign_keys(table: &str, namespace: &str) -> String {
          NULL AS on_update, NULL AS on_delete \
          FROM duckdb_constraints() \
          WHERE constraint_type = 'FOREIGN KEY' AND table_name = {table}{namespace} \
-         GROUP BY constraint_name, referenced_table, referenced_column_names \
+         GROUP BY constraint_name, constraint_column_names, referenced_table, \
+           referenced_column_names \
          ORDER BY constraint_name"
     )
 }

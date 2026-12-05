@@ -52,14 +52,14 @@ use self::mouse::Drag;
 use self::run_sql::RunTarget;
 use crate::catalog::{Catalog, RelationRef};
 use crate::clipboard::SharedClipboard;
-use crate::connection::{Connection, Definition};
+use crate::connection::{Connection, ConnectionKey, Definition};
 use crate::connector::{Connector, TransactionCommand};
 use crate::console::{AfterTransaction, Console};
 use crate::creds::{Identity, PlainFile};
 use crate::definition::Target;
 use crate::editor::{DEFAULT_UNDO_LIMIT, KeyboardMode, SqlEditor};
 use crate::exec::{ConnectionId, ConsoleId, ExecEvent, Manager, Settings};
-use crate::export::ExportChoices;
+use crate::export::{CopyFormat, ExportChoices};
 use crate::form::ConnectionForm;
 use crate::generate::Template;
 use crate::grid::Budget;
@@ -137,6 +137,11 @@ pub struct Options {
     pub label: Option<String>,
     /// A `.sql` file that the command line opens as a console at the start.
     pub script: Option<PathBuf>,
+    /// The saved connection that the command line names. The start restores the tabs,
+    /// and then it opens or selects a console of this connection.
+    pub start_connection: Option<ConnectionKey>,
+    /// True when `--read-only` keeps `start_connection` read-only in this session.
+    pub start_read_only: bool,
     pub settings: Settings,
     /// The folders of the files. Without a store, the application loads and saves nothing.
     pub store: Option<Store>,
@@ -178,6 +183,8 @@ impl Default for Options {
             connector: None,
             label: None,
             script: None,
+            start_connection: None,
+            start_read_only: false,
             settings: Settings::default(),
             store: None,
             offer_project: None,
@@ -257,8 +264,15 @@ enum DialogAction {
     CancelEdits(ConsoleId),
     /// Send the signal that the question of a sessions tab showed.
     SessionSignal(ConsoleId, SessionSignal, u64),
+    /// Stop the export of a table or compare tab and close the tab. The id is the
+    /// console of the export.
+    CloseTabAfterExport(ConsoleId),
+    /// Stop the exit that the question of a table export interrupted.
+    CancelExit,
     /// Give the incomplete file of a tab its final name.
     ExportKeep(ConsoleId),
+    /// Give the file of a tab its final name over a file that appeared during the export.
+    ExportReplacePart(ConsoleId),
     ExportDelete(ConsoleId),
     /// Opens the pending `.sql` file as a copy or as a linked console.
     SqlFileCancel,
@@ -272,6 +286,9 @@ enum DialogAction {
 }
 
 struct Dialog {
+    /// A number that no other dialog of this run has. A click uses it to find the
+    /// dialog that the last frame drew.
+    serial: u64,
     title: String,
     body: String,
     options: Vec<(&'static str, DialogAction)>,
@@ -334,7 +351,10 @@ enum PickerKind {
         path: Option<std::path::PathBuf>,
         connections: Vec<ConnectionId>,
     },
-    /// The rows are the SQL templates of a relation.
+    /// The formats of "Copy as".
+    CopyAs {
+        formats: Vec<CopyFormat>,
+    },
     /// The keys of a row of a table tab, after the key `F`.
     Follow {
         connection: ConnectionId,
@@ -401,8 +421,9 @@ struct ScreenLayout {
     edit: crate::ui::data_edit::EditLayout,
     conflicts: ConflictLayout,
     password: Vec<(usize, Rect)>,
-    /// The options of the open dialog, with the row of those options.
-    dialog: (Vec<(u16, u16, usize)>, u16),
+    /// The options of the open dialog, with the row of those options and the
+    /// serial of the dialog that the frame drew.
+    dialog: (Vec<(u16, u16, usize)>, u16, u64),
     /// The area of the open list, with the index of its first row.
     picker: (Rect, usize),
     /// The list of the command palette, with the index of its first row.
@@ -466,6 +487,9 @@ pub struct App {
     persist: Option<persist::Persist>,
     auth: auth::Auth,
     agent: agent::State,
+    /// The saved connection that `--read-only` keeps read-only. Its definition does
+    /// not change, so no save writes the option.
+    session_read_only: Option<ConnectionKey>,
     /// The SQL rules of a console that has no connection.
     fallback_dialect: Dialect,
     exiting: bool,
@@ -487,14 +511,18 @@ struct Pending {
     follow: Option<ConsoleId>,
     /// A table tab that opens the import dialog after its first page.
     import: Option<ConsoleId>,
+    /// The runs that wait for a session to read the dialect of the server.
+    dialects: Vec<run_sql::DialectWait>,
+    /// The reason of the last failed read of the server mode of each connection, until
+    /// an agent request takes it.
+    dialect_failures: Vec<(ConnectionId, String)>,
 }
 
 /// The reads, exports, imports, and vault writes in progress.
 #[derive(Default)]
 struct Background {
     analysis: Option<crate::analysis::Job>,
-    /// The exports in progress, with at most one for each tab.
-    exports: Vec<export::ExportRun>,
+    exports: export::Exports,
     /// The imports in progress, with at most one for each tab.
     imports: Vec<import::ImportRun>,
     /// The reads of a DDL in progress.
@@ -590,6 +618,8 @@ impl App {
                 sql_file: None,
                 follow: None,
                 import: None,
+                dialects: Vec::new(),
+                dialect_failures: Vec::new(),
             },
             background: Background::default(),
             choices: Choices {
@@ -650,6 +680,10 @@ impl App {
             persist,
             auth: auth::Auth::new(options.vault.take(), plain),
             agent: agent::State::default(),
+            session_read_only: options
+                .start_connection
+                .clone()
+                .filter(|_| options.start_read_only),
             fallback_dialect: options.dialect,
             exiting: false,
             quit: false,
@@ -674,7 +708,13 @@ impl App {
         for item in stored {
             app.add_stored(item);
         }
-        if let Some(connection) = app.connections.first().map(|connection| connection.id)
+        let named = options
+            .start_connection
+            .take()
+            .and_then(|key| app.connection_by_key(key.scope, &key.id))
+            .map(|connection| connection.id);
+        let first_connection = named.or_else(|| app.connections.first().map(|item| item.id));
+        if let Some(connection) = first_connection
             && !waits_for_target
         {
             app.bind_console(0, connection);
@@ -696,8 +736,11 @@ impl App {
             app.agent.directory = Some(directory);
             app.open_agent_endpoint();
         }
-        if let Some(path) = options.script.take() {
-            app.open_sql_file_path(path);
+        match (named, options.script.take()) {
+            (Some(connection), Some(path)) => app.read_sql_file(connection, path),
+            (Some(connection), None) => app.open_console(connection),
+            (None, Some(path)) => app.open_sql_file_path(path),
+            (None, None) => {}
         }
         // The choices of the configuration apply to the first frame, as in each later one.
         app.choose_theme();
@@ -705,6 +748,7 @@ impl App {
         if !options.theme_notes.is_empty() {
             app.status = Some(options.theme_notes.join(" "));
         }
+        app.note_session_read_only(named);
         app
     }
 
@@ -750,6 +794,8 @@ impl App {
 
     /// Ends the runtime without a wait for a statement that does not answer.
     pub fn shutdown(&mut self) {
+        // A signal or a closed terminal ends the application without the exit steps.
+        self.background.exports.end_all();
         self.agent.server.take();
         self.drain_agent();
         self.auth.shutdown();
@@ -897,7 +943,9 @@ impl App {
         body: String,
         options: Vec<(&'static str, DialogAction)>,
     ) {
+        self.modals.dialog_serial += 1;
         self.modals.dialogs.push_back(Dialog {
+            serial: self.modals.dialog_serial,
             title: title.into(),
             body,
             options,

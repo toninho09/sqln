@@ -1,6 +1,6 @@
 # AI SQL completion
 
-AI completion is optional and off by default. It supports consoles associated with PostgreSQL, MySQL, SQLite, DuckDB, Kafka, and Databricks. Redis consoles do not offer it.
+AI completion is optional and off by default. It supports the consoles of every connection type except Redis. MongoDB and Elasticsearch send only the names of the collections and indices.
 It does not execute generated SQL. It does not use MCP sessions or agent access.
 
 ## Configure
@@ -120,7 +120,7 @@ SQLN speaks one standard: the OpenAI-compatible Chat Completions API, as OpenRou
 | Any OpenAI-compatible server | User supplied |
 
 The Endpoint field accepts an API base or a full completion URL, including a trailing slash.
-SQLN adds the completion route only once. A legacy full FIM URL of an old file maps to the chat route on the same base.
+SQLN adds the completion route only once. A full completion URL ends in `/chat/completions`.
 Credential identities keep the configured URL.
 
 Model identifiers come from the provider. SQLN does not choose a commercial model automatically.
@@ -138,9 +138,10 @@ Each request starts with one system message: the common rules, then the language
 - The common rules tell the model to write only the text at the cursor, without Markdown, to use only the names of the metadata, and to write names and enum values with the case of the metadata.
 - A SQL dialect adds one line: its name and its identifier quotes.
 - Kafka adds the Kafka syntax guide in `crates/session/src/connector/kafka/guide.md`: the SELECT clauses, the commands, the paths, the functions, and the forms that SQLN refuses. A test parses each example of the guide.
+- MongoDB, Elasticsearch, and Cassandra add their guides in `crates/sql/src/sql/mongodb/guide.md`, `crates/sql/src/sql/elasticsearch/guide.md`, and `crates/sql/src/sql/cql/guide.md`.
 
 The system message of one dialect never changes, so it keeps the prompt cache of the provider.
-Its size comes out of the metadata budget. A test keeps the Kafka system message at 8 KiB or less.
+Its size comes out of the metadata budget. A test keeps the Kafka and the Cassandra system messages at 8 KiB or less.
 The context and the metadata omit empty lists and an absent schema.
 
 ## Schema and limits
@@ -215,7 +216,7 @@ Example project preference using a rotating file:
   "aiCompletion": {
     "enabled": true,
     "provider": {
-      "kind": "openrouter",
+      "kind": "compatible",
       "model": "<organization/model>",
       "credential": {
         "source": "file",
@@ -227,7 +228,8 @@ Example project preference using a rotating file:
 ```
 
 Place this object under `preferences` in `config.json`.
-The `aiCompletion` object and its fields are optional. Existing configuration files require no migration.
+`kind` is always `compatible`. SQLN refuses the earlier values `openrouter` and `deepseek`, and the earlier field `protocol`.
+The `aiCompletion` object and its fields are optional. Configuration files without it require no migration.
 Older SQLN binaries reject the new preference because they reject unknown configuration fields.
 
 ## Explicit live test

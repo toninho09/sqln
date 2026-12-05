@@ -19,12 +19,15 @@ use crate::text;
 
 type SharedFeed = Arc<Mutex<Feed>>;
 
-/// The answer of the database to one `INSERT`.
+/// The answer of the database to one `INSERT` or one `_bulk`.
 enum Sent {
     /// The rows are in the table. `stop` holds a stop request that arrived meanwhile.
+    /// `rejected` holds the rows of a `_bulk` that the server refused one by one: their
+    /// place in the batch and the reason. The other rows are saved.
     Saved {
         rows: usize,
         stop: bool,
+        rejected: Vec<(usize, String)>,
     },
     Refused(String),
     Stopped,
@@ -50,6 +53,21 @@ impl Outcome {
         Self {
             end: ExecutionEnd::Stopped,
             message: None,
+        }
+    }
+
+    /// A `_bulk` request without an answer. Its documents are not in a transaction, so
+    /// the server can have saved a part of them.
+    fn unknown_lot(end: ExecutionEnd, rows: &[Pending], reason: Option<&str>) -> Self {
+        let (first, last) = lines_of(rows);
+        let unknown = text::import_unknown_lot(first, last);
+        let message = match reason {
+            Some(reason) => format!("{} {unknown}", text::import_bad_lot(first, last, reason)),
+            None => unknown,
+        };
+        Self {
+            end,
+            message: Some(message),
         }
     }
 
@@ -107,6 +125,7 @@ impl ConsoleTask {
         let (waited, reason) = self
             .run_statement(key, active, sql, delivery, commands)
             .await;
+        let rejected = active.session().take_rejected();
         if waited.closes_session() {
             *lease = None;
         }
@@ -117,6 +136,7 @@ impl ConsoleTask {
                 Sent::Saved {
                     rows: saved.and_then(Result::ok).unwrap_or(rows),
                     stop: reason.is_some(),
+                    rejected,
                 }
             }
             StatementStatus::Error(message) => Sent::Refused(message),
@@ -140,7 +160,7 @@ impl ConsoleTask {
             let sql = locked(feed).statement(std::slice::from_ref(&row));
             key.index += 1;
             match self.send(lease, *key, &sql, 1, commands).await {
-                Sent::Saved { rows, stop } => {
+                Sent::Saved { rows, stop, .. } => {
                     locked(feed).add_rows(rows);
                     if stop {
                         outcome = Some(Outcome::stopped());
@@ -175,12 +195,58 @@ impl ConsoleTask {
         }
     }
 
+    /// Handles the rows of a `_bulk` that the server refused one by one. The log mode
+    /// writes them to the log, and the other modes stop with their lines. A refusal at a
+    /// place outside the batch names no line, so it stops each mode with the reason of
+    /// the server. It returns the end of the import, or `None` to go on.
+    async fn on_rejected(
+        feed: &SharedFeed,
+        mode: ImportMode,
+        rows: &[Pending],
+        rejected: Vec<(usize, String)>,
+    ) -> Option<Outcome> {
+        let mut outside = None;
+        let mut bad = Vec::new();
+        for (place, reason) in rejected {
+            match rows.get(place) {
+                Some(row) => bad.push(BadRow {
+                    line: row.line,
+                    source: row.source.clone(),
+                    reason,
+                }),
+                None => {
+                    outside.get_or_insert(reason);
+                }
+            }
+        }
+        let lot_failed = |reason: &str| {
+            let (first, last) = lines_of(rows);
+            Some(Outcome::failed(text::import_bad_lot(first, last, reason)))
+        };
+        if mode != ImportMode::LogErrors {
+            return match bad.first() {
+                Some(refused) => lot_failed(&text::import_bad_row(refused.line, &refused.reason)),
+                None => lot_failed(&outside?),
+            };
+        }
+        let count = bad.len();
+        match on_file(feed, move |feed| feed.log_rows(&bad)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(reason)) | Err(reason) => return Some(Outcome::failed(reason)),
+        }
+        if let Some(reason) = outside {
+            return lot_failed(&reason);
+        }
+        let guard = locked(feed);
+        (count > 0 && guard.at_limit(0)).then(|| Outcome::failed(guard.limit_reason()))
+    }
+
     /// Sends the batches of the file. It returns the end of the import.
     async fn send_lots(
         &mut self,
         lease: &mut Option<Lease>,
         feed: &SharedFeed,
-        mode: ImportMode,
+        (mode, documents): (ImportMode, bool),
         execution: ExecutionId,
         commands: &mut UnboundedReceiver<Command>,
     ) -> Outcome {
@@ -205,11 +271,39 @@ impl ConsoleTask {
                 key.index += 1;
                 let count = lot.rows.len();
                 match self.send(lease, key, &sql, count, commands).await {
-                    Sent::Saved { rows, stop } => {
+                    Sent::Saved {
+                        rows,
+                        stop,
+                        rejected,
+                    } => {
                         locked(feed).add_rows(rows);
+                        if !rejected.is_empty()
+                            && let Some(outcome) =
+                                Self::on_rejected(feed, mode, &lot.rows, rejected).await
+                        {
+                            return outcome;
+                        }
                         if stop {
                             return Outcome::stopped();
                         }
+                    }
+                    // A second request can save the documents of the first one again.
+                    Sent::Refused(reason) if documents => {
+                        return Outcome::unknown_lot(
+                            ExecutionEnd::Failed,
+                            &lot.rows,
+                            Some(&reason),
+                        );
+                    }
+                    Sent::Lost if documents => {
+                        return Outcome::unknown_lot(
+                            ExecutionEnd::ConnectionClosed,
+                            &lot.rows,
+                            None,
+                        );
+                    }
+                    Sent::Stopped if documents => {
+                        return Outcome::unknown_lot(ExecutionEnd::Stopped, &lot.rows, None);
                     }
                     Sent::Refused(_) if mode == ImportMode::LogErrors => {
                         let end = self
@@ -290,6 +384,7 @@ impl ConsoleTask {
     ) {
         let execution = request.execution;
         let console = self.console;
+        let documents = request.job.target.documents();
         self.emit(ExecEvent::Queued { console, execution }).await;
         let Some(mut lease) = self.acquire(execution, commands).await else {
             return;
@@ -306,7 +401,7 @@ impl ConsoleTask {
         };
         let mut lease = Some(lease);
         let mut outcome = self
-            .send_lots(&mut lease, &feed, mode, execution, commands)
+            .send_lots(&mut lease, &feed, (mode, documents), execution, commands)
             .await;
 
         let atomic = mode == ImportMode::AllOrNothing;

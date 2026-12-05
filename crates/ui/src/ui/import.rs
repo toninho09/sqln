@@ -56,6 +56,7 @@ fn label(field: Field) -> &'static str {
         Field::NullText => text::FIELD_EXPORT_NULL,
         Field::Mode => text::FIELD_IMPORT_MODE,
         Field::Batch => text::FIELD_IMPORT_BATCH,
+        Field::Record => text::FIELD_IMPORT_RECORD,
         Field::Log => text::FIELD_IMPORT_LOG,
         Field::ErrorLimit => text::FIELD_IMPORT_LIMIT,
         _ => "",

@@ -132,7 +132,14 @@ fn parse_and(cursor: &mut Cursor<'_>, vars: &mut Vec<String>) -> Result<Filter, 
     Ok(left)
 }
 
+/// Each group, `NOT`, and quantifier body passes here, so the cursor counts its level.
 fn parse_not(cursor: &mut Cursor<'_>, vars: &mut Vec<String>) -> Result<Filter, ExecError> {
+    let result = cursor.enter().and_then(|()| not_level(cursor, vars));
+    cursor.leave();
+    result
+}
+
+fn not_level(cursor: &mut Cursor<'_>, vars: &mut Vec<String>) -> Result<Filter, ExecError> {
     if cursor.peek().is_some_and(|token| token.is_word("NOT")) {
         cursor.advance();
         return Ok(Filter::Not(Box::new(parse_not(cursor, vars)?)));
@@ -584,11 +591,16 @@ impl Condition {
                 }
             }
             Condition::Is { value, .. } => value.needs(needs),
-            Condition::Contains(value, _) | Condition::Matches(value, _) => {
-                if value.bare_part().is_none() {
-                    value.needs(needs);
-                }
-            }
+            Condition::Contains(value, _) | Condition::Matches(value, _) => match value.bare_part()
+            {
+                // The text of the headers comes from their JSON, and the text of the
+                // key and of the value is written for the condition.
+                Some(Root::Headers) => needs.headers = true,
+                Some(Root::Key) => needs.key_text = true,
+                Some(Root::Value) => needs.value_text = true,
+                Some(_) => {}
+                None => value.needs(needs),
+            },
             Condition::Quantified { list, body, .. } => {
                 list.needs(needs);
                 body.add_needs(needs);
@@ -702,6 +714,32 @@ mod tests {
             .unwrap()
             .matches(&message, &Evaluation::default())
             .unwrap()
+    }
+
+    #[test]
+    fn a_deep_filter_is_refused_before_the_stack_ends() {
+        let deep = format!("{}value.a = 1{}", "(".repeat(5_000), ")".repeat(5_000));
+        let error = filter(&deep).unwrap_err();
+        assert_eq!(error.message, text::KAFKA_TOO_DEEP);
+        let nots = format!("{}value.a = 1", "NOT ".repeat(5_000));
+        assert_eq!(filter(&nots).unwrap_err().message, text::KAFKA_TOO_DEEP);
+        // Many levels side by side are not deep.
+        let wide = vec!["NOT (value.a = 1)"; 300].join(" AND ");
+        assert!(filter(&wide).is_ok());
+        let nested = format!("{}value.a = 1{}", "(".repeat(40), ")".repeat(40));
+        assert!(filter(&nested).is_ok());
+        // A quantifier nests its body. The first item has the name `end`.
+        let names: String = (0..5_000)
+            .map(|index| format!("ANY end{index} IN value.a SATISFIES "))
+            .collect();
+        let quantified = format!(
+            "ANY end IN value.a SATISFIES {names}end = 1{}",
+            " END".repeat(5_001)
+        );
+        assert_eq!(
+            filter(&quantified).unwrap_err().message,
+            text::KAFKA_TOO_DEEP
+        );
     }
 
     #[test]
@@ -1114,8 +1152,28 @@ mod tests {
                 .unwrap()
         );
         assert!(filter("key.id = 9").unwrap().needs().key);
-        assert!(!filter("key = 'a'").unwrap().needs().key);
+        let needs = filter("key = 'a'").unwrap().needs();
+        assert!(!needs.key && needs.key_text);
         assert!(!filter("value CONTAINS 'a'").unwrap().needs().value);
+    }
+
+    #[test]
+    fn a_text_condition_on_the_headers_needs_their_json() {
+        // The text of the headers comes from their JSON, so the read builds it.
+        assert!(filter("headers CONTAINS 'web'").unwrap().needs().headers);
+        assert!(filter("headers MATCHES 'web'").unwrap().needs().headers);
+        let needs = filter("headers CONTAINS 'web'").unwrap().needs();
+        assert!(!needs.key && !needs.value);
+        assert!(!filter("key CONTAINS 'Order'").unwrap().needs().headers);
+        assert!(!filter("value CONTAINS 'Ana'").unwrap().needs().headers);
+        // The text of the key and of the value is read by a text condition only.
+        let needs = filter("key CONTAINS 'Order'").unwrap().needs();
+        assert!(needs.key_text && !needs.key && !needs.value_text);
+        let needs = filter("value MATCHES 'Ana'").unwrap().needs();
+        assert!(needs.value_text && !needs.value && !needs.key_text);
+        let needs = filter("value.total > 1 AND key.id = 2").unwrap().needs();
+        assert!(needs.key && needs.value);
+        assert!(!needs.key_text && !needs.value_text);
     }
 
     #[test]

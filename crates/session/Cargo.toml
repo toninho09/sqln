@@ -3,6 +3,7 @@ name = "sqln-session"
 description = "Connector contract, connection targets, session pools, and command traces of SQLN"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 
@@ -10,9 +11,11 @@ publish = false
 sqln-core.workspace = true
 sqln-sql.workspace = true
 async-trait.workspace = true
+base64.workspace = true
 chrono.workspace = true
 regex.workspace = true
 reqwest.workspace = true
+rustix.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
 serde.workspace = true
@@ -23,7 +26,9 @@ webpki-roots.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+futures-util.workspace = true
 proptest.workspace = true
+sqln-testkit = { workspace = true, features = ["mock"] }
 
 [lints]
 workspace = true

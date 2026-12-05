@@ -7,6 +7,16 @@ pub enum RelationKind {
     View,
 }
 
+impl RelationKind {
+    /// Returns the name for the command line and for agent clients.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Table => "table",
+            Self::View => "view",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Columns {
     #[default]
@@ -116,6 +126,18 @@ impl ObjectKind {
             "domain" => Self::Domain,
             _ => return None,
         })
+    }
+
+    /// Returns the word that `parse` reads.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Function => "function",
+            Self::Procedure => "procedure",
+            Self::Sequence => "sequence",
+            Self::Trigger => "trigger",
+            Self::Enum => "enum",
+            Self::Domain => "domain",
+        }
     }
 
     pub fn group(self) -> Group {

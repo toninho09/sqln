@@ -1,6 +1,7 @@
 //! Agent reads: definitions, fields, catalogs, DDL, diagrams, and comparisons.
 
 use super::*;
+use crate::sql::dialect::Language;
 
 impl App {
     /// The DDL text is small, as in the user viewer, so the interface thread writes it.
@@ -55,7 +56,7 @@ impl App {
         let item = self.connection(connection).ok_or_else(missing)?;
         let filter = schema.map(str::to_owned);
         if !refresh && let Some(catalog) = &item.catalog {
-            let value = catalog_value(catalog, schema)?;
+            let value = catalog_value(catalog, item.dialect, schema)?;
             let text = serde_json::to_string(&value)
                 .map_err(|_| Error::new("encoding_failed", "Cannot encode the cached catalog."))?;
             if text.len() <= agent::PAGE_BYTES / 3 {
@@ -114,7 +115,11 @@ impl App {
                     return;
                 };
                 let (connection, read) = (*connection, *read);
-                let value = catalog_value(&catalog, schema.as_deref());
+                let Some(dialect) = self.connection(connection).map(|item| item.dialect) else {
+                    self.fail_agent_job(id, &missing().message);
+                    return;
+                };
+                let value = catalog_value(&catalog, dialect, schema.as_deref());
                 self.on_catalog_loaded(connection, read, Ok(catalog));
                 value.map_err(|error| error.message).and_then(|value| {
                     serde_json::to_string(&value)
@@ -152,9 +157,9 @@ impl App {
         identity: Option<&str>,
     ) -> Reply {
         let item = self.connection(connection).ok_or_else(missing)?;
-        if item.dialect == Dialect::Kafka {
-            // `topic` is the plain form, with any schema: a topic has no schema of its own.
-            // `table` in the schema `topics` stays for older agents.
+        if item.dialect.language() == Language::Kafka {
+            // `topic` is the form of the catalog, with any schema: a topic has no schema of
+            // its own. `table` in the schema `topics` also stays valid.
             let topic =
                 kind == "topic" || (kind == "table" && schema == crate::connector::kafka::TOPICS);
             if !topic {
@@ -395,9 +400,12 @@ pub(super) fn fields_value(
 const SCHEMA_NAMES: usize = 20;
 
 /// Writes the catalog for the agent: with `schema`, only that schema. A schema that the
-/// catalog does not hold gives an error with the names that it holds.
+/// catalog does not hold gives an error with the names that it holds. A Kafka topic has
+/// the kind `topic`, as `describe` takes it. `describe` does not read a Kafka group, so
+/// its kind `group` is not one that `describe` takes.
 pub(super) fn catalog_value(
     catalog: &crate::catalog::Catalog,
+    dialect: Dialect,
     schema: Option<&str>,
 ) -> Result<Value, Error> {
     let schemas: Vec<_> = catalog
@@ -420,6 +428,12 @@ pub(super) fn catalog_value(
     let schemas: Vec<_> = schemas
         .into_iter()
         .map(|schema| {
+            let kafka_kind = match schema.name.as_str() {
+                _ if dialect.language() != Language::Kafka => None,
+                crate::connector::kafka::TOPICS => Some("topic"),
+                crate::connector::kafka::GROUPS => Some("group"),
+                _ => None,
+            };
             let relations: Vec<_> = schema
                 .relations
                 .iter()
@@ -430,7 +444,7 @@ pub(super) fn catalog_value(
                     };
                     json!({
                         "name": relation.name,
-                        "kind": format!("{:?}", relation.kind).to_ascii_lowercase(),
+                        "kind": kafka_kind.unwrap_or_else(|| relation.kind.name()),
                         "columns_loaded": columns.is_some(),
                         "columns": columns,
                     })
@@ -441,7 +455,7 @@ pub(super) fn catalog_value(
                 .iter()
                 .map(|object| json!({
                     "name": object.name,
-                    "kind": format!("{:?}", object.kind).to_ascii_lowercase(),
+                    "kind": object.kind.name(),
                     "detail": object.detail,
                 }))
                 .collect();

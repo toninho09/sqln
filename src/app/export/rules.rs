@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::super::tables::Tabs;
 use crate::console::Console;
 use crate::exec::{ConsoleId, ExecutionEnd};
 use crate::export::resolve_path;
@@ -10,7 +11,6 @@ use crate::export_form::AllRows;
 use crate::grid::printable;
 use crate::result::ResultTab;
 use crate::sql::{Dialect, is_plain_read};
-use crate::table::TableTab;
 use crate::ui::text;
 
 /// Returns the full path of the text of the dialog, or the text of the problem.
@@ -45,16 +45,14 @@ pub(super) fn console_all_rows(console: &Console, result: &ResultTab, dialect: D
     }
 }
 
-pub(super) fn result_in<'a>(
-    tables: &'a [TableTab],
-    consoles: &'a [Console],
-    id: ConsoleId,
-    result: usize,
-) -> Option<&'a ResultTab> {
-    if let Some(tab) = tables.iter().find(|tab| tab.id == id) {
+pub(super) fn result_in(tabs: &Tabs, id: ConsoleId, result: usize) -> Option<&ResultTab> {
+    if let Some(tab) = tabs.tables.iter().find(|tab| tab.id == id) {
         return Some(&tab.result);
     }
-    let console = consoles.iter().find(|console| console.id == id)?;
+    if let Some(tab) = tabs.compares.iter().find(|tab| tab.owns(id)) {
+        return Some(&tab.result);
+    }
+    let console = tabs.consoles.iter().find(|console| console.id == id)?;
     console.results.get(result)
 }
 

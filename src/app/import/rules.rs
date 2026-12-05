@@ -19,6 +19,14 @@ pub(super) fn table_columns(rows: &[GridRow]) -> Vec<TableColumn> {
         .collect()
 }
 
+/// The column of a document import that gives the id of each document.
+pub(super) fn id_column() -> TableColumn {
+    TableColumn {
+        name: crate::sql::elasticsearch::ID_COLUMN.to_owned(),
+        data_type: crate::sql::elasticsearch::ID_COLUMN.to_owned(),
+    }
+}
+
 /// Returns the message of a read of the columns that did not end, or `None` when the
 /// dialog can open.
 pub(super) fn columns_refusal(end: ExecutionEnd, failure: Option<String>) -> Option<String> {
@@ -46,9 +54,10 @@ pub(super) fn report(
     let log = (counts.errors > 0).then_some(counts.log);
     let reason = match end {
         ExecutionEnd::Completed => None,
-        ExecutionEnd::Stopped | ExecutionEnd::CanceledBeforeStart => {
-            Some(text::IMPORT_STOPPED.to_owned())
-        }
+        ExecutionEnd::Stopped | ExecutionEnd::CanceledBeforeStart => Some(match failure {
+            Some(reason) => format!("{} {reason}", text::IMPORT_STOPPED),
+            None => text::IMPORT_STOPPED.to_owned(),
+        }),
         _ => failure,
     };
     let body = text::import_report(&text::ImportReport {
@@ -110,7 +119,12 @@ mod tests {
         assert!(!body.contains("/tmp/import.log"), "{body}");
         let (_, body) = report(&counts(2), ExecutionEnd::Completed, None);
         assert!(body.contains("/tmp/import.log"), "{body}");
-        let (title, body) = report(&counts(0), ExecutionEnd::Stopped, Some("x".to_owned()));
+        let (_, body) = report(&counts(0), ExecutionEnd::Stopped, Some("x".to_owned()));
+        assert!(
+            body.contains(&format!("{} x", text::IMPORT_STOPPED)),
+            "{body}"
+        );
+        let (title, body) = report(&counts(0), ExecutionEnd::Stopped, None);
         assert_eq!(title, text::TITLE_IMPORT_FAILED);
         let expected = text::import_report(&text::ImportReport {
             rows: 5,

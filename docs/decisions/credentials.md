@@ -2,6 +2,16 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Trust for the command before a connection — 2026-12-02
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Who | Global and project connections can have the command | Global only | User choice |
+| Confirmation | SQLN shows the command and asks before its first run, and again when its text or the project folder changes. Also for a command that the form saved | Trust a local form | User choice. The command runs on the computer of the user |
+| Batch | The confirmation uses the terminal. `--yes` does not authorize it | `--yes` authorizes | The same rule as the destination |
+
+Implementation notes: `trust.json` gets the optional list `commands`: connection id, project folder, and text. A file without a confirmed command keeps the old format.
+
 ## State of the credential delivery
 
 The code implements the credential phase, with authorized plain text, migration, refused password, and separate deletion.

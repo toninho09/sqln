@@ -369,19 +369,26 @@ impl Console {
     }
 
     /// Removes the tabs of one statement number, and keeps the selected tab.
+    ///
+    /// The row is in the order of `place`, so the tabs of a number form one run.
+    /// A new statement number has no run: the search ends before any tab is read.
     fn remove_group(&mut self, number: usize, explained: bool, budget: &Budget) {
-        let mut index = 0;
-        while index < self.results.len() {
-            let result = &self.results[index];
-            if result.number == number && result.explained == explained {
-                let result = self.results.remove(index);
-                budget.release(result.table.bytes);
-                if index < self.active {
-                    self.active -= 1;
-                }
-            } else {
-                index += 1;
-            }
+        let first = self
+            .results
+            .partition_point(|result| result.place() < (number, explained, 0));
+        let end = self
+            .results
+            .partition_point(|result| result.place() <= (number, explained, usize::MAX));
+        let removed = end - first;
+        if removed == 0 {
+            return;
+        }
+        for result in self.results.drain(first..end) {
+            budget.release(result.table.bytes);
+        }
+        // The selected tab keeps its place: the tabs before it leave, the ones after it do not.
+        if first < self.active {
+            self.active -= removed.min(self.active - first);
         }
         self.active = self.active.min(self.results.len());
     }
@@ -722,16 +729,12 @@ impl Console {
         self.filling = None;
         // A statement that ran and gave no grid leaves no tab of an earlier run, because
         // that tab would no longer describe this statement.
-        let ran = !matches!(
-            status,
-            StatementStatus::Running | StatementStatus::NotExecuted
-        );
+        let ran = status != StatementStatus::NotExecuted;
         if ran && self.grids.get(index) == Some(&0) {
             let number = self.ordinals.get(index).copied().unwrap_or(index) + 1;
             self.remove_group(number, self.explain.is_some(), budget);
         }
         match status {
-            StatementStatus::Running => {}
             StatementStatus::Success => self.on_statement_success(index, end.unwrap_or_default()),
             StatementStatus::Error(message) => {
                 self.editor.set_mark_state(index, MarkState::Error);

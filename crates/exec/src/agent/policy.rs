@@ -1,6 +1,7 @@
 //! Conservative validation of commands submitted by an assistant.
 
 use super::Error;
+use crate::sql::dialect::Language;
 use crate::sql::{Dialect, TokenKind, is_plain_read, tokenize};
 use sqlparser::ast::{ObjectName, ObjectNamePart, Query, Select, Statement, Visit, Visitor};
 use sqlparser::parser::Parser;
@@ -13,68 +14,106 @@ fn refused() -> Error {
     )
 }
 
+/// The reason that a statement of a command-line source does not parse.
+fn unparsed(source: &str, message: impl std::fmt::Display, offset: usize) -> Error {
+    Error::new(
+        "invalid_sql",
+        &format!(
+            "The {source} statement does not parse: {message} Position: byte {offset} of the statement. Follow syntax.{source} of get_context."
+        ),
+    )
+}
+
 /// Validate each statement before any statement reaches the database.
 pub fn validate(statements: &[String], dialect: Dialect) -> Result<(), Error> {
     if statements.is_empty() {
         return Err(refused());
     }
     for sql in statements {
-        if dialect == Dialect::Kafka {
-            // Each known Kafka command only reads. The runner refuses `TAIL` and
-            // `EMIT CHANGES` outside a console, so an agent read always ends.
-            if !crate::sql::is_known_kafka_read(sql) {
-                return Err(refused());
+        match dialect.language() {
+            Language::Kafka => {
+                // Each known Kafka command only reads. The runner refuses `TAIL` and
+                // `EMIT CHANGES` outside a console, so an agent read always ends.
+                if !crate::sql::is_known_kafka_read(sql) {
+                    return Err(refused());
+                }
+                crate::connector::kafka::command::parse(sql).map_err(|error| {
+                    let at = error
+                        .offset
+                        .map(|offset| format!(" Position: byte {offset} of the statement."))
+                        .unwrap_or_default();
+                    Error::new(
+                        "invalid_sql",
+                        &format!(
+                            "The Kafka statement does not parse: {}{at} Follow syntax.Kafka of get_context.",
+                            error.message
+                        ),
+                    )
+                })?;
             }
-            crate::connector::kafka::command::parse(sql).map_err(|error| {
-                let at = error
-                    .offset
-                    .map(|offset| format!(" Position: byte {offset} of the statement."))
-                    .unwrap_or_default();
-                Error::new(
-                    "invalid_sql",
-                    &format!(
-                        "The Kafka statement does not parse: {}{at} Follow syntax.Kafka of get_context.",
-                        error.message
-                    ),
-                )
-            })?;
-            continue;
-        }
-        if dialect == Dialect::Redis {
-            // The connector also checks the server's readonly flag at execution time.
-            if !crate::sql::is_known_redis_read(sql) {
-                return Err(refused());
-            }
-            let words = crate::connector::redis::split_words(sql).map_err(|_| refused())?;
-            if words.is_empty() {
-                return Err(refused());
-            }
-            continue;
-        }
-        if !is_plain_read(sql, dialect) {
-            return Err(refused());
-        }
-        for token in tokenize(sql, dialect) {
-            if token.kind == TokenKind::Comment {
-                let comment = &sql[token.start()..token.end()];
-                if comment.starts_with("/*!")
-                    || comment.starts_with("/*+")
-                    || comment.starts_with("/*M!")
-                {
+            Language::Mongodb => {
+                // Keep the read policy refusal for commands that do not end.
+                if crate::sql::mongodb::is_continuous(sql) {
+                    return Err(refused());
+                }
+                // A statement that does not parse gets the reason, so the agent can correct it.
+                let command = crate::sql::mongodb::parse_command(sql)
+                    .map_err(|error| unparsed("MongoDB", &error.message, error.offset))?;
+                if !crate::sql::mongodb::is_read(&command) {
                     return Err(refused());
                 }
             }
-        }
-        let parsed = Parser::parse_sql(
-            crate::sql::parser_dialect(dialect).ok_or_else(refused)?,
-            sql,
-        )
-        .map_err(|_| refused())?;
-        let mut read = Read {
-            file_names: dialect.syntax().file_names,
-        };
-        if parsed.len() != 1 || parsed.visit(&mut read).is_break() {
-            return Err(refused());
+            Language::Elasticsearch => {
+                // A statement that does not parse gets the reason, so the agent can correct it.
+                let statement = crate::sql::elasticsearch::parse(sql)
+                    .map_err(|error| unparsed("Elasticsearch", &error.message, error.offset))?;
+                if !crate::sql::elasticsearch::is_read(&statement) {
+                    return Err(refused());
+                }
+            }
+            Language::Cql => {
+                // The server has no read-only session, so only the known reads run.
+                if !crate::sql::cql::is_known_read(sql) {
+                    return Err(refused());
+                }
+            }
+            Language::Redis => {
+                // The connector also checks the server's readonly flag at execution time.
+                if !crate::sql::is_known_redis_read(sql) {
+                    return Err(refused());
+                }
+                let words = crate::connector::redis::split_words(sql).map_err(|_| refused())?;
+                if words.is_empty() {
+                    return Err(refused());
+                }
+            }
+            Language::Sql => {
+                if !is_plain_read(sql, dialect) {
+                    return Err(refused());
+                }
+                for token in tokenize(sql, dialect) {
+                    if token.kind == TokenKind::Comment {
+                        let comment = &sql[token.start()..token.end()];
+                        if comment.starts_with("/*!")
+                            || comment.starts_with("/*+")
+                            || comment.starts_with("/*M!")
+                        {
+                            return Err(refused());
+                        }
+                    }
+                }
+                let parsed = Parser::parse_sql(
+                    crate::sql::parser_dialect(dialect).ok_or_else(refused)?,
+                    sql,
+                )
+                .map_err(|_| refused())?;
+                let mut read = Read {
+                    file_names: dialect.syntax().file_names,
+                };
+                if parsed.len() != 1 || parsed.visit(&mut read).is_break() {
+                    return Err(refused());
+                }
+            }
         }
     }
     Ok(())

@@ -16,6 +16,7 @@ use crate::connector::target::NetworkTarget;
 use crate::connector::{
     Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
+    check_stop,
 };
 use crate::grid::{RowWriter, Value};
 use crate::sink::{Flow, ResultSink};
@@ -157,6 +158,7 @@ impl ClickHouseSession {
     }
 
     async fn read(&self, sql: &str, sink: &mut ResultSink) -> Result<bool, ExecError> {
+        check_stop(sink)?;
         let response = self.execute(sql).await?;
         let raw = !api::uses_format(&response);
         let mut lines = Lines::new(response, sink.memory_limit());

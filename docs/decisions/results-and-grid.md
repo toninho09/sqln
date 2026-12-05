@@ -2,6 +2,31 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Copy as, and filter by value — 2026-12-02
+
+The user asks for two actions of daily work on a grid, after a comparison with other clients.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Copy as | `C` opens a list: CSV, JSON, Markdown table, SQL `INSERT`, and `IN (...)` list. It copies the selected cells | One key for each format | One key and one list keep the keys free |
+| Header | CSV and Markdown have a header | Cells only | The names make the text readable alone |
+| `IN` list | `(1, 2, 3)` of one column. `NULL` values stay out, and the status line gives their count | Write `NULL` | `IN` never matches `NULL` |
+| `INSERT` on a console result | The table name `table_name`, with a note on the status line. A table tab uses its real name | Ask for the name | User choice |
+| Sources | Redis, Kafka, MongoDB, and Elasticsearch offer neither `INSERT` nor the list | Offer SQL there | Those languages take no SQL |
+| Filter by value | `+` keeps and `-` leaves out the value of the cell in a table of a SQL source. A `NULL` cell gives `IS NULL` or `IS NOT NULL` | Redis, Kafka, MongoDB, Elasticsearch | They have no `WHERE` field; the action gives the reason |
+| Exclude | `column <> value`, so rows with `NULL` leave too | `column <> value OR column IS NULL` | User choice: the SQL rule |
+| Current filter | `(current) AND new`, and the table reads at once. A current filter with a line comment, or a value with control characters, refuses the action with the reason | Replace the filter; wait for `Enter` | User choice. The field is one line, so it would change those texts |
+
+Implementation notes: `sqln_exec::export::copy_text` writes the formats with the `Encoder` of the export files. A Markdown `NULL` is an empty cell, as in CSV.
+## Removed key name gridKeepPrevious — 2026-11-30
+
+A review of the legacy code finds the exception that loads the removed action `gridKeepPrevious`. The user asks to remove it.
+This entry replaces point 11 of "Result tabs by statement number — 2026-11-20".
+
+| Point | Approved rule | Rejected | Reason |
+|---|---|---|---|
+| Old key maps | A saved `gridKeepPrevious` key is refused as an unknown action, like any other unknown name. The user removes it from `config.json` | Load it without effect | User choice. Only the releases 0.4.0 to 0.5.1 had the action |
+
 ## Result tabs by statement number — 2026-11-20
 
 The user asks for result tabs like DataGrip: each statement of the console has a number, its result opens a tab with that number, and a new run of the same statement replaces only that tab.

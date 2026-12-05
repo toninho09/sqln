@@ -1,6 +1,7 @@
 use crate::connector::kafka::filter;
 use crate::dialect::features;
 use crate::sql::Dialect;
+use crate::sql::dialect::Language;
 
 pub(crate) const COMMON: &[&str] = &[
     "ADD",
@@ -468,9 +469,35 @@ pub const KAFKA_CLAUSES: &[&str] = &[
     "WHERE",
 ];
 
+/// The words that start a statement of an Elasticsearch console: the HTTP methods and
+/// the SQL reads.
+pub const ELASTIC_STARTERS: &[&str] = &[
+    "DELETE", "DESCRIBE", "GET", "HEAD", "PATCH", "POST", "PUT", "SELECT", "SHOW",
+];
+
+/// The words that start a MongoDB statement. `use` is refused, so it is not offered.
+pub const MONGODB_STARTERS: &[&str] = &["db", "show"];
+
+/// The value words and helpers of the MongoDB shell subset.
+pub const MONGODB_WORDS: &[&str] = &[
+    "BinData",
+    "ISODate",
+    "MaxKey",
+    "MinKey",
+    "NumberDecimal",
+    "NumberInt",
+    "NumberLong",
+    "ObjectId",
+    "Timestamp",
+    "UUID",
+    "false",
+    "null",
+    "true",
+];
+
 /// Kafka also completes the names of its filter functions.
 pub fn all(dialect: Dialect) -> impl Iterator<Item = &'static str> {
-    let functions = (dialect == Dialect::Kafka)
+    let functions = (dialect.language() == Language::Kafka)
         .then(filter::function_names)
         .into_iter()
         .flatten();

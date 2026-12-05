@@ -1,7 +1,7 @@
 //! Redis and Valkey commands. This text is not SQL, so the lexer and the splitter use the
 //! command-line paths, and most rules here are not read.
 
-use super::{BASE, SqlDialect, Syntax};
+use super::{BASE, Language, SqlDialect, Syntax};
 use crate::catalog::RelationRef;
 use crate::sql::parameters::Parameter;
 use crate::sql::quote_literal;
@@ -10,6 +10,10 @@ use crate::structure::{Scope, Section, SessionSignal};
 pub struct Redis;
 
 impl SqlDialect for Redis {
+    fn language(&self) -> Language {
+        Language::Redis
+    }
+
     fn syntax(&self) -> &'static Syntax {
         &BASE
     }

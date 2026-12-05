@@ -60,6 +60,21 @@ pub mod libsql {
     pub use sqln_libsql::*;
 }
 
+#[cfg(feature = "mongodb")]
+pub mod mongodb {
+    pub use sqln_mongodb::*;
+}
+
+#[cfg(feature = "elasticsearch")]
+pub mod elasticsearch {
+    pub use sqln_elasticsearch::*;
+}
+
+#[cfg(feature = "cassandra")]
+pub mod cassandra {
+    pub use sqln_cassandra::*;
+}
+
 /// The connector of a source whose driver is not in this build. It keeps the dialect of
 /// the source, so the connection stays visible and editable, and each connection
 /// attempt explains the missing feature.
@@ -141,6 +156,26 @@ pub fn network_connector(target: NetworkTarget) -> Arc<dyn Connector> {
         Engine::Libsql => Arc::new(libsql::LibsqlConnector::new(target)),
         #[cfg(not(feature = "libsql"))]
         Engine::Libsql => Arc::new(Unavailable::new(Dialect::Sqlite, "libSQL", "libsql")),
+        #[cfg(feature = "mongodb")]
+        Engine::Mongodb => Arc::new(mongodb::MongoConnector::new(target)),
+        #[cfg(not(feature = "mongodb"))]
+        Engine::Mongodb => Arc::new(Unavailable::new(Dialect::Mongodb, "MongoDB", "mongodb")),
+        #[cfg(feature = "elasticsearch")]
+        Engine::Elasticsearch => Arc::new(elasticsearch::ElasticConnector::new(target)),
+        #[cfg(not(feature = "elasticsearch"))]
+        Engine::Elasticsearch => Arc::new(Unavailable::new(
+            Dialect::Elasticsearch,
+            "Elasticsearch",
+            "elasticsearch",
+        )),
+        #[cfg(feature = "cassandra")]
+        Engine::Cassandra => Arc::new(cassandra::CassandraConnector::new(target)),
+        #[cfg(not(feature = "cassandra"))]
+        Engine::Cassandra => Arc::new(Unavailable::new(
+            Dialect::Cassandra,
+            "Cassandra",
+            "cassandra",
+        )),
     }
 }
 
@@ -160,7 +195,14 @@ pub fn open(definition: &Definition) -> Arc<dyn Connector> {
         })),
         #[cfg(not(feature = "duckdb"))]
         Source::Duckdb(_) => Arc::new(Unavailable::new(Dialect::DuckDb, "DuckDB", "duckdb")),
-        Source::Network(target) => network_connector(target),
+        Source::Network(target) => match &definition.pre_connect {
+            Some(command) => Arc::new(tunnel::TunnelConnector::new(
+                target,
+                command.clone(),
+                network_connector,
+            )),
+            None => network_connector(target),
+        },
     }
 }
 

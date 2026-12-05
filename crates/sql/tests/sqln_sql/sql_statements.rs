@@ -1,8 +1,9 @@
 // These tests keep the rules that `spikes/tests/splitter.rs` approved.
 
 use sqln_sql::sql::{
-    Dialect, TokenKind, counts_rows, is_plain_read, reads_or_writes_stdio,
-    removes_prepared_statements, split, split_tokens, statement_at, tokenize, with_row_limit,
+    Dialect, TokenKind, changes_state, counts_rows, is_plain_read, quote_literal,
+    reads_or_writes_stdio, removes_prepared_statements, split, split_tokens, statement_at,
+    tokenize, with_row_limit,
 };
 
 fn texts(sql: &str, dialect: Dialect) -> Vec<&str> {
@@ -169,6 +170,94 @@ fn sqlite_trigger_body_is_one_statement() {
     let sql = "CREATE TRIGGER t AFTER INSERT ON a BEGIN UPDATE a SET x = CASE WHEN x THEN 1 ELSE 2 END; DELETE FROM b; END; SELECT 1;";
     let found = texts(sql, Dialect::Sqlite);
     assert_eq!(found.len(), 2, "{found:?}");
+}
+
+#[test]
+fn a_routine_word_as_a_name_does_not_join_the_next_statements() {
+    for dialect in [Dialect::MySql, Dialect::Sqlite, Dialect::DuckDb] {
+        let sql = "CREATE TABLE event (id INT, begin DATE); SELECT 1; DELETE FROM t;";
+        assert_eq!(
+            texts(sql, dialect),
+            [
+                "CREATE TABLE event (id INT, begin DATE)",
+                "SELECT 1",
+                "DELETE FROM t"
+            ],
+            "{dialect:?}"
+        );
+        let sql = "CREATE VIEW trigger AS SELECT begin FROM t; DELETE FROM t;";
+        assert_eq!(texts(sql, dialect).len(), 2, "{dialect:?}");
+    }
+    // A parameter named `begin` stays inside the parentheses of the routine.
+    let sql = "CREATE PROCEDURE p(begin INT) BEGIN SELECT 1; END; SELECT 2;";
+    assert_eq!(
+        texts(sql, Dialect::MySql),
+        [
+            "CREATE PROCEDURE p(begin INT) BEGIN SELECT 1; END",
+            "SELECT 2"
+        ]
+    );
+}
+
+#[test]
+fn end_and_begin_as_names_inside_a_routine_body_keep_the_body_whole() {
+    let sql = "CREATE TRIGGER t AFTER UPDATE ON stays BEGIN UPDATE stays SET end = NEW.start; INSERT INTO audit VALUES (1); END; SELECT 2;";
+    assert_eq!(
+        texts(sql, Dialect::Sqlite).len(),
+        2,
+        "{:?}",
+        texts(sql, Dialect::Sqlite)
+    );
+    let sql = "CREATE TRIGGER t AFTER UPDATE ON a BEGIN UPDATE a SET x = NEW.end; UPDATE a SET begin = 1; DELETE FROM b; END; SELECT 2;";
+    assert_eq!(
+        texts(sql, Dialect::Sqlite).len(),
+        2,
+        "{:?}",
+        texts(sql, Dialect::Sqlite)
+    );
+    let sql = "CREATE PROCEDURE p() BEGIN SELECT start, end FROM t; SELECT CASE WHEN a THEN 1 END, b FROM t; lbl: BEGIN END lbl; CASE v WHEN 1 THEN SELECT 1; END CASE; REPEAT SET x = x + 1; UNTIL x > 5 END REPEAT; END; SELECT 3;";
+    let found = texts(sql, Dialect::MySql);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found[1], "SELECT 3");
+    for sql in [
+        "CREATE PROCEDURE p() BEGIN SELECT begin FROM t; END; DELETE FROM accounts;",
+        "CREATE PROCEDURE p() BEGIN CASE WHEN 1 THEN SELECT end FROM t; END CASE; END; DELETE FROM accounts;",
+        "CREATE PROCEDURE p() BEGIN SELECT CASE WHEN end = 1 THEN begin ELSE 2 END FROM t; END; DELETE FROM accounts;",
+        "CREATE PROCEDURE p() BEGIN IF 1 THEN BEGIN SELECT 1; END; ELSE BEGIN END; END IF; END; DELETE FROM accounts;",
+        "CREATE PROCEDURE p() BEGIN DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; END; SELECT 1; END; DELETE FROM accounts;",
+        "CREATE PROCEDURE p(IN v INT) BEGIN CASE v WHEN 1 THEN SELECT 1; ELSE END CASE; END; DELETE FROM accounts;",
+        "CREATE PROCEDURE p() BEGIN DECLARE begin INT DEFAULT 0; SET begin = 1; IF begin THEN SET @v = @begin + 1; END IF; END; DELETE FROM accounts;",
+        "CREATE FUNCTION f(a INT) RETURNS INT BEGIN RETURN CASE WHEN a > 0 THEN 0 ELSE 1. END; END; DELETE FROM accounts;",
+    ] {
+        let found = texts(sql, Dialect::MySql);
+        assert_eq!(found.len(), 2, "{sql}: {found:?}");
+        assert_eq!(found[1], "DELETE FROM accounts", "{sql}");
+    }
+    let sql = "CREATE TRIGGER t AFTER INSERT ON a WHEN NEW.x > 1 BEGIN UPDATE a SET x = begin; END; SELECT 2;";
+    assert_eq!(
+        texts(sql, Dialect::Sqlite).len(),
+        2,
+        "{:?}",
+        texts(sql, Dialect::Sqlite)
+    );
+}
+
+#[test]
+fn a_comment_between_two_words_of_a_routine_changes_nothing() {
+    for sql in [
+        "CREATE PROCEDURE p() BEGIN IF 1 THEN SELECT 1; END /* if */ IF; SELECT 2; END; SELECT 3;",
+        "CREATE PROCEDURE p() BEGIN SET begin /* c */ = 1; SELECT 2; END; SELECT 3;",
+        "CREATE PROCEDURE p() BEGIN CASE v WHEN 1 THEN SELECT 1; END -- case\n CASE; END; SELECT 3;",
+    ] {
+        let found = texts(sql, Dialect::MySql);
+        assert_eq!(found.len(), 2, "{sql}: {found:?}");
+        assert_eq!(found[1], "SELECT 3", "{sql}");
+    }
+    let sql = "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN /* c */ ATOMIC SELECT 1; SELECT 2; END; SELECT 3;";
+    assert_eq!(texts(sql, Dialect::Postgres).len(), 2);
+    // The tokens of an editor give the same statements.
+    let tokens = tokenize(sql, Dialect::Postgres);
+    assert_eq!(split_tokens(sql, Dialect::Postgres, &tokens).len(), 2);
 }
 
 #[test]
@@ -446,6 +535,39 @@ fn a_statement_with_its_own_limit_or_a_possible_effect_keeps_its_text() {
 }
 
 #[test]
+fn a_clickhouse_read_with_settings_or_format_keeps_its_text() {
+    for sql in [
+        "SELECT name FROM system.tables SETTINGS max_threads = 1",
+        "SELECT name FROM system.tables FORMAT JSONEachRow",
+    ] {
+        assert_eq!(
+            with_row_limit(sql, Dialect::ClickHouse, 1001),
+            None,
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn a_mysql_executable_comment_is_not_a_plain_read() {
+    for sql in [
+        "SELECT 1 /*! INTO OUTFILE '/tmp/out.txt' */",
+        "SELECT 1 /*M!100000 INTO OUTFILE '/tmp/out.txt' */",
+    ] {
+        assert!(!is_plain_read(sql, Dialect::MySql), "{sql}");
+        assert!(changes_state(sql, Dialect::MySql), "{sql}");
+    }
+}
+
+#[test]
+fn settings_and_format_block_the_limit_only_in_clickhouse() {
+    assert!(with_row_limit("SELECT * FROM system.settings", Dialect::ClickHouse, 5).is_some());
+    assert!(with_row_limit("SELECT format('%s', name) FROM users", Dialect::Postgres, 5).is_some());
+    // Only MySQL runs the text of an executable comment.
+    assert!(is_plain_read("SELECT 1 /*! note */", Dialect::Postgres));
+}
+
+#[test]
 fn a_redis_command_never_receives_a_limit() {
     assert_eq!(with_row_limit("SCAN 0", Dialect::Redis, 1001), None);
 }
@@ -514,4 +636,51 @@ fn the_removal_of_prepared_statements_is_found() {
             "{sql}"
         );
     }
+}
+
+#[test]
+fn mysql_without_backslash_escapes_reads_a_backslash_as_a_plain_character() {
+    let sql = "SELECT 'a\\'; SELECT \"b\\\"; SELECT 3";
+    assert_eq!(texts(sql, Dialect::MySql).len(), 1);
+    assert_eq!(
+        texts(sql, Dialect::MySqlNoBackslash),
+        ["SELECT 'a\\'", "SELECT \"b\\\"", "SELECT 3"]
+    );
+    assert_eq!(
+        quote_literal("a\\b'c", Dialect::MySqlNoBackslash),
+        "'a\\b''c'"
+    );
+    assert_eq!(quote_literal("a\\b", Dialect::MySql), "'a\\\\b'");
+    assert_eq!(Dialect::MySqlNoBackslash.base(), Dialect::MySql);
+    assert_eq!(Dialect::MySqlNoBackslash.name(), "mysql");
+}
+
+#[test]
+fn mysql_with_ansi_quotes_reads_double_quotes_as_a_name() {
+    // Regression: `"…"` was a string with backslash escapes, so the DELETE hid inside it.
+    let sql = "SELECT 1 AS \"\\\"; DELETE FROM t WHERE 1=1; -- \"";
+    assert_eq!(texts(sql, Dialect::MySql).len(), 1);
+    for dialect in [Dialect::MySqlAnsiQuotes, Dialect::MySqlAnsiNoBackslash] {
+        let parts = texts(sql, dialect);
+        assert_eq!(
+            parts[..2],
+            ["SELECT 1 AS \"\\\"", "DELETE FROM t WHERE 1=1"]
+        );
+        assert!(changes_state(parts[1], dialect));
+        assert_eq!(dialect.base(), Dialect::MySql);
+    }
+    // A string in single quotes keeps the backslash rule of the mode.
+    assert_eq!(
+        texts("SELECT 'a\\'; SELECT 2", Dialect::MySqlAnsiQuotes).len(),
+        1
+    );
+    assert_eq!(
+        texts("SELECT 'a\\'; SELECT 2", Dialect::MySqlAnsiNoBackslash).len(),
+        2
+    );
+    assert_eq!(
+        Dialect::mysql_with_modes(true, true),
+        Dialect::MySqlAnsiNoBackslash
+    );
+    assert_eq!(Dialect::mysql_with_modes(false, false), Dialect::MySql);
 }

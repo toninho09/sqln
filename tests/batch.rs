@@ -18,10 +18,10 @@ use sqln::creds::Identity;
 use sqln::store::{Root, Scope, Store, config};
 use sqln::trust::Trust;
 
-struct Home(PathBuf);
+pub(crate) struct Home(pub(crate) PathBuf);
 
 impl Home {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let path = std::env::temp_dir().join(format!("sqln-batch-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&path).unwrap();
         Self(path)
@@ -49,7 +49,7 @@ impl Home {
         command
     }
 
-    fn run(&self, arguments: &[&str]) -> Output {
+    pub(crate) fn run(&self, arguments: &[&str]) -> Output {
         self.command(arguments).output().unwrap()
     }
 
@@ -57,7 +57,7 @@ impl Home {
         self.run(&[":memory:", "--execute", sql, "--output", format])
     }
 
-    fn config(&self, project: bool, connections: Value) {
+    pub(crate) fn config(&self, project: bool, connections: Value) {
         let folder = self.0.join(if project { ".sqln" } else { "sqln" });
         fs::create_dir_all(&folder).unwrap();
         fs::write(
@@ -67,7 +67,7 @@ impl Home {
         .unwrap();
     }
 
-    fn database(&self) -> PathBuf {
+    pub(crate) fn database(&self) -> PathBuf {
         let path = self.0.join("one.db");
         let connection = rusqlite::Connection::open(&path).unwrap();
         connection
@@ -1164,7 +1164,9 @@ fn yes_does_not_authorize_a_saved_destination_or_a_new_project_path() {
     };
     let old = home.0.join("old-project");
     fs::create_dir(&old).unwrap();
-    Trust::new(&store).confirm(&identity, Some(&old)).unwrap();
+    Trust::new(&store)
+        .confirm(&identity, Some(&old), None)
+        .unwrap();
     let before = fs::read(store.global.dir.join("trust.json")).unwrap();
     let output = home.run(&args);
     assert_eq!(output.status.code(), Some(1));
@@ -1213,7 +1215,7 @@ fn network_credentials(variable: &str) {
         global: Root::global(home.0.join("sqln")),
         project: None,
     })
-    .confirm(&identity, None)
+    .confirm(&identity, None, None)
     .unwrap();
     let password_file = home.0.join("password");
     fs::write(&password_file, format!("{}\r\n", password.expose())).unwrap();
@@ -1261,7 +1263,7 @@ fn postgres_notices_stop_on_a_full_error_stream() {
         global: Root::global(home.0.join("sqln")),
         project: None,
     })
-    .confirm(&identity, None)
+    .confirm(&identity, None, None)
     .unwrap();
     let (_reader, errors) = full_output();
     let mut child = home
@@ -1320,6 +1322,113 @@ fn mysql_multiple_results_write_every_set() {
 #[test]
 fn mysql_batch_credentials() {
     network_credentials("SQLN_TEST_MYSQL");
+}
+
+/// Creates a table, reads it with `describe`, and drops it. `extra` creates two
+/// functions with the name of the second argument.
+fn describe_server(variable: &str, extra: Option<fn(&str) -> [String; 2]>) {
+    let Some(uri) = server(variable) else { return };
+    let home = Home::new();
+    let table = format!("sqln_describe_{}", uuid::Uuid::new_v4().simple());
+    let function = format!("{table}_f");
+    let execute = |sql: &str| success(&home.run(&[&uri, "--yes", "--execute", sql]));
+    execute(&format!(
+        "CREATE TABLE {table} (id INTEGER PRIMARY KEY, label VARCHAR(20))"
+    ));
+    let functions = extra.map(|extra| extra(&function));
+    for sql in functions.iter().flatten() {
+        execute(sql);
+    }
+    let list = home.run(&["describe", &uri, "--output", "json"]);
+    let sections = home.run(&["describe", &uri, &table, "--output", "csv"]);
+    let ddl = home.run(&["describe", &uri, &table, "--ddl"]);
+    let overloads = functions
+        .is_some()
+        .then(|| home.run(&["describe", &uri, &function, "--ddl"]));
+    execute(&format!("DROP TABLE {table}"));
+    if overloads.is_some() {
+        execute(&format!("DROP FUNCTION {function}(INTEGER)"));
+        execute(&format!("DROP FUNCTION {function}(TEXT)"));
+    }
+    assert!(success(&list).contains(&table));
+    let text = success(&sections);
+    assert!(text.starts_with("name,type,"), "{text}");
+    assert!(text.contains("label"), "{text}");
+    let errors = String::from_utf8_lossy(&sections.stderr);
+    assert!(errors.contains("Statistics"), "{errors}");
+    let text = success(&ddl);
+    assert!(text.contains("CREATE TABLE"), "{text}");
+    assert!(text.contains("label"), "{text}");
+    if let Some(output) = overloads {
+        let text = success(&output);
+        assert_eq!(text.matches("FUNCTION").count(), 2, "{text}");
+    }
+}
+
+#[test]
+fn postgres_describe_reads_the_sections_and_the_ddl() {
+    describe_server(
+        "SQLN_TEST_POSTGRES",
+        Some(|name| {
+            ["INTEGER", "TEXT"].map(|kind| {
+                format!(
+                    "CREATE FUNCTION {name}(a {kind}) RETURNS {kind} LANGUAGE sql AS 'SELECT a'"
+                )
+            })
+        }),
+    );
+}
+
+#[test]
+fn mysql_describe_reads_the_sections_and_the_ddl() {
+    describe_server("SQLN_TEST_MYSQL", None);
+}
+
+/// Creates a keyspace and a table on each CQL server, lists them and reads the sections
+/// with `describe`, and drops them. CQL has no DDL of an object, so `--ddl` refuses.
+#[test]
+fn cassandra_describe_lists_the_tables_and_reads_the_sections() {
+    for variable in ["SQLN_TEST_CASSANDRA", "SQLN_TEST_SCYLLA"] {
+        let Some(uri) = server(variable) else {
+            continue;
+        };
+        let home = Home::new();
+        let keyspace = format!("sqln_describe_{}", uuid::Uuid::new_v4().simple());
+        let execute = |sql: &str| success(&home.run(&[&uri, "--yes", "--execute", sql]));
+        execute(&format!(
+            "CREATE KEYSPACE {keyspace} WITH replication = \
+             {{'class': 'NetworkTopologyStrategy', 'replication_factor': 1}}"
+        ));
+        execute(&format!(
+            "CREATE TABLE {keyspace}.orders (id int PRIMARY KEY, label text)"
+        ));
+        let list = home.run(&["describe", &uri, "--schema", &keyspace, "--output", "json"]);
+        let sections = home.run(&[
+            "describe", &uri, "orders", "--schema", &keyspace, "--output", "csv",
+        ]);
+        let ddl = home.run(&["describe", &uri, "orders", "--schema", &keyspace, "--ddl"]);
+        execute(&format!("DROP TABLE {keyspace}.orders"));
+        execute(&format!("DROP KEYSPACE {keyspace}"));
+        let list: Value = serde_json::from_str(&success(&list)).unwrap();
+        assert_eq!(
+            list[0],
+            json!({"schema": keyspace, "name": "orders", "kind": "table", "detail": null}),
+            "{uri}"
+        );
+        let text = success(&sections);
+        assert!(
+            text.starts_with("name,type,key,position\n"),
+            "{uri}: {text}"
+        );
+        assert!(text.contains("label,text,regular,"), "{uri}: {text}");
+        let errors = String::from_utf8_lossy(&sections.stderr);
+        assert!(errors.contains("sqln: Columns"), "{uri}: {errors}");
+        assert!(errors.contains("sqln: Indexes"), "{uri}: {errors}");
+        assert!(!errors.contains("Statistics"), "{uri}: {errors}");
+        let errors = String::from_utf8_lossy(&ddl.stderr);
+        assert_eq!(ddl.status.code(), Some(2), "{uri}: {errors}");
+        assert!(errors.contains("no DDL"), "{uri}: {errors}");
+    }
 }
 
 #[test]
@@ -1392,4 +1501,66 @@ fn connection_options_of_another_source_fail_before_the_connection() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+#[test]
+fn a_data_file_runs_as_a_view_also_with_read_only() {
+    let home = Home::new();
+    fs::write(home.0.join("sales.csv"), "region,total\nsouth,3\nnorth,5\n").unwrap();
+    let output = home.run(&[
+        "sales.csv",
+        "--read-only",
+        "--execute",
+        "SELECT region, total FROM sales ORDER BY total",
+        "--output",
+        "csv",
+    ]);
+    assert_eq!(success(&output), "region,total\nsouth,3\nnorth,5\n");
+}
+
+#[test]
+fn yes_does_not_authorize_the_command_before_a_connection() {
+    let home = Home::new();
+    let mut definition = sqln::connection::Definition::new(
+        "tunnel",
+        sqln::connection::Source::Network(parse_uri("postgres://user@127.0.0.1:1/db").unwrap()),
+    );
+    definition.pre_connect = Some("echo run > ran # $SQLN_LOCAL_PORT".into());
+    let entry = config::to_entry("g1", &definition);
+    home.config(false, serde_json::to_value(vec![entry]).unwrap());
+    let identity = Identity::of(
+        &ConnectionKey {
+            scope: Scope::Global,
+            id: "g1".into(),
+        },
+        &definition,
+    )
+    .unwrap();
+    let trust = Trust::new(&Store {
+        global: Root::global(home.0.join("sqln")),
+        project: None,
+    });
+    // The destination is known. The command is not.
+    trust.confirm(&identity, None, None).unwrap();
+    let args = [
+        "--connection",
+        "tunnel",
+        "--execute",
+        "SELECT 1",
+        "--output",
+        "csv",
+        "--yes",
+    ];
+    let output = home.run(&args);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("trust"));
+    assert!(!home.0.join("ran").exists());
+    trust
+        .confirm(&identity, None, definition.pre_connect.as_deref())
+        .unwrap();
+    let output = home.run(&args);
+    assert_eq!(output.status.code(), Some(1));
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(errors.contains("ended before"), "{errors}");
+    assert!(home.0.join("ran").exists());
 }

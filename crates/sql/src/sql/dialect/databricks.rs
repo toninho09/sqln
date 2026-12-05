@@ -1,7 +1,7 @@
 //! Databricks SQL. A schema name of the catalog is always `catalog.schema`, because the
 //! explorer shows the schemas of all catalogs of Unity Catalog.
 
-use super::{BASE, Backslash, SqlDialect, Syntax};
+use super::{BASE, Backslash, Language, SqlDialect, Syntax};
 use crate::catalog::RelationRef;
 use crate::sql::Dialect;
 use crate::sql::parameters::Parameter;
@@ -26,6 +26,10 @@ const SYNTAX: Syntax = Syntax {
 };
 
 impl SqlDialect for Databricks {
+    fn language(&self) -> Language {
+        Language::Sql
+    }
+
     fn syntax(&self) -> &'static Syntax {
         &SYNTAX
     }

@@ -1,10 +1,9 @@
 //! The configuration of librdkafka. TLS follows the rule of SQLN, and the roots are the
 //! roots of the other connectors. librdkafka keeps its own logs out of SQLN.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use base64::Engine as _;
 use rdkafka::client::ClientContext;
 use rdkafka::config::{ClientConfig, RDKafkaLogLevel};
 use rdkafka::consumer::{BaseConsumer, Consumer as _, ConsumerContext, StreamConsumer};
@@ -62,26 +61,6 @@ impl ConsumerContext for Context {}
 pub type Consumer = BaseConsumer<Context>;
 pub type Reader = StreamConsumer<Context>;
 
-/// Returns the roots of the system in PEM form, for librdkafka. The bundled roots of the
-/// other connectors have no certificate form, so only the system roots go here.
-fn roots_pem() -> &'static str {
-    static PEM: OnceLock<String> = OnceLock::new();
-    PEM.get_or_init(|| {
-        let engine = base64::engine::general_purpose::STANDARD;
-        let mut pem = String::new();
-        for root in tls::system_roots() {
-            pem.push_str("-----BEGIN CERTIFICATE-----\n");
-            let encoded = engine.encode(root.as_ref());
-            for line in encoded.as_bytes().chunks(64) {
-                pem.push_str(std::str::from_utf8(line).unwrap_or_default());
-                pem.push('\n');
-            }
-            pem.push_str("-----END CERTIFICATE-----\n");
-        }
-        pem
-    })
-}
-
 fn path_text(path: &std::path::Path) -> Result<String, ConnectError> {
     path.to_str()
         .map(str::to_owned)
@@ -93,7 +72,9 @@ fn path_text(path: &std::path::Path) -> Result<String, ConnectError> {
 /// never creates it.
 pub fn config(target: &NetworkTarget, group: &str) -> Result<ClientConfig, ConnectError> {
     let Address::Tcp { host, port } = &target.address else {
-        return Err(ConnectError::new(text::FORM_KAFKA_SOCKET));
+        return Err(ConnectError::new(text::socket_refused(
+            target.engine.label(),
+        )));
     };
     let place = if host.contains(':') {
         format!("[{host}]:{port}")
@@ -115,7 +96,7 @@ pub fn config(target: &NetworkTarget, group: &str) -> Result<ClientConfig, Conne
     let sasl = !target.user.is_empty();
     // librdkafka gives no clear signal of a broker without TLS, so the automatic mode
     // uses only its first attempt.
-    let tls = target.tls.first_try(&target.address);
+    let tls = target.first_tls();
     let protocol = match (&tls, sasl) {
         (Tls::Verify(_), false) => "ssl",
         (Tls::Verify(_), true) => "sasl_ssl",
@@ -142,7 +123,7 @@ pub fn config(target: &NetworkTarget, group: &str) -> Result<ClientConfig, Conne
             None if tls::system_roots().is_empty() => {
                 return Err(ConnectError::new(text::KAFKA_NO_ROOTS));
             }
-            None => config.set("ssl.ca.pem", roots_pem()),
+            None => config.set("ssl.ca.pem", tls::roots_pem()),
         };
         if let Some(client) = &files.client {
             config

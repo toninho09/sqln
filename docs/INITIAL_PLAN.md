@@ -2658,7 +2658,7 @@ Section 1 shows what is already done in that order and what is missing.
 
 **Defined:** these items stay outside the first version.
 
-- MongoDB and Kafka. The user reopened Redis and Valkey on 2026-10-31; see `docs/DECISIONS.md`. The user reopened the query history on 2026-11-01.
+- MongoDB and Kafka. The user reopened Redis and Valkey on 2026-10-31; see `docs/DECISIONS.md`. The user reopened the query history on 2026-11-01. The user reopened MongoDB on 2026-11-27.
 - In-memory SQLite databases.
 - Grid inserts, deletes, binary editing, and edits without a primary key. Checked table updates replace the earlier exclusion on 2026-11-04.
 - User-defined function and signature autocomplete. Built-in functions and signatures already have local completion.

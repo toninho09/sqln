@@ -107,14 +107,13 @@ The Linux desktop session, with a real dialog, stays without a result.
 
 The original spike programs are gone.
 The product tests in `tests/` now cover the same rules against real servers: `tests/servers.rs`, `tests/redis.rs`, `tests/refused.rs`, and `tests/auth.rs`.
-`scripts/test-env.sh` keeps `SQLN_PG_URL_SQLX` and `SQLN_PG_URL_DRIVERS` from the driver phase.
 
 1. Start the databases: `docker compose -f compose.test.yaml up -d --wait`.
 2. Load the environment: `. scripts/test-env.sh`.
 3. Run `make test` against that stack, then stop it with `docker compose -f compose.test.yaml down`.
 4. For the full TLS sequence, use [Database integration](../README.md#database-integration). It sets `SQLN_TEST_TLS=1`.
 
-Alternatively, `make test-integration` starts the plain stack, loads its environment, runs tests, and stops it.
+Alternatively, `make test-integration` runs the database tests without TLS, one database group at a time. See [Database integration](../README.md#database-integration).
 
 Additional checks:
 

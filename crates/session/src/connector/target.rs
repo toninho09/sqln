@@ -3,12 +3,13 @@
 
 use std::fmt;
 use std::net::IpAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
+use super::duckdb::DataFormat;
 use crate::sql::Dialect;
 use crate::text;
 
@@ -43,6 +44,11 @@ pub enum Engine {
     ClickHouse,
     /// libSQL and Turso: SQLite over the Hrana protocol.
     Libsql,
+    Mongodb,
+    /// Elasticsearch and OpenSearch, over their REST API.
+    Elasticsearch,
+    /// Cassandra and ScyllaDB, over the CQL native protocol.
+    Cassandra,
 }
 
 impl Engine {
@@ -56,6 +62,9 @@ impl Engine {
             Engine::Databricks => Dialect::Databricks,
             Engine::ClickHouse => Dialect::ClickHouse,
             Engine::Libsql => Dialect::Sqlite,
+            Engine::Mongodb => Dialect::Mongodb,
+            Engine::Elasticsearch => Dialect::Elasticsearch,
+            Engine::Cassandra => Dialect::Cassandra,
         }
     }
 
@@ -69,6 +78,9 @@ impl Engine {
             Engine::Databricks => text::VALUE_DATABRICKS,
             Engine::ClickHouse => text::VALUE_CLICKHOUSE,
             Engine::Libsql => text::VALUE_LIBSQL,
+            Engine::Mongodb => text::VALUE_MONGODB,
+            Engine::Elasticsearch => text::VALUE_ELASTICSEARCH,
+            Engine::Cassandra => text::VALUE_CASSANDRA,
         }
     }
 
@@ -80,15 +92,26 @@ impl Engine {
             Engine::Kafka => 9092,
             Engine::Databricks | Engine::Libsql => 443,
             Engine::ClickHouse => 8123,
+            Engine::Mongodb => 27017,
+            Engine::Elasticsearch => 9200,
+            Engine::Cassandra => 9042,
         }
     }
 
     /// Returns false for a source that works without a user name. Databricks and libSQL
-    /// read only the token, in the password.
+    /// read only the token, in the password. A MongoDB server can run without accounts.
+    /// An Elasticsearch server can run without security, or take an API key. A Cassandra
+    /// server can run without authentication.
     pub fn needs_user(self) -> bool {
         !matches!(
             self,
-            Engine::Redis | Engine::Kafka | Engine::Databricks | Engine::Libsql
+            Engine::Redis
+                | Engine::Kafka
+                | Engine::Databricks
+                | Engine::Libsql
+                | Engine::Mongodb
+                | Engine::Elasticsearch
+                | Engine::Cassandra
         )
     }
 
@@ -97,11 +120,24 @@ impl Engine {
         matches!(self, Engine::Databricks | Engine::Libsql)
     }
 
-    /// Returns true for a source that speaks HTTP, which needs a host and not a socket.
+    /// Returns true for a source that can connect through a Unix socket. The others need
+    /// a host name.
+    pub fn accepts_socket(self) -> bool {
+        matches!(self, Engine::Postgres | Engine::MySql | Engine::Redis)
+    }
+
+    /// Returns true for a source that can use a command before its connection. Kafka,
+    /// MongoDB, and Cassandra cannot: their brokers, members, and nodes give their own
+    /// addresses to the client.
+    pub fn accepts_pre_connect(self) -> bool {
+        !matches!(self, Engine::Kafka | Engine::Mongodb | Engine::Cassandra)
+    }
+
+    /// Returns true for a source that speaks HTTP.
     pub fn uses_http(self) -> bool {
         matches!(
             self,
-            Engine::Databricks | Engine::ClickHouse | Engine::Libsql
+            Engine::Databricks | Engine::ClickHouse | Engine::Libsql | Engine::Elasticsearch
         )
     }
 
@@ -116,7 +152,9 @@ impl Engine {
     pub fn accepts_database(self, name: &str) -> bool {
         match self {
             Engine::Redis => name.parse::<u32>().is_ok(),
-            Engine::Kafka | Engine::Libsql => false,
+            Engine::Kafka | Engine::Libsql | Engine::Elasticsearch => false,
+            Engine::Mongodb => mongodb_database(name),
+            Engine::Cassandra => cassandra_keyspace(name),
             Engine::Postgres | Engine::MySql | Engine::Databricks | Engine::ClickHouse => true,
         }
     }
@@ -126,9 +164,133 @@ impl Engine {
         match self {
             Engine::Kafka => "A Kafka connection has no database.",
             Engine::Libsql => text::LIBSQL_NO_DATABASE,
-            _ => "The Redis database must be a number.",
+            Engine::Elasticsearch => text::ELASTIC_NO_DATABASE,
+            Engine::Redis => "The Redis database must be a number.",
+            Engine::Mongodb => text::MONGODB_BAD_DATABASE,
+            Engine::Cassandra => text::CASSANDRA_BAD_KEYSPACE,
+            Engine::Postgres | Engine::MySql | Engine::Databricks | Engine::ClickHouse => {
+                "The database name is not valid."
+            }
         }
     }
+}
+
+/// Returns true for a valid MongoDB database name: 1 to 63 bytes, without a space and
+/// without `/\. "$*<>:|?`.
+fn mongodb_database(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() < 64
+        && !name
+            .chars()
+            .any(|c| c.is_control() || "/\\. \"$*<>:|?".contains(c))
+}
+
+/// Returns true for a valid keyspace name: 1 to 48 ASCII letters, digits, and `_`.
+fn cassandra_keyspace(name: &str) -> bool {
+    (1..=48).contains(&name.len())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+/// The parameters of a MongoDB connection text that SQLN gives to the driver.
+pub const MONGODB_PARAMS: &[&str] = &[
+    "authSource",
+    "authMechanism",
+    "replicaSet",
+    "readPreference",
+    "retryWrites",
+    "retryReads",
+    "w",
+    "appName",
+    "directConnection",
+];
+
+/// The settings that only a MongoDB connection uses. Other engines keep the default.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MongoOptions {
+    /// `mongodb+srv`: the host is a DNS name with SRV records, and the text has no port.
+    pub srv: bool,
+    /// The parameters of `MONGODB_PARAMS` in the order of the text.
+    pub params: Vec<(String, String)>,
+}
+
+impl MongoOptions {
+    /// Returns the value of a parameter.
+    pub fn param(&self, name: &str) -> Option<&str> {
+        self.params
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+/// The settings that only an Elasticsearch connection uses. Other engines keep the
+/// default.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ElasticOptions {
+    /// The password holds an API key, which goes in the `Authorization: ApiKey` header.
+    pub api_key: bool,
+    /// The Cloud ID of an Elastic Cloud deployment. It gives the host and the port, and
+    /// the connection always uses TLS.
+    pub cloud_id: Option<String>,
+}
+
+/// Reads the host and the port of an Elastic Cloud ID: `name:base64`, where the Base64
+/// text holds `domain[:port]$elasticsearch-id$kibana-id`.
+pub fn cloud_id_address(cloud_id: &str) -> Result<(String, u16), String> {
+    use base64::Engine as _;
+    let encoded = cloud_id
+        .split_once(':')
+        .map_or(cloud_id, |(_, encoded)| encoded)
+        .trim();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| text::ELASTIC_BAD_CLOUD_ID.to_owned())?;
+    let decoded = String::from_utf8(bytes).map_err(|_| text::ELASTIC_BAD_CLOUD_ID.to_owned())?;
+    let mut parts = decoded.split('$');
+    let (Some(domain), Some(id)) = (parts.next(), parts.next()) else {
+        return Err(text::ELASTIC_BAD_CLOUD_ID.to_owned());
+    };
+    let (domain, port) = match domain.rsplit_once(':') {
+        Some((domain, port)) => (
+            domain,
+            port.parse()
+                .map_err(|_| text::ELASTIC_BAD_CLOUD_ID.to_owned())?,
+        ),
+        None => (domain, 443),
+    };
+    let valid = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.'))
+    };
+    if !valid(domain) || !valid(id) {
+        return Err(text::ELASTIC_BAD_CLOUD_ID.to_owned());
+    }
+    Ok((format!("{id}.{domain}"), port))
+}
+
+/// Checks the MongoDB parameters of a connection. A name must be in `MONGODB_PARAMS`,
+/// and a value must not be empty or hold a control character, `&`, or `=`.
+pub fn mongodb_params(params: &[(String, String)]) -> Result<(), String> {
+    for (name, value) in params {
+        if !MONGODB_PARAMS.contains(&name.as_str()) {
+            return Err(format!(
+                "{name} is not a supported MongoDB parameter. Use one of: {}.",
+                MONGODB_PARAMS.join(", ")
+            ));
+        }
+        if value.is_empty()
+            || value
+                .chars()
+                .any(|c| c.is_control() || c == '&' || c == '=')
+        {
+            return Err(format!("The value of {name} is not valid."));
+        }
+    }
+    Ok(())
 }
 
 /// The SASL mechanism of a Kafka connection with a user.
@@ -188,12 +350,33 @@ pub struct KafkaOptions {
     /// The most messages that a read without its own `SCAN` examines. `None` keeps the
     /// value of the settings.
     pub max_scan: Option<u64>,
+    /// The messages of one batch of a read, which one blocking task examines. `None`
+    /// keeps `DEFAULT_BATCH_MESSAGES`.
+    pub batch_messages: Option<u64>,
+    /// The bytes of one batch of a read at most, key, value, and headers. `None` keeps
+    /// `DEFAULT_BATCH_BYTES`.
+    pub batch_bytes: Option<u64>,
 }
+
+/// The messages of one batch of a read when the connection sets no number.
+pub const DEFAULT_BATCH_MESSAGES: u64 = 256;
+/// The bytes of one batch of a read at most when the connection sets no number.
+pub const DEFAULT_BATCH_BYTES: u64 = 1 << 20;
 
 impl KafkaOptions {
     /// Returns the consumer group id of the reads.
     pub fn read_group(&self) -> &str {
         self.group.as_deref().unwrap_or(KAFKA_READ_GROUP)
+    }
+
+    /// Returns the most messages and the most bytes of one batch of a read. The
+    /// configuration refuses zero, so one message or one byte is the least.
+    pub fn batch(&self) -> (usize, u64) {
+        let messages = self.batch_messages.unwrap_or(DEFAULT_BATCH_MESSAGES).max(1);
+        (
+            usize::try_from(messages).unwrap_or(usize::MAX),
+            self.batch_bytes.unwrap_or(DEFAULT_BATCH_BYTES).max(1),
+        )
     }
 }
 
@@ -322,20 +505,10 @@ pub enum Tls {
     Disabled,
     Verify(TlsFiles),
     /// The user made no choice. A local address tries without TLS and then with TLS
-    /// when the server needs it. Another address tries with TLS and then without TLS
-    /// only when the server answers that it has no TLS.
+    /// when the server needs it. Another address, or a connection through a command
+    /// before the connection, tries with TLS and then without TLS only when the server
+    /// answers that it has no TLS.
     Auto,
-}
-
-impl Tls {
-    /// Returns the mode of the first attempt. Only `Auto` depends on the address.
-    pub fn first_try(&self, address: &Address) -> Tls {
-        match self {
-            Tls::Auto if address.is_local() => Tls::Disabled,
-            Tls::Auto => Tls::Verify(TlsFiles::default()),
-            explicit => explicit.clone(),
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -348,6 +521,24 @@ pub struct NetworkTarget {
     pub tls: Tls,
     pub kafka: KafkaOptions,
     pub databricks: DatabricksOptions,
+    pub mongodb: MongoOptions,
+    pub elastic: ElasticOptions,
+    /// The local port that the command before the connection forwards. Only a running
+    /// command sets it, so no file holds it.
+    pub local_port: Option<u16>,
+}
+
+impl NetworkTarget {
+    /// Returns the TLS mode of the first attempt. Only `Auto` depends on the address. A
+    /// command before the connection forwards a local port to another machine, so it
+    /// counts as a remote address.
+    pub fn first_tls(&self) -> Tls {
+        match &self.tls {
+            Tls::Auto if self.address.is_local() && self.local_port.is_none() => Tls::Disabled,
+            Tls::Auto => Tls::Verify(TlsFiles::default()),
+            explicit => explicit.clone(),
+        }
+    }
 }
 
 /// What the command line opens.
@@ -378,10 +569,12 @@ pub enum OptionName {
     BusyTimeout,
     RegistryUser,
     MaxScan,
+    BatchMessages,
+    BatchBytes,
 }
 
 impl OptionName {
-    pub const ALL: [OptionName; 10] = [
+    pub const ALL: [OptionName; 12] = [
         OptionName::ReadOnly,
         OptionName::Production,
         OptionName::Pool,
@@ -392,6 +585,8 @@ impl OptionName {
         OptionName::BusyTimeout,
         OptionName::RegistryUser,
         OptionName::MaxScan,
+        OptionName::BatchMessages,
+        OptionName::BatchBytes,
     ];
 
     pub fn flag(self) -> &'static str {
@@ -406,6 +601,8 @@ impl OptionName {
             OptionName::BusyTimeout => "--busy-timeout",
             OptionName::RegistryUser => "--registry-user",
             OptionName::MaxScan => "--max-scan",
+            OptionName::BatchMessages => "--batch-messages",
+            OptionName::BatchBytes => "--batch-bytes",
         }
     }
 
@@ -422,6 +619,8 @@ impl OptionName {
             OptionName::ForeignKeys | OptionName::BusyTimeout => None,
             OptionName::RegistryUser => Some("registry_user"),
             OptionName::MaxScan => Some("max_scan"),
+            OptionName::BatchMessages => Some("batch_messages"),
+            OptionName::BatchBytes => Some("batch_bytes"),
         }
     }
 
@@ -438,6 +637,8 @@ impl OptionName {
             OptionName::BusyTimeout => "Busy timeout",
             OptionName::RegistryUser => "Registry user",
             OptionName::MaxScan => "Max scan",
+            OptionName::BatchMessages => "Batch messages",
+            OptionName::BatchBytes => "Batch bytes",
         }
     }
 
@@ -473,6 +674,8 @@ pub struct ConnectionOptions {
     pub busy_timeout: Option<Duration>,
     pub registry_user: Option<String>,
     pub max_scan: Option<u64>,
+    pub batch_messages: Option<u64>,
+    pub batch_bytes: Option<u64>,
 }
 
 fn switch(value: &str, label: &str) -> Result<bool, String> {
@@ -514,11 +717,24 @@ impl ConnectionOptions {
             OptionName::BusyTimeout => self.busy_timeout.is_some(),
             OptionName::RegistryUser => self.registry_user.is_some(),
             OptionName::MaxScan => self.max_scan.is_some(),
+            OptionName::BatchMessages => self.batch_messages.is_some(),
+            OptionName::BatchBytes => self.batch_bytes.is_some(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// Returns true when `read_only` is the only option with a value. A saved
+    /// connection takes this option for one start or one command.
+    pub fn is_only_read_only(&self) -> bool {
+        self.read_only.is_some()
+            && *self
+                == Self {
+                    read_only: self.read_only,
+                    ..Self::default()
+                }
     }
 
     /// Sets one option from its text. `label` is the flag or the parameter that the user
@@ -550,6 +766,8 @@ impl ConnectionOptions {
                 self.registry_user = Some(value.to_owned());
             }
             OptionName::MaxScan => self.max_scan = Some(positive(value, label)?),
+            OptionName::BatchMessages => self.batch_messages = Some(positive(value, label)?),
+            OptionName::BatchBytes => self.batch_bytes = Some(positive(value, label)?),
         }
         Ok(())
     }
@@ -578,6 +796,8 @@ impl ConnectionOptions {
             busy_timeout: self.busy_timeout.or(uri.busy_timeout),
             registry_user: self.registry_user.or(uri.registry_user),
             max_scan: self.max_scan.or(uri.max_scan),
+            batch_messages: self.batch_messages.or(uri.batch_messages),
+            batch_bytes: self.batch_bytes.or(uri.batch_bytes),
         })
     }
 }
@@ -585,8 +805,9 @@ impl ConnectionOptions {
 /// The scheme that marks a DuckDB target.
 const DUCKDB_SCHEME: &str = "duckdb:";
 
-/// Reads the target of the command line. A text with a scheme is a URI, a text with the
-/// `duckdb:` scheme is a DuckDB target, and any other text is the path of a SQLite file.
+/// Reads the target of the command line. A text with a scheme is a URI. A text with the
+/// `duckdb:` scheme, or the path of a data file, is a DuckDB target. Any other text is
+/// the path of a SQLite file.
 pub fn open_target(text: &str) -> Result<OpenTarget, String> {
     if let Some(rest) = text.strip_prefix(DUCKDB_SCHEME) {
         // `duckdb:` names the empty text, and `duckdb::memory:` keeps `:memory:`. Both
@@ -598,12 +819,24 @@ pub fn open_target(text: &str) -> Result<OpenTarget, String> {
             target: Box::new(target),
             options,
         })
+    } else if DataFormat::of(Path::new(text)).is_some() {
+        Ok(OpenTarget::Duckdb(text.to_owned()))
     } else {
         Ok(OpenTarget::File(PathBuf::from(text)))
     }
 }
 
 impl NetworkTarget {
+    /// The host and the port of the TCP connection to `host` and `port`. With a command
+    /// before the connection, the command forwards a local port. The host name stays for
+    /// TLS and for the password.
+    pub fn dial<'a>(&self, host: &'a str, port: u16) -> (&'a str, u16) {
+        match self.local_port {
+            Some(local) => ("127.0.0.1", local),
+            None => (host, port),
+        }
+    }
+
     /// Returns a name for the interface. It never holds the password.
     pub fn label(&self) -> String {
         let place = match &self.address {
@@ -651,6 +884,12 @@ struct Parameters {
     group: Option<String>,
     topics: Vec<String>,
     warehouse: Option<String>,
+    mongodb: Vec<(String, String)>,
+    /// The `tls` parameter of a MongoDB text.
+    mongodb_tls: Option<bool>,
+    /// The `auth=apikey` parameter of an Elasticsearch text.
+    api_key: bool,
+    cloud_id: Option<String>,
     options: ConnectionOptions,
 }
 
@@ -678,6 +917,24 @@ impl Parameters {
                 "group" => parameters.group = consumer_group(&value)?,
                 "topics" => parameters.topics = topic_filter(&value)?,
                 "warehouse" => parameters.warehouse = Some(warehouse_id(&value)?),
+                "auth" => {
+                    parameters.api_key = match value.to_ascii_lowercase().as_str() {
+                        "apikey" => true,
+                        "basic" => false,
+                        _ => return Err("auth must be basic or apikey.".to_owned()),
+                    };
+                }
+                "cloud_id" if !value.is_empty() => parameters.cloud_id = Some(value),
+                "tls" | "ssl" => {
+                    parameters.mongodb_tls = Some(match value.as_str() {
+                        "true" => true,
+                        "false" => false,
+                        _ => return Err(format!("{name} must be true or false.")),
+                    });
+                }
+                other if MONGODB_PARAMS.contains(&other) => {
+                    parameters.mongodb.push((other.to_owned(), value));
+                }
                 other => match OptionName::from_param(other) {
                     Some(option) => parameters.options.set(option, &value, other)?,
                     None => return Err(format!("Unknown connection parameter: {other}")),
@@ -794,14 +1051,19 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         "databricks" => Engine::Databricks,
         "clickhouse" => Engine::ClickHouse,
         "libsql" => Engine::Libsql,
+        "mongodb" | "mongodb+srv" => Engine::Mongodb,
+        "elasticsearch" | "opensearch" => Engine::Elasticsearch,
+        "cassandra" | "scylladb" => Engine::Cassandra,
         _ => {
             return Err(
                 "The scheme must be postgres, mysql, redis, kafka, databricks, \
-                 clickhouse, or libsql."
+                 clickhouse, libsql, mongodb, mongodb+srv, elasticsearch, opensearch, \
+                 cassandra, or scylladb."
                     .to_owned(),
             );
         }
     };
+    let srv = scheme == "mongodb+srv";
     let (location, query) = rest.split_once('?').unwrap_or((rest, ""));
     let (authority, path) = location.split_once('/').unwrap_or((location, ""));
     // A password can hold `@` only in percent form, so the last one ends the user part.
@@ -837,8 +1099,8 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
     {
         return Err("sasl, registry, group, and topics are valid only for kafka.".to_owned());
     }
-    if engine == Engine::Kafka && parameters.socket.is_some() {
-        return Err("A Kafka connection needs a host, not a socket.".to_owned());
+    if parameters.socket.is_some() && !engine.accepts_socket() {
+        return Err(text::socket_refused(engine.label()));
     }
     let databricks = match (engine, parameters.warehouse.take()) {
         (Engine::Databricks, Some(warehouse)) => DatabricksOptions { warehouse },
@@ -846,12 +1108,9 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         (_, Some(_)) => return Err("warehouse is valid only for databricks.".to_owned()),
         (_, None) => DatabricksOptions::default(),
     };
-    if engine.uses_http() && parameters.socket.is_some() {
-        return Err(format!(
-            "A {} connection needs a host, not a socket.",
-            engine.label()
-        ));
-    }
+    let mongodb = mongodb_options(engine, srv, place, &mut parameters)?;
+    let (elastic, place) = elastic_options(engine, place, &mut parameters)?;
+    let place = place.as_str();
     let kafka = KafkaOptions {
         sasl: parameters.sasl.take().unwrap_or_default(),
         registry: parameters.registry.take().map(|url| {
@@ -864,6 +1123,8 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         group: parameters.group.take(),
         topics: std::mem::take(&mut parameters.topics),
         max_scan: None,
+        batch_messages: None,
+        batch_bytes: None,
     };
     if matches!(scheme.as_str(), "rediss" | "valkeys" | "kafkas") {
         if parameters.tls_mode.as_deref() == Some("disable") {
@@ -893,6 +1154,94 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         tls,
         kafka,
         databricks,
+        mongodb,
+        elastic,
+        local_port: None,
     };
     Ok((target, options))
+}
+
+/// Reads the Elasticsearch part of a connection text. A Cloud ID gives the host, so the
+/// text has no host, and the connection always uses TLS. It returns the place of the
+/// host.
+fn elastic_options(
+    engine: Engine,
+    place: &str,
+    parameters: &mut Parameters,
+) -> Result<(ElasticOptions, String), String> {
+    if engine != Engine::Elasticsearch {
+        if parameters.api_key || parameters.cloud_id.is_some() {
+            return Err("auth and cloud_id are valid only for elasticsearch.".to_owned());
+        }
+        return Ok((ElasticOptions::default(), place.to_owned()));
+    }
+    let Some(cloud_id) = parameters.cloud_id.take() else {
+        return Ok((
+            ElasticOptions {
+                api_key: parameters.api_key,
+                cloud_id: None,
+            },
+            place.to_owned(),
+        ));
+    };
+    if !place.is_empty() {
+        return Err(text::ELASTIC_CLOUD_ID_AND_HOST.to_owned());
+    }
+    if parameters.tls_mode.as_deref() == Some("disable") {
+        return Err("A Cloud ID always uses TLS, so sslmode=disable is not valid.".to_owned());
+    }
+    let (host, port) = cloud_id_address(&cloud_id)?;
+    parameters.tls_mode = Some("verify-full".to_owned());
+    let place = if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    Ok((
+        ElasticOptions {
+            api_key: parameters.api_key,
+            cloud_id: Some(cloud_id),
+        },
+        place,
+    ))
+}
+
+/// Reads the MongoDB part of a connection text. A text of another engine with MongoDB
+/// parameters is refused.
+fn mongodb_options(
+    engine: Engine,
+    srv: bool,
+    place: &str,
+    parameters: &mut Parameters,
+) -> Result<MongoOptions, String> {
+    if engine != Engine::Mongodb {
+        if parameters.mongodb_tls.is_some() || !parameters.mongodb.is_empty() {
+            return Err(format!(
+                "tls and {} are valid only for mongodb.",
+                MONGODB_PARAMS.join(", ")
+            ));
+        }
+        return Ok(MongoOptions::default());
+    }
+    if place.contains(',') {
+        return Err(text::MONGODB_ONE_HOST.to_owned());
+    }
+    if srv && split_port(place)?.1.is_some() {
+        return Err("A mongodb+srv text has no port.".to_owned());
+    }
+    match parameters.mongodb_tls {
+        Some(_) if parameters.tls_mode.is_some() => {
+            return Err("Use tls or sslmode, not both.".to_owned());
+        }
+        Some(true) => parameters.tls_mode = Some("verify-full".to_owned()),
+        Some(false) => parameters.tls_mode = Some("disable".to_owned()),
+        // The SRV form uses TLS without a choice, as in the MongoDB drivers.
+        None if srv && parameters.tls_mode.is_none() => {
+            parameters.tls_mode = Some("verify-full".to_owned());
+        }
+        None => {}
+    }
+    let params = std::mem::take(&mut parameters.mongodb);
+    mongodb_params(&params)?;
+    Ok(MongoOptions { srv, params })
 }

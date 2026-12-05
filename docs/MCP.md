@@ -136,7 +136,7 @@ Each agent tab has an **Access: level** button (`agentSession`). It opens the sa
 |---|---|
 | `list_instances` | Lists open SQLN instances. |
 | `request_access` | Asks for access and waits for the decision. A second call reads the state. |
-| `get_context` | Reads the access level, the active tab, the connections, the open tabs, and this session's pending proposals. Each connection has its `dialect` (`Postgres`, `MySql`, `Sqlite`, `DuckDb`, `Redis`, `Kafka`, `Databricks`, or `ClickHouse`; a libSQL connection has `Sqlite`), `production`, `read_only`, and `default_schema`. With a Kafka connection, the first reply of the session adds `syntax.Kafka`. |
+| `get_context` | Reads the access level, the active tab, the connections, the open tabs, and this session's pending proposals. Each connection has its `dialect` (`Postgres`, `MySql`, `Sqlite`, `DuckDb`, `Redis`, `Kafka`, `Databricks`, `ClickHouse`, `MongoDB`, `Elasticsearch`, or `Cassandra`; a libSQL connection has `Sqlite`), `production`, `read_only`, and `default_schema`. With a Kafka, MongoDB, Elasticsearch, or Cassandra connection, the first reply of the session adds `syntax.Kafka`, `syntax.MongoDB`, `syntax.Elasticsearch`, or `syntax.Cassandra`. |
 | `read_console` | Reads console text and its revision. `messages: true` adds the console Messages. |
 | `read_result` | Reads loaded rows. With `row` and `column`, it reads one large cell in blocks. |
 | `query` | Executes SQL on a connection, in the session's agent console, and returns the results. |
@@ -164,7 +164,7 @@ States include `validating`, `ready`, `waiting_confirmation`, `waiting_credentia
   `notices` holds the notices of the database for that statement: at most 10, and 2 KiB in all, without terminal control sequences.
   `fix` holds a `Hint:` line when the error comes from a setting of the connection or a rule of the server, such as the TLS mode, the port, the database, or `Read only`. The agent cannot change connections, so it tells the user. A refusal of the read policy has no `fix`.
 - `results` holds the first page of each query or comparison result: 100 rows by default, set by `rows` (0 to 1,000).
-  `column_types` gives the database type of each column, such as `int4`, `decimal`, or `DECIMAL(5,2)`, as the database names it. A column has `null` when the source gives no type: Redis, Kafka, a SQLite expression, and a PostgreSQL statement that the server cannot describe before it runs, such as in a failed transaction.
+  `column_types` gives the database type of each column, such as `int4`, `decimal`, or `DECIMAL(5,2)`, as the database names it. A column has `null` when the source gives no type: Redis, Kafka, MongoDB, Elasticsearch, a SQLite expression, and a PostgreSQL statement that the server cannot describe before it runs, such as in a failed transaction.
   The pages share half of the response limit. A result without space has `rows_omitted: true`; read it with `read_result`.
   A Kafka result also has `read`: `scanned`, `matched`, and `end` (`end` of the topic, `limit`, `scan`, `stopped`, or `grid` when the grid stopped it). After `scan` with no match, `next_action` says that the rest of the topic was not read.
 - `fix` holds the same `Hint:` line for the failure of the task, such as a connection that does not open. A task without such a cause has no `fix`.
@@ -177,7 +177,8 @@ The bridge does not retain more than 64 tasks per session. It evicts completed t
 
 The agent writes SQL in the dialect of the connection: `get_context` gives the `dialect` of each connection.
 A Kafka connection does not accept standard SQL. When `get_context` lists a Kafka connection, the first reply of the session holds `syntax.Kafka`: the Kafka syntax guide in `crates/session/src/connector/kafka/guide.md`, the same text that the AI completion sends.
-Later replies hold a short note in `syntax.Kafka`. `get_context` with `include_syntax: true` sends the guide again, for example after the client shortened its context.
+A MongoDB connection gets `syntax.MongoDB` in the same way: the guide of its shell subset in `crates/sql/src/sql/mongodb/guide.md`. An Elasticsearch connection gets `syntax.Elasticsearch`: the guide of its REST requests and SQL in `crates/sql/src/sql/elasticsearch/guide.md`. A Cassandra or ScyllaDB connection gets `syntax.Cassandra`: the CQL guide in `crates/sql/src/sql/cql/guide.md`.
+Later replies hold a short note in `syntax.Kafka`, `syntax.MongoDB`, `syntax.Elasticsearch`, or `syntax.Cassandra`. `get_context` with `include_syntax: true` sends the guide again, for example after the client shortened its context.
 The server instructions tell the agent to follow that guide, to bind each Kafka read with `LIMIT`, `SCAN`, or `START AT`, and to call `describe` before it writes SQL.
 A Kafka read of `query` or `run_console` without its own `SCAN` gets `SCAN 100000` at its end, at each access level. `LIMIT` counts only the matches, and `START AT` (`FROM` for `CONSUME`) does not end the read, so these reads get the `SCAN` too. **Kafka max scan** in Settings and the **Max scan** field of the connection change the number. See [Kafka](KAFKA.md). The reply holds `default_scan`, and the agent Messages say that SQLN added it.
 When `describe` gives a topic no fields, the reply tells the agent to read a few messages with `LIMIT 5` to learn the paths.
@@ -241,6 +242,9 @@ Native session protection also applies:
 | Redis/Valkey | Known read command plus the server's `readonly` flag |
 | DuckDB, Databricks | None. The read policy alone protects these sources |
 | Kafka | Known command only: SELECT, `CONSUME`, `TOPICS`, `PARTITIONS`, `GROUPS`, and `GROUP`. Each one only reads. A statement that does not parse refuses with `invalid_sql`, its reason, its byte position, and a pointer to `syntax.Kafka`. `TAIL` and `EMIT CHANGES` refuse in every access level, because they do not end |
+| MongoDB | Known read only: `find`, `findOne`, `aggregate` without `$out` or `$merge`, `countDocuments`, `estimatedDocumentCount`, `distinct`, `getIndexes`, `show`, `getCollectionNames`, and the read commands of `runCommand`. A statement that does not parse refuses with `invalid_sql`, its reason, its byte position, and a pointer to `syntax.MongoDB`. `watch()` and `$changeStream` refuse in every access level, because they do not end |
+| Cassandra/ScyllaDB | Known read only: CQL that starts with `SELECT`, `DESCRIBE`, `DESC`, or `LIST`. `USE` is refused. A read-only session of the connector checks the same list, and also accepts `USE` |
+| Elasticsearch | Known read only: `GET`, `HEAD`, the `POST` paths of the list in [Elasticsearch](ELASTICSEARCH.md#read-only-connections), each as a whole path, so `_count/_bulk` is a write, `POST` to the SQL endpoints with a SQL read, and SQL that starts with `SELECT`, `SHOW`, `DESCRIBE`, `DESC`, `WITH`, or `EXPLAIN`. The connector checks the same list in a read-only session. A statement that does not parse refuses with `invalid_sql`, its reason, its byte position, and a pointer to `syntax.Elasticsearch` |
 
 These restrictions belong to each agent execution. They do not change saved connection settings.
 Pool cleanup removes the context before another execution reuses a session. Unknown cleanup discards the session.
@@ -305,8 +309,9 @@ A small cached catalog returns directly. Other catalog reads return a JSON artif
 Each relation has `columns_loaded`. With `false`, `columns` is `null` because SQLN did not read the columns yet: describe the object to read them.
 With `object` (`name`, `kind`, `identity`) and `schema`, it reads the DDL.
 `kind` accepts `table`, `view`, `function`, `procedure`, `sequence`, `trigger`, `enum`, and `domain` where supported.
-For a Kafka topic, send an `object` with the topic name and the kind `topic`; `schema` is optional, and any schema reads the same topic. The older form, `schema: "topics"` with the kind `table`, still works. The JSON artifact holds `topic` and `fields`: each field has a `path`, its `type`, and the `values` of an enum. An empty list has a `message` with the reason, such as a connection without a Schema Registry.
-The Kafka catalog follows the topic filter of the connection.
+For a Kafka topic, send an `object` with the topic name and the kind `topic`; `schema` is optional, and any schema reads the same topic. The form `schema: "topics"` with the kind `table` also works. The JSON artifact holds `topic` and `fields`: each field has a `path`, its `type`, and the `values` of an enum. An empty list has a `message` with the reason, such as a connection without a Schema Registry.
+The Kafka catalog gives each topic the kind `topic` and each consumer group the kind `group`. It follows the topic filter of the connection.
+`describe` does not read a group. To read its offsets and lag, run `GROUP <id>`.
 For a PostgreSQL routine, `identity` identifies its arguments. For a trigger, it identifies the table.
 With `er_diagram: true` and `schema`, it reads an ER diagram of the schema, or of the `object` table.
 Source capabilities and existing version limits apply.

@@ -174,7 +174,7 @@ impl CompareTab {
     }
 
     pub fn same_dialect(&self) -> bool {
-        self.sides[0].dialect == self.sides[1].dialect
+        self.sides[0].dialect.base() == self.sides[1].dialect.base()
     }
 
     /// Returns the queries of the first read of a side. Redis has no tables.

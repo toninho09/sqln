@@ -17,3 +17,22 @@ fn the_form_text_refuses_an_option_of_the_command_line() {
         "pool is valid only on the command line. Use the form fields."
     );
 }
+
+#[test]
+fn an_edit_keeps_the_batch_of_a_kafka_connection_that_the_file_set() {
+    use sqln_exec::connection::{Definition, Source};
+    use sqln_session::connector::target::KafkaOptions;
+
+    let mut target = sqln_session::connector::target::parse_uri("kafka://localhost:9092").unwrap();
+    target.kafka = KafkaOptions {
+        batch_messages: Some(16),
+        batch_bytes: Some(4096),
+        ..target.kafka.clone()
+    };
+    let definition = Definition::new("orders", Source::Network(target));
+    let form = ConnectionForm::editing(1, &definition, false);
+    let Source::Network(saved) = &form.definition().unwrap().source else {
+        panic!("the source is a network address");
+    };
+    assert_eq!(saved.kafka.batch(), (16, 4096));
+}

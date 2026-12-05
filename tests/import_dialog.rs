@@ -309,6 +309,39 @@ fn the_button_imports_the_file_and_reloads_the_tab() {
 }
 
 #[test]
+fn a_click_after_a_change_of_the_path_waits_for_the_new_columns() {
+    let mut f = Fixture::new("dialog-click-path");
+    f.open_dialog();
+    let old = f.file("old.csv", b"id,name,age\n1,Ana,30\n");
+    let new = f.file("new.csv", b"id,age,name\n2,40,Rui\n");
+    f.choose(&old);
+    f.press(shift(KeyCode::BackTab));
+    for _ in 0.."old.csv".len() {
+        f.code(KeyCode::Backspace);
+    }
+    f.write("new.csv");
+    assert!(f.sees("new.csv"), "{} {}", new.display(), f.screen());
+    f.click_text("[Import]");
+    assert!(f.sees("The dialog still reads the file."), "{}", f.screen());
+    assert_eq!(f.count(), "1");
+
+    // The click started the read. A click after it uses the new columns.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !f.sees("Import complete") {
+        f.app.drain_events();
+        if f.sees("[Import]") {
+            f.click_text("[Import]");
+        }
+        assert!(Instant::now() < deadline, "{}", f.screen());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        f.query("SELECT id || name || age FROM people WHERE id < 100"),
+        ["2Rui40"]
+    );
+}
+
+#[test]
 fn the_list_changes_the_file_column_of_a_table_column() {
     let mut f = Fixture::new("dialog-mapping");
     f.open_dialog();

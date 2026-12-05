@@ -33,6 +33,9 @@ impl SqlEditor {
         self.list_area = area;
     }
     pub fn click_suggestion(&mut self, column: u16, row: u16) -> bool {
+        if self.stale_list() {
+            self.drop_list();
+        }
         let Some(list) = &mut self.list else {
             return false;
         };
@@ -93,6 +96,7 @@ impl SqlEditor {
             self.close_suggestions();
         }
         if self.ai_row() && self.list.is_none() {
+            self.list_revision = self.revision;
             self.list = Some(SuggestionList {
                 completion: Completion::default(),
                 // The plain row stays the first selection of an AI-only list.
@@ -185,13 +189,6 @@ impl SqlEditor {
         };
         self.apply_agent_edits(revision, &[edit])
             .map_err(|_| "The editor changed. Request another completion.".to_owned())
-    }
-    /// Ends the selection and the visual mode.
-    pub fn clear_selection(&mut self) {
-        self.leave_visual_mode();
-        self.anchor = None;
-        self.state.selection = None;
-        self.sync_selection();
     }
 }
 

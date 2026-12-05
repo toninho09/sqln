@@ -5,13 +5,12 @@ use crate::progress::ProgressSnapshot;
 use crate::progress::ReadEnd;
 
 pub const FORM_REGISTRY: &str = "Schema Registry";
-pub const FORM_KAFKA_SOCKET: &str = "A Kafka connection needs a host name, not a socket.";
 pub const KAFKA_EVAL_MEMORY: &str = "The Kafka expression exceeds the temporary memory limit. Reduce the projection or increase the memory limit.";
 pub const KAFKA_EVAL_STOPPED: &str =
     "The Kafka expression stops because the execution is canceled.";
 pub const KAFKA_BAD_GROUP: &str =
     "The consumer group cannot hold a space or a control character. Remove them.";
-pub const AGENT_KAFKA_DESCRIBE: &str = "A Kafka describe reads the fields of one topic. Send an object with the topic name and the kind topic, or send no object to read the catalog.";
+pub const AGENT_KAFKA_DESCRIBE: &str = "A Kafka describe reads the fields of one topic. Send an object with the topic name and the kind topic, or send no object to read the catalog. To read a consumer group, run GROUP <id>.";
 pub const AGENT_KAFKA_NO_FIELDS: &str = "This topic has no fields: the connection has no Schema Registry, or the registry has no subject <topic>-value or <topic>-key. Read a few messages, such as SELECT * FROM <topic> LIMIT 5, to see the paths of key and value. Do not guess paths.";
 pub const AGENT_KAFKA_SCAN_EMPTY: &str = "The read reached its SCAN before any message matched. The rest of the topic was not read: raise SCAN, or start nearer the messages with START AT or a time condition.";
 /// The note of an agent read that SQLN bounded.
@@ -20,6 +19,9 @@ pub fn agent_default_scan(scan: u64) -> String {
         "SQLN added SCAN {scan} to the agent read, because it had no SCAN. LIMIT counts only the matches, and START AT does not end the read."
     )
 }
+pub const AGENT_MONGODB_GUIDE_SENT: &str = "The MongoDB guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
+pub const AGENT_ELASTIC_GUIDE_SENT: &str = "The Elasticsearch guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
+pub const AGENT_CASSANDRA_GUIDE_SENT: &str = "The Cassandra guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
 pub const AGENT_KAFKA_GUIDE_SENT: &str = "The Kafka guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
 pub const KAFKA_BAD_TOPICS: &str = "Separate the topic patterns with commas, such as orders.*, !*.dlq. A pattern cannot hold a space or a control character, and ! needs a pattern.";
 pub const FORM_REGISTRY_URL: &str =
@@ -223,3 +225,6 @@ pub const KAFKA_BAD_MAX_SCAN: &str =
 pub const FIELD_REGISTRY_URL: &str = "Registry URL";
 pub const FIELD_REGISTRY_USER: &str = "Registry user";
 pub const FIELD_REGISTRY_PASSWORD: &str = "Registry password";
+/// The parser of a filter stops at this depth, before the stack of the thread ends.
+pub const KAFKA_TOO_DEEP: &str =
+    "The filter has too many levels. Use fewer parentheses, CASE, ANY, EVERY, or NOT words.";

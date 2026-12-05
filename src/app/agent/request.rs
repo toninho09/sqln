@@ -1,6 +1,7 @@
 //! The requests of agent clients: dispatch, context, and the targets of a request.
 
 use super::*;
+use crate::sql::dialect::Language;
 
 impl App {
     pub(super) fn agent_request(&mut self, request: &Envelope) -> Reply {
@@ -37,7 +38,7 @@ impl App {
                         alive: request.alive.clone(),
                         requested: Instant::now(),
                         level: granted.unwrap_or(Level::Propose),
-                        kafka_guide_sent: false,
+                        guides_sent: Vec::new(),
                     },
                 );
                 if let Some(level) = granted {
@@ -281,22 +282,45 @@ impl App {
             "tabs_total": tabs["total"],
             "pending_proposals": proposals,
         });
-        // A Kafka connection does not accept standard SQL, so the agent gets its guide: the
-        // first time, or when it asks again. Later replies only name the guide. Each page of
-        // connections looks at all connections, so the guide never depends on the page.
-        if self
-            .connections
-            .iter()
-            .any(|connection| connection.dialect == crate::sql::Dialect::Kafka)
-            && let Some(item) = self.agent.sessions.get_mut(session)
-        {
-            let name = crate::dialect::features(crate::sql::Dialect::Kafka).agent_name();
-            if include_syntax || !item.kafka_guide_sent {
-                item.kafka_guide_sent = true;
-                reply["syntax"] = json!({name: crate::connector::kafka::GUIDE});
-            } else {
-                reply["syntax"] = json!({name: crate::ui::text::AGENT_KAFKA_GUIDE_SENT});
+        // A Kafka, MongoDB, Elasticsearch, or Cassandra connection does not accept standard
+        // SQL, so the agent gets its guide: the first time, or when it asks again. Later replies only name the guide.
+        // Each page of connections looks at all connections, so the guide never depends on
+        // the page.
+        let guides = crate::sql::Dialect::ALL.into_iter().filter_map(|dialect| {
+            let sent = match dialect.language() {
+                Language::Sql | Language::Redis => return None,
+                Language::Kafka => crate::ui::text::AGENT_KAFKA_GUIDE_SENT,
+                Language::Mongodb => crate::ui::text::AGENT_MONGODB_GUIDE_SENT,
+                Language::Elasticsearch => crate::ui::text::AGENT_ELASTIC_GUIDE_SENT,
+                Language::Cql => crate::ui::text::AGENT_CASSANDRA_GUIDE_SENT,
+            };
+            Some((dialect, crate::cli::guide(dialect.language())?, sent))
+        });
+        let mut syntax = serde_json::Map::new();
+        for (dialect, guide, sent) in guides {
+            if !self
+                .connections
+                .iter()
+                .any(|connection| connection.dialect.base() == dialect)
+            {
+                continue;
             }
+            let Some(item) = self.agent.sessions.get_mut(session) else {
+                continue;
+            };
+            let name = crate::dialect::features(dialect).agent_name();
+            let first = !item.guides_sent.contains(&dialect);
+            if first {
+                item.guides_sent.push(dialect);
+            }
+            if include_syntax || first {
+                syntax.insert(name.to_owned(), json!(guide));
+            } else {
+                syntax.insert(name.to_owned(), json!(sent));
+            }
+        }
+        if !syntax.is_empty() {
+            reply["syntax"] = Value::Object(syntax);
         }
         Ok(reply)
     }

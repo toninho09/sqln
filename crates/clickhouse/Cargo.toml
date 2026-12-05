@@ -3,6 +3,7 @@ name = "sqln-clickhouse"
 description = "ClickHouse connector of SQLN"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 
@@ -12,11 +13,10 @@ sqln-sql.workspace = true
 sqln-session.workspace = true
 async-trait.workspace = true
 reqwest.workspace = true
-tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-sqln-testkit = { workspace = true, features = ["http"] }
+sqln-testkit = { workspace = true, features = ["http", "stop"] }
 tokio = { workspace = true }
 
 [lints]

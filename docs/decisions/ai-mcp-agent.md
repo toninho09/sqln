@@ -2,6 +2,31 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Removed values of saved AI settings — 2026-11-30
+
+A review of the legacy code finds values of saved AI settings that no release wrote. The user asks to remove their support.
+This entry replaces decisions 2, 4, and 5 of "One OpenAI-compatible provider — 2026-11-06".
+
+| # | Point | Approved decision | Rejected | Reason |
+|---|---|---|---|---|
+| 1 | Provider kinds | `compatible` is the only value of `kind`. A file with `deepseek` or `openrouter` is refused, with the value and its place | Accept the old values | User choice. The guide of the releases 0.2.0 to 0.6.0 showed `openrouter`, so a user who copied that example changes it to `compatible` |
+| 2 | Provider without a key | Each provider works without a key | Ask a key for the old kinds | The two old kinds had their own rule, against "treated like Compatible" |
+| 3 | `protocol` field | A file with the field is refused as an unknown field | Accept and ignore the field | User choice |
+| 4 | FIM URLs | Only `/chat/completions` counts as a full completion URL. A URL that ends in `/completions` is an API base, so its request gives HTTP 404 | Map it to the chat route | User choice. No release had the FIM mode |
+
+The other fields do not change, and `version` stays 1.
+
+## Kafka kinds in the MCP catalog — 2026-11-30
+
+The catalog of `describe` gave Kafka topics and consumer groups the kind `table`. `describe` names a topic `topic`, and it refuses a group. The user approves a kind for each one.
+This entry extends decision 6 of "MCP context, Kafka bounds, and IPC 3 — 2026-11-20".
+
+| # | Point | Approved decision | Rejected | Reason |
+|---|---|---|---|---|
+| 1 | Catalog | On a Kafka connection, a relation of the schema `topics` has the kind `topic`, and a relation of the schema `groups` has the kind `group`. Other connections do not change | A new kind in the shared catalog of the interface | The agent copies the kind to `describe`. Only the MCP needs these names |
+| 2 | Topic in `describe` | The kind `table` with the schema `topics` still works | Refuse it | An agent can hold an earlier catalog |
+| 3 | Group in `describe` | `describe` does not take the kind `group`. The refusal of a group as a table points to `GROUP <id>` | Add `group` to the kinds of `describe` | The list of kinds holds only what `describe` reads, and the agent can already run `GROUP <id>` |
+
 ## Explicit AI SQL completion
 
 The user approves a command-driven completion flow, separate from MCP.
@@ -11,8 +36,8 @@ This adds optional `preferences.aiCompletion` settings. Existing configuration r
 |---|---|
 | Entry | AI row above local autocomplete items. Up selects it from the first local item; the configured suggestion acceptance key starts the request. No separate default shortcut. |
 | Scope | Consoles associated with PostgreSQL, MySQL, and SQLite. No Redis, unbound consoles, chat, agent tools, or generated SQL execution. Kafka consoles join with "Kafka AI completion, MCP reads, and topic filter — 2026-11-13". |
-| Providers | One OpenAI-compatible Chat Completions provider, with OpenRouter as the default endpoint. Optional local servers run outside SQLN. The removed DeepSeek and protocol settings are legacy values that old files may still carry. |
-| Provider URL | Accept an API base or a full completion URL. Add the route only once; a legacy full FIM URL maps to the chat route on the same base. Model discovery uses `/models`. An empty endpoint uses OpenRouter. A real API and terminal test confirms these routes. |
+| Providers | One OpenAI-compatible Chat Completions provider, with OpenRouter as the default endpoint. Optional local servers run outside SQLN. |
+| Provider URL | Accept an API base or a full completion URL. Add the route only once. Model discovery uses `/models`. An empty endpoint uses OpenRouter. A real API and terminal test confirms these routes. |
 | Context | Cache the complete accessible structural schema. Respect connection schema filters. Refresh rebuilds a previously loaded snapshot; no polling for external changes. Never read records for completion. |
 | Large context | Reduce automatically, with a visible reduced-context label. Keep the cache complete. |
 | Selection | Replace only the selected interval. Without selection, propose insertion at the cursor. |

@@ -485,3 +485,13 @@ async fn a_result_carries_the_sql_type_of_each_column() {
     // An answer without `type_text` gives no type for that column.
     assert_eq!(types.unwrap(), [Some("DECIMAL(10,2)".to_owned()), None]);
 }
+
+#[tokio::test]
+async fn a_stop_before_the_start_sends_no_request() {
+    let server = server(|_, _, _| panic!("no request may reach the server"));
+    let mut session = session(&server).await;
+    let sent = || server.requests.lock().unwrap().len();
+    let before = sent();
+    sqln_testkit::stop::refuse_stopped(session.as_mut(), "INSERT INTO t VALUES (1)", &[]).await;
+    assert_eq!(sent(), before);
+}

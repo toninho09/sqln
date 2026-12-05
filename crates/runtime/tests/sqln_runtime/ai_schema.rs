@@ -7,6 +7,7 @@ use sqln_connector::connector::{
 use sqln_core::grid::Budget;
 use sqln_exec::ai::{Snapshot, schema::Event};
 use sqln_runtime::exec::{ExecEvent, ExecutionEnd, Manager, RunOptions, Settings};
+use sqln_testkit::next_event;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
@@ -20,25 +21,21 @@ fn run(
     let execution = manager.run(console, sql, RunOptions::default());
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        while let Ok(event) = events.try_recv() {
-            match event {
-                ExecEvent::ExecutionFinished {
-                    console: id,
-                    execution: job,
-                    end,
-                    ..
-                } if id == console && job == execution => {
-                    assert_eq!(end, ExecutionEnd::Completed);
-                    return;
-                }
-                ExecEvent::Rows { bytes, .. } => {
-                    assert_eq!(bytes, 0);
-                }
-                _ => {}
+        match next_event(events, deadline) {
+            ExecEvent::ExecutionFinished {
+                console: id,
+                execution: job,
+                end,
+                ..
+            } if id == console && job == execution => {
+                assert_eq!(end, ExecutionEnd::Completed);
+                return;
             }
+            ExecEvent::Rows { bytes, .. } => {
+                assert_eq!(bytes, 0);
+            }
+            _ => {}
         }
-        assert!(Instant::now() < deadline, "setup did not finish");
-        std::thread::sleep(Duration::from_millis(2));
     }
 }
 fn read(manager: &Manager, connection: u64, schemas: Vec<String>) -> Arc<Snapshot> {
@@ -151,4 +148,78 @@ fn postgres_snapshot_uses_the_real_metadata_queries() {
 #[test]
 fn mysql_snapshot_uses_the_real_metadata_queries() {
     network_schema("SQLN_TEST_MYSQL");
+}
+
+#[test]
+fn mongodb_snapshot_has_the_names_of_the_collections() {
+    let Ok(uri) = std::env::var("SQLN_TEST_MONGODB") else {
+        eprintln!("skipped: SQLN_TEST_MONGODB is not set");
+        return;
+    };
+    let (mut manager, mut events) = Manager::new(Arc::new(Budget::new(64 * 1024 * 1024))).unwrap();
+    let connection = manager.add_connection(
+        network_connector(parse_uri(&uri).unwrap()),
+        Settings::default(),
+    );
+    let console = manager.open_console(connection).unwrap();
+    let setup = "db.ai_schema.insertOne({secret: 'never_send_this_record'})".to_owned();
+    run(&manager, &mut events, console, vec![setup]);
+    let snapshot = read(&manager, connection, vec!["sqln".into()]);
+    let found = snapshot.objects.iter().find(|o| o.name == "ai_schema");
+    let data = serde_json::to_string(found.unwrap()).unwrap();
+    assert!(!data.contains("never_send_this_record"));
+    run(
+        &manager,
+        &mut events,
+        console,
+        vec!["db.ai_schema.deleteMany({})".to_owned()],
+    );
+    manager.shutdown();
+}
+
+#[test]
+fn cassandra_snapshot_has_the_names_of_the_tables() {
+    let Ok(uri) = std::env::var("SQLN_TEST_CASSANDRA") else {
+        eprintln!("skipped: SQLN_TEST_CASSANDRA is not set");
+        return;
+    };
+    let (mut manager, mut events) = Manager::new(Arc::new(Budget::new(64 * 1024 * 1024))).unwrap();
+    let connection = manager.add_connection(
+        network_connector(parse_uri(&uri).unwrap()),
+        Settings::default(),
+    );
+    let console = manager.open_console(connection).unwrap();
+    let keyspace = "sqln_ai_schema";
+    run(
+        &manager,
+        &mut events,
+        console,
+        vec![
+            format!(
+                "CREATE KEYSPACE IF NOT EXISTS {keyspace} WITH replication = \
+                 {{'class': 'NetworkTopologyStrategy', 'replication_factor': 1}}"
+            ),
+            format!(
+                "CREATE TABLE IF NOT EXISTS {keyspace}.orders \
+                     (id int PRIMARY KEY, secret text)"
+            ),
+            format!(
+                "INSERT INTO {keyspace}.orders (id, secret) VALUES (1, 'never_send_this_record')"
+            ),
+        ],
+    );
+    let snapshot = read(&manager, connection, vec![keyspace.into()]);
+    let found = snapshot.objects.iter().find(|o| o.name == "orders");
+    let data = serde_json::to_string(found.unwrap()).unwrap();
+    assert!(!data.contains("never_send_this_record"));
+    run(
+        &manager,
+        &mut events,
+        console,
+        vec![
+            format!("DROP TABLE IF EXISTS {keyspace}.orders"),
+            format!("DROP KEYSPACE IF EXISTS {keyspace}"),
+        ],
+    );
+    manager.shutdown();
 }

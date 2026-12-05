@@ -1,6 +1,6 @@
 //! The completion words of MySQL.
 
-use super::{Engine, Family, Features, Vocabulary};
+use super::{Engine, Family, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, STARTERS};
@@ -144,6 +144,7 @@ const VOCABULARY: Vocabulary = Vocabulary {
     integer_key_autoincrement: false,
     nulls_order: false,
     join_extra: "STRAIGHT_JOIN",
+    query_end: &[],
 };
 
 impl Features for MySql {
@@ -201,5 +202,9 @@ impl Features for MySql {
 
     fn agent_name(&self) -> &'static str {
         "MySql"
+    }
+
+    fn import(&self) -> Option<ImportStyle> {
+        Some(ImportStyle::Rows)
     }
 }

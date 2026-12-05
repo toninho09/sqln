@@ -7,6 +7,7 @@ use edtui::Index2;
 use sqln_core::clipboard::MemoryClipboard;
 use sqln_core::grid::{Budget, Reservation, Row, Value};
 use sqln_exec::exec::{ExecEvent, ExecutionEnd, ReadLimit, StatementKey, StatementStatus};
+use sqln_exec::plan::Explain;
 use sqln_session::connector::StatementEnd;
 use sqln_sql::sql::Dialect;
 use sqln_testkit::{Fixture, shift};
@@ -297,5 +298,97 @@ fn a_full_budget_blocks_a_run_unless_the_replaced_tabs_free_it() {
     assert!(
         console.run_blocked(&plan(&[0]), true, &budget),
         "a plan does not replace the data tab"
+    );
+}
+
+/// A tab leaves without a new one when its statement ran and gave no grid. The selected
+/// tab keeps its place in the row: a tab before it leaves and the index moves, a tab
+/// after it leaves and the index stays, and the selected tab itself leaves and the next
+/// one takes its place.
+#[test]
+fn a_tab_that_leaves_keeps_the_selected_tab_on_screen() {
+    let budget = Budget::new(65536);
+    let mut console = console();
+    run_one(&mut console, &budget, 1, 0, "first");
+    run_one(&mut console, &budget, 2, 1, "second");
+    run_one(&mut console, &budget, 3, 2, "third");
+
+    console.active = 2;
+    console.begin_execution(4, &plan(&[0, 1, 2]), &budget);
+    finish_statement(&mut console, &budget, key(4, 0), StatementStatus::Success);
+    assert_eq!(labels(&console), ["#2", "#3"]);
+    assert_eq!(console.active, 1, "#3 stays on screen after #1");
+
+    console.active = 0;
+    finish_statement(&mut console, &budget, key(4, 2), StatementStatus::Success);
+    assert_eq!(labels(&console), ["#2"]);
+    assert_eq!(console.active, 0, "#2 stays on screen after #3");
+
+    finish_statement(&mut console, &budget, key(4, 1), StatementStatus::Success);
+    assert_eq!(labels(&console), [] as [String; 0]);
+    assert_eq!(console.active, 0, "the row without tabs shows Messages");
+}
+
+/// A plan replaces only the plan of its number, and a run replaces only its grids.
+#[test]
+fn a_plan_of_a_number_replaces_only_the_plan_and_a_run_only_the_grids() {
+    let budget = Budget::new(65536);
+    let mut console = console();
+    run_one(&mut console, &budget, 1, 1, "second");
+    console.explain = Explain::new(Dialect::Postgres, false);
+    run_one(&mut console, &budget, 2, 1, "plan");
+    console.explain = None;
+    assert_eq!(labels(&console), ["#2", "Plan #2"]);
+
+    console.explain = Explain::new(Dialect::Postgres, false);
+    run_one(&mut console, &budget, 3, 1, "plan again");
+    console.explain = None;
+    assert_eq!(labels(&console), ["#2", "Plan #2"]);
+    assert_eq!(first_value(&console, 0), "second");
+    assert_eq!(first_value(&console, 1), "plan again");
+
+    run_one(&mut console, &budget, 4, 1, "second again");
+    assert_eq!(labels(&console), ["#2", "Plan #2"]);
+    assert_eq!(first_value(&console, 0), "second again");
+    assert_eq!(first_value(&console, 1), "plan again");
+}
+
+/// The tabs of a number form one run of the row. With ten thousand tabs, a run of a
+/// number in the middle replaces its tab, and the row stays in the order of the places.
+#[test]
+fn a_run_among_ten_thousand_tabs_replaces_its_number_only() {
+    const STATEMENTS: usize = 10_000;
+    const MIDDLE: usize = STATEMENTS / 2;
+    let budget = Budget::new(64 * 1024 * 1024);
+    let mut console = console();
+    for ordinal in 0..STATEMENTS {
+        run_one(
+            &mut console,
+            &budget,
+            ordinal as u64 + 1,
+            ordinal,
+            &ordinal.to_string(),
+        );
+    }
+    assert_eq!(console.results.len(), STATEMENTS);
+
+    run_one(
+        &mut console,
+        &budget,
+        STATEMENTS as u64 + 1,
+        MIDDLE,
+        "again",
+    );
+    assert_eq!(console.results.len(), STATEMENTS);
+    assert_eq!(first_value(&console, MIDDLE), "again");
+    assert_eq!(first_value(&console, MIDDLE - 1), (MIDDLE - 1).to_string());
+    assert_eq!(first_value(&console, MIDDLE + 1), (MIDDLE + 1).to_string());
+    assert_eq!(console.active, MIDDLE, "the new tab comes on screen");
+    assert!(
+        console
+            .results
+            .windows(2)
+            .all(|pair| pair[0].place() < pair[1].place()),
+        "the row stays in the order of the places"
     );
 }

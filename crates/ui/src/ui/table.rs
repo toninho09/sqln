@@ -70,17 +70,8 @@ pub struct TableBar<'a> {
 fn section_labels(sections: &[Section]) -> Vec<String> {
     sections
         .iter()
-        .map(|section| section_label(*section).to_owned())
+        .map(|section| section.label().to_owned())
         .collect()
-}
-
-fn section_label(section: Section) -> &'static str {
-    match section {
-        Section::Columns => text::SECTION_COLUMNS,
-        Section::Indexes => text::SECTION_INDEXES,
-        Section::ForeignKeys => text::SECTION_FOREIGN_KEYS,
-        Section::Statistics => text::SECTION_STATISTICS,
-    }
 }
 
 /// Returns the section at a screen column.

@@ -1,7 +1,7 @@
 //! Interface text that needs the types of the interface layers.
 //! The other text is in `crate::text`.
 
-use crate::export::ExportFormat;
+use crate::export::{CopyFormat, ExportFormat};
 use crate::generate::Template;
 use crate::import::ImportFormat;
 use crate::import_form::Section;
@@ -124,7 +124,7 @@ pub const GUIDE: &[GuideText] = &[
         group: GUIDE_START,
         name: "Connect",
         title: "1. Connect to a database",
-        intro: "A connection holds the address of a database: a URI, such as postgres://user@host/db, or the path of a SQLite file. A console is a SQL editor on one connection.",
+        intro: "A connection holds the address of a database: a URI, such as postgres://user@host/db, or the path of a SQLite file. A console is a SQL editor on one connection. A network connection can run a command first, such as ssh -N -L $SQLN_LOCAL_PORT:$SQLN_HOST:$SQLN_PORT host, in the field Run before connecting.",
         steps: &[
             (Action::NavigatorAdd, "Add a connection"),
             (
@@ -158,6 +158,10 @@ pub const GUIDE: &[GuideText] = &[
                 "In the results, show the full value of the cell",
             ),
             (Action::GridCopy, "In the results, copy the selected cells"),
+            (
+                Action::GridCopyAs,
+                "Copy them as CSV, JSON, Markdown, or SQL",
+            ),
             (Action::GridExport, "Export the result to a file"),
             (Action::ToggleMode, "Use autocommit or a manual transaction"),
             (Action::Commit, "Commit the transaction"),
@@ -184,6 +188,14 @@ pub const GUIDE: &[GuideText] = &[
             (
                 Action::GridFocusFilter,
                 "In a table tab, write a WHERE filter",
+            ),
+            (
+                Action::GridFilterValue,
+                "Keep the rows with the value of the cell",
+            ),
+            (
+                Action::GridExcludeValue,
+                "Remove the rows with the value of the cell",
             ),
             (Action::GridEditCell, "In a table tab, edit the cell"),
             (Action::GridSaveEdits, "Review and save the changes"),
@@ -551,6 +563,16 @@ pub fn export_format_name(format: ExportFormat) -> &'static str {
     }
 }
 
+pub fn copy_format_name(format: CopyFormat) -> &'static str {
+    match format {
+        CopyFormat::Csv => "CSV",
+        CopyFormat::Json => "JSON",
+        CopyFormat::Markdown => "Markdown table",
+        CopyFormat::SqlInsert => "SQL INSERT",
+        CopyFormat::InList => "IN (...) list",
+    }
+}
+
 pub fn import_format_name(format: ImportFormat) -> &'static str {
     match format {
         ImportFormat::Csv => "CSV",
@@ -580,7 +602,7 @@ pub fn keyboard_name(name: crate::store::config::KeyboardName) -> String {
 /// The note of an empty suggestion list that waits for the columns of a relation. The
 /// columns of a Kafka topic are the fields of its schemas.
 pub fn reading_columns(relation: &str, dialect: crate::sql::Dialect) -> String {
-    if dialect == crate::sql::Dialect::Kafka {
+    if dialect.language() == crate::sql::dialect::Language::Kafka {
         format!("Reading the fields of {relation}.")
     } else {
         format!("Reading the columns of {relation}.")
@@ -728,6 +750,8 @@ pub fn action_text(action: Action) -> &'static str {
         Action::GridCancelQuery => "Cancel the query of the session",
         Action::GridEndSession => "End the session",
         Action::GridFollowKey | Action::FollowKey => "Follow a key of the row",
+        Action::GridFilterValue => "Keep the rows with the value of the cell",
+        Action::GridExcludeValue => "Remove the rows with the value of the cell",
         Action::ReloadConfig => "Load the configuration again",
         Action::GridUp => "Up",
         Action::GridDown => "Down",
@@ -743,6 +767,7 @@ pub fn action_text(action: Action) -> &'static str {
         Action::GridToggleSelection => "Start or end the selection",
         Action::GridClearSelection => "Clear the selection",
         Action::GridCopy => "Copy as TSV",
+        Action::GridCopyAs => "Copy as CSV, JSON, Markdown, or SQL",
         Action::GridOpenValue => "Open the value",
         Action::GridOpenRow => "Open the row",
         Action::GridProfile => "Show the column profile",
@@ -815,6 +840,7 @@ pub fn panel_command_text(action: Action) -> &'static str {
         EditorRedo => "Redo",
         EditorSelectAll | GridSelectAll => "Select all",
         EditorCopy | GridCopy => "Copy",
+        GridCopyAs => "Copy as",
         EditorCut => "Cut",
         EditorPaste => "Paste",
         GridToggleSelection => "Start/end selection",
@@ -848,6 +874,8 @@ pub fn panel_command_text(action: Action) -> &'static str {
         GridStructure => "Structure",
         GridReload | DiagramReload => "Reload",
         GridFollowKey => "Follow key",
+        GridFilterValue => "Filter by value",
+        GridExcludeValue => "Exclude value",
         GridCancelQuery => "Cancel query",
         GridEndSession => "End session",
         CompareScript => "Open sync script",
@@ -874,6 +902,9 @@ pub fn command_aliases(action: Action) -> &'static str {
         Action::EditorFind | Action::EditorReplace | Action::GridFind => "search find replace",
         Action::EditorSuggestions => "autocomplete completion suggestions",
         Action::GridCopy => "copy cell selection clipboard tsv",
+        Action::GridCopyAs => "copy as csv json markdown insert in list clipboard",
+        Action::GridFilterValue => "where filter value equals",
+        Action::GridExcludeValue => "where filter value exclude not",
         Action::GridProfile => "profile column null distinct min max histogram statistics",
         Action::GridChart => "chart graph bar line numeric",
         Action::GridComparePrevious => "diff compare result tab execution snapshot",
@@ -885,23 +916,6 @@ pub fn command_aliases(action: Action) -> &'static str {
         Action::GridReload | Action::DiagramReload => "refresh reload",
         _ => "",
     }
-}
-
-/// Writes one row of the help screen.
-pub fn keys_row(keys: &str, action: Action) -> String {
-    format!("{keys:<24}{}", action_text(action))
-}
-
-/// Writes a row of the list of keys of a table. The result keys move between the
-/// pages of the table.
-pub fn table_keys_row(keys: &str, action: Action) -> String {
-    format!("{keys:<24}{}", grid_action_text(action, true, false))
-}
-
-/// Writes a row of the list of keys of a structure with sections. The result keys
-/// move between the sections.
-pub fn section_keys_row(keys: &str, action: Action) -> String {
-    format!("{keys:<24}{}", grid_action_text(action, true, true))
 }
 
 /// Names the page keys for the grid that receives them.

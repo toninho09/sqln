@@ -488,25 +488,6 @@ impl ScriptFile {
         scripts::write_meta(root, &self.meta, Expect::Any)
     }
 
-    /// Replaces the place of the script after a move to another scope.
-    pub fn relocate(
-        &mut self,
-        scope: Scope,
-        meta: ScriptMeta,
-        lock: Option<FileLock>,
-        root: &Root,
-    ) {
-        self.scope = scope;
-        self.meta = meta;
-        self._lock = lock;
-        self.seen = scripts::stat(root, &self.meta.id);
-        // A move copies the saved text, so the hash of the new file is the one read.
-        self.hash = scripts::read_text(root, &self.meta.id)
-            .ok()
-            .map(|(_, hash)| hash);
-        self.meta_written = true;
-    }
-
     /// Looks for a change of the files by another program. It reads the file only when
     /// its size or its time changed.
     pub fn poll(&mut self, root: &Root) {

@@ -2,6 +2,7 @@
 
 mod agent;
 mod ai;
+mod cli;
 mod common;
 mod compare;
 mod connection;
@@ -19,6 +20,7 @@ mod workspace;
 
 pub use agent::*;
 pub use ai::*;
+pub use cli::*;
 pub use common::*;
 pub use compare::*;
 pub use connection::*;

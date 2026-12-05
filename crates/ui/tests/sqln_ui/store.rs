@@ -532,6 +532,21 @@ fn the_rules_of_the_content_make_a_file_invalid() {
             "host":"/tmp/s","username":"u"}]}"#,
             "host name",
         ),
+        (
+            r#"{"version":1,"connections":[{"id":"a","name":"x","kind":"mongodb","host":"h",
+            "mongodbOptions":{"maxPoolSize":"5"}}]}"#,
+            "mongodbOptions",
+        ),
+        (
+            r#"{"version":1,"connections":[{"id":"a","name":"x","kind":"postgres","host":"h",
+            "username":"u","srv":true}]}"#,
+            "only for mongodb",
+        ),
+        (
+            r#"{"version":1,"connections":[{"id":"a","name":"x","kind":"mongodb","host":"h",
+            "database":"a.b"}]}"#,
+            "MongoDB database name",
+        ),
     ];
     for (index, (text, word)) in cases.into_iter().enumerate() {
         let (store, _) = store_in(&format!("rules-{index}"));
@@ -618,6 +633,40 @@ fn a_change_reads_the_file_again_and_keeps_the_other_values() {
 }
 
 #[test]
+fn a_merge_keeps_the_values_that_another_program_changed() {
+    let (store, _) = store_in("change-merge");
+    let root = &store.global;
+    let base = entry("a", "one");
+    config::change_connections(root, Scope::Global, Change::Upsert(Box::new(base.clone())))
+        .unwrap();
+    // Another program changes the file after the form opened.
+    let mut outside = base.clone();
+    outside.read_only = true;
+    config::change_connections(root, Scope::Global, Change::Upsert(Box::new(outside))).unwrap();
+    let mut wanted = base.clone();
+    wanted.name = "renamed".to_owned();
+    let (_, written) = config::merge_connection(root, Scope::Global, &base, &wanted).unwrap();
+    assert!(written.read_only, "the value of the other program stays");
+    assert_eq!(written.name, "renamed");
+    let config = loaded(&store);
+    assert_eq!(config.connections[0].definition.name, "renamed");
+    assert!(config.connections[0].definition.read_only);
+
+    // The same value changed on both sides refuses the save.
+    let mut other = wanted.clone();
+    other.name = "mine".to_owned();
+    let error = config::merge_connection(root, Scope::Global, &base, &other).unwrap_err();
+    assert_eq!(error, sqln_core::text::CONNECTION_CHANGED_OUTSIDE);
+    assert_eq!(loaded(&store).connections[0].definition.name, "renamed");
+
+    // A removed entry stays removed.
+    config::change_connections(root, Scope::Global, Change::Remove("a".into())).unwrap();
+    let error = config::merge_connection(root, Scope::Global, &wanted, &other).unwrap_err();
+    assert_eq!(error, sqln_core::text::CONNECTION_CHANGED_OUTSIDE);
+    assert!(loaded(&store).connections.is_empty());
+}
+
+#[test]
 fn a_change_replaces_an_entry_by_id_and_refuses_a_duplicate_name() {
     let (store, _) = store_in("change-replace");
     let root = &store.global;
@@ -660,7 +709,8 @@ fn an_arrangement_orders_the_named_entries_and_keeps_the_others_after_them() {
         ("gone".to_owned(), None),
         ("a".to_owned(), Some("Work".to_owned())),
     ];
-    config::change_connections(root, Scope::Global, Change::Arrange(order)).unwrap();
+    let base = vec![("c".to_owned(), None), ("a".to_owned(), None)];
+    config::change_connections(root, Scope::Global, Change::Arrange { order, base }).unwrap();
     let config = loaded(&store);
     let items: Vec<_> = config
         .connections
@@ -675,6 +725,43 @@ fn an_arrangement_orders_the_named_entries_and_keeps_the_others_after_them() {
     assert!(text.contains("\"folder\": \"Work\""), "{text}");
     // An entry without a folder writes no field.
     assert_eq!(text.matches("\"folder\"").count(), 2, "{text}");
+}
+
+#[test]
+fn an_arrangement_keeps_a_folder_that_another_program_changed() {
+    let (store, _) = store_in("change-arrange-outside");
+    let root = &store.global;
+    for (id, name) in [("a", "one"), ("b", "two")] {
+        config::change_connections(
+            root,
+            Scope::Global,
+            Change::Upsert(Box::new(entry(id, name))),
+        )
+        .unwrap();
+    }
+    // Another program moves `a` to "Prod". This window still sees `a` without a folder,
+    // and it moves only `b`.
+    let mut moved = entry("a", "one");
+    moved.folder = Some("Prod".to_owned());
+    config::change_connections(root, Scope::Global, Change::Upsert(Box::new(moved))).unwrap();
+    let base = vec![("a".to_owned(), None), ("b".to_owned(), None)];
+    let order = vec![
+        ("b".to_owned(), Some("Work".to_owned())),
+        ("a".to_owned(), None),
+    ];
+    config::change_connections(root, Scope::Global, Change::Arrange { order, base }).unwrap();
+    let items: Vec<_> = loaded(&store)
+        .connections
+        .iter()
+        .map(|item| (item.id.clone(), item.definition.folder.clone()))
+        .collect();
+    assert_eq!(
+        items,
+        [
+            ("b".to_owned(), Some("Work".to_owned())),
+            ("a".to_owned(), Some("Prod".to_owned()))
+        ]
+    );
 }
 
 #[test]
@@ -773,6 +860,9 @@ fn a_definition_round_trips_through_an_entry_without_the_password() {
         tls: Tls::Disabled,
         kafka: Default::default(),
         databricks: Default::default(),
+        mongodb: Default::default(),
+        elastic: Default::default(),
+        local_port: None,
     };
     let mut definition = Definition::new("remote", Source::Network(network));
     definition.sql_timeout = None;
@@ -821,6 +911,9 @@ fn automatic_tls_is_an_entry_without_a_tls_object() {
         tls: Tls::Auto,
         kafka: Default::default(),
         databricks: Default::default(),
+        mongodb: Default::default(),
+        elastic: Default::default(),
+        local_port: None,
     };
     let definition = Definition::new("auto", Source::Network(network));
     let entry = config::to_entry("id-auto", &definition);
@@ -883,6 +976,33 @@ fn clickhouse_and_libsql_definitions_keep_their_kind_in_the_entry() {
         };
         assert_eq!(back.engine, engine);
     }
+}
+
+#[test]
+fn a_mongodb_definition_keeps_the_srv_form_and_the_driver_parameters() {
+    use sqln_exec::connection::Definition;
+    use sqln_session::connector::target::parse_uri;
+
+    let target =
+        parse_uri("mongodb+srv://app:secret@cluster0.example.net/shop?authSource=admin").unwrap();
+    let entry = config::to_entry(
+        "id-m",
+        &Definition::new("m", Source::Network(target.clone())),
+    );
+    let text = serde_json::to_string(&entry).unwrap();
+    assert!(!text.contains("secret"), "{text}");
+    assert!(text.contains("\"kind\":\"mongodb\""), "{text}");
+    assert!(text.contains("\"srv\":true"), "{text}");
+    assert!(
+        text.contains("\"mongodbOptions\":{\"authSource\":\"admin\"}"),
+        "{text}"
+    );
+    let back = config::to_definition(&entry, PathBuf::from("/base"));
+    let Source::Network(back) = &back.source else {
+        panic!("network")
+    };
+    assert_eq!(back.mongodb, target.mongodb);
+    assert_eq!(back.tls, target.tls);
 }
 
 #[test]

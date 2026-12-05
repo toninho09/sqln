@@ -673,7 +673,12 @@ impl App {
         if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
             return;
         }
-        let (options, row) = &self.layout.dialog;
+        let (options, row, serial) = &self.layout.dialog;
+        // A click that arrives before the next frame can find another dialog in
+        // front. The places of the drawn dialog do not apply to it.
+        if self.modals.dialogs.front().map(|dialog| dialog.serial) != Some(*serial) {
+            return;
+        }
         let option = options
             .iter()
             .find(|(start, end, _)| {
@@ -681,8 +686,10 @@ impl App {
             })
             .map(|(_, _, index)| *index);
         let Some(index) = option else { return };
-        if let Some(dialog) = self.modals.dialogs.pop_front() {
-            self.on_dialog_action(dialog.options[index].1.clone());
+        if let Some(dialog) = self.modals.dialogs.pop_front()
+            && let Some((_, action)) = dialog.options.get(index)
+        {
+            self.on_dialog_action(action.clone());
         }
     }
 

@@ -35,6 +35,9 @@ fn definition() -> Definition {
             tls: Tls::Verify(TlsFiles::default()),
             kafka: Default::default(),
             databricks: Default::default(),
+            mongodb: Default::default(),
+            elastic: Default::default(),
+            local_port: None,
         }),
     )
 }
@@ -405,9 +408,9 @@ fn deletion_requires_a_separate_vault_operation() {
         .unwrap();
     drop(credentials);
     assert_eq!(vault.0.lock().unwrap().deletes, 0);
-    let credentials = Credentials::new(vault.clone());
-    assert_eq!(credentials.delete_from_vault(&id), Ok(true));
-    assert_eq!(credentials.delete_from_vault(&id), Ok(false));
+    let mut credentials = Credentials::new(vault.clone());
+    assert_eq!(credentials.delete_saved(&id), Ok(true));
+    assert_eq!(credentials.delete_saved(&id), Ok(false));
 }
 
 #[test]
@@ -532,11 +535,12 @@ fn checking_trust_creates_no_file_and_requires_both_first_confirmations() {
     let trust = Trust::new(&fixture.store);
     assert_eq!(
         trust
-            .required(&identity(Scope::Project), Some(fixture.project()))
+            .required(&identity(Scope::Project), Some(fixture.project()), None)
             .unwrap(),
         Required {
             destination: true,
             project_path: true,
+            command: false,
         }
     );
     assert!(!fixture.trust_path().exists());
@@ -548,16 +552,19 @@ fn a_global_destination_does_not_need_a_project_path_confirmation() {
     let fixture = Fixture::new();
     let trust = Trust::new(&fixture.store);
     assert_eq!(
-        trust.required(&identity(Scope::Global), None).unwrap(),
+        trust
+            .required(&identity(Scope::Global), None, None)
+            .unwrap(),
         Required {
             destination: true,
             project_path: false,
+            command: false,
         }
     );
-    trust.confirm(&identity(Scope::Global), None).unwrap();
+    trust.confirm(&identity(Scope::Global), None, None).unwrap();
     assert!(
         !trust
-            .required(&identity(Scope::Global), None)
+            .required(&identity(Scope::Global), None, None)
             .unwrap()
             .any()
     );
@@ -568,8 +575,13 @@ fn trust_is_global_and_never_contains_a_password() {
     let fixture = Fixture::new();
     let trust = Trust::new(&fixture.store);
     let id = identity(Scope::Project);
-    trust.confirm(&id, Some(fixture.project())).unwrap();
-    assert!(!trust.required(&id, Some(fixture.project())).unwrap().any());
+    trust.confirm(&id, Some(fixture.project()), None).unwrap();
+    assert!(
+        !trust
+            .required(&id, Some(fixture.project()), None)
+            .unwrap()
+            .any()
+    );
     let text = fs::read_to_string(fixture.trust_path()).unwrap();
     assert!(!text.contains(PASSWORD));
     assert!(!text.contains("password"));
@@ -585,7 +597,7 @@ fn trust_is_global_and_never_contains_a_password() {
     );
     assert!(
         !Trust::new(&fixture.store)
-            .required(&id, Some(fixture.project()))
+            .required(&id, Some(fixture.project()), None)
             .unwrap()
             .any()
     );
@@ -596,19 +608,25 @@ fn a_new_project_path_requires_confirmation_even_for_a_known_destination() {
     let fixture = Fixture::new();
     let trust = Trust::new(&fixture.store);
     let id = identity(Scope::Project);
-    trust.confirm(&id, Some(fixture.project())).unwrap();
+    trust.confirm(&id, Some(fixture.project()), None).unwrap();
     let copied = fixture.base.join("copied");
     fs::create_dir(&copied).unwrap();
     assert_eq!(
-        trust.required(&id, Some(&copied)).unwrap(),
+        trust.required(&id, Some(&copied), None).unwrap(),
         Required {
             destination: false,
             project_path: true,
+            command: false,
         }
     );
-    trust.confirm(&id, Some(&copied)).unwrap();
-    assert!(!trust.required(&id, Some(&copied)).unwrap().any());
-    assert!(!trust.required(&id, Some(fixture.project())).unwrap().any());
+    trust.confirm(&id, Some(&copied), None).unwrap();
+    assert!(!trust.required(&id, Some(&copied), None).unwrap().any());
+    assert!(
+        !trust
+            .required(&id, Some(fixture.project()), None)
+            .unwrap()
+            .any()
+    );
 }
 
 #[test]
@@ -616,7 +634,7 @@ fn a_changed_destination_requires_confirmation_without_forgetting_the_known_proj
     let fixture = Fixture::new();
     let trust = Trust::new(&fixture.store);
     let id = identity(Scope::Project);
-    trust.confirm(&id, Some(fixture.project())).unwrap();
+    trust.confirm(&id, Some(fixture.project()), None).unwrap();
     let key = ConnectionKey {
         scope: Scope::Project,
         id: ID.into(),
@@ -624,10 +642,13 @@ fn a_changed_destination_requires_confirmation_without_forgetting_the_known_proj
     for definition in changed_destinations() {
         let changed = Identity::of(&key, &definition).unwrap();
         assert_eq!(
-            trust.required(&changed, Some(fixture.project())).unwrap(),
+            trust
+                .required(&changed, Some(fixture.project()), None)
+                .unwrap(),
             Required {
                 destination: true,
                 project_path: false,
+                command: false,
             }
         );
     }
@@ -637,14 +658,15 @@ fn a_changed_destination_requires_confirmation_without_forgetting_the_known_proj
 fn a_known_destination_does_not_authorize_an_unseen_project_connection() {
     let fixture = Fixture::new();
     let trust = Trust::new(&fixture.store);
-    trust.confirm(&identity(Scope::Global), None).unwrap();
+    trust.confirm(&identity(Scope::Global), None, None).unwrap();
     assert_eq!(
         trust
-            .required(&identity(Scope::Project), Some(fixture.project()))
+            .required(&identity(Scope::Project), Some(fixture.project()), None)
             .unwrap(),
         Required {
             destination: false,
             project_path: true,
+            command: false,
         }
     );
 }
@@ -654,9 +676,12 @@ fn a_project_identity_requires_a_real_project_folder() {
     let fixture = Fixture::new();
     let trust = Trust::new(&fixture.store);
     let id = identity(Scope::Project);
-    assert_eq!(trust.required(&id, None), Err(TrustError::ProjectPath));
     assert_eq!(
-        trust.confirm(&id, Some(&fixture.base.join("missing"))),
+        trust.required(&id, None, None),
+        Err(TrustError::ProjectPath)
+    );
+    assert_eq!(
+        trust.confirm(&id, Some(&fixture.base.join("missing")), None),
         Err(TrustError::ProjectPath)
     );
     assert!(!fixture.trust_path().exists());
@@ -674,8 +699,8 @@ fn damaged_or_unknown_trust_files_never_authorize_access_or_get_overwritten() {
         "{\"password\":\"secret\"}",
     ] {
         fixture.write_trust(text);
-        assert_eq!(trust.required(&id, None), Err(TrustError::Invalid));
-        assert_eq!(trust.confirm(&id, None), Err(TrustError::Invalid));
+        assert_eq!(trust.required(&id, None, None), Err(TrustError::Invalid));
+        assert_eq!(trust.confirm(&id, None, None), Err(TrustError::Invalid));
         assert_eq!(fs::read_to_string(fixture.trust_path()).unwrap(), text);
     }
 }
@@ -685,7 +710,7 @@ fn an_unreadable_trust_file_is_not_an_empty_trust_file() {
     let fixture = Fixture::new();
     fs::create_dir_all(fixture.trust_path()).unwrap();
     assert_eq!(
-        Trust::new(&fixture.store).required(&identity(Scope::Global), None),
+        Trust::new(&fixture.store).required(&identity(Scope::Global), None, None),
         Err(TrustError::Read)
     );
 }
@@ -695,7 +720,7 @@ fn trust_errors_do_not_include_file_content() {
     let fixture = Fixture::new();
     fixture.write_trust(PASSWORD);
     let error = Trust::new(&fixture.store)
-        .required(&identity(Scope::Global), None)
+        .required(&identity(Scope::Global), None, None)
         .unwrap_err();
     assert!(!format!("{error:?} {error}").contains(PASSWORD));
 }
@@ -720,14 +745,14 @@ fn independent_trust_writers_keep_each_others_confirmations() {
         .unwrap();
         threads.push(std::thread::spawn(move || {
             barrier.wait();
-            Trust::new(&store).confirm(&id, None).unwrap();
+            Trust::new(&store).confirm(&id, None, None).unwrap();
             id
         }));
     }
     let trust = Trust::new(&fixture.store);
     for thread in threads {
         let id = thread.join().unwrap();
-        assert!(!trust.required(&id, None).unwrap().any());
+        assert!(!trust.required(&id, None, None).unwrap().any());
     }
 }
 
@@ -738,8 +763,8 @@ fn failed_trust_writes_do_not_grant_trust() {
     fs::write(fixture.store.global.locks_dir(), "not a directory").unwrap();
     let trust = Trust::new(&fixture.store);
     let id = identity(Scope::Global);
-    assert_eq!(trust.confirm(&id, None), Err(TrustError::Write));
-    assert!(trust.required(&id, None).unwrap().destination);
+    assert_eq!(trust.confirm(&id, None, None), Err(TrustError::Write));
+    assert!(trust.required(&id, None, None).unwrap().destination);
 }
 
 #[cfg(unix)]
@@ -748,10 +773,10 @@ fn a_symlink_to_a_known_project_does_not_create_a_second_location() {
     let fixture = Fixture::new();
     let trust = Trust::new(&fixture.store);
     let id = identity(Scope::Project);
-    trust.confirm(&id, Some(fixture.project())).unwrap();
+    trust.confirm(&id, Some(fixture.project()), None).unwrap();
     let alias = fixture.base.join("project-alias");
     std::os::unix::fs::symlink(fixture.project(), &alias).unwrap();
-    assert!(!trust.required(&id, Some(&alias)).unwrap().any());
+    assert!(!trust.required(&id, Some(&alias), None).unwrap().any());
 }
 
 #[cfg(unix)]
@@ -788,7 +813,7 @@ fn private_atomic_writes_and_config_updates_have_owner_only_permissions() {
         0o600
     );
     Trust::new(&fixture.store)
-        .confirm(&identity(Scope::Global), None)
+        .confirm(&identity(Scope::Global), None, None)
         .unwrap();
     assert_eq!(
         fs::metadata(fixture.trust_path())
@@ -829,6 +854,35 @@ fn a_private_write_never_follows_a_preexisting_temporary_symlink() {
     std::os::unix::fs::symlink(&protected, fixture.base.join("private.json.tmp")).unwrap();
     file::write_private_atomic(&path, b"private content", Expect::Missing).unwrap();
     assert_eq!(fs::read(&protected).unwrap(), b"unchanged");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shared_write_never_follows_a_preexisting_temporary_symlink() {
+    // Regression: the write of a project file, such as `workspace.json`, opened the fixed
+    // name `<name>.tmp`, so a link that a cloned repository holds sent the text elsewhere.
+    let fixture = Fixture::new();
+    let path = fixture.base.join("workspace.json");
+    let protected = fixture.base.join("other-file");
+    fs::write(&protected, b"unchanged").unwrap();
+    std::os::unix::fs::symlink(&protected, fixture.base.join("workspace.json.tmp")).unwrap();
+    file::write_atomic(&path, b"shared content", Expect::Missing).unwrap();
+    assert_eq!(fs::read(&protected).unwrap(), b"unchanged");
+    assert_eq!(fs::read(&path).unwrap(), b"shared content");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shared_write_keeps_the_permissions_of_the_file() {
+    // Regression: the save of a console file gave it the default permissions again.
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new();
+    let path = fixture.base.join("console.sql");
+    fs::write(&path, b"old").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    file::write_atomic(&path, b"new", Expect::Any).unwrap();
+    let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
 }
 
 #[test]
@@ -946,4 +1000,41 @@ fn a_plain_file_that_is_a_link_is_refused() {
     fs::rename(root.credentials_file(), &real).unwrap();
     std::os::unix::fs::symlink(&real, root.credentials_file()).unwrap();
     assert_eq!(file.read(&identity), Err(VaultError::PlainFile));
+}
+
+#[test]
+fn a_command_before_the_connection_needs_a_confirmation_for_each_text_and_folder() {
+    let fixture = Fixture::new();
+    let trust = Trust::new(&fixture.store);
+    let id = identity(Scope::Project);
+    let project = Some(fixture.project());
+    trust.confirm(&id, project, None).unwrap();
+    let text = fs::read_to_string(fixture.trust_path()).unwrap();
+    assert!(!text.contains("commands"), "{text}");
+    let command_only = Required {
+        command: true,
+        ..Required::NONE
+    };
+    assert_eq!(
+        trust.required(&id, project, Some("./open 1")).unwrap(),
+        command_only
+    );
+    trust.confirm(&id, project, Some("./open 1")).unwrap();
+    assert!(
+        !trust
+            .required(&id, project, Some("./open 1"))
+            .unwrap()
+            .any()
+    );
+    assert_eq!(
+        trust.required(&id, project, Some("./open 2")).unwrap(),
+        command_only
+    );
+    // A command can name a file of the folder, so a copied folder asks again.
+    let copied = fixture.base.join("copied");
+    fs::create_dir(&copied).unwrap();
+    let required = trust
+        .required(&id, Some(&copied), Some("./open 1"))
+        .unwrap();
+    assert!(required.command && required.project_path, "{required:?}");
 }

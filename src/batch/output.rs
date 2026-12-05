@@ -75,7 +75,40 @@ pub(super) fn report_error(bytes: &[u8]) {
 }
 
 impl Drop for Output<'_> {
+    /// Clears the non-blocking flag only when this output set it. Standard output
+    /// and the error stream can share one open file: the order of their drops
+    /// must not leave the terminal non-blocking.
     fn drop(&mut self) {
-        let _ = fcntl_setfl(&self.file, self.flags);
+        if self.flags.contains(OFlags::NONBLOCK) {
+            return;
+        }
+        if let Ok(flags) = fcntl_getfl(&self.file) {
+            let _ = fcntl_setfl(&self.file, flags - OFlags::NONBLOCK);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_outputs_on_one_file_restore_blocking_mode_in_each_drop_order() {
+        for first_drops_first in [true, false] {
+            let (_reader, writer) = io::pipe().unwrap();
+            let stopped = AtomicBool::new(false);
+            let control = StreamControl::default();
+            let first = Output::new(&writer, &stopped, &control).unwrap();
+            let second = Output::new(&writer, &stopped, &control).unwrap();
+            assert!(fcntl_getfl(&writer).unwrap().contains(OFlags::NONBLOCK));
+            if first_drops_first {
+                drop(first);
+                drop(second);
+            } else {
+                drop(second);
+                drop(first);
+            }
+            assert!(!fcntl_getfl(&writer).unwrap().contains(OFlags::NONBLOCK));
+        }
     }
 }

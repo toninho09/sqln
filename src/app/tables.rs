@@ -1,5 +1,6 @@
 //! Table tabs: opening, paging, the filter bar, and their place in the tab row.
 
+use crate::sql::dialect::Language;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::guard::short;
@@ -112,6 +113,27 @@ impl Tabs {
             .chain(opened(&self.diagrams, Tab::Diagram))
             .chain(opened(&self.compares, Tab::Compare))
             .collect()
+    }
+}
+
+/// Work in progress that a close of its tab must answer first.
+pub(super) enum OpenWork {
+    /// Edits of a table tab that are not applied, or that run.
+    Edits(usize),
+    /// An export that writes the rows of the tab, with the label of the tab.
+    Export(ConsoleId, String),
+    /// A statement that runs, or an open transaction, in a console.
+    Console(ConsoleId),
+}
+
+impl OpenWork {
+    /// The order of the questions of a quit.
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Edits(_) => 0,
+            Self::Export(..) => 1,
+            Self::Console(_) => 2,
+        }
     }
 }
 
@@ -283,9 +305,17 @@ impl App {
             .iter()
             .position(|tab| tab.is(connection, &relation))
         {
+            // A restored tab reads its rows when it gets the focus, so the filter goes
+            // first and that one read uses it.
+            let tab = &mut self.tabs.tables[index];
+            let first_read = tab.pending && !tab.edit_reload;
+            if first_read && let Some(filter) = &filter {
+                tab.filter.set(filter);
+                tab.focus = TableFocus::Grid;
+            }
             self.select_table(index);
             self.navigator_focused = false;
-            let Some(filter) = filter else {
+            let Some(filter) = filter.filter(|_| !first_read) else {
                 return;
             };
             if self.ready_table().is_none() {
@@ -715,7 +745,7 @@ impl App {
         view: bool,
     ) -> TableTab {
         let dialect = self.dialect_of(connection).unwrap_or(Dialect::Sqlite);
-        let kafka = dialect == Dialect::Kafka;
+        let kafka = dialect.language() == Language::Kafka;
         let page_size = if kafka {
             crate::connector::kafka::TOPIC_TAB_MESSAGES
         } else {
@@ -770,6 +800,46 @@ impl App {
         }
         let tab = self.table()?;
         self.dialect_of(tab.connection)
+    }
+
+    /// Returns the dialect of the table on screen, or the reason that its `WHERE` field
+    /// cannot take the value of a cell.
+    pub(super) fn value_filter_dialect(&self) -> Result<Dialect, &'static str> {
+        let tab = self
+            .table()
+            .filter(|tab| tab.filters && tab.structure.is_none())
+            .ok_or(text::VALUE_FILTER_REFUSED)?;
+        let dialect = self
+            .dialect_of(tab.connection)
+            .ok_or(text::VALUE_FILTER_REFUSED)?;
+        if dialect.language() == Language::Sql {
+            Ok(dialect)
+        } else {
+            Err(text::VALUE_FILTER_NOT_SQL)
+        }
+    }
+
+    /// Adds the value of the cell at the cursor to the `WHERE` field, and it reads the
+    /// table again. With `exclude`, the table loses the rows with the value.
+    fn filter_by_value(&mut self, exclude: bool) {
+        let dialect = match self.value_filter_dialect() {
+            Ok(dialect) => dialect,
+            Err(reason) => {
+                self.status = Some(reason.to_owned());
+                return;
+            }
+        };
+        if self.ready_table().is_none() {
+            return;
+        }
+        let Some(tab) = self.table_mut() else { return };
+        match tab.value_filter(dialect, exclude) {
+            Ok(filter) => {
+                tab.filter.set(&filter);
+                self.apply_table();
+            }
+            Err(reason) => self.status = Some(reason.to_owned()),
+        }
     }
 
     /// Applies the fields: a new query from the first page.
@@ -888,16 +958,109 @@ impl App {
         }
     }
 
-    /// Closes a table tab, and its rows leave the budget. The load in progress stops.
+    /// Closes a table tab, and its rows leave the budget. The load in progress stops. An
+    /// export in progress asks first, as a running console does.
     pub(super) fn close_table(&mut self, index: usize) {
-        if index >= self.tabs.tables.len() {
+        self.close_or_ask(Tab::Table(index));
+    }
+
+    /// Closes a table or compare tab, or asks first about its work in progress.
+    pub(super) fn close_or_ask(&mut self, tab: Tab) {
+        if let Some(work) = self.open_work(tab) {
+            self.ask_about_work(work, DialogAction::Dismiss);
             return;
         }
-        if self.edit_close_guard(index) {
+        match tab {
+            Tab::Table(_) => self.close_item(tab, |app| &mut app.tabs.tables),
+            Tab::Compare(_) => self.close_item(tab, |app| &mut app.tabs.compares),
+            Tab::Console(_) | Tab::Diagram(_) => {}
+        }
+    }
+
+    /// Returns the work of a tab that a close asks about first.
+    fn open_work(&self, tab: Tab) -> Option<OpenWork> {
+        let export = |ids: Vec<ConsoleId>, label: String| {
+            let id = ids.into_iter().find(|id| self.is_exporting(*id))?;
+            Some(OpenWork::Export(id, label))
+        };
+        match tab {
+            Tab::Table(index) => {
+                let table = self.tabs.tables.get(index)?;
+                if !table.result.edits.is_empty() || table.edit_execution.is_some() {
+                    return Some(OpenWork::Edits(index));
+                }
+                export(vec![table.id], table.label())
+            }
+            Tab::Compare(index) => {
+                let compare = self.tabs.compares.get(index)?;
+                export(compare.console_ids(), compare.label())
+            }
+            Tab::Console(index) => {
+                let console = self.tabs.consoles.get(index)?;
+                let open = console.is_busy() || console.in_transaction();
+                open.then_some(OpenWork::Console(console.id))
+            }
+            Tab::Diagram(_) => None,
+        }
+    }
+
+    /// Returns the tab whose work a quit asks about first: the edits, then the exports,
+    /// then the consoles. The hidden consoles count.
+    pub(super) fn first_open_work(&self) -> Option<(Tab, OpenWork)> {
+        let consoles = (0..self.tabs.consoles.len()).map(Tab::Console);
+        let tables = (0..self.tabs.tables.len()).map(Tab::Table);
+        let compares = (0..self.tabs.compares.len()).map(Tab::Compare);
+        consoles
+            .chain(tables)
+            .chain(compares)
+            .filter_map(|tab| Some((tab, self.open_work(tab)?)))
+            .min_by_key(|(_, work)| work.rank())
+    }
+
+    /// Asks about the work of a tab. `cancel` is the first option of the question about
+    /// an export.
+    pub(super) fn ask_about_work(&mut self, work: OpenWork, cancel: DialogAction) {
+        match work {
+            OpenWork::Edits(index) => {
+                self.edit_close_guard(index);
+            }
+            OpenWork::Export(id, label) => self.show_dialog(
+                text::TITLE_RUNNING,
+                text::console_question(&label, text::BODY_RUNNING),
+                vec![
+                    (text::OPTION_CANCEL, cancel),
+                    (
+                        text::OPTION_STOP_CLOSE,
+                        DialogAction::CloseTabAfterExport(id),
+                    ),
+                ],
+            ),
+            OpenWork::Console(id) => self.close_step(id),
+        }
+    }
+
+    /// Shows a tab, also a hidden console.
+    pub(super) fn show_tab(&mut self, tab: Tab) {
+        match tab {
+            Tab::Table(index) => self.select_table(index),
+            Tab::Console(index) => self.select_console(index),
+            Tab::Diagram(index) => self.select_diagram(index),
+            Tab::Compare(index) => self.select_compare(index),
+        }
+    }
+
+    /// Closes a table or compare tab after the answer to the question of its export.
+    pub(super) fn close_after_export(&mut self, id: ConsoleId) {
+        if let Some(index) = self.tabs.compares.iter().position(|tab| tab.owns(id)) {
+            self.close_item(Tab::Compare(index), |app| &mut app.tabs.compares);
             return;
         }
-        self.discard_export(self.tabs.tables[index].id);
-        self.close_item(Tab::Table(index), |app| &mut app.tabs.tables);
+        let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        if !self.edit_close_guard(index) {
+            self.close_item(Tab::Table(index), |app| &mut app.tabs.tables);
+        }
     }
 
     /// Closes a tab that is not a console: its tasks stop, and its rows leave the
@@ -915,6 +1078,7 @@ impl App {
         let ids = list(self)[index].console_ids();
         self.cancel_agent_console(ids[0]);
         for id in &ids {
+            self.background.exports.end_tab(*id);
             self.agent.forget_console(*id);
             self.cancel_auth_console(*id);
         }
@@ -997,6 +1161,8 @@ impl App {
                 self.apply_table();
             }
             Action::GridFollowKey | Action::FollowKey => self.follow_key(),
+            Action::GridFilterValue => self.filter_by_value(false),
+            Action::GridExcludeValue => self.filter_by_value(true),
             Action::GridCancelQuery => self.ask_session_signal(SessionSignal::CancelQuery),
             Action::GridEndSession => self.ask_session_signal(SessionSignal::EndSession),
             Action::Stop => self.stop_table(),

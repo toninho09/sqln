@@ -2,10 +2,13 @@
 //! only `match` that chooses it. Code outside this module reads these rules and does not
 //! compare `Dialect` values, so a new dialect needs only a new file and a new arm.
 
+mod cassandra;
 mod clickhouse;
 mod databricks;
 mod duckdb;
+mod elasticsearch;
 mod kafka;
+mod mongodb;
 mod mysql;
 mod postgres;
 mod redis;
@@ -32,6 +35,8 @@ pub enum BinaryLiteral {
     XQuote,
     /// A text literal of `\x00ff`, as in PostgreSQL `bytea`.
     HexText,
+    /// `0x00ff`, as in CQL.
+    ZeroX,
 }
 
 /// The lexical rules of a dialect, and the rules that SQLN uses to write its SQL.
@@ -41,10 +46,13 @@ pub struct Syntax {
     pub dash_comment_needs_space: bool,
     /// `#` starts a line comment.
     pub hash_comment: bool,
+    /// `//` starts a line comment, as in CQL.
+    pub slash_comment: bool,
     /// `/* /* */ */` is one comment.
     pub nested_block_comment: bool,
     pub string_backslash: Backslash,
-    /// `"…"` is a string with backslash escapes, not an identifier.
+    /// `"…"` is a string, not an identifier. It reads a backslash as `string_backslash`
+    /// does, except that `AfterEscapePrefix` reads it always.
     pub double_quote_string: bool,
     pub backtick_identifier: bool,
     pub bracket_identifier: bool,
@@ -77,11 +85,32 @@ pub struct Syntax {
     /// A quoted table name can name a file or a URL that the database reads, such as
     /// `FROM 'data.csv'` in DuckDB or ``FROM csv.`/path` `` in Databricks.
     pub file_names: bool,
+    /// The server runs the text of a `/*! … */` or `/*M! … */` comment, as in MySQL.
+    pub executable_comment: bool,
+    /// `SETTINGS` and `FORMAT` come after `LIMIT` at the end of a query, as in
+    /// ClickHouse.
+    pub settings_after_limit: bool,
+}
+
+/// The language of the text that a source takes. The code that reads or splits a
+/// statement matches on it, so a new language needs a new arm in each `match`, and the
+/// compiler shows each one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Language {
+    Sql,
+    Redis,
+    Kafka,
+    Mongodb,
+    Elasticsearch,
+    /// CQL of Cassandra and ScyllaDB. It uses the lexer of SQL, keeps a `BATCH` block as
+    /// one statement, and has no `OFFSET`.
+    Cql,
 }
 
 /// The behavior of one dialect. It has no default methods, so a new dialect must decide
 /// each item.
 pub trait SqlDialect: Sync {
+    fn language(&self) -> Language;
     fn syntax(&self) -> &'static Syntax;
     /// The parser of `sqlparser`, or `None` for a source that is not SQL.
     fn parser(&self) -> Option<&'static dyn sqlparser::dialect::Dialect>;
@@ -108,13 +137,24 @@ impl Dialect {
         match self {
             Dialect::Postgres => &postgres::Postgres,
             Dialect::MySql => &mysql::MySql,
+            Dialect::MySqlNoBackslash => &mysql::NO_BACKSLASH,
+            Dialect::MySqlAnsiQuotes => &mysql::ANSI_QUOTES,
+            Dialect::MySqlAnsiNoBackslash => &mysql::ANSI_NO_BACKSLASH,
             Dialect::Sqlite => &sqlite::Sqlite,
             Dialect::DuckDb => &duckdb::DuckDb,
             Dialect::Redis => &redis::Redis,
             Dialect::Kafka => &kafka::Kafka,
             Dialect::Databricks => &databricks::Databricks,
             Dialect::ClickHouse => &clickhouse::ClickHouse,
+            Dialect::Mongodb => &mongodb::Mongodb,
+            Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
+            Dialect::Cassandra => &cassandra::Cassandra,
         }
+    }
+
+    /// Returns the language of the dialect.
+    pub fn language(self) -> Language {
+        self.sql().language()
     }
 
     /// Returns the lexical rules of the dialect.
@@ -128,6 +168,7 @@ impl Dialect {
 const BASE: Syntax = Syntax {
     dash_comment_needs_space: false,
     hash_comment: false,
+    slash_comment: false,
     nested_block_comment: false,
     string_backslash: Backslash::Never,
     double_quote_string: false,
@@ -147,4 +188,6 @@ const BASE: Syntax = Syntax {
     dotted_schema: false,
     folds_to_lower: false,
     file_names: false,
+    executable_comment: false,
+    settings_after_limit: false,
 };

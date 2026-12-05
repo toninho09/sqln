@@ -1,0 +1,338 @@
+"""Writes the images of the user documentation into docs/images. Run `make screenshots`.
+
+The arguments are the scenarios to run. Without arguments, each scenario runs.
+"""
+
+import json
+import shutil
+import sqlite3
+import sys
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
+from pathlib import Path
+
+from sheets import write_sheets
+from terminal import Painter, Terminal
+
+SOURCE = Path(__file__).resolve().parent
+ROOT = SOURCE.parent.parent
+BINARY = ROOT / "target/debug/sqln"
+WORK = ROOT / "target/screenshots/work"
+OUTPUT = ROOT / "target/screenshots/images"
+SHEETS = ROOT / "target/screenshots/sheets"
+IMAGES = ROOT / "docs/images"
+
+ORDERS = """-- Orders ready for delivery
+SELECT o.id, c.name AS customer, c.city,
+       p.name AS product, o.quantity, o.total, o.status
+FROM orders AS o
+JOIN customers AS c ON c.id = o.customer_id
+JOIN products AS p ON p.id = o.product_id
+WHERE o.status IN ('paid', 'shipped')
+ORDER BY o.total DESC;"""
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 1, **value}))
+
+
+def sample_project():
+    """Makes a new project and a new home folder, so one run does not see another one.
+
+    Returns the folder that holds both.
+    """
+    work = Path(tempfile.mkdtemp(dir=WORK))
+    project = work / "demo"
+    project.mkdir()
+    (work / "home").mkdir()
+    database = sqlite3.connect(project / "store.db")
+    database.executescript((SOURCE / "seed.sql").read_text())
+    database.close()
+    shutil.copy(SOURCE / "new-products.csv", project)
+    write_json(
+        project / ".sqln/config.json",
+        {"connections": [{
+            "id": "7b0f3c3e-0000-4000-8000-000000000001",
+            "name": "store", "kind": "sqlite", "file": "store.db",
+        }]},
+    )
+    write_json(
+        work / "config/sqln/config.json",
+        {"preferences": {"theme": "astrodark", "reopenTabs": False, "mcp": False}, "connections": []},
+    )
+    return work
+
+
+@contextmanager
+def sqln(painter, rows=30):
+    work = sample_project()
+    # Only these variables, so no setting of the user reaches an image.
+    env = {
+        "PATH": "/usr/bin:/bin", "SHELL": "/bin/sh", "LANG": "en_US.UTF-8",
+        "TERM": "xterm-256color", "COLORTERM": "truecolor",
+        "HOME": str(work / "home"), "XDG_CONFIG_HOME": str(work / "config"),
+    }
+    terminal = Terminal(BINARY, work / "demo", env, painter, OUTPUT, rows)
+    try:
+        yield terminal
+    finally:
+        terminal.close()
+
+
+def open_schema(t):
+    """Expands the connection and the schema `main` in the explorer."""
+    t.key("^w", "h")
+    t.key("right")
+    t.until("main")
+    t.key("down", "down", "down", "right")
+    t.until("products")
+
+
+def open_orders_table(t):
+    open_schema(t)
+    t.key("down", "down", "enter")
+    t.until("rows loaded")
+
+
+def open_editor(t, sql=None):
+    open_schema(t)
+    t.key("^w", "l")
+    if sql:
+        t.paste(sql)
+
+
+def move_right(t, columns):
+    t.key(*["right"] * columns)
+
+
+def home(painter):
+    with sqln(painter) as t:
+        t.shot("home", "Write SQL here")
+
+
+def console(painter):
+    with sqln(painter) as t:
+        open_editor(t, ORDERS)
+        t.key("f5")
+        t.shot("query-console", "11 rows")
+        t.key("^p")
+        t.shot("command-palette", "Commands")
+        t.key("esc")
+        t.key("^w", "E")
+        t.shot("query-plan", "SCAN o")
+    with sqln(painter) as t:
+        open_editor(t, ORDERS)
+        t.key("f5")
+        t.until("11 rows")
+        t.key("^w", "j")
+        t.key("e")
+        t.shot("export-dialog", "JSON Lines")
+        t.key("esc")
+        t.key("r")
+        t.shot("row-view", "row 1 of 11")
+        t.key("esc")
+        t.key("C")
+        t.shot("copy-as", "Markdown table")
+
+
+def editor(painter):
+    with sqln(painter) as t:
+        # A complete statement, because an incomplete one shows a syntax warning.
+        # The cursor returns to the end of `c.`, then Ctrl+Space opens the list.
+        tail = "name LIKE '%';"
+        open_editor(t, "SELECT c.name, c.city\nFROM customers AS c\nWHERE c." + tail)
+        t.key(*["left"] * len(tail), "ctrl_space")
+        t.shot("autocomplete", "col email")
+    with sqln(painter) as t:
+        open_editor(t, "SELECT * FROM orders\nWHERE total > :min_total AND status = :status;")
+        t.key("f5")
+        t.shot("parameters", "Parameters (2)")
+    with sqln(painter) as t:
+        open_editor(t, "SELECT * FROM customers;")
+        t.key("f5")
+        t.until("6 rows")
+        t.key("^a")
+        t.paste("DELETE FROM orders;")
+        t.key("f5")
+        t.shot("confirm-no-where", "Confirm the run")
+        t.key("esc")
+        t.key("^a")
+        t.paste(ORDERS)
+        t.key("f5")
+        t.until("11 rows")
+        t.key("^w", "H")
+        t.shot("history", "Query history")
+        t.key("esc")
+        t.key("f1")
+        t.shot("help", "Type a word to filter")
+
+
+def table(painter):
+    with sqln(painter, rows=32) as t:
+        open_orders_table(t)
+        t.shot("table-browser", "14 rows loaded")
+        t.key("f")
+        t.paste("status = 'paid' AND total > 50")
+        t.key("enter")
+        t.shot("table-filter", "7 rows loaded")
+    with sqln(painter) as t:
+        open_orders_table(t)
+        move_right(t, 5)
+        t.key("f2")
+        t.key("^a")
+        t.paste("shipped")
+        t.shot("value-editor", "Edit cell")
+        t.key("f2")
+        t.key("down", "d")
+        t.shot("pending-edits", "1 update, 1 delete")
+    with sqln(painter) as t:
+        open_orders_table(t)
+        move_right(t, 5)
+        t.key("f2")
+        t.key("^a")
+        t.paste("shipped")
+        t.key("f2")
+        t.key("down", "d")
+        t.key("^s")
+        t.shot("review-changes", "DELETE FROM")
+    with sqln(painter) as t:
+        open_orders_table(t)
+        t.key("i")
+        t.shot("table-structure", "Foreign keys")
+    with sqln(painter) as t:
+        open_orders_table(t)
+        t.key("^w", "h")
+        t.key("up", "up")
+        t.key("d")
+        t.shot("er-diagram", "3 tables")
+    with sqln(painter) as t:
+        open_orders_table(t)
+        move_right(t, 4)
+        t.key("p")
+        t.shot("column-profile", "Histogram")
+        t.key("esc")
+        t.key("b")
+        t.key("enter")
+        t.key("enter")
+        t.key("down", "down", "down", "down", "enter")
+        t.shot("bar-chart", "Points:")
+
+
+def import_file(painter):
+    with sqln(painter) as t:
+        open_schema(t)
+        t.key("down", "down", "down", "I")
+        # A relative path, so no folder of this computer shows in an image.
+        t.paste("new-products.csv")
+        t.key("tab")
+        t.key("backtab", "backtab")
+        t.key("down", "down")
+        t.shot("import-columns", "< price >")
+        t.key("down")
+        t.shot("import-options", "On failure")
+        t.key("down")
+        t.shot("import-preview", "Headset")
+
+
+def settings(painter):
+    with sqln(painter, rows=32) as t:
+        t.key("^w", ",")
+        t.shot("settings-general", "Reopen tabs")
+        for section, expect in [
+            ("editor", "Undo (MiB)"), ("results", "Row cap"), ("appearance", "Default theme"),
+            ("mcp", "Max access"), ("autocomplete", "Context tokens"), ("shortcuts", "Key mode"),
+        ]:
+            t.key("down")
+            t.shot(f"settings-{section}", expect)
+
+
+def focus_sections(t):
+    """Moves the focus back to the section list of the connection form."""
+    for _ in range(12):
+        if "▌" in "".join(line[:22] for line in t.screen.display):
+            return
+        t.key("backtab")
+    raise SystemExit("The section list of the connection form does not get the focus.")
+
+
+def next_section(t):
+    focus_sections(t)
+    t.key("down")
+
+
+def connection_form(painter):
+    with sqln(painter) as t:
+        t.key("^w", "h")
+        t.key("a")
+        t.key("tab")
+        t.paste("shop-prod")
+        t.key("tab")
+        t.paste("Production")
+        t.shot("connection-general", "shop-prod")
+        next_section(t)
+        t.key("tab")
+        t.paste("db.example.com")
+        t.key("tab")
+        t.paste("5432")
+        t.key("tab")
+        t.paste("shop")
+        t.shot("connection-address", "db.example.com")
+        next_section(t)
+        t.key("tab")
+        t.paste("alice")
+        t.shot("connection-credentials", "alice")
+        next_section(t)
+        t.shot("connection-security", "CA file")
+        next_section(t)
+        t.shot("connection-options", "Pool limit")
+
+
+SCENARIOS = {
+    scenario.__name__: scenario
+    for scenario in [home, console, editor, table, import_file, settings, connection_form]
+}
+
+
+def differs(image, old):
+    return not old.exists() or image.read_bytes() != old.read_bytes()
+
+
+def run_scenario(name):
+    # A painter for each process, because a process cannot send its fonts to another one.
+    SCENARIOS[name](Painter())
+
+
+def main(names):
+    unknown = [name for name in names if name not in SCENARIOS]
+    if unknown:
+        raise SystemExit(f"Unknown scenario: {', '.join(unknown)}. Use: {', '.join(SCENARIOS)}.")
+    for folder in (WORK, OUTPUT, SHEETS):
+        shutil.rmtree(folder, ignore_errors=True)
+    for folder in (WORK, OUTPUT):
+        folder.mkdir(parents=True)
+    selected = names or list(SCENARIOS)
+    # Processes, not threads, because each scenario forks a pseudo-terminal.
+    with ProcessPoolExecutor(max_workers=len(selected)) as pool:
+        # The list raises the failure of a scenario.
+        list(pool.map(run_scenario, selected))
+    # The images change only after each scenario passes.
+    images = sorted(OUTPUT.glob("*.png"))
+    changed = [image for image in images if differs(image, IMAGES / image.name)]
+    for image in changed:
+        shutil.copy(image, IMAGES)
+    write_sheets(images, SHEETS)
+    print(f"{len(images)} images written. Sheets: {SHEETS.relative_to(ROOT)}.")
+    print(f"{len(changed)} images changed in docs/images.")
+    for image in changed:
+        print(f"  docs/images/{image.name}")
+    # A part of the scenarios cannot show which images have no scenario.
+    if not names:
+        unused = sorted({p.name for p in IMAGES.glob("*.png")} - {p.name for p in images})
+        if unused:
+            raise SystemExit(f"No scenario writes these images: {', '.join(unused)}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

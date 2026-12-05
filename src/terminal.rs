@@ -213,11 +213,25 @@ fn restore() {
     let _ = disable_raw_mode();
 }
 
+/// The caller is the thread of the interface. A panic of another thread, such as a
+/// blocking task, does not end the interface, so the terminal keeps its modes, and the
+/// message stays off the screen of the interface. The diagnostic log receives the place
+/// of that panic. The input thread catches its own panic and stops the interface with an
+/// error.
 fn install_panic_hook(reports: Option<PathBuf>) {
     let previous = std::panic::take_hook();
+    let interface = std::thread::current().id();
     std::panic::set_hook(Box::new(move |info| {
-        restore();
-        previous(info);
+        if std::thread::current().id() == interface {
+            restore();
+            previous(info);
+        } else {
+            // The message stays out of the log, because it can quote SQL or a value.
+            let place = info
+                .location()
+                .map_or_else(|| "unknown place".to_owned(), ToString::to_string);
+            crate::log::event(&format!("panic {place}"));
+        }
         if let Some(folder) = &reports {
             let place = info.location().map(ToString::to_string);
             write_panic_report(folder, place.as_deref());

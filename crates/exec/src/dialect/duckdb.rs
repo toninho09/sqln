@@ -1,7 +1,7 @@
 //! The completion words of DuckDB. It uses the PostgreSQL lists.
 
 use super::postgres::{ALTER_TABLE_ACTIONS, FUNCTIONS, KEYWORDS, STARTERS_EXTRA, TYPES};
-use super::{Engine, Family, Features, Vocabulary};
+use super::{Engine, Family, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, STARTERS};
@@ -26,6 +26,7 @@ const VOCABULARY: Vocabulary = Vocabulary {
     integer_key_autoincrement: false,
     nulls_order: true,
     join_extra: "FULL JOIN",
+    query_end: &[],
 };
 
 impl Features for DuckDb {
@@ -81,5 +82,9 @@ impl Features for DuckDb {
 
     fn agent_name(&self) -> &'static str {
         "DuckDb"
+    }
+
+    fn import(&self) -> Option<ImportStyle> {
+        Some(ImportStyle::Rows)
     }
 }

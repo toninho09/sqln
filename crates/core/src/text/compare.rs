@@ -1,6 +1,6 @@
 //! Compare tabs and dialogs.
 
-use super::plural;
+use super::{plural, sql_comment};
 
 pub const COMPARE_REFUSED: &str = "This source has no tables to compare.";
 pub const COMPARE_CONSOLE: &str = "A console has no tables. Use the row of a schema or a table.";
@@ -82,6 +82,13 @@ pub fn compare_no_target_table(table: &str) -> String {
     format!("The target has no table {table}. Compare the structure first.")
 }
 
+pub fn compare_other_key(key: &[String]) -> String {
+    format!(
+        "The primary key of the target is not ({}), the key of the source. A change could reach more than one target row. Compare the structure first.",
+        key.join(", ")
+    )
+}
+
 pub fn compare_missing_column(column: &str) -> String {
     format!("The target has no column {column}. Compare the structure first.")
 }
@@ -91,10 +98,15 @@ pub fn compare_update(columns: &str) -> String {
 }
 
 pub fn data_compare_header(source: &str, target: &str, differences: usize) -> String {
-    format!(
-        "-- SQLN data compare\n-- Source: {source}\n-- Target: {target}\n-- {}",
+    compare_header("SQLN data compare", source, target, differences)
+}
+
+/// The names of the sides can hold line breaks, so each line stays a comment.
+fn compare_header(title: &str, source: &str, target: &str, differences: usize) -> String {
+    sql_comment(&format!(
+        "{title}\nSource: {source}\nTarget: {target}\n{}",
         plural(differences, "difference")
-    )
+    ))
 }
 
 pub fn compare_wait_catalog(connection: &str) -> String {
@@ -106,8 +118,5 @@ pub fn compare_no_table(table: &str) -> String {
 }
 
 pub fn compare_script_header(source: &str, target: &str, differences: usize) -> String {
-    format!(
-        "-- SQLN structure compare\n-- Source: {source}\n-- Target: {target}\n-- {}",
-        plural(differences, "difference")
-    )
+    compare_header("SQLN structure compare", source, target, differences)
 }

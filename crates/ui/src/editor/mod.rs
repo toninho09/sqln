@@ -34,7 +34,8 @@ use crate::clipboard::{CopyOutcome, EditorClipboard, SharedClipboard};
 use crate::complete::{Completion, suggest_in};
 pub use crate::input::KeyboardMode;
 use crate::input::{Action, SuggestionKeys};
-use crate::sql::{Dialect, format_statement, split, split_tokens};
+use crate::sql::dialect::Language;
+use crate::sql::{Dialect, format_statement};
 use crate::ui::text;
 use crate::ui::theme::Theme;
 
@@ -205,6 +206,9 @@ pub struct SqlEditor {
     vim_shadow: Option<Lines>,
     snapshot: Option<(u64, Snapshot)>,
     list: Option<SuggestionList>,
+    /// The revision of the text when the list opened. The places of the list are
+    /// byte offsets of that text.
+    list_revision: u64,
     /// The relation whose columns an empty list waits for. The screen shows a note.
     waiting: Option<RelationRef>,
     search: Option<SearchBar>,
@@ -273,6 +277,7 @@ impl SqlEditor {
             vim_shadow,
             snapshot: None,
             list: None,
+            list_revision: 0,
             waiting: None,
             search: None,
             status: None,
@@ -432,7 +437,13 @@ impl SqlEditor {
     }
 
     pub fn suggestions(&self) -> Option<&SuggestionList> {
-        self.list.as_ref()
+        self.list.as_ref().filter(|_| !self.stale_list())
+    }
+
+    /// True when a command, such as Format or an agent edit, changed the text after
+    /// the list opened. The places of that list no longer match the text.
+    fn stale_list(&self) -> bool {
+        self.list.is_some() && self.list_revision != self.revision
     }
 
     pub fn search(&self) -> Option<&SearchBar> {
@@ -637,10 +648,10 @@ impl SqlEditor {
             Some((start, end)) => (start.row, end.row),
             None => (cursor.row, cursor.row),
         };
-        let marker = if self.dialect.is_command_line() {
-            "#"
-        } else {
-            "--"
+        // CQL is a command-line dialect, but `#` is not one of its comments.
+        let marker = match self.dialect.language() {
+            Language::Sql | Language::Cql => "--",
+            Language::Redis | Language::Kafka | Language::Mongodb | Language::Elasticsearch => "#",
         };
         let lines = &self.state.lines;
         let Some(comment) = toggle_comment(lines, first, last, marker) else {
@@ -872,7 +883,10 @@ impl SqlEditor {
     /// Returns the characters between the start of the partial name and the cursor.
     pub fn list_anchor_chars(&mut self) -> usize {
         let cursor = self.state.cursor;
-        let Some(list) = &self.list else { return 0 };
+        // A stale list keeps offsets of an older text, which can be past its end.
+        let Some(list) = self.suggestions() else {
+            return 0;
+        };
         let start = list.completion.replace.start;
         let snapshot = self.snapshot();
         let offset = snapshot.offset(cursor).max(start);

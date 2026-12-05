@@ -9,6 +9,9 @@ use crate::connector::ExecError;
 use crate::grid::Budget;
 use crate::text;
 
+/// The characters between two checks of the stop token during a case conversion.
+const CASE_CHECK_EVERY: usize = 64;
+
 #[derive(Clone)]
 pub struct Evaluation {
     stop: CancellationToken,
@@ -51,19 +54,31 @@ impl Evaluation {
         })
     }
 
-    /// Counts case conversion before it allocates its output.
+    /// Counts case conversion before it allocates its output. An ASCII text keeps its
+    /// size, whatever the case. The others count each character, and check the stop
+    /// token every `CASE_CHECK_EVERY` of them.
     pub fn case(&self, value: &str, upper: bool) -> Result<(String, Memory<'_>), ExecError> {
-        let bytes = value.chars().try_fold(0usize, |length, char| {
-            self.check()?;
-            let bytes = if upper {
-                char.to_uppercase().map(char::len_utf8).sum::<usize>()
-            } else {
-                char.to_lowercase().map(char::len_utf8).sum::<usize>()
-            };
-            length
-                .checked_add(bytes)
-                .ok_or_else(|| ExecError::new(text::KAFKA_EVAL_MEMORY))
-        })?;
+        self.check()?;
+        let bytes = if value.is_ascii() {
+            value.len()
+        } else {
+            value
+                .chars()
+                .enumerate()
+                .try_fold(0usize, |length, (index, char)| {
+                    if index % CASE_CHECK_EVERY == 0 {
+                        self.check()?;
+                    }
+                    let bytes = if upper {
+                        char.to_uppercase().map(char::len_utf8).sum::<usize>()
+                    } else {
+                        char.to_lowercase().map(char::len_utf8).sum::<usize>()
+                    };
+                    length
+                        .checked_add(bytes)
+                        .ok_or_else(|| ExecError::new(text::KAFKA_EVAL_MEMORY))
+                })?
+        };
         let memory = self.reserve(bytes)?;
         let text = if upper {
             value.to_uppercase()
@@ -205,6 +220,38 @@ mod tests {
         assert!(text.json(&serde_json::json!({"too_long": 1})).is_err());
         drop(text);
         assert_eq!(evaluation.used(), 0);
+    }
+
+    #[test]
+    fn a_case_conversion_reserves_the_size_of_its_output() {
+        let evaluation = Evaluation::new(CancellationToken::new(), 16);
+        // ASCII keeps its size.
+        let (lower, memory) = evaluation.case("Ana BRL", false).unwrap();
+        assert_eq!(lower, "ana brl");
+        assert_eq!(evaluation.used(), 7);
+        drop(memory);
+        // `ß` becomes `SS` in the upper case, and the count follows.
+        let (upper, memory) = evaluation.case("straße", true).unwrap();
+        assert_eq!(upper, "STRASSE");
+        assert_eq!(evaluation.used(), 7);
+        drop(memory);
+        let (lower, memory) = evaluation.case("Straße", false).unwrap();
+        assert_eq!(lower, "straße");
+        assert_eq!(evaluation.used(), 7);
+        drop(memory);
+        // A text over the limit fails before it allocates, in either path.
+        assert!(evaluation.case(&"a".repeat(17), false).is_err());
+        assert!(evaluation.case(&"é".repeat(17), false).is_err());
+        assert_eq!(evaluation.used(), 0);
+        // A stop ends a conversion at its first check.
+        let stop = CancellationToken::new();
+        let evaluation = Evaluation::new(stop.clone(), 1 << 20);
+        stop.cancel();
+        assert!(
+            evaluation
+                .case(&"é".repeat(4 * CASE_CHECK_EVERY), false)
+                .is_err()
+        );
     }
 
     #[test]

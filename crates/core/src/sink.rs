@@ -377,6 +377,19 @@ impl ResultSink {
         flow
     }
 
+    /// Stores a row of a live result that the server sent with the stop. The stop does not
+    /// drop it: a server such as Redis can count the row as delivered. A result that is not
+    /// live drops the row after the stop.
+    pub async fn push_received(&mut self, row: Row) {
+        if self.live.is_some() && self.stopping.is_cancelled() {
+            self.batch.push(row);
+            self.stored += 1;
+            self.flush().await;
+        } else {
+            self.push(row).await;
+        }
+    }
+
     /// Sends the waiting rows. A continuous statement calls it before it waits.
     pub async fn flush(&mut self) {
         if let Some(event) = self.take_batch() {
@@ -407,13 +420,9 @@ impl ResultSink {
         (self.total, self.first_limit)
     }
 
-    /// For a connector that owns a thread. The interface limits the speed of this call.
-    pub fn set_columns_blocking(&mut self, columns: Vec<String>) {
-        self.set_typed_columns_blocking(columns, Vec::new());
-    }
-
     /// Starts a result with the database type of each column, for a connector that owns
-    /// a thread. `types` has one item for each column.
+    /// a thread. `types` has one item for each column, or none when no type is known.
+    /// The interface limits the speed of this call.
     pub fn set_typed_columns_blocking(&mut self, columns: Vec<String>, types: Vec<Option<String>>) {
         if let Some(event) = self.start_result(columns, types) {
             self.events.send_blocking(event);

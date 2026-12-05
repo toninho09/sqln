@@ -22,10 +22,13 @@ use super::{Root, Scope, Store};
 use crate::connector::duckdb::DuckdbTarget;
 use crate::connector::sqlite::{SqliteTarget, file_source};
 use crate::connector::target::{
-    Address, ClientCertificate, DatabricksOptions, Engine, KafkaOptions, NetworkTarget, Registry,
-    Sasl, Tls, TlsFiles, consumer_group, topic_filter, warehouse_id,
+    Address, ClientCertificate, DatabricksOptions, ElasticOptions, Engine, KafkaOptions,
+    MongoOptions, NetworkTarget, Registry, Sasl, Tls, TlsFiles, cloud_id_address, consumer_group,
+    mongodb_params, topic_filter, warehouse_id,
 };
+use crate::connector::tunnel;
 use crate::input::{KeyboardMode, Keymap, SuggestionKeys};
+use crate::text;
 
 pub const VERSION: u32 = 1;
 /// The default limit of the undo history of one console, in the conventional mode.
@@ -289,6 +292,12 @@ pub struct Preferences {
     /// The `SCAN` that a Kafka read without its own `SCAN` gets. Missing means 100000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_scan: Option<u64>,
+    /// The messages of one batch of a Kafka read. Missing means 256.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_messages: Option<u64>,
+    /// The bytes of one batch of a Kafka read at most. Missing means 1 MiB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cap_in_sql: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -343,6 +352,20 @@ pub enum KindName {
     Databricks,
     Clickhouse,
     Libsql,
+    Mongodb,
+    Elasticsearch,
+    Cassandra,
+}
+
+/// How an Elasticsearch connection sends its secret.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ElasticAuth {
+    /// The user and the password, in HTTP Basic.
+    #[default]
+    Basic,
+    /// The password field holds an API key.
+    ApiKey,
 }
 
 impl KindName {
@@ -356,6 +379,9 @@ impl KindName {
             KindName::Databricks => Some(Engine::Databricks),
             KindName::Clickhouse => Some(Engine::ClickHouse),
             KindName::Libsql => Some(Engine::Libsql),
+            KindName::Mongodb => Some(Engine::Mongodb),
+            KindName::Elasticsearch => Some(Engine::Elasticsearch),
+            KindName::Cassandra => Some(Engine::Cassandra),
             KindName::Sqlite | KindName::Duckdb => None,
         }
     }
@@ -485,9 +511,33 @@ pub struct ConnectionEntry {
     /// `maxScan` of the preferences.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_scan: Option<u64>,
+    /// The messages of one batch of a Kafka read, which one blocking task examines.
+    /// Missing means 256.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_messages: Option<u64>,
+    /// The bytes of one batch of a Kafka read at most. Missing means 1 MiB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_bytes: Option<u64>,
     /// The SQL warehouse id of a Databricks connection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warehouse: Option<String>,
+    /// The SRV form of a MongoDB connection: the host has SRV records, without a port.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub srv: bool,
+    /// The driver parameters of a MongoDB connection, such as `authSource`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mongodb_options: BTreeMap<String, String>,
+    /// How an Elasticsearch connection sends its secret. Missing means `basic`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elastic_auth: Option<ElasticAuth>,
+    /// The Elastic Cloud ID of an Elasticsearch connection. It gives the host and the
+    /// port, so it wins over `host` and `port`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud_id: Option<String>,
+    /// The command that runs before a network connection. It forwards the port of
+    /// `SQLN_LOCAL_PORT` to the database.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_connect: Option<String>,
 }
 
 /// The configuration of a scope that cannot load. The text names the file, and the
@@ -522,6 +572,10 @@ pub struct Config {
     pub row_cap: Option<usize>,
     /// The `SCAN` that a Kafka read without its own `SCAN` gets.
     pub max_scan: Option<u64>,
+    /// The messages and the bytes of one batch of a Kafka read, for a connection that
+    /// sets neither.
+    pub batch_messages: Option<u64>,
+    pub batch_bytes: Option<u64>,
     /// True when a plain read without its own limit receives `LIMIT` with the row cap.
     pub cap_in_sql: bool,
     pub budget_bytes: Option<usize>,
@@ -595,6 +649,9 @@ fn validate(file: &ConfigFile, scope: Scope) -> Result<(), String> {
     if preferences.max_scan == Some(0) {
         return Err("maxScan needs 1 or more.".to_owned());
     }
+    if preferences.batch_messages == Some(0) || preferences.batch_bytes == Some(0) {
+        return Err("batchMessages and batchBytes need 1 or more.".to_owned());
+    }
     if let Some(export) = &preferences.export {
         if scope == Scope::Project {
             return Err("export is valid only in the global file.".to_owned());
@@ -609,6 +666,9 @@ fn validate(file: &ConfigFile, scope: Scope) -> Result<(), String> {
         }
         if import.batch == 0 {
             return Err("import.batch needs 1 or more.".to_owned());
+        }
+        if import.record_mib == 0 {
+            return Err("import.recordMib needs 1 or more.".to_owned());
         }
     }
     let mut ids = HashSet::new();
@@ -673,6 +733,19 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
     if let Some(error) = entry.folder.as_deref().and_then(folder_error) {
         return Err(format!("folder: {error}"));
     }
+    if let Some(command) = &entry.pre_connect {
+        let Some(engine) = entry.kind.engine() else {
+            return Err("preConnect is valid only for network connections.".to_owned());
+        };
+        let host = entry
+            .cloud_id
+            .as_deref()
+            .and_then(|cloud_id| cloud_id_address(cloud_id).ok())
+            .map(|(host, _)| host)
+            .or_else(|| entry.host.clone())
+            .unwrap_or_default();
+        tunnel::check(command, engine, &host).map_err(|error| format!("preConnect: {error}"))?;
+    }
     match entry.kind.engine() {
         None => {
             if !non_empty(entry.file.as_ref()) {
@@ -683,9 +756,9 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
             }
         }
         Some(engine) => {
-            if !non_empty(entry.host.as_ref())
-                || (engine.needs_user() && !non_empty(entry.username.as_ref()))
-            {
+            // A Cloud ID gives the host of an Elasticsearch connection.
+            let has_host = non_empty(entry.host.as_ref()) || non_empty(entry.cloud_id.as_ref());
+            if !has_host || (engine.needs_user() && !non_empty(entry.username.as_ref())) {
                 return Err("A network connection needs host and username.".to_owned());
             }
             if entry
@@ -703,15 +776,46 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
                     || entry.schema_registry.is_some()
                     || entry.consumer_group.is_some()
                     || !entry.topics.is_empty()
-                    || entry.max_scan.is_some())
+                    || entry.max_scan.is_some()
+                    || entry.batch_messages.is_some()
+                    || entry.batch_bytes.is_some())
             {
                 return Err(
-                    "sasl, schemaRegistry, consumerGroup, topics, and maxScan are valid only for kafka."
+                    "sasl, schemaRegistry, consumerGroup, topics, maxScan, batchMessages, and batchBytes are valid only for kafka."
                         .to_owned(),
                 );
             }
             if entry.max_scan == Some(0) {
                 return Err(format!("maxScan: {}", crate::text::KAFKA_BAD_MAX_SCAN));
+            }
+            if entry.batch_messages == Some(0) || entry.batch_bytes == Some(0) {
+                return Err("batchMessages and batchBytes need 1 or more.".to_owned());
+            }
+            if engine != Engine::Mongodb && (entry.srv || !entry.mongodb_options.is_empty()) {
+                return Err("srv and mongodbOptions are valid only for mongodb.".to_owned());
+            }
+            let mongodb: Vec<(String, String)> = entry
+                .mongodb_options
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect();
+            mongodb_params(&mongodb).map_err(|message| format!("mongodbOptions: {message}"))?;
+            if engine != Engine::Elasticsearch
+                && (entry.elastic_auth.is_some() || entry.cloud_id.is_some())
+            {
+                return Err("elasticAuth and cloudId are valid only for elasticsearch.".to_owned());
+            }
+            if let Some(cloud_id) = &entry.cloud_id {
+                cloud_id_address(cloud_id).map_err(|message| format!("cloudId: {message}"))?;
+                if entry
+                    .tls
+                    .as_ref()
+                    .is_some_and(|tls| tls.mode == TlsMode::Disabled)
+                {
+                    return Err(
+                        "cloudId always uses TLS, so tls.mode cannot be disabled.".to_owned()
+                    );
+                }
             }
             match (engine, entry.warehouse.as_deref()) {
                 (Engine::Databricks, warehouse) => {
@@ -730,16 +834,13 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
                     return Err(format!("topics: {}", crate::text::KAFKA_BAD_TOPICS));
                 }
             }
-            if (engine == Engine::Kafka || engine.uses_http())
+            if !engine.accepts_socket()
                 && entry
                     .host
                     .as_deref()
                     .is_some_and(|host| host.starts_with('/'))
             {
-                return Err(format!(
-                    "A {} connection needs a host name, not a socket.",
-                    engine.label()
-                ));
+                return Err(crate::text::socket_refused(engine.label()));
             }
             if let Some(registry) = &entry.schema_registry
                 && !registry.url.starts_with("http://")
@@ -752,7 +853,10 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
                 .iter()
                 .any(|name| !engine.accepts_database(name))
             {
-                return Err("Each Redis database in schemas must be a number.".to_owned());
+                return Err(match engine {
+                    Engine::Redis => "Each Redis database in schemas must be a number.".to_owned(),
+                    _ => format!("schemas: {}", engine.database_error()),
+                });
             }
             if let Some(tls) = &entry.tls
                 && tls.mode == TlsMode::Disabled
@@ -803,8 +907,14 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
             Source::Sqlite(target)
         }
         Some(engine) => {
+            let cloud = entry
+                .cloud_id
+                .as_deref()
+                .and_then(|cloud_id| cloud_id_address(cloud_id).ok());
             let host = entry.host.clone().unwrap_or_default();
-            let address = if host.starts_with('/') {
+            let address = if let Some((host, port)) = cloud {
+                Address::Tcp { host, port }
+            } else if host.starts_with('/') {
                 Address::Socket(PathBuf::from(host))
             } else {
                 Address::Tcp {
@@ -823,6 +933,7 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
                         },
                     ),
                 }),
+                None if entry.cloud_id.is_some() => Tls::Verify(TlsFiles::default()),
                 None => Tls::Auto,
             };
             Source::Network(NetworkTarget {
@@ -845,10 +956,25 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
                         .unwrap_or_default(),
                     topics: entry.topics.clone(),
                     max_scan: entry.max_scan,
+                    batch_messages: entry.batch_messages,
+                    batch_bytes: entry.batch_bytes,
                 },
                 databricks: DatabricksOptions {
                     warehouse: entry.warehouse.clone().unwrap_or_default(),
                 },
+                mongodb: MongoOptions {
+                    srv: entry.srv,
+                    params: entry
+                        .mongodb_options
+                        .iter()
+                        .map(|(name, value)| (name.clone(), value.clone()))
+                        .collect(),
+                },
+                elastic: ElasticOptions {
+                    api_key: entry.elastic_auth == Some(ElasticAuth::ApiKey),
+                    cloud_id: entry.cloud_id.clone(),
+                },
+                local_port: None,
             })
         }
     };
@@ -866,6 +992,7 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
     definition.icon = entry.icon;
     definition.folder.clone_from(&entry.folder);
     definition.schemas.clone_from(&entry.schemas);
+    definition.pre_connect.clone_from(&entry.pre_connect);
     definition
 }
 
@@ -905,7 +1032,14 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
         consumer_group: None,
         topics: Vec::new(),
         max_scan: None,
+        batch_messages: None,
+        batch_bytes: None,
         warehouse: None,
+        srv: false,
+        mongodb_options: BTreeMap::new(),
+        elastic_auth: None,
+        cloud_id: None,
+        pre_connect: definition.pre_connect.clone(),
     };
     match &definition.source {
         Source::Sqlite(target) => {
@@ -921,7 +1055,8 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
         Source::Duckdb(target) => {
             entry.kind = KindName::Duckdb;
             entry.file = Some(match &target.source {
-                crate::connector::duckdb::DuckdbSource::File(path) => path_text(path),
+                crate::connector::duckdb::DuckdbSource::File(path)
+                | crate::connector::duckdb::DuckdbSource::Data(path) => path_text(path),
                 crate::connector::duckdb::DuckdbSource::Memory => ":memory:".to_owned(),
             });
         }
@@ -934,7 +1069,18 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
                 Engine::Databricks => KindName::Databricks,
                 Engine::ClickHouse => KindName::Clickhouse,
                 Engine::Libsql => KindName::Libsql,
+                Engine::Mongodb => KindName::Mongodb,
+                Engine::Elasticsearch => KindName::Elasticsearch,
+                Engine::Cassandra => KindName::Cassandra,
             };
+            if target.engine == Engine::Elasticsearch {
+                entry.elastic_auth = target.elastic.api_key.then_some(ElasticAuth::ApiKey);
+                entry.cloud_id.clone_from(&target.elastic.cloud_id);
+            }
+            if target.engine == Engine::Mongodb {
+                entry.srv = target.mongodb.srv;
+                entry.mongodb_options = target.mongodb.params.iter().cloned().collect();
+            }
             if target.engine == Engine::Databricks {
                 entry.warehouse = Some(target.databricks.warehouse.clone());
             }
@@ -952,6 +1098,8 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
                 entry.consumer_group.clone_from(&target.kafka.group);
                 entry.topics.clone_from(&target.kafka.topics);
                 entry.max_scan = target.kafka.max_scan;
+                entry.batch_messages = target.kafka.batch_messages;
+                entry.batch_bytes = target.kafka.batch_bytes;
             }
             match &target.address {
                 Address::Tcp { host, port } => {
@@ -1059,6 +1207,25 @@ fn keyboard_of(preferences: &Preferences) -> Option<KeyboardMode> {
     })
 }
 
+/// Finds the saved connection with a name. The case of the name has no effect, and a
+/// scope limits the search. The error is the reason that the user reads.
+pub fn find_connection<'a>(
+    config: &'a Config,
+    name: &str,
+    scope: Option<Scope>,
+) -> Result<&'a Stored, &'static str> {
+    let name = name.to_lowercase();
+    let mut matches = config.connections.iter().filter(|stored| {
+        stored.definition.name.to_lowercase() == name
+            && scope.is_none_or(|scope| scope == stored.scope)
+    });
+    let stored = matches.next().ok_or(text::CONNECTION_NOT_FOUND)?;
+    if matches.next().is_some() {
+        return Err(text::CONNECTION_AMBIGUOUS);
+    }
+    Ok(stored)
+}
+
 /// Loads both scopes. The project declares only the values that it changes.
 pub fn load(store: &Store) -> Loaded {
     let mut hashes = Vec::new();
@@ -1106,14 +1273,28 @@ fn combine(
         file: last_file,
         message,
     })?;
+    // The batch of a Kafka connection that sets none of it comes from the preferences.
+    let batch_messages = project
+        .and_then(|preferences| preferences.batch_messages)
+        .or(global.batch_messages);
+    let batch_bytes = project
+        .and_then(|preferences| preferences.batch_bytes)
+        .or(global.batch_bytes);
     let connections = parsed
         .iter()
         .flat_map(|(scope, root, file)| {
-            file.connections.iter().map(|entry| Stored {
-                scope: *scope,
-                id: entry.id.clone(),
-                definition: to_definition(entry, root.base.clone()),
-                credential: entry.credential,
+            file.connections.iter().map(|entry| {
+                let mut definition = to_definition(entry, root.base.clone());
+                if let Source::Network(target) = &mut definition.source {
+                    target.kafka.batch_messages = target.kafka.batch_messages.or(batch_messages);
+                    target.kafka.batch_bytes = target.kafka.batch_bytes.or(batch_bytes);
+                }
+                Stored {
+                    scope: *scope,
+                    id: entry.id.clone(),
+                    definition,
+                    credential: entry.credential,
+                }
             })
         })
         .collect();
@@ -1128,6 +1309,8 @@ fn combine(
         max_scan: project
             .and_then(|preferences| preferences.max_scan)
             .or(global.max_scan),
+        batch_messages,
+        batch_bytes,
         cap_in_sql: project
             .and_then(|preferences| preferences.cap_in_sql)
             .or(global.cap_in_sql)
@@ -1199,36 +1382,120 @@ pub enum Change {
     Upsert(Box<ConnectionEntry>),
     Remove(String),
     /// The new order of the connections, each with its folder. The connections that the
-    /// list does not name stay after them, in the order of the file.
-    Arrange(Vec<(String, Option<String>)>),
+    /// list does not name stay after them, in the order of the file. `base` holds the
+    /// folders before the change: only a folder that differs from `base` changes, so a
+    /// folder that another program changed stays.
+    Arrange {
+        order: Vec<(String, Option<String>)>,
+        base: Vec<(String, Option<String>)>,
+    },
 }
 
 /// Applies a change to the file of a scope. It reads the file again under a lock,
 /// so that a change of another instance stays. It returns the hash of the new file.
 pub fn change_connections(root: &Root, scope: Scope, change: Change) -> Result<u64, String> {
-    change_file(root, scope, None, |config| match change {
-        Change::Upsert(entry) => {
-            match config
-                .connections
-                .iter_mut()
-                .find(|item| item.id == entry.id)
-            {
-                Some(item) => *item = *entry,
-                None => config.connections.push(*entry),
+    change_file(root, scope, None, |config| {
+        match change {
+            Change::Upsert(entry) => {
+                match config
+                    .connections
+                    .iter_mut()
+                    .find(|item| item.id == entry.id)
+                {
+                    Some(item) => *item = *entry,
+                    None => config.connections.push(*entry),
+                }
             }
+            Change::Remove(id) => config.connections.retain(|item| item.id != id),
+            Change::Arrange { order, base } => arrange(&mut config.connections, &order, &base),
         }
-        Change::Remove(id) => config.connections.retain(|item| item.id != id),
-        Change::Arrange(order) => arrange(&mut config.connections, &order),
+        Ok(())
     })
 }
 
-/// Puts the named entries first, in the order of the list, with their folders.
-fn arrange(entries: &mut Vec<ConnectionEntry>, order: &[(String, Option<String>)]) {
+/// Writes a change of a connection that started from `base`. Only the values that differ
+/// from `base` change, so a value that another program changed stays. A value that both
+/// changed, or an entry that another program removed, refuses the save. It returns the
+/// hash of the new file and the entry that the file holds now.
+pub fn merge_connection(
+    root: &Root,
+    scope: Scope,
+    base: &ConnectionEntry,
+    entry: &ConnectionEntry,
+) -> Result<(u64, ConnectionEntry), String> {
+    let refused = || text::CONNECTION_CHANGED_OUTSIDE.to_owned();
+    let json = |entry: &ConnectionEntry| match serde_json::to_value(entry) {
+        Ok(serde_json::Value::Object(map)) => Ok(map),
+        _ => Err(refused()),
+    };
+    let mut written = None;
+    let hash = change_file(root, scope, None, |config| {
+        let item = config
+            .connections
+            .iter_mut()
+            .find(|item| item.id == entry.id)
+            .ok_or_else(refused)?;
+        let mut merged = json(item)?;
+        merge_values(&mut merged, &json(base)?, &json(entry)?).map_err(|()| refused())?;
+        *item = serde_json::from_value(serde_json::Value::Object(merged))
+            .map_err(|error| error.to_string())?;
+        written = Some(item.clone());
+        Ok(())
+    })?;
+    written.map(|entry| (hash, entry)).ok_or_else(refused)
+}
+
+type JsonMap = serde_json::Map<String, serde_json::Value>;
+
+/// Puts into `file` each value of `new` that differs from `base`. A missing key is a
+/// missing value. An object merges key by key. A value of `file` that differs from both
+/// gives an error.
+fn merge_values(file: &mut JsonMap, base: &JsonMap, new: &JsonMap) -> Result<(), ()> {
+    let keys: std::collections::BTreeSet<&String> = base.keys().chain(new.keys()).collect();
+    for key in keys {
+        let (old, wanted) = (base.get(key), new.get(key));
+        if old == wanted {
+            continue;
+        }
+        if let (
+            Some(serde_json::Value::Object(old)),
+            Some(serde_json::Value::Object(wanted)),
+            Some(serde_json::Value::Object(found)),
+        ) = (old, wanted, file.get_mut(key))
+        {
+            merge_values(found, old, wanted)?;
+            continue;
+        }
+        let found = file.get(key);
+        if found != old && found != wanted {
+            return Err(());
+        }
+        match wanted {
+            Some(value) => file.insert(key.clone(), value.clone()),
+            None => file.remove(key),
+        };
+    }
+    Ok(())
+}
+
+/// Puts the named entries first, in the order of the list. An entry takes the folder of
+/// the list only when that folder differs from `base`.
+fn arrange(
+    entries: &mut Vec<ConnectionEntry>,
+    order: &[(String, Option<String>)],
+    base: &[(String, Option<String>)],
+) {
     let mut rest = std::mem::take(entries);
     for (id, folder) in order {
         if let Some(index) = rest.iter().position(|entry| entry.id == *id) {
             let mut entry = rest.remove(index);
-            entry.folder.clone_from(folder);
+            let moved = base
+                .iter()
+                .find(|(item, _)| item == id)
+                .is_none_or(|(_, old)| old != folder);
+            if moved {
+                entry.folder.clone_from(folder);
+            }
             entries.push(entry);
         }
     }
@@ -1262,6 +1529,7 @@ pub fn change_preferences(
 ) -> Result<u64, String> {
     change_file(root, scope, Some(known), |config| {
         config.preferences = preferences;
+        Ok(())
     })
 }
 
@@ -1269,6 +1537,7 @@ pub fn change_preferences(
 pub fn change_import(root: &Root, import: ImportChoices) -> Result<u64, String> {
     change_file(root, Scope::Global, None, |config| {
         config.preferences.import = Some(import);
+        Ok(())
     })
 }
 
@@ -1276,7 +1545,24 @@ pub fn change_import(root: &Root, import: ImportChoices) -> Result<u64, String> 
 pub fn change_export(root: &Root, export: ExportChoices) -> Result<u64, String> {
     change_file(root, Scope::Global, None, |config| {
         config.preferences.export = Some(export);
+        Ok(())
     })
+}
+
+/// Returns the path without links: the real path of the nearest folder that exists, with
+/// the rest of the path after it.
+fn real_path(path: &std::path::Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|ancestor| {
+            let real = std::fs::canonicalize(ancestor).ok()?;
+            let rest = path.strip_prefix(ancestor).ok()?;
+            Some(if rest.as_os_str().is_empty() {
+                real
+            } else {
+                real.join(rest)
+            })
+        })
+        .unwrap_or_else(|| path.to_owned())
 }
 
 /// Changes the file of a scope under its lock. With `known`, the file must still have
@@ -1285,20 +1571,23 @@ fn change_file(
     root: &Root,
     scope: Scope,
     known: Option<Option<u64>>,
-    change: impl FnOnce(&mut ConfigFile),
+    change: impl FnOnce(&mut ConfigFile) -> Result<(), String>,
 ) -> Result<u64, String> {
     let _lock =
         file::lock(&root.locks_dir().join("config.lock")).map_err(|error| error.to_string())?;
     // The write replaces the target of a link, so the link stays, such as a link into a
     // folder of dotfiles.
-    let path = root.config_file();
-    let path = std::fs::canonicalize(&path).unwrap_or(path);
+    let path = real_path(&root.config_file());
+    // A cloned project can hold a link to another file, so its save stays in the project.
+    if scope == Scope::Project && !path.starts_with(real_path(&root.base)) {
+        return Err(crate::text::PROJECT_CONFIG_OUTSIDE.to_owned());
+    }
     let (hash, result) = read_scope(root, scope);
     if known.is_some_and(|known| known != hash) {
         return Err(crate::text::SETTINGS_CHANGED_OUTSIDE.to_owned());
     }
     let mut config = result.map_err(|error| error.to_string())?;
-    change(&mut config);
+    change(&mut config)?;
     validate(&config, scope)?;
     let mut text = serde_json::to_string_pretty(&config).map_err(|error| error.to_string())?;
     text.push('\n');

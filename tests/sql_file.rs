@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use super::common::{ctrl, key, temp_db, temp_dir};
-use crossterm::event::{Event, KeyCode, KeyEvent};
+use crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
@@ -227,6 +229,31 @@ fn a_close_with_changes_asks_before_it_writes() {
     assert_eq!(fs::read_to_string(&f.sql).unwrap(), "SELECT 2;\n");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_failed_write_during_a_quit_stops_the_quit() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // Regression: the quit stayed armed, so a later close of a console quit SQLN.
+    let mut f = Fixture::new("quit-write-fails", "SELECT 1;\n");
+    f.choose(2);
+    f.write("SELECT 2;\n");
+    let folder = f.sql.parent().unwrap().to_owned();
+    let mode = fs::metadata(&folder).unwrap().permissions();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+    f.press(ctrl('w'));
+    f.code(KeyCode::Char('q'));
+    f.assert_sees("Write and close");
+    f.choose(1);
+    fs::set_permissions(&folder, mode).unwrap();
+    assert!(!f.app.should_quit());
+    f.save();
+    assert_eq!(fs::read_to_string(&f.sql).unwrap(), "SELECT 2;\n");
+    f.press(ctrl('w'));
+    f.code(KeyCode::Char('c'));
+    assert!(!f.app.should_quit(), "a close is not a quit");
+}
+
 #[test]
 fn a_close_without_writing_leaves_the_file_as_it_is() {
     let mut f = Fixture::new("close-keep", "SELECT 1;\n");
@@ -329,4 +356,36 @@ fn the_palette_offers_the_command_and_it_opens_the_browser() {
     assert!(screen.contains("Open a SQL file as a console"), "{screen}");
     f.code(KeyCode::Enter);
     f.assert_sees("Choose a file");
+}
+
+#[test]
+fn a_second_click_before_the_next_frame_does_not_answer_the_next_question() {
+    let mut f = Fixture::new("double-click", "SELECT 1;\n");
+    f.choose(2);
+    f.write("SELECT 2;\n");
+    fs::write(&f.sql, "SELECT other;\n").unwrap();
+    f.press(ctrl('w'));
+    f.code(KeyCode::Char('c'));
+    let screen = f.screen();
+    let (row, line) = screen
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("[Write and close]"))
+        .unwrap_or_else(|| panic!("no button:\n{screen}"));
+    let column = line[..line.find("[Write and close]").unwrap()]
+        .chars()
+        .count()
+        + 1;
+    // A double click: the second click comes before a frame draws the next question.
+    for _ in 0..2 {
+        f.app.on_event(Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: column as u16,
+            row: row as u16,
+            modifiers: KeyModifiers::NONE,
+        }));
+    }
+    f.assert_sees("File changed outside SQLN");
+    assert_eq!(f.app.console().editor.text(), "SELECT 2;\n");
+    assert_eq!(fs::read_to_string(&f.sql).unwrap(), "SELECT other;\n");
 }

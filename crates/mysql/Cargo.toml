@@ -3,6 +3,7 @@ name = "sqln-mysql"
 description = "MySQL connector of SQLN"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 
@@ -15,6 +16,7 @@ mysql_async.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+sqln-testkit = { workspace = true, features = ["stop"] }
 mysql_common.workspace = true
 
 [lints]

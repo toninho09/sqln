@@ -21,12 +21,38 @@ pub(super) fn short(sql: &str) -> String {
 }
 
 impl App {
-    /// Returns true when the settings or the definition keep a connection read-only.
+    /// Returns true when the settings, the definition, or `--read-only` keep a
+    /// connection read-only.
     pub(super) fn is_read_only(&self, connection: ConnectionId) -> bool {
         let definition = self
             .connection(connection)
             .and_then(|item| item.definition.as_ref());
-        self.settings.read_only || definition.is_some_and(|definition| definition.read_only)
+        self.settings.read_only
+            || definition.is_some_and(|definition| definition.read_only)
+            || self.is_session_read_only(connection)
+    }
+
+    /// Returns true for the saved connection of `--connection` with `--read-only`.
+    pub(super) fn is_session_read_only(&self, connection: ConnectionId) -> bool {
+        let key = self
+            .connection(connection)
+            .and_then(|item| item.key.as_ref());
+        key.is_some() && key == self.session_read_only.as_ref()
+    }
+
+    /// Says at the start that `--read-only` applies to `connection`.
+    pub(super) fn note_session_read_only(&mut self, connection: Option<ConnectionId>) {
+        let Some(item) = connection
+            .filter(|id| self.is_session_read_only(*id))
+            .and_then(|id| self.connection(id))
+        else {
+            return;
+        };
+        let note = text::session_read_only(&printable(item.plain_name()));
+        self.status = Some(match self.status.take() {
+            Some(other) => format!("{note} {other}"),
+            None => note,
+        });
     }
 
     /// Returns the question that a run needs. A read-only connection needs none,
