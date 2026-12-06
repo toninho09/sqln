@@ -302,6 +302,7 @@ fn the_kind_field_names_each_source() {
         "MongoDB",
         "Elasticsearch/OpenSearch",
         "Cassandra/ScyllaDB",
+        "Prometheus",
         "DuckDB",
         "Kafka",
     ];

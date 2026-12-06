@@ -15,3 +15,4 @@ mod elasticsearch;
 mod import;
 mod join_suggestions;
 mod mongodb;
+mod prometheus;

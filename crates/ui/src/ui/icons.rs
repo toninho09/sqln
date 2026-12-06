@@ -57,6 +57,7 @@ pub struct Icons {
     pub mongodb: &'static str,
     pub elasticsearch: &'static str,
     pub cassandra: &'static str,
+    pub prometheus: &'static str,
     /// The marks of a key column in a diagram box. A column in both keys shows the first.
     pub primary_key: &'static str,
     pub foreign_key: &'static str,
@@ -133,6 +134,7 @@ impl Icons {
             mongodb: "mg",
             elasticsearch: "es",
             cassandra: "cs",
+            prometheus: "pm",
             primary_key: "PK",
             foreign_key: "FK",
             arrow_left: "<",
@@ -185,6 +187,7 @@ impl Icons {
             mongodb: "mg",
             elasticsearch: "es",
             cassandra: "cs",
+            prometheus: "pm",
             primary_key: "◆",
             foreign_key: "◇",
             arrow_left: "◀",
@@ -244,6 +247,8 @@ impl Icons {
             // The dev set of Nerd Fonts has no Cassandra logo, so the database symbol
             // stands in.
             cassandra: "\u{f1c0}",
+            // The dev set of Nerd Fonts has no Prometheus logo, so the database symbol stands in.
+            prometheus: "\u{f1c0}",
             primary_key: "\u{f084}",
             foreign_key: "\u{f0c1}",
             arrow_left: "◀",
@@ -280,11 +285,12 @@ impl Icons {
             Engine::Mongodb => self.mongodb,
             Engine::Elasticsearch => self.elasticsearch,
             Engine::Cassandra => self.cassandra,
+            Engine::Prometheus => self.prometheus,
         }
     }
 
     /// Returns each symbol of the set, for the checks of the column width.
-    pub fn all(&self) -> [&'static str; 48] {
+    pub fn all(&self) -> [&'static str; 49] {
         [
             self.run,
             self.script,
@@ -330,6 +336,7 @@ impl Icons {
             self.mongodb,
             self.elasticsearch,
             self.cassandra,
+            self.prometheus,
             self.primary_key,
             self.foreign_key,
             self.arrow_left,

@@ -232,6 +232,9 @@ pub const FIELD_AUTH: &str = "Sign in with";
 pub const FIELD_API_KEY: &str = "API key";
 pub const VALUE_AUTH_PASSWORD: &str = "User and password";
 pub const VALUE_AUTH_API_KEY: &str = "API key";
+pub const VALUE_AUTH_BEARER: &str = "Bearer token";
+pub const VALUE_AUTH_HEADER: &str = "Authorization header";
+pub const FIELD_HEADER: &str = "Header";
 pub const FORM_CLOUD_ID_TLS: &str = "A Cloud ID always uses TLS. Choose Auto or Verify.";
 pub const FIELD_CONNECT: &str = "Connect limit (seconds)";
 pub const FIELD_SQL_TIMEOUT: &str = "Statement (s, 0 = none)";
@@ -249,6 +252,7 @@ pub const VALUE_CLICKHOUSE: &str = "ClickHouse";
 pub const VALUE_LIBSQL: &str = "libSQL/Turso";
 pub const VALUE_MONGODB: &str = "MongoDB";
 pub const VALUE_ELASTICSEARCH: &str = "Elasticsearch/OpenSearch";
+pub const VALUE_PROMETHEUS: &str = "Prometheus";
 pub const VALUE_CASSANDRA: &str = "Cassandra/ScyllaDB";
 pub const CONNECTION_NOT_FOUND: &str = "Connection not found. Check --connection and --scope.";
 pub const CONNECTION_AMBIGUOUS: &str =

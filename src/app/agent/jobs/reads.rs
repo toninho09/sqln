@@ -408,21 +408,22 @@ pub(super) fn catalog_value(
     dialect: Dialect,
     schema: Option<&str>,
 ) -> Result<Value, Error> {
-    let schemas: Vec<_> = catalog
-        .schemas
-        .iter()
+    let visible = || {
+        catalog.schemas.iter().filter(|item| {
+            !crate::sql::prometheus::is_hidden_schema(dialect.language(), &item.name)
+        })
+    };
+    let schemas: Vec<_> = visible()
         .filter(|item| schema.is_none_or(|name| item.name == name))
         .collect();
     if schema.is_some() && schemas.is_empty() {
-        let names: Vec<_> = catalog
-            .schemas
-            .iter()
+        let names: Vec<_> = visible()
             .take(SCHEMA_NAMES)
             .map(|item| crate::grid::printable(&item.name))
             .collect();
         return Err(Error::new(
             "schema_not_found",
-            &text::agent_schema_not_found(&names, catalog.schemas.len()),
+            &text::agent_schema_not_found(&names, visible().count()),
         ));
     }
     let schemas: Vec<_> = schemas

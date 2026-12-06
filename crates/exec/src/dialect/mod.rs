@@ -12,6 +12,7 @@ mod kafka;
 mod mongodb;
 mod mysql;
 mod postgres;
+mod prometheus;
 mod redis;
 mod sqlite;
 
@@ -119,6 +120,8 @@ pub enum Engine {
     Mongodb,
     Elasticsearch,
     Cassandra,
+    /// Prometheus, over its HTTP API.
+    Prometheus,
 }
 
 /// How a dialect loads the rows of a file into a table.
@@ -232,5 +235,6 @@ pub fn features(dialect: Dialect) -> &'static dyn Features {
         Dialect::Mongodb => &mongodb::Mongodb,
         Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
         Dialect::Cassandra => &cassandra::Cassandra,
+        Dialect::Prometheus => &prometheus::Prometheus,
     }
 }

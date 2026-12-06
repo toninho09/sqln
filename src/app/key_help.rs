@@ -147,9 +147,11 @@ impl App {
         self.keymap
             .actions(region)
             .filter(|action| {
-                // Each grid shows only the keys that it has. A key of the table shows only
-                // when it has an effect now.
-                action.on_grid(grid) && (!action.is_table_only() || self.command_available(*action))
+                // Each grid shows only the keys that it has. A key of the table or of a
+                // filter field shows only when it has an effect now.
+                action.on_grid(grid)
+                    && (!(action.is_table_only() || action.edits_a_field())
+                        || self.command_available(*action))
             })
             .filter_map(|action| {
                 let keys = self.keymap.keys(action);

@@ -11,6 +11,7 @@ mod kafka;
 mod mongodb;
 mod mysql;
 mod postgres;
+mod prometheus;
 mod redis;
 mod sqlite;
 
@@ -105,6 +106,8 @@ pub enum Language {
     /// CQL of Cassandra and ScyllaDB. It uses the lexer of SQL, keeps a `BATCH` block as
     /// one statement, and has no `OFFSET`.
     Cql,
+    /// PromQL and the requests of the HTTP API of Prometheus.
+    Prometheus,
 }
 
 /// The behavior of one dialect. It has no default methods, so a new dialect must decide
@@ -149,6 +152,7 @@ impl Dialect {
             Dialect::Mongodb => &mongodb::Mongodb,
             Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
             Dialect::Cassandra => &cassandra::Cassandra,
+            Dialect::Prometheus => &prometheus::Prometheus,
         }
     }
 

@@ -16,8 +16,8 @@ use crate::connector::duckdb::{DataUrl, DuckdbSource, DuckdbTarget, Storage};
 use crate::connector::sqlite::{SqliteTarget, validate_path};
 use crate::connector::target::{
     Address, ClientCertificate, DatabricksOptions, ElasticOptions, Engine, KafkaOptions,
-    MongoOptions, NetworkTarget, Registry, Sasl, Secret, Tls, TlsFiles, cloud_id_address,
-    consumer_group, parse_uri, topic_filter, warehouse_id,
+    MongoOptions, NetworkTarget, PromAuth, PromOptions, Registry, Sasl, Secret, Tls, TlsFiles,
+    cloud_id_address, consumer_group, parse_uri, prom_header, topic_filter, warehouse_id,
 };
 use crate::exec::ConnectionId;
 use crate::mark_list::{MarkList, MarkRequest};
@@ -70,6 +70,11 @@ pub enum Field {
     /// How an Elasticsearch connection sends its secret: a user and a password, or an
     /// API key.
     ElasticAuth,
+    /// How a Prometheus connection sends its secret: a user and a password, a bearer
+    /// token, or the full value of the `Authorization` header.
+    PromAuth,
+    /// A free header of a Prometheus connection, as `Name: value`.
+    Header,
     File,
     /// The access key of a bucket that holds the data file.
     StorageKey,
@@ -118,6 +123,7 @@ impl Field {
             | Field::Credential
             | Field::Sasl
             | Field::ElasticAuth
+            | Field::PromAuth
             | Field::Tls
             | Field::ForeignKeys
             | Field::Theme
@@ -149,6 +155,8 @@ impl Field {
             | Field::Password
             | Field::Sasl
             | Field::ElasticAuth
+            | Field::PromAuth
+            | Field::Header
             | Field::Credential
             | Field::StorageKey
             | Field::StorageSecret => Group::Credentials,
@@ -214,6 +222,7 @@ pub enum Kind {
     Mongodb,
     Elasticsearch,
     Cassandra,
+    Prometheus,
 }
 
 impl Kind {
@@ -230,6 +239,7 @@ impl Kind {
             Kind::Mongodb => Some(Engine::Mongodb),
             Kind::Elasticsearch => Some(Engine::Elasticsearch),
             Kind::Cassandra => Some(Engine::Cassandra),
+            Kind::Prometheus => Some(Engine::Prometheus),
             Kind::Sqlite | Kind::Duckdb => None,
         }
     }
@@ -292,6 +302,8 @@ pub struct ConnectionForm {
     pub srv: bool,
     /// The password field of an Elasticsearch connection holds an API key.
     pub api_key: bool,
+    /// How a Prometheus connection sends its secret.
+    pub prom_auth: PromAuth,
     /// The MongoDB parameters of the saved connection, such as `authSource`. The form
     /// has no field for them, so they stay as the connection text or the file set them.
     mongodb_params: Vec<(String, String)>,
@@ -380,6 +392,7 @@ impl ConnectionForm {
             production: false,
             srv: false,
             api_key: false,
+            prom_auth: PromAuth::Basic,
             mongodb_params: Vec::new(),
             kafka_batch: (None, None),
             theme: None,
@@ -483,9 +496,15 @@ impl ConnectionForm {
             Engine::Mongodb => Kind::Mongodb,
             Engine::Elasticsearch => Kind::Elasticsearch,
             Engine::Cassandra => Kind::Cassandra,
+            Engine::Prometheus => Kind::Prometheus,
         };
         self.srv = target.mongodb.srv;
         self.api_key = target.elastic.api_key;
+        self.prom_auth = target.prom.auth;
+        self.set_optional(
+            Field::Header,
+            &target.prom.header.as_deref().map(str::to_owned),
+        );
         if let Some(cloud_id) = &target.elastic.cloud_id {
             self.set(Field::CloudId, cloud_id.clone());
         }
@@ -623,7 +642,10 @@ impl ConnectionForm {
                 if !(self.kind == Kind::Mongodb && self.srv) && !cloud {
                     fields.push(Field::Port);
                 }
-                if !matches!(self.kind, Kind::Kafka | Kind::Libsql | Kind::Elasticsearch) {
+                if !matches!(
+                    self.kind,
+                    Kind::Kafka | Kind::Libsql | Kind::Elasticsearch | Kind::Prometheus
+                ) {
                     fields.push(Field::Database);
                 }
                 // Databricks and libSQL read only the token, in the password field. An
@@ -637,9 +659,18 @@ impl ConnectionForm {
                             fields.push(Field::User);
                         }
                     }
+                    Kind::Prometheus => {
+                        fields.push(Field::PromAuth);
+                        if self.prom_auth == PromAuth::Basic {
+                            fields.push(Field::User);
+                        }
+                    }
                     _ => fields.push(Field::User),
                 }
                 fields.push(Field::Password);
+                if self.kind == Kind::Prometheus {
+                    fields.push(Field::Header);
+                }
                 if self.kind == Kind::Kafka {
                     fields.push(Field::Sasl);
                 }
@@ -699,7 +730,7 @@ impl ConnectionForm {
     fn has_schemas(&self) -> bool {
         !matches!(
             self.kind,
-            Kind::Sqlite | Kind::Libsql | Kind::Kafka | Kind::Elasticsearch
+            Kind::Sqlite | Kind::Libsql | Kind::Kafka | Kind::Elasticsearch | Kind::Prometheus
         )
     }
 
@@ -798,6 +829,7 @@ impl ConnectionForm {
                     Kind::Mongodb,
                     Kind::Elasticsearch,
                     Kind::Cassandra,
+                    Kind::Prometheus,
                     Kind::Duckdb,
                     Kind::Kafka,
                 ];
@@ -838,6 +870,14 @@ impl ConnectionForm {
             Field::Production => self.production = !self.production,
             Field::Srv => self.srv = !self.srv,
             Field::ElasticAuth => self.api_key = !self.api_key,
+            Field::PromAuth => {
+                self.prom_auth = next_optional(
+                    &[PromAuth::Basic, PromAuth::Bearer, PromAuth::Header],
+                    Some(self.prom_auth),
+                    forward,
+                )
+                .unwrap_or_default();
+            }
             Field::Theme => {
                 let mut choices: Vec<ThemeName> = ThemeName::ALL.to_vec();
                 choices.extend(self.themes.ids().map(|id| ThemeName::Custom(id.to_owned())));
@@ -1127,6 +1167,7 @@ impl ConnectionForm {
 
     fn network_target(&self, engine: Engine) -> Result<NetworkTarget, Invalid> {
         let (elastic, cloud) = self.elastic_options(engine)?;
+        let prom = self.prom_options(engine)?;
         let host = match &cloud {
             Some((host, _)) => host.as_str(),
             None => self.trimmed(Field::Host),
@@ -1134,7 +1175,9 @@ impl ConnectionForm {
         if host.is_empty() {
             return Err(invalid(Field::Host, text::FORM_NEEDS_HOST));
         }
-        let user = if engine == Engine::Elasticsearch && self.api_key {
+        let user = if (engine == Engine::Elasticsearch && self.api_key)
+            || (engine == Engine::Prometheus && self.prom_auth != PromAuth::Basic)
+        {
             ""
         } else {
             self.trimmed(Field::User)
@@ -1194,7 +1237,29 @@ impl ConnectionForm {
                 MongoOptions::default()
             },
             elastic,
+            prom,
             local_port: None,
+        })
+    }
+
+    /// Reads the Prometheus options. Other engines get the default.
+    fn prom_options(&self, engine: Engine) -> Result<PromOptions, Invalid> {
+        if engine != Engine::Prometheus {
+            return Ok(PromOptions::default());
+        }
+        let text = self.trimmed(Field::Header);
+        let header = if text.is_empty() {
+            None
+        } else {
+            Some(
+                prom_header(text)
+                    .map(|_| text.to_owned().into_boxed_str())
+                    .map_err(|message| invalid(Field::Header, message))?,
+            )
+        };
+        Ok(PromOptions {
+            auth: self.prom_auth,
+            header,
         })
     }
 

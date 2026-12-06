@@ -291,6 +291,8 @@ impl App {
         if console.focus == Focus::Results {
             return if console.search_is_open() {
                 HintItem::of(text::HINT_GRID_SEARCH)
+            } else if console.range_focused() {
+                HintItem::of(text::HINT_RANGE_BAR)
             } else {
                 self.results_hint()
             };
@@ -387,8 +389,19 @@ impl App {
 
     fn results_hint(&self) -> Vec<HintItem> {
         let mut commands = self.ending_commands().to_vec();
+        let range = self.console().range_bar_shown();
         commands.extend([
             (Action::GridClearSelection, "clear selection", true),
+            (
+                Action::GridFocusFilter,
+                "range",
+                range && self.command_available(Action::GridFocusFilter),
+            ),
+            (
+                Action::GridFocusOrder,
+                "step",
+                range && self.command_available(Action::GridFocusOrder),
+            ),
             (Action::GridCopy, "copy", true),
             (Action::GridOpenValue, "value", true),
             (Action::GridFind, "find", true),

@@ -6,6 +6,7 @@ mod cql;
 mod elasticsearch;
 mod literals;
 mod mongodb;
+mod prometheus;
 mod properties;
 mod sql_statements;
 mod structure;

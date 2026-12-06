@@ -43,6 +43,7 @@ mod notices;
 mod operation;
 mod persist;
 mod plan;
+mod prometheus;
 mod query_parameters;
 mod redis;
 mod refused;

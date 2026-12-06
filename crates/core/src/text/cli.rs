@@ -40,9 +40,9 @@ pub const COMMANDS: [&str; 6] = [
     "version",
 ];
 
-/// The topics of `sqln help <topic>`. The last four are the guides of the query
+/// The topics of `sqln help <topic>`. The last five are the guides of the query
 /// languages of SQLN.
-pub const HELP_TOPICS: [&str; 9] = [
+pub const HELP_TOPICS: [&str; 10] = [
     "describe",
     "execute",
     "connections",
@@ -52,6 +52,7 @@ pub const HELP_TOPICS: [&str; 9] = [
     "mongodb",
     "elasticsearch",
     "cassandra",
+    "prometheus",
 ];
 
 pub const HELP: &str = "\
@@ -78,7 +79,7 @@ Commands:
                          instance and approve access in its terminal interface.
   help [topic]          Show this text, or a topic: describe, execute,
                          connections, completions, mcp, kafka, mongodb,
-                         elasticsearch, or cassandra.
+                         elasticsearch, cassandra, or prometheus.
   version               Show the version.
 
 Target:
@@ -153,8 +154,9 @@ Connection options (they need a target and last for this session):
 
 Development options:
   --dialect <name>       Use postgres, mysql, sqlite, duckdb, redis, kafka,
-                         databricks, clickhouse, mongodb, elasticsearch, or
-                         cassandra for a console without a connection.
+                         databricks, clickhouse, mongodb, elasticsearch,
+                         cassandra, or prometheus for a console without a
+                         connection.
 
 Examples:
   sqln app.db --execute \"SELECT * FROM users\" --output json
@@ -167,9 +169,9 @@ Scripts and agents:
   Without a terminal, SQLN refuses each question. A saved network connection
   asks for trust one time, and --yes does not give it. Run
   sqln connections test <name> in a terminal before a script or CI uses it.
-  Kafka, MongoDB, Elasticsearch, and Cassandra have their own query language.
-  Read it with sqln help kafka, sqln help mongodb, sqln help elasticsearch, or
-  sqln help cassandra.
+  Kafka, MongoDB, Elasticsearch, Cassandra, and Prometheus have their own
+  query language. Read it with sqln help kafka, sqln help mongodb, sqln help
+  elasticsearch, sqln help cassandra, or sqln help prometheus.
 
 Environment:
   SQLN_PASSWORD         The password of a command without the interface, after

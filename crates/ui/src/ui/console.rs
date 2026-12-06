@@ -70,6 +70,8 @@ pub struct ConsoleLayout {
     pub editor: Rect,
     pub parameters: super::parameters::ParameterLayout,
     pub tabs: Rect,
+    /// The range bar of a Prometheus result. Its height is 0 without a bar.
+    pub range: Rect,
     pub results: Rect,
     /// The rows that the editor and the results share.
     pub split: Rect,
@@ -403,6 +405,7 @@ pub fn draw_console(
         .unwrap_or(0)
         .max(1)
     };
+    let range_rows = u16::from(console.range_bar_shown());
     let [
         title,
         controls,
@@ -410,6 +413,7 @@ pub fn draw_console(
         editor,
         parameters,
         tabs,
+        range,
         results,
         summary,
     ] = Layout::vertical([
@@ -419,6 +423,7 @@ pub fn draw_console(
         Constraint::Length(editor_rows),
         Constraint::Length(parameter_rows),
         Constraint::Length(1),
+        Constraint::Length(range_rows),
         Constraint::Min(0),
         Constraint::Length(1),
     ])
@@ -489,6 +494,9 @@ pub fn draw_console(
         draw_messages(frame, results, console, theme);
     } else if let Some(result) = console.results.get_mut(console.active) {
         draw_grid(frame.buffer_mut(), results, result, focused, theme);
+        if let Some(bar) = &result.range {
+            super::searchbar::draw_range_bar(frame, range, bar, focused, theme);
+        }
         let line = match &result.search {
             Some(search) => search_line(search, &result.table, theme),
             None => Line::from(Span::styled(
@@ -509,6 +517,7 @@ pub fn draw_console(
         editor,
         parameters,
         tabs,
+        range,
         results,
         split,
     }

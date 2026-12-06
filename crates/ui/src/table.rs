@@ -180,7 +180,9 @@ pub fn count_sql(dialect: Dialect, relation: &RelationRef, filter: &str) -> Opti
     match dialect.language() {
         Language::Mongodb => crate::sql::mongodb::collection_count(relation, filter),
         Language::Elasticsearch => Some(crate::sql::elasticsearch::index_count(relation, filter)),
-        // A Redis or Kafka tab never counts, and its text is not one SQL statement.
+        // A Prometheus item has no table tab. A Redis or Kafka tab never counts, and its
+        // text is not one SQL statement.
+        Language::Prometheus => None,
         Language::Sql | Language::Cql | Language::Redis | Language::Kafka => {
             let sql = format!("SELECT COUNT(*){}", from_where(dialect, relation, filter));
             is_one_statement(&sql, dialect).then_some(sql)
@@ -227,6 +229,8 @@ pub fn page_sql(
             let count = if offset == 0 { page_size } else { 0 };
             Ok(crate::connector::kafka::page_text(relation, filter, count))
         }
+        // A Prometheus item has no table tab.
+        Language::Prometheus => Err(text::PROMETHEUS_NO_TABLE_TAB.to_owned()),
         Language::Sql => {
             let mut sql = select_sql(dialect, relation, filter, order);
             sql.push_str(&limit_clause(page_size, offset));
@@ -706,7 +710,11 @@ impl TableTab {
             Language::Mongodb => Some(text::MONGODB_NO_SORT_CLICK),
             // An index tab shows `_source` as one column, so the order needs field names.
             Language::Elasticsearch => Some(text::ELASTIC_NO_SORT_CLICK),
-            Language::Sql | Language::Cql | Language::Redis | Language::Kafka => None,
+            Language::Sql
+            | Language::Cql
+            | Language::Redis
+            | Language::Kafka
+            | Language::Prometheus => None,
         };
         if let Some(refusal) = refusal {
             self.message = Some(Message::info(refusal));

@@ -50,7 +50,7 @@ Then call get_context for connections and tabs. Each connection has its dialect,
 Write SQL in the dialect of its connection. Before you write SQL, call describe for the tables, columns, topics, and topic fields; do not guess names. \
 describe with schema and no object reads the catalog of that schema; a relation with columns_loaded false needs describe with its object. \
 A Kafka connection does not accept standard SQL: follow syntax.Kafka, which the first get_context of the session holds; get_context with include_syntax sends it again. \
-In the same way, follow syntax.MongoDB for a MongoDB connection, syntax.Elasticsearch for an Elasticsearch connection, and syntax.Cassandra for a Cassandra or ScyllaDB connection. \
+In the same way, follow syntax.MongoDB for a MongoDB connection, syntax.Elasticsearch for an Elasticsearch connection, syntax.Cassandra for a Cassandra or ScyllaDB connection, and syntax.Prometheus for a Prometheus connection. \
 Bound each Kafka read with SCAN; SQLN adds a SCAN to a read without one, also with LIMIT or START AT. When describe gives a topic no fields, read a few messages with LIMIT 5 to learn the paths. \
 query runs SQL in your own console and returns its rows. Tools wait for the end of their task; call job when a reply says that the task continues. \
 Read each statement of a reply: limit means that the grid kept only part of the rows, and notices hold the database messages. \

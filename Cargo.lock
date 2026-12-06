@@ -4876,6 +4876,7 @@ dependencies = [
  "sqln-mongodb",
  "sqln-mysql",
  "sqln-postgres",
+ "sqln-prometheus",
  "sqln-redis",
  "sqln-session",
  "sqln-sql",
@@ -5065,6 +5066,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqln-prometheus"
+version = "0.7.0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqln-core",
+ "sqln-session",
+ "sqln-sql",
+ "sqln-testkit",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "sqln-redis"
 version = "0.7.0"
 dependencies = [
@@ -5127,6 +5146,7 @@ dependencies = [
 name = "sqln-sql"
 version = "0.7.0"
 dependencies = [
+ "chrono",
  "proptest",
  "rusqlite",
  "serde_json",

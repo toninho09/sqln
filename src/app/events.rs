@@ -284,7 +284,7 @@ impl App {
             console.parameters.paste(text);
             return;
         }
-        if console.paste_in_search(text) {
+        if console.paste_in_range(text) || console.paste_in_search(text) {
             return;
         }
         if self.agent_tab_without_sql(self.console().id) {

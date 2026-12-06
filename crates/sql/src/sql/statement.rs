@@ -392,6 +392,7 @@ fn split_source(sql: &str, dialect: Dialect, source: &mut impl TokenSource) -> V
     match dialect.language() {
         Language::Mongodb => return split_mongodb(sql, source),
         Language::Elasticsearch => return split_elasticsearch(sql, source),
+        Language::Prometheus => return split_prometheus(sql, source),
         Language::Kafka => return split_kafka(sql, source),
         Language::Redis => return split_lines(sql, source),
         Language::Sql | Language::Cql => {}
@@ -622,6 +623,100 @@ fn split_elasticsearch(sql: &str, source: &mut impl TokenSource) -> Vec<Statemen
     }
     statements.extend(current);
     statements
+}
+
+/// Splits the text of a Prometheus console. A blank line separates statements, except
+/// inside the brackets of a REST body. A line with a method and one path starts a
+/// request. A comment at the start of a statement stays with it.
+fn split_prometheus(sql: &str, source: &mut impl TokenSource) -> Vec<Statement> {
+    let mut statements = Vec::new();
+    let mut current: Option<Statement> = None;
+    // True while the current statement holds a token that is not a comment.
+    let mut code = false;
+    let mut rest = false;
+    let mut depth = 0usize;
+    while let Some(token) = source.next_token() {
+        let gap = current
+            .as_ref()
+            .map_or("", |last| &sql[last.end..token.start()]);
+        let blank_line = has_blank_line(gap);
+        let new_line = gap.contains('\n');
+        if token.kind == TokenKind::Comment {
+            let ends = blank_line && code && (!rest || depth == 0);
+            if let Some(statement) = current.as_mut().filter(|_| !ends) {
+                statement.end = token.end();
+                statement.end_with_delimiter = token.end();
+            } else {
+                // The blank line ends the statement before the comment.
+                if let Some(mut statement) = current.take() {
+                    statement.terminated = true;
+                    statements.push(statement);
+                }
+                code = false;
+                rest = false;
+                current = Some(Statement {
+                    start: token.start(),
+                    end: token.end(),
+                    end_with_delimiter: token.end(),
+                    terminated: false,
+                });
+            }
+            continue;
+        }
+        let text = &sql[token.start()..token.end()];
+        let punctuation = token.kind == TokenKind::Punctuation;
+        if blank_line && code && (!rest || depth == 0) {
+            if let Some(mut statement) = current.take() {
+                statement.terminated = true;
+                statements.push(statement);
+            }
+            rest = false;
+            code = false;
+        }
+        let line = if (new_line || current.is_none()) && token.kind == TokenKind::Word {
+            method_line(sql, token.start(), token.end())
+        } else {
+            MethodLine::Sql
+        };
+        if matches!(line, MethodLine::Request) {
+            // The comment at the start of the request stays with it.
+            if code {
+                statements.extend(current.take());
+            }
+            rest = true;
+            depth = 0;
+        }
+        if rest && punctuation {
+            match text {
+                "{" | "[" => depth += 1,
+                "}" | "]" => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        code = true;
+        match &mut current {
+            Some(statement) => {
+                statement.end = token.end();
+                statement.end_with_delimiter = token.end();
+            }
+            None => {
+                current = Some(Statement {
+                    start: token.start(),
+                    end: token.end(),
+                    end_with_delimiter: token.end(),
+                    terminated: false,
+                });
+            }
+        }
+    }
+    statements.extend(current);
+    statements
+}
+
+/// Returns true when the text between two tokens holds a blank line: two line ends
+/// with only spaces between them. The text between two tokens holds only spaces.
+fn has_blank_line(gap: &str) -> bool {
+    gap.match_indices('\n').nth(1).is_some()
 }
 
 /// Returns the statement under the cursor.

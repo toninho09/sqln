@@ -462,8 +462,9 @@ If the vault fails, the session option does not offer global storage in plain te
 `q` and `K` act on the session under the cursor, and they ask first. A read-only connection refuses them.
 `R` serves a structure, a key, and a sessions tab. A table tab uses **Apply filters**.
 Without a selection, `Ctrl+C` copies the current cell.
-`C` opens **Copy as** with the same cells: CSV, JSON, Markdown table, SQL `INSERT`, and `IN (...)` list. Redis, Kafka, MongoDB, Elasticsearch, and Cassandra/ScyllaDB offer no `INSERT` and no list. A console result writes `INSERT INTO table_name`.
+`C` opens **Copy as** with the same cells: CSV, JSON, Markdown table, SQL `INSERT`, and `IN (...)` list. Redis, Kafka, MongoDB, Elasticsearch, Prometheus, and Cassandra/ScyllaDB offer no `INSERT` and no list. A console result writes `INSERT INTO table_name`.
 The result that still receives rows does not close, and the **Messages** tab does not either.
+On a PromQL result, `f` goes to **Range** and `o` goes to **Step**. `Tab` changes the field. Press `Esc` or click the grid to move the focus back to the grid. Press `Enter` to run the query again with the clause. `F1` opens the key guide from either field.
 
 The analysis actions are `gridProfile`, `gridChart`, and `gridComparePrevious`.
 The palette, panel menu, and hints use the effective shortcuts and the same availability checks.

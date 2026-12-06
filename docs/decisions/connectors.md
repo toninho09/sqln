@@ -2,6 +2,29 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Prometheus connector — 2026-12-06
+
+**Defined:** the user asked for a Prometheus connector. The plan of 2026-12-06 defined the behavior, and the owner approved it.
+
+| Point | Approved decision |
+|---|---|
+| Console | PromQL and REST. A line with a method and one path is a REST request, with the grammar of the Elasticsearch console. The rest is PromQL. |
+| Grid | One row per sample. Columns: `__name__`, the labels, `time`, and `value`. A scalar or a string gives one row `time` + `value`. |
+| Range bar | Every PromQL result shows two fields: **Range** and **Step**. `Enter` runs the expression again with the `OVER`/`AT` clause. |
+| Explorer | Four lists: `metrics`, `targets`, `rules`, and `alerts`. A hidden `labels` list feeds the autocomplete. No rows tab. |
+| Read only | PromQL always passes. REST passes only on the fixed read list of `sql::prometheus`. A production connection asks before a REST request outside the list. |
+| Auth | Basic, Bearer token (`auth=bearer`), or one free header (`header=Name: value`). With Bearer or a header, the password field holds the token or the value. The secret stays in the vault. |
+| Versions | Prometheus 3 in the test stack. Prometheus 2.x, Mimir, Thanos, and VictoriaMetrics are best effort, without tests. |
+| Auto step | `auto` uses at most 240 points, and rounds the step up to a whole unit. |
+| Out of scope | No import, no parameters, no transactions, no click sort, and no rows tab. |
+
+### Known limitations of Prometheus
+
+- Backtick strings have no color, and they can confuse the splitter.
+- `AT` works only in the clause and in REST. The range bar does not choose the instant.
+- SQLN does not complete label values.
+- A target without `job` or `instance` uses an empty part in its name.
+
 ## Open data files from URLs — 2026-12-05
 
 Use `duckdb:<url>` to open a view of an HTTP, HTTPS, S3, Google Cloud Storage, Azure, or public Hugging Face file in memory. Keep the current DuckDB build. Ask only when the required extension is not installed. DuckDB SQL in a console keeps automatic installation.

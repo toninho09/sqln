@@ -115,6 +115,11 @@ pub struct RunPlan {
 }
 
 impl RunPlan {
+    /// Returns true when the execution has no positions in the editor.
+    pub(crate) fn keeps_marks(&self) -> bool {
+        self.rows.is_empty()
+    }
+
     /// Returns the place of a statement of the plan in the whole text.
     pub fn ordinal(&self, index: usize) -> usize {
         self.ordinals.get(index).copied().unwrap_or(index)
@@ -651,7 +656,11 @@ impl SqlEditor {
         // CQL is a command-line dialect, but `#` is not one of its comments.
         let marker = match self.dialect.language() {
             Language::Sql | Language::Cql => "--",
-            Language::Redis | Language::Kafka | Language::Mongodb | Language::Elasticsearch => "#",
+            Language::Redis
+            | Language::Kafka
+            | Language::Mongodb
+            | Language::Elasticsearch
+            | Language::Prometheus => "#",
         };
         let lines = &self.state.lines;
         let Some(comment) = toggle_comment(lines, first, last, marker) else {

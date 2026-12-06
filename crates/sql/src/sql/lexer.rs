@@ -84,7 +84,9 @@ impl<'a> Lexer<'a> {
 
         match self.language {
             Language::Mongodb => return self.read_mongodb_token(start),
-            Language::Elasticsearch => return self.read_elasticsearch_token(start),
+            Language::Elasticsearch | Language::Prometheus => {
+                return self.read_request_token(start);
+            }
             Language::Redis | Language::Kafka => return self.read_command_token(start),
             Language::Sql | Language::Cql => {}
         }
@@ -210,7 +212,7 @@ impl<'a> Lexer<'a> {
     /// Reads a token of an Elasticsearch console: the path of a request line as one
     /// string, `"""` texts, JSON strings that end at the line end, SQL strings, and the
     /// comments `#`, `//`, `--`, and `/* */`.
-    fn read_elasticsearch_token(&self, start: usize) -> (TokenKind, usize, bool) {
+    fn read_request_token(&self, start: usize) -> (TokenKind, usize, bool) {
         let bytes = self.sql.as_bytes();
         if let Some(end) = self.request_path_end(start) {
             return (TokenKind::String, end, true);
@@ -238,7 +240,8 @@ impl<'a> Lexer<'a> {
                 (TokenKind::String, end, closed)
             }
             b'\'' => {
-                let (end, closed) = skip_quoted(bytes, start, b'\'', false);
+                let backslash = self.language == Language::Prometheus;
+                let (end, closed) = skip_quoted(bytes, start, b'\'', backslash);
                 let end = if closed {
                     end
                 } else {

@@ -5,6 +5,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use crate::grid::SavedRow;
+use crate::message::MessageLevel;
 
 pub type ConnectionId = u64;
 pub type ConsoleId = u64;
@@ -83,7 +84,11 @@ pub enum SinkEvent {
         limit: ReadLimit,
     },
     /// A notice or a warning of the database about a statement.
-    Notice { key: StatementKey, text: String },
+    Notice {
+        key: StatementKey,
+        level: MessageLevel,
+        text: String,
+    },
 }
 
 /// The message of a channel that receives the events of a sink.
@@ -402,9 +407,16 @@ impl ResultSink {
     pub async fn notices(&mut self, texts: Vec<String>, more: usize) {
         let more = (more > 0).then(|| text::more_notices(more));
         for text in texts.into_iter().chain(more) {
-            let key = self.key;
-            self.events.send(SinkEvent::Notice { key, text }).await;
+            self.notice(MessageLevel::Warning, text).await;
         }
+    }
+
+    /// Sends one notice with the level of the server message.
+    pub async fn notice(&mut self, level: MessageLevel, text: String) {
+        let key = self.key;
+        self.events
+            .send(SinkEvent::Notice { key, level, text })
+            .await;
     }
 
     /// Sends the waiting rows and closes the open result.

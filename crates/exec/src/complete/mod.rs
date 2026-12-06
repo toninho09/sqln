@@ -8,6 +8,7 @@ mod items;
 pub(crate) mod kafka;
 pub mod keywords;
 pub(crate) mod mongodb;
+pub(crate) mod prometheus;
 #[cfg(test)]
 mod tests;
 pub(crate) mod vocabulary;
@@ -333,6 +334,17 @@ impl Builder {
     }
 
     fn add_name(&mut self, name: &str, kind: SuggestionKind, detail: Option<&str>) {
+        let (dialect, quote) = (self.dialect, self.quote);
+        self.add_name_with(name, kind, detail, |name| quote_name(name, dialect, quote));
+    }
+
+    fn add_name_with(
+        &mut self,
+        name: &str,
+        kind: SuggestionKind,
+        detail: Option<&str>,
+        insert: impl FnOnce(&str) -> String,
+    ) {
         let Some(rank) = self.rank(name, true) else {
             return;
         };
@@ -340,7 +352,7 @@ impl Builder {
             rank,
             Suggestion {
                 label: name.to_owned(),
-                insert: quote_name(name, self.dialect, self.quote),
+                insert: insert(name),
                 kind,
                 detail: detail.map(str::to_owned),
                 cursor_offset: None,

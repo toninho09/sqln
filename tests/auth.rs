@@ -100,6 +100,7 @@ fn definition() -> Definition {
             databricks: Default::default(),
             mongodb: Default::default(),
             elastic: Default::default(),
+            prom: Default::default(),
             local_port: None,
         }),
     )

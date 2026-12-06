@@ -5,7 +5,7 @@ A terminal database client with several connections, SQL consoles, and table tab
 SQLN brings an editor, a database navigator, and a results grid into one terminal.
 Use familiar editor keys or Vim mode. Keep scripts with a project, or use global connections across projects.
 
-**Databases:** SQLite, DuckDB, PostgreSQL, MySQL, Redis, Valkey, Kafka with the Schema Registry, Databricks SQL warehouses, ClickHouse, libSQL (Turso and `sqld`), MongoDB, Elasticsearch or OpenSearch, and Cassandra or ScyllaDB.
+**Databases:** SQLite, DuckDB, PostgreSQL, MySQL, Redis, Valkey, Kafka with the Schema Registry, Databricks SQL warehouses, ClickHouse, libSQL (Turso and `sqld`), MongoDB, Elasticsearch or OpenSearch, Cassandra or ScyllaDB, and Prometheus.
 
 **Compatible servers, best effort:** CockroachDB and YugabyteDB with the PostgreSQL type, and MariaDB and TiDB with the MySQL type. Use their `postgresql://` or `mysql://` connection text. Neon, Supabase, AlloyDB, and TimescaleDB run PostgreSQL, so they use the PostgreSQL type. See the [known limitations](#known-limitations).
 
@@ -173,7 +173,7 @@ For a missing SQLite file, SQLN asks before allowing creation. Cancel leaves the
 
 #### Build with selected drivers
 
-Each database driver is a Cargo feature: `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `elasticsearch`, and `cassandra`. All are on by default. A build with fewer drivers compiles faster and is smaller. DuckDB and Kafka take the most time to compile.
+Each database driver is a Cargo feature: `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `elasticsearch`, `cassandra`, and `prometheus`. All are on by default. A build with fewer drivers compiles faster and is smaller. DuckDB and Kafka take the most time to compile.
 
 ```sh
 cargo install --path . --locked --no-default-features --features postgres,sqlite
@@ -834,6 +834,7 @@ sqln help kafka
 - ClickHouse connections read and run SQL only: they have no transactions, grid editing, query parameters, `EXPLAIN`, ER diagram, or schema compare. The structure tab shows only the columns. A session keeps `SET` and temporary tables between its statements, but ClickHouse ends an idle session after its `session_timeout` (60 seconds by default), and the pool cleanup starts a new one. A statement with its own `FORMAT` clause shows each line of the answer in one `result` column. A statement without a result shows no count of changed rows.
 - MongoDB connections run a subset of the `mongosh` syntax, without JavaScript. They have no transactions, grid editing, query parameters, ER diagram, schema compare, or import. A collection tab shows one `document` column; **Filter** takes a filter document and **Order** a sort document. `use` is refused: choose the database in the console selector. A connection has one host. See the [MongoDB guide](docs/MONGODB.md#limits).
 - Elasticsearch and OpenSearch connections take REST requests and SQL. They have no transactions, grid editing, plan, ER diagram, schema compare, or export of all rows. An import uses `_bulk` without **All or nothing**. A structure tab has one page, and a comment cannot stand on the line of a method. There is no AWS SigV4. See the [Elasticsearch guide](docs/ELASTICSEARCH.md#limits).
+- Prometheus connections run PromQL and REST requests. They have no transactions, grid editing, query parameters, import, ER diagram, schema compare, or click sort. The test stack uses Prometheus 3; Prometheus 2.x, Mimir, Thanos, and VictoriaMetrics are best effort. See the [Prometheus guide](docs/PROMETHEUS.md#limits).
 - Cassandra and ScyllaDB connections run CQL. They have no transactions, grid editing, `EXPLAIN`, ER diagram, schema compare, or import. A read-only connection runs only `SELECT`, `DESCRIBE`, `LIST`, and `USE`. CQL has no `OFFSET`, so a late page of a table tab reads the earlier rows again. **Stop** ends the wait only. See the [Cassandra and ScyllaDB guide](docs/CASSANDRA.md#limits).
 - libSQL connections use the SQLite rules: transactions, grid editing, query parameters, `EXPLAIN QUERY PLAN`, ER diagram, and schema compare. The server cannot stop a statement: **Stop** ends the wait, and SQLN closes the session. A result arrives in one answer, inside the memory limit. The server closes an idle session after a short time; an open transaction then ends without a commit, and SQLN shows the reason. `sqld` refuses temporary tables and many `PRAGMA` statements. A read-only libSQL connection refuses a write in the connector, because the server has no read-only session.
 - Grid editing changes, inserts, and deletes rows of keyed table tabs. Use SQL for binary values or other grids.
@@ -1014,6 +1015,7 @@ The rendered documentation site lives at <https://toninho09.github.io/sqln/>.
 - [Kafka guide](docs/KAFKA.md): Kafka reads, filters, and examples.
 - [MongoDB guide](docs/MONGODB.md): the shell subset, the grid, and the limits.
 - [Elasticsearch guide](docs/ELASTICSEARCH.md): REST requests, SQL, index tabs, the import, and the limits.
+- [Prometheus guide](docs/PROMETHEUS.md): PromQL, the range clause, the range bar, the lists, and the limits.
 - [Cassandra and ScyllaDB guide](docs/CASSANDRA.md): CQL, keyspaces, parameters, table pages, and the limits.
 - [AI completion](docs/AI_COMPLETION.md): setup, providers, limits, and consent.
 - [Local MCP assistant](docs/MCP.md): client setup, tools, and security.

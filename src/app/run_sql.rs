@@ -86,6 +86,75 @@ impl App {
         self.plan_and_run(index, target, false);
     }
 
+    /// Runs the expression of a Prometheus result again with the texts of its range
+    /// bar. The new result replaces the tab of the same number. The editor and its
+    /// marks do not change.
+    pub(super) fn run_range(&mut self, index: usize, statement: String) {
+        let Some(connection) = self.tabs.consoles[index].connection else {
+            return;
+        };
+        if self.config_blocked() {
+            return;
+        }
+        let console = &self.tabs.consoles[index];
+        if console.is_busy() {
+            self.status = Some(text::EXECUTION_ACTIVE.to_owned());
+            return;
+        }
+        let Some(result) = console.results.get(console.active) else {
+            return;
+        };
+        let plan = RunPlan {
+            statements: vec![statement],
+            ordinals: vec![result.number.saturating_sub(1)],
+            ..RunPlan::default()
+        };
+        if self
+            .dialect_of(connection)
+            .map(crate::sql::Dialect::language)
+            != Some(crate::sql::dialect::Language::Prometheus)
+            || !matches!(
+                crate::sql::prometheus::parse_statement(&plan.statements[0]),
+                Ok(crate::sql::elasticsearch::Statement::Sql(_))
+            )
+            || self.run_warning(connection, &plan).is_some()
+        {
+            self.status = Some(text::PROMETHEUS_RANGE_READ_ONLY.to_owned());
+            return;
+        }
+        if console.run_blocked(&plan, false, &self.budget) {
+            self.status = Some(text::RUN_BUDGET_FULL.to_owned());
+            return;
+        }
+        let manual = console.manual && !self.agent.owns(console.id);
+        let options = RunOptions {
+            manual: manual && self.has_transactions(connection),
+            schema: console.schema.clone(),
+            only_schema: false,
+            row_cap: None,
+            export: None,
+            stream: false,
+            continue_on_error: false,
+            hold_transaction: false,
+            untimed: false,
+            parameters: Vec::new(),
+            live: true,
+        };
+        let revision = console.editor.revision();
+        let console = console.id;
+        self.authorize(
+            connection,
+            super::auth::Use::Run {
+                console,
+                connection,
+                plan,
+                options,
+                revision,
+                explain: None,
+            },
+        );
+    }
+
     /// Returns the plan that a target asks for. A plan needs a source with plans and one
     /// statement, and the error is the reason for the status line.
     pub(super) fn explain_of(

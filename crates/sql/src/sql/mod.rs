@@ -11,6 +11,7 @@ pub mod literal;
 pub mod mongodb;
 mod no_where;
 pub mod parameters;
+pub mod prometheus;
 mod risk;
 mod statement;
 mod subquery;
@@ -54,10 +55,12 @@ pub enum Dialect {
     Elasticsearch,
     /// CQL of Cassandra and ScyllaDB.
     Cassandra,
+    /// Prometheus: PromQL and the requests of its HTTP API.
+    Prometheus,
 }
 
 impl Dialect {
-    pub const ALL: [Dialect; 11] = [
+    pub const ALL: [Dialect; 12] = [
         Dialect::Postgres,
         Dialect::MySql,
         Dialect::Sqlite,
@@ -69,6 +72,7 @@ impl Dialect {
         Dialect::Mongodb,
         Dialect::Elasticsearch,
         Dialect::Cassandra,
+        Dialect::Prometheus,
     ];
 
     /// Returns the name of the dialect on the command line.
@@ -88,6 +92,7 @@ impl Dialect {
             Dialect::Mongodb => "mongodb",
             Dialect::Elasticsearch => "elasticsearch",
             Dialect::Cassandra => "cassandra",
+            Dialect::Prometheus => "prometheus",
         }
     }
 

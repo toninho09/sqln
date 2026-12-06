@@ -158,6 +158,42 @@ pub const ELASTIC_REFUSED: &str =
     "The server refused the user, the password, or the API key. Check them and try again.";
 pub const ELASTIC_NO_TRANSACTIONS: &str =
     "Elasticsearch connections do not support transactions. Run each statement alone.";
+pub const PROMETHEUS_NO_DATABASE: &str =
+    "A Prometheus connection has no database. Write the metric in the console.";
+pub const PROMETHEUS_NO_TRANSACTIONS: &str =
+    "Prometheus connections do not support transactions. Run each statement alone.";
+pub const PROMETHEUS_NO_TABLE_TAB: &str = "A Prometheus item has no rows tab. Select it in the explorer to see its structure, or query it in the console.";
+pub const PROMETHEUS_BAD_HEADER: &str =
+    "header must be Name: value, such as header=X-Scope-OrgID:team. The name is a plain word.";
+pub const PROMETHEUS_REFUSED: &str =
+    "The server refused the user or the password. Check them in the connection form.";
+pub const PROMETHEUS_NO_VERSION: &str = "SQLN cannot read the version of the server, because the account cannot read the build information. The console and the explorer use the endpoints that the account can read.";
+pub const PROMETHEUS_NOT_SERVER: &str = "The server is not a Prometheus server: GET /api/v1/status/buildinfo did not answer a success status. Check the address and the port.";
+pub const PROMETHEUS_TOO_LARGE: &str =
+    "The answer exceeds the memory limit. Ask for less data, a shorter range, or a larger step.";
+pub const PROMETHEUS_RANGE_READ_ONLY: &str = "The range bar runs only PromQL expressions.";
+pub const PROMETHEUS_READ_ONLY: &str = "This connection is read only, and this request can write. SQLN runs only the known reads here.";
+pub const PROMETHEUS_BAD_ANSWER: &str = "The server sent an answer that SQLN cannot read.";
+pub const PROMETHEUS_TIMED_OUT: &str =
+    "The server stopped the query after a timeout. Ask for a shorter range or a larger step.";
+pub const PROMETHEUS_CANCEL_CLOSED: &str = "SQLN closed the connection to stop the request. Prometheus stops the query when it writes its answer.";
+pub const PROMETHEUS_NO_PARAMETERS: &str =
+    "Prometheus connections have no parameters. Write the values in the expression.";
+pub const PROMETHEUS_ITEM_NOT_FOUND: &str =
+    "The server did not return the item. Check its name in the explorer.";
+
+/// The window of a PromQL read in the summary of its result, such as `over 1h · step 1m`.
+/// An empty range reads an instant, and an empty step lets the connector pick the step.
+pub fn prometheus_window(range: &str, step: &str) -> String {
+    let mut parts = Vec::new();
+    if !range.is_empty() {
+        parts.push(format!("over {range}"));
+    }
+    if !step.is_empty() {
+        parts.push(format!("step {step}"));
+    }
+    parts.join(super::SUMMARY_GAP)
+}
 pub const ELASTIC_READ_ONLY: &str = "This connection is read only, and this request can write. SQLN runs only the known reads here.";
 pub const ELASTIC_CANCELED: &str = "The server stopped the request.";
 pub const ELASTIC_CANCEL_CLOSED: &str = "The server did not let SQLN cancel the task, so SQLN closed the connection. A search stops on the server; other tasks can continue. Ask for the monitor and cancel_task privileges.";

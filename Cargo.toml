@@ -35,6 +35,7 @@ sqln-libsql = { path = "crates/libsql" }
 sqln-mongodb = { path = "crates/mongodb" }
 sqln-elasticsearch = { path = "crates/elasticsearch" }
 sqln-cassandra = { path = "crates/cassandra" }
+sqln-prometheus = { path = "crates/prometheus" }
 sqln-connector = { path = "crates/connector" }
 sqln-store = { path = "crates/store" }
 sqln-exec = { path = "crates/exec" }
@@ -157,6 +158,7 @@ default = [
     "mongodb",
     "elasticsearch",
     "cassandra",
+    "prometheus",
 ]
 postgres = ["sqln-connector/postgres"]
 mysql = ["sqln-connector/mysql"]
@@ -170,6 +172,7 @@ libsql = ["sqln-connector/libsql"]
 mongodb = ["sqln-connector/mongodb"]
 elasticsearch = ["sqln-connector/elasticsearch"]
 cassandra = ["sqln-connector/cassandra"]
+prometheus = ["sqln-connector/prometheus"]
 
 [target.'cfg(unix)'.dependencies]
 signal-hook.workspace = true

@@ -15,6 +15,9 @@ impl SqlEditor {
 
     /// Keeps marks tied to the text that starts a request, including credential waits.
     pub fn set_marks_at_revision(&mut self, plan: &RunPlan, revision: u64) {
+        if plan.keeps_marks() {
+            return;
+        }
         self.marks = plan
             .statements
             .iter()

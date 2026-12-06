@@ -78,7 +78,7 @@ jobs:
         run: |
           cargo test -p sqln-connector --no-default-features --quiet
           cargo check -p sqln --lib --bin sqln --no-default-features --quiet
-          for feature in postgres mysql sqlite duckdb redis kafka databricks clickhouse libsql mongodb elasticsearch cassandra; do
+          for feature in postgres mysql sqlite duckdb redis kafka databricks clickhouse libsql mongodb elasticsearch cassandra prometheus; do
             cargo check -p sqln --lib --bin sqln --no-default-features --features "$feature" --quiet
           done
 

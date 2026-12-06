@@ -94,6 +94,7 @@ pub enum ExecEvent {
     /// A notice or a warning of the database about a statement.
     Notice {
         key: StatementKey,
+        level: sqln_core::message::MessageLevel,
         text: String,
     },
     /// The database received the statement with `LIMIT rows` at its end.
@@ -226,7 +227,7 @@ impl From<SinkEvent> for ExecEvent {
             SinkEvent::ResultDone { key, rows, limit } => {
                 ExecEvent::ResultDone { key, rows, limit }
             }
-            SinkEvent::Notice { key, text } => ExecEvent::Notice { key, text },
+            SinkEvent::Notice { key, level, text } => ExecEvent::Notice { key, level, text },
         }
     }
 }

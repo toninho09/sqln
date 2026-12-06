@@ -14,7 +14,7 @@ use crate::exec::{
 use crate::grid::{Budget, Row};
 use crate::input::Action;
 use crate::plan::{Explain, plan_view};
-pub use crate::result::{GridAction, ResultSource, ResultTab};
+pub use crate::result::{GridAction, RangeBar, RangeFocus, ResultSource, ResultTab};
 use crate::script_file::ScriptFile;
 use crate::ui::text;
 
@@ -221,6 +221,7 @@ pub struct Console {
     /// The plan that the current execution shows, in place of its statement.
     pub explain: Option<Explain>,
     first_not_executed: Option<usize>,
+    keep_marks: bool,
     statements: Vec<String>,
     transaction_before: TransactionState,
 }
@@ -284,6 +285,7 @@ impl Console {
             auto_execution: None,
             explain: None,
             first_not_executed: None,
+            keep_marks: false,
             statements: Vec::new(),
             transaction_before: TransactionState::None,
         }
@@ -472,6 +474,7 @@ impl Console {
         self.statements.clone_from(&plan.statements);
         self.ran_schema.clone_from(&self.schema);
         self.phase = Phase::Waiting;
+        self.keep_marks = plan.keeps_marks();
         self.editor.set_marks(plan);
     }
 
@@ -521,6 +524,12 @@ impl Console {
         self.execution == Some(execution)
     }
 
+    fn set_mark_state(&mut self, index: usize, state: MarkState) {
+        if !self.keep_marks {
+            self.editor.set_mark_state(index, state);
+        }
+    }
+
     pub fn on_event(&mut self, event: ExecEvent, budget: &Budget) -> Option<Signal> {
         match event {
             ExecEvent::Queued { .. } => {}
@@ -532,7 +541,7 @@ impl Console {
             ExecEvent::StatementStarted { key } if self.is_current(key.execution) => {
                 self.message_key = Some(key);
                 self.transaction_before = self.transaction;
-                self.editor.set_mark_state(key.index, MarkState::Running);
+                self.set_mark_state(key.index, MarkState::Running);
             }
             ExecEvent::Columns {
                 key,
@@ -575,16 +584,23 @@ impl Console {
                             format!("{rows} {}", text::kafka_read_end(&progress))
                         }
                     };
+                    if let Some(bar) = &result.range {
+                        let window = text::prometheus_window(&bar.range, &bar.step);
+                        if !window.is_empty() {
+                            result.summary =
+                                format!("{}{}{window}", result.summary, text::SUMMARY_GAP);
+                        }
+                    }
                     result.limit = limit;
                     // The list can hold room for twice its rows, and no more rows arrive.
                     result.table.rows.shrink_to_fit();
                 }
                 self.show_plan(limit, budget);
             }
-            ExecEvent::Notice { key, text } if self.is_current(key.execution) => {
+            ExecEvent::Notice { key, level, text } if self.is_current(key.execution) => {
                 self.message_key = Some(key);
                 let message = text::statement_error(key.index, &text);
-                self.push_message(MessageLevel::Warning, message);
+                self.push_message(level, message);
             }
             ExecEvent::LimitAdded { key, rows } if self.is_current(key.execution) => {
                 self.message_key = Some(key);
@@ -609,7 +625,9 @@ impl Console {
                 if let Some(fix) = fix {
                     self.push_message(MessageLevel::Info, fix.hint());
                 }
-                if let Some(offset) = error_offset {
+                if let Some(offset) = error_offset
+                    && !self.keep_marks
+                {
                     let prefix = self.explain.map_or(0, |explain| explain.prefix_len());
                     self.editor
                         .set_error_offset(key.index, offset.saturating_sub(prefix));
@@ -706,6 +724,7 @@ impl Console {
         };
         result.live = live;
         result.progress = progress;
+        result.range = self.range_bar(&result.source.sql);
         result.show_progress();
         let place = result.place();
         let first = self.last_made.is_none();
@@ -737,7 +756,7 @@ impl Console {
         match status {
             StatementStatus::Success => self.on_statement_success(index, end.unwrap_or_default()),
             StatementStatus::Error(message) => {
-                self.editor.set_mark_state(index, MarkState::Error);
+                self.set_mark_state(index, MarkState::Error);
                 self.push_statement_message(
                     MessageLevel::Error,
                     text::statement_error(index, &message),
@@ -745,12 +764,12 @@ impl Console {
                 );
             }
             StatementStatus::NotExecuted => {
-                self.editor.set_mark_state(index, MarkState::NotExecuted);
+                self.set_mark_state(index, MarkState::NotExecuted);
                 self.first_not_executed.get_or_insert(index);
             }
             StatementStatus::Stopped => {
                 self.stop_reported = true;
-                self.editor.set_mark_state(index, MarkState::Stopped);
+                self.set_mark_state(index, MarkState::Stopped);
                 self.push_statement_message(
                     MessageLevel::Info,
                     text::statement_stopped(index),
@@ -758,7 +777,7 @@ impl Console {
                 );
             }
             StatementStatus::Timeout => {
-                self.editor.set_mark_state(index, MarkState::Timeout);
+                self.set_mark_state(index, MarkState::Timeout);
                 self.push_statement_message(
                     MessageLevel::Error,
                     text::statement_timeout(index),
@@ -766,7 +785,7 @@ impl Console {
                 );
             }
             StatementStatus::Unknown => {
-                self.editor.set_mark_state(index, MarkState::Unknown);
+                self.set_mark_state(index, MarkState::Unknown);
                 self.push_statement_message(
                     MessageLevel::Error,
                     text::statement_unknown(index),
@@ -794,7 +813,7 @@ impl Console {
         } else {
             MarkState::Capped
         };
-        self.editor.set_mark_state(index, state);
+        self.set_mark_state(index, state);
 
         if end.has_columns {
             let summary = read_summary(end.rows, end.limit);
@@ -941,11 +960,74 @@ impl Console {
             .is_some_and(|result| result.search.is_some())
     }
 
+    /// Returns true when the active result shows its range bar.
+    pub fn range_bar_shown(&self) -> bool {
+        !self.showing_messages()
+            && self
+                .results
+                .get(self.active)
+                .is_some_and(|result| result.range.is_some())
+    }
+
+    /// Returns true when a field of the range bar of the active result has the focus.
+    pub fn range_focused(&self) -> bool {
+        self.focus == Focus::Results
+            && self.range_bar_shown()
+            && self
+                .results
+                .get(self.active)
+                .is_some_and(ResultTab::range_focused)
+    }
+
+    /// Returns the range bar of a statement that made a result. Only a PromQL expression
+    /// of a Prometheus console has one: the texts come from its clause, and an instant
+    /// query starts with empty fields. A request has no bar.
+    fn range_bar(&self, sql: &str) -> Option<RangeBar> {
+        if self.editor.dialect() != crate::sql::Dialect::Prometheus {
+            return None;
+        }
+        let crate::sql::elasticsearch::Statement::Sql(_) =
+            crate::sql::prometheus::parse_statement(sql).ok()?
+        else {
+            return None;
+        };
+        let (range, step) = crate::sql::prometheus::clause_text(sql).unwrap_or_default();
+        Some(RangeBar {
+            range,
+            step,
+            focus: RangeFocus::None,
+        })
+    }
+
+    /// Applies a key to the range bar of the active result. `Some` holds the statement
+    /// of a new read, or the reason that refuses it.
+    pub fn on_range_key(&mut self, key: KeyEvent) -> Option<Result<String, String>> {
+        self.results
+            .get_mut(self.active)
+            .and_then(|result| result.on_range_key(key))
+    }
+
+    /// Writes pasted text in the focused field of the range bar. It returns false
+    /// without a focused field.
+    pub fn paste_in_range(&mut self, text: &str) -> bool {
+        self.range_focused()
+            && self
+                .results
+                .get_mut(self.active)
+                .is_some_and(|result| result.paste_in_range(text))
+    }
+
     /// Applies an action of the grid region. `extend` moves the end of the selection.
     pub fn on_results_action(&mut self, action: Action, extend: bool) -> GridAction {
         match action {
             Action::GridPreviousResult => self.switch_tab(false),
             Action::GridNextResult => self.switch_tab(true),
+            Action::GridFocusFilter | Action::GridFocusOrder if self.range_bar_shown() => {
+                let step = action == Action::GridFocusOrder;
+                if let Some(result) = self.results.get_mut(self.active) {
+                    result.focus_range(step);
+                }
+            }
             _ if self.showing_messages() => self.on_messages_action(action),
             _ => return self.on_grid_action(action, extend),
         }

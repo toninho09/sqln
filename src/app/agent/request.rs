@@ -293,6 +293,7 @@ impl App {
                 Language::Mongodb => crate::ui::text::AGENT_MONGODB_GUIDE_SENT,
                 Language::Elasticsearch => crate::ui::text::AGENT_ELASTIC_GUIDE_SENT,
                 Language::Cql => crate::ui::text::AGENT_CASSANDRA_GUIDE_SENT,
+                Language::Prometheus => crate::ui::text::AGENT_PROMETHEUS_GUIDE_SENT,
             };
             Some((dialect, crate::cli::guide(dialect.language())?, sent))
         });

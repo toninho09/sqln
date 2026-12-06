@@ -185,6 +185,86 @@ fn an_elasticsearch_entry_keeps_its_cloud_id_and_api_key_choice() {
     assert!(error.message.contains("elasticAuth"), "{}", error.message);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_prometheus_entry_keeps_its_auth_and_its_header() {
+    use sqln_session::connector::target::{Address, PromAuth, PromOptions};
+    use sqln_store::store::connection::Source;
+
+    let dir = temp_dir!("config-prometheus");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    fs::write(
+        store.global.config_file(),
+        r#"{"version":1,"connections":[{"id":"m","name":"metrics","kind":"prometheus","host":"h","promAuth":"bearer","promHeader":"X-Scope-OrgID: team"}]}"#,
+    )
+    .unwrap();
+    let config = config::load(&store).config.unwrap();
+    let Source::Network(target) = &config.connections[0].definition.source else {
+        panic!("network")
+    };
+    assert_eq!(target.prom.auth, PromAuth::Bearer);
+    assert_eq!(target.prom.header.as_deref(), Some("X-Scope-OrgID: team"));
+    assert!(matches!(target.address, Address::Tcp { port: 9090, .. }));
+    let entry = config::to_entry("m", &config.connections[0].definition);
+    let saved = serde_json::to_string(&entry).unwrap();
+    assert!(saved.contains("\"kind\":\"prometheus\""), "{saved}");
+    assert!(saved.contains("\"promAuth\":\"bearer\""), "{saved}");
+    assert!(
+        saved.contains("\"promHeader\":\"X-Scope-OrgID: team\""),
+        "{saved}"
+    );
+
+    // A file without the fields gives Basic and no header.
+    fs::write(
+        store.global.config_file(),
+        r#"{"version":1,"connections":[{"id":"m","name":"metrics","kind":"prometheus","host":"h"}]}"#,
+    )
+    .unwrap();
+    let config = config::load(&store).config.unwrap();
+    let Source::Network(target) = &config.connections[0].definition.source else {
+        panic!("network")
+    };
+    assert_eq!(target.prom, PromOptions::default());
+
+    // The fields are valid only for prometheus, and the header must be well formed.
+    fs::write(
+        store.global.config_file(),
+        r#"{"version":1,"connections":[{"id":"p","name":"pg","kind":"postgres","host":"h","username":"u","promAuth":"bearer"}]}"#,
+    )
+    .unwrap();
+    let error = config::load(&store).config.unwrap_err();
+    assert!(error.message.contains("promAuth"), "{}", error.message);
+    fs::write(
+        store.global.config_file(),
+        r#"{"version":1,"connections":[{"id":"m","name":"metrics","kind":"prometheus","host":"h","promHeader":"broken"}]}"#,
+    )
+    .unwrap();
+    let error = config::load(&store).config.unwrap_err();
+    assert!(error.message.contains("promHeader"), "{}", error.message);
+}
+
+#[test]
+fn a_prometheus_entry_refuses_cleartext_authorization() {
+    let dir = temp_dir!("config-prometheus-auth");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    fs::write(
+        store.global.config_file(),
+        r#"{"version":1,"connections":[{"id":"m","name":"metrics","kind":"prometheus","host":"h","promAuth":"header","promHeader":"aUtHoRiZaTiOn: test-secret"}]}"#,
+    )
+    .unwrap();
+    let error = config::load(&store).config.unwrap_err();
+    assert!(error.message.contains("auth=header"), "{}", error.message);
+    assert!(!error.message.contains("test-secret"));
+}
+
 #[test]
 fn a_duckdb_entry_keeps_the_storage_keys_and_never_the_secret() {
     use sqln_session::connector::duckdb::{DataScheme, DuckdbSource};

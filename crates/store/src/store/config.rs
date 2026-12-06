@@ -23,8 +23,8 @@ use crate::connector::duckdb::DuckdbTarget;
 use crate::connector::sqlite::{SqliteTarget, file_source};
 use crate::connector::target::{
     Address, ClientCertificate, DatabricksOptions, ElasticOptions, Engine, KafkaOptions,
-    MongoOptions, NetworkTarget, Registry, Sasl, Tls, TlsFiles, cloud_id_address, consumer_group,
-    mongodb_params, topic_filter, warehouse_id,
+    MongoOptions, NetworkTarget, PromAuth, PromOptions, Registry, Sasl, Tls, TlsFiles,
+    cloud_id_address, consumer_group, mongodb_params, prom_header, topic_filter, warehouse_id,
 };
 use crate::connector::tunnel;
 use crate::input::{KeyboardMode, Keymap, SuggestionKeys};
@@ -355,6 +355,7 @@ pub enum KindName {
     Mongodb,
     Elasticsearch,
     Cassandra,
+    Prometheus,
 }
 
 /// How an Elasticsearch connection sends its secret.
@@ -382,6 +383,7 @@ impl KindName {
             KindName::Mongodb => Some(Engine::Mongodb),
             KindName::Elasticsearch => Some(Engine::Elasticsearch),
             KindName::Cassandra => Some(Engine::Cassandra),
+            KindName::Prometheus => Some(Engine::Prometheus),
             KindName::Sqlite | KindName::Duckdb => None,
         }
     }
@@ -549,6 +551,12 @@ pub struct ConnectionEntry {
     /// port, so it wins over `host` and `port`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud_id: Option<String>,
+    /// How a Prometheus connection sends its secret. Missing means `basic`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prom_auth: Option<PromAuth>,
+    /// A free header of a Prometheus connection, as `Name: value`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prom_header: Option<String>,
     /// The command that runs before a network connection. It forwards the port of
     /// `SQLN_LOCAL_PORT` to the database.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -841,6 +849,14 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
             {
                 return Err("elasticAuth and cloudId are valid only for elasticsearch.".to_owned());
             }
+            if engine != Engine::Prometheus
+                && (entry.prom_auth.is_some() || entry.prom_header.is_some())
+            {
+                return Err("promAuth and promHeader are valid only for prometheus.".to_owned());
+            }
+            if let Some(header) = &entry.prom_header {
+                prom_header(header).map_err(|message| format!("promHeader: {message}"))?;
+            }
             if let Some(cloud_id) = &entry.cloud_id {
                 cloud_id_address(cloud_id).map_err(|message| format!("cloudId: {message}"))?;
                 if entry
@@ -1025,6 +1041,10 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
                     api_key: entry.elastic_auth == Some(ElasticAuth::ApiKey),
                     cloud_id: entry.cloud_id.clone(),
                 },
+                prom: PromOptions {
+                    auth: entry.prom_auth.unwrap_or_default(),
+                    header: entry.prom_header.clone().map(String::into_boxed_str),
+                },
                 local_port: None,
             })
         }
@@ -1091,6 +1111,8 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
         mongodb_options: BTreeMap::new(),
         elastic_auth: None,
         cloud_id: None,
+        prom_auth: None,
+        prom_header: None,
         pre_connect: definition.pre_connect.clone(),
     };
     match &definition.source {
@@ -1130,10 +1152,15 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
                 Engine::Mongodb => KindName::Mongodb,
                 Engine::Elasticsearch => KindName::Elasticsearch,
                 Engine::Cassandra => KindName::Cassandra,
+                Engine::Prometheus => KindName::Prometheus,
             };
             if target.engine == Engine::Elasticsearch {
                 entry.elastic_auth = target.elastic.api_key.then_some(ElasticAuth::ApiKey);
                 entry.cloud_id.clone_from(&target.elastic.cloud_id);
+            }
+            if target.engine == Engine::Prometheus {
+                entry.prom_auth = (target.prom.auth != PromAuth::Basic).then_some(target.prom.auth);
+                entry.prom_header = target.prom.header.as_deref().map(str::to_owned);
             }
             if target.engine == Engine::Mongodb {
                 entry.srv = target.mongodb.srv;

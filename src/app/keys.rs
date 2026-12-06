@@ -181,6 +181,29 @@ impl App {
             }
             return;
         }
+        // A field of the range bar of a Prometheus result takes the text keys. Other
+        // keys keep their global bindings.
+        if !self.navigator_focused
+            && self.console_on_screen()
+            && !self.home()
+            && self.console().range_focused()
+        {
+            let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
+            let field_key = plain
+                && matches!(
+                    key.code,
+                    KeyCode::Char(_)
+                        | KeyCode::Enter
+                        | KeyCode::Tab
+                        | KeyCode::Esc
+                        | KeyCode::Backspace
+                )
+                || key.code == KeyCode::BackTab;
+            if field_key || !self.on_chord(Region::Global, chord) {
+                self.on_range_key(key);
+            }
+            return;
+        }
         let panel = self.panel();
         let editor_chord = if !self.vim()
             && matches!(key.code, KeyCode::Char('z' | 'Z'))
@@ -231,6 +254,19 @@ impl App {
             None if self.table_index().is_some() => self.on_table_text_key(key),
             None if self.console().focus == Focus::Results => self.console_mut().on_search_key(key),
             None => self.on_editor_key(key),
+        }
+    }
+
+    /// Applies a key to the range bar of the active Prometheus result. `Enter` starts a
+    /// new read with the texts of the bar, and a bad value shows its reason.
+    fn on_range_key(&mut self, key: KeyEvent) {
+        match self.console_mut().on_range_key(key) {
+            Some(Ok(statement)) => {
+                let index = self.tabs.active;
+                self.run_range(index, statement);
+            }
+            Some(Err(reason)) => self.status = Some(reason),
+            None => {}
         }
     }
 

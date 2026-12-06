@@ -49,6 +49,8 @@ pub enum Engine {
     Elasticsearch,
     /// Cassandra and ScyllaDB, over the CQL native protocol.
     Cassandra,
+    /// Prometheus, over its HTTP API.
+    Prometheus,
 }
 
 impl Engine {
@@ -65,6 +67,7 @@ impl Engine {
             Engine::Mongodb => Dialect::Mongodb,
             Engine::Elasticsearch => Dialect::Elasticsearch,
             Engine::Cassandra => Dialect::Cassandra,
+            Engine::Prometheus => Dialect::Prometheus,
         }
     }
 
@@ -81,6 +84,7 @@ impl Engine {
             Engine::Mongodb => text::VALUE_MONGODB,
             Engine::Elasticsearch => text::VALUE_ELASTICSEARCH,
             Engine::Cassandra => text::VALUE_CASSANDRA,
+            Engine::Prometheus => text::VALUE_PROMETHEUS,
         }
     }
 
@@ -95,6 +99,7 @@ impl Engine {
             Engine::Mongodb => 27017,
             Engine::Elasticsearch => 9200,
             Engine::Cassandra => 9042,
+            Engine::Prometheus => 9090,
         }
     }
 
@@ -112,6 +117,7 @@ impl Engine {
                 | Engine::Mongodb
                 | Engine::Elasticsearch
                 | Engine::Cassandra
+                | Engine::Prometheus
         )
     }
 
@@ -137,7 +143,11 @@ impl Engine {
     pub fn uses_http(self) -> bool {
         matches!(
             self,
-            Engine::Databricks | Engine::ClickHouse | Engine::Libsql | Engine::Elasticsearch
+            Engine::Databricks
+                | Engine::ClickHouse
+                | Engine::Libsql
+                | Engine::Elasticsearch
+                | Engine::Prometheus
         )
     }
 
@@ -152,7 +162,7 @@ impl Engine {
     pub fn accepts_database(self, name: &str) -> bool {
         match self {
             Engine::Redis => name.parse::<u32>().is_ok(),
-            Engine::Kafka | Engine::Libsql | Engine::Elasticsearch => false,
+            Engine::Kafka | Engine::Libsql | Engine::Elasticsearch | Engine::Prometheus => false,
             Engine::Mongodb => mongodb_database(name),
             Engine::Cassandra => cassandra_keyspace(name),
             Engine::Postgres | Engine::MySql | Engine::Databricks | Engine::ClickHouse => true,
@@ -165,6 +175,7 @@ impl Engine {
             Engine::Kafka => "A Kafka connection has no database.",
             Engine::Libsql => text::LIBSQL_NO_DATABASE,
             Engine::Elasticsearch => text::ELASTIC_NO_DATABASE,
+            Engine::Prometheus => text::PROMETHEUS_NO_DATABASE,
             Engine::Redis => "The Redis database must be a number.",
             Engine::Mongodb => text::MONGODB_BAD_DATABASE,
             Engine::Cassandra => text::CASSANDRA_BAD_KEYSPACE,
@@ -234,6 +245,29 @@ pub struct ElasticOptions {
     /// The Cloud ID of an Elastic Cloud deployment. It gives the host and the port, and
     /// the connection always uses TLS.
     pub cloud_id: Option<String>,
+}
+
+/// How a Prometheus connection sends its secret.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PromAuth {
+    /// The password goes in the `Authorization: Basic` header, with the user.
+    #[default]
+    Basic,
+    /// The password holds a bearer token, which goes in the `Authorization: Bearer` header.
+    Bearer,
+    /// The password holds the full value of the `Authorization` header.
+    Header,
+}
+
+/// The options of a Prometheus connection text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PromOptions {
+    /// How the connection sends its secret.
+    pub auth: PromAuth,
+    /// A free header of the connection, as `Name: value`. The text is boxed, so a
+    /// network target stays near the size of the other sources of a connection.
+    pub header: Option<Box<str>>,
 }
 
 /// Reads the host and the port of an Elastic Cloud ID: `name:base64`, where the Base64
@@ -523,6 +557,8 @@ pub struct NetworkTarget {
     pub databricks: DatabricksOptions,
     pub mongodb: MongoOptions,
     pub elastic: ElasticOptions,
+    /// The Prometheus options of the connection.
+    pub prom: PromOptions,
     /// The local port that the command before the connection forwards. Only a running
     /// command sets it, so no file holds it.
     pub local_port: Option<u16>,
@@ -827,6 +863,31 @@ pub fn open_target(text: &str) -> Result<OpenTarget, String> {
 }
 
 impl NetworkTarget {
+    /// Returns true when the command line asks for a password or a token.
+    pub fn needs_password(&self) -> bool {
+        self.engine.needs_password()
+            || match self.engine {
+                Engine::Prometheus => match self.prom.auth {
+                    PromAuth::Basic => !self.user.is_empty(),
+                    PromAuth::Bearer | PromAuth::Header => true,
+                },
+                _ => false,
+            }
+    }
+
+    /// Returns the prompt when the password field holds a token or a header value.
+    pub fn secret_prompt(&self) -> Option<String> {
+        if self.engine == Engine::Prometheus && self.prom.auth == PromAuth::Header {
+            Some("Prometheus Authorization header value: ".to_owned())
+        } else if self.engine.uses_token()
+            || self.engine == Engine::Prometheus && self.prom.auth == PromAuth::Bearer
+        {
+            Some(text::token_prompt(self.engine.label()))
+        } else {
+            None
+        }
+    }
+
     /// The host and the port of the TCP connection to `host` and `port`. With a command
     /// before the connection, the command forwards a local port. The host name stays for
     /// TLS and for the password.
@@ -890,6 +951,10 @@ struct Parameters {
     /// The `auth=apikey` parameter of an Elasticsearch text.
     api_key: bool,
     cloud_id: Option<String>,
+    /// The `auth=bearer` or `auth=header` parameter of a Prometheus text.
+    prom_auth: Option<PromAuth>,
+    /// The `header=<Name>: <value>` parameter of a Prometheus text.
+    prom_header: Option<String>,
     options: ConnectionOptions,
 }
 
@@ -918,13 +983,19 @@ impl Parameters {
                 "topics" => parameters.topics = topic_filter(&value)?,
                 "warehouse" => parameters.warehouse = Some(warehouse_id(&value)?),
                 "auth" => {
-                    parameters.api_key = match value.to_ascii_lowercase().as_str() {
-                        "apikey" => true,
-                        "basic" => false,
-                        _ => return Err("auth must be basic or apikey.".to_owned()),
+                    let value = value.to_ascii_lowercase();
+                    (parameters.api_key, parameters.prom_auth) = match value.as_str() {
+                        "apikey" => (true, None),
+                        "basic" => (false, None),
+                        "bearer" => (false, Some(PromAuth::Bearer)),
+                        "header" => (false, Some(PromAuth::Header)),
+                        _ => {
+                            return Err("auth must be basic, apikey, bearer, or header.".to_owned());
+                        }
                     };
                 }
                 "cloud_id" if !value.is_empty() => parameters.cloud_id = Some(value),
+                "header" if !value.is_empty() => parameters.prom_header = Some(value),
                 "tls" | "ssl" => {
                     parameters.mongodb_tls = Some(match value.as_str() {
                         "true" => true,
@@ -1054,6 +1125,7 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         "mongodb" | "mongodb+srv" => Engine::Mongodb,
         "elasticsearch" | "opensearch" => Engine::Elasticsearch,
         "cassandra" | "scylladb" => Engine::Cassandra,
+        "prometheus" => Engine::Prometheus,
         _ => {
             return Err(
                 "The scheme must be postgres, mysql, redis, kafka, databricks, \
@@ -1110,6 +1182,7 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
     };
     let mongodb = mongodb_options(engine, srv, place, &mut parameters)?;
     let (elastic, place) = elastic_options(engine, place, &mut parameters)?;
+    let prom = prom_options(engine, &mut parameters)?;
     let place = place.as_str();
     let kafka = KafkaOptions {
         sasl: parameters.sasl.take().unwrap_or_default(),
@@ -1156,9 +1229,53 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         databricks,
         mongodb,
         elastic,
+        prom,
         local_port: None,
     };
     Ok((target, options))
+}
+
+/// Reads the Prometheus part of a connection text: `auth=bearer|header` and
+/// `header=<Name>: <value>`.
+fn prom_options(engine: Engine, parameters: &mut Parameters) -> Result<PromOptions, String> {
+    let header = parameters.prom_header.take();
+    let auth = parameters.prom_auth.take();
+    if engine != Engine::Prometheus {
+        if auth.is_some() || header.is_some() {
+            return Err("bearer and header are valid only for prometheus.".to_owned());
+        }
+        return Ok(PromOptions::default());
+    }
+    if let Some(header) = &header {
+        prom_header(header)?;
+    }
+    Ok(PromOptions {
+        auth: auth.unwrap_or_default(),
+        header: header.map(String::into_boxed_str),
+    })
+}
+
+/// Checks the text of a free header: `Name: value`, where the name is an HTTP token.
+pub fn prom_header(header: &str) -> Result<(String, String), String> {
+    let (name, value) = header
+        .split_once(':')
+        .ok_or_else(|| text::PROMETHEUS_BAD_HEADER.to_owned())?;
+    let name = name.trim();
+    let value = value.trim();
+    if name.eq_ignore_ascii_case("Authorization") {
+        return Err(
+            "Set auth=header and supply the Authorization value as the password.".to_owned(),
+        );
+    }
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        || value.is_empty()
+    {
+        return Err(text::PROMETHEUS_BAD_HEADER.to_owned());
+    }
+    Ok((name.to_owned(), value.to_owned()))
 }
 
 /// Reads the Elasticsearch part of a connection text. A Cloud ID gives the host, so the

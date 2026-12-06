@@ -1,6 +1,6 @@
 //! Commands shared by the palette, the panel page, and the hint row.
 
-use super::App;
+use super::{App, Screen};
 use crate::console::Focus;
 use crate::input::{Action, Grid, Region};
 use crate::navigator::{Navigator, RowKind};
@@ -186,7 +186,10 @@ impl App {
                         || !tab.applied_filter().is_empty()
                         || !tab.applied_order().is_empty())
             }),
-            GridFocusFilter | GridFocusOrder => tab.is_some_and(|tab| tab.filters),
+            GridFocusFilter | GridFocusOrder => {
+                tab.is_some_and(|tab| tab.filters)
+                    || (self.tabs.screen == Screen::Console && self.console().range_bar_shown())
+            }
             GridSortColumn => rows && tab.is_some_and(|tab| tab.filters && !tab.is_busy()),
             GridLoadMore => tab
                 .is_some_and(|tab| tab.has_more && !tab.is_busy() && !tab.is_blocked(&self.budget)),

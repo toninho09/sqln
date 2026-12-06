@@ -276,6 +276,24 @@ Closing another tab does not change the tab on screen. Closing the last tab show
 A tab cut by the line does not show `×`. A click on it opens the whole tab.
 **Quit:** the right end of the tab row holds the `Quit` button, in the style of the console buttons (`[Quit]` without color). A click quits as `Ctrl+W q`: a running statement, an export of a table or compare tab, or an open transaction asks first. The button is also on the home screen, and the tabs stop one column before it.
 
+**Range bar:** a PromQL result of a Prometheus connection shows two fields above the grid:
+
+```text
+                 │─ #1 ─ Messages ──────────────────────────────────────
+                 │    Range 1h    Step auto                          ▐
+                 │    │ __name__            │ time                 │ value
+                 │  1 │ http_requests_total │ 2026-12-01T00:05:00Z │ 1023
+                 │ 1h · step 1m · 240 points
+```
+
+- **Range** empty means an instant at the current time. `1h` means the last hour. `A..B` means absolute times.
+- **Step** is `auto` or a duration. `auto` gives at most 240 points.
+- The bar shows on every PromQL result, also on an instant one. It does not show on a REST result.
+- On a narrow screen, both fields stay visible. A long value shows its end when its field has focus.
+- The focus keys are the keys of `WHERE` and `ORDER BY`. `Tab` changes the field. Click a field to move the focus to it. Press `Esc` or click the grid to move the focus back to the grid.
+- `Enter` runs the expression again with the clause. The new result replaces the same tab. The editor text and marks do not change.
+- Typing runs nothing. An invalid value shows the error in the field. The summary shows the window, such as `1h · step 1m · 240 points`.
+
 **Hint line:** each key uses the style of the keys of the `Ctrl+W` menu, and the effect uses the hint color.
 Two spaces separate the commands. Without color, the key is bold and the effect is dim.
 The line lists only the commands that act on the screen state, from the most relevant to the least.
@@ -875,6 +893,11 @@ The tab has a `WHERE` field with the Kafka filter, such as `value.status = 'fail
 `Enter` on a group opens a tab with the label `<group> (group)`. It shows the committed offset, the end offset, and the lag of each partition.
 In the console, Kafka accepts multiline `SELECT` statements, separated by semicolons, and native commands, one per line. `SELECT` uses the finite `CONSUME` read. `SELECT … EMIT CHANGES` and `TAIL` show `Live` until **Stop**, as a continuous Redis command. Both forms use the same filters and execution. SELECT completion offers message columns, catalog topics, and clause words. A `value.` or `key.` path offers the fields of the latest registry schema of the topic, with their types. A compared enum field offers its values, and an open `ANY` or `EVERY` item offers the fields of its list. See the [Kafka guide](KAFKA.md) for start positions, projections, and limits.
 
+### Prometheus lists
+
+In the navigator, a Prometheus connection shows four lists side by side: `metrics`, `targets`, `rules`, and `alerts`. A fifth list, `labels`, feeds the autocomplete and stays out of the tree.
+`Enter` on an item opens a structure tab. It shows the labels and metadata of a metric, the labels and scrape fields of a target, or the fields of a rule or an alert. There is no rows tab. See the [Prometheus guide](PROMETHEUS.md) for the items of each list.
+
 ## 4. Connection form
 
 Offer form and URI input, with the same credential policy.
@@ -914,6 +937,7 @@ ClickHouse shows the fields of MySQL: its databases are the schemas of the explo
 The **Type** choice has this order: PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, DuckDB, and Kafka. MongoDB adds the **SRV record** flag after **Host**, and the flag hides **Port**.
 Elasticsearch/OpenSearch adds **Cloud ID** before **Host**, and a Cloud ID hides **Host** and **Port**. It has no **Database**. **Sign in with** chooses **User and password** or **API key**; **API key** hides **User** and names the password field **API key**.
 Cassandra/ScyllaDB names **Database** as **Keyspace**. Its **User** is optional.
+Prometheus has no **Database**. **Sign in with** chooses **User and password**, **Bearer token**, or **Authorization header**. **Bearer token** and **Authorization header** hide **User**, and **Password** holds the token or the header value. The separate **Header** field accepts an optional `Name: value` in all three modes.
 The buttons stay at the bottom of each section.
 All sections keep the height of the largest section, so the window does not move. The width starts at 76 columns, grows to 140 columns on a larger screen, and leaves 8 columns free.
 The form of a connected connection also has the sidebar: General holds the name, and Options holds the schemas, the theme, the icon, and the production mark.

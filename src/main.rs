@@ -464,12 +464,10 @@ fn open(options: &mut Options, target: &str, flags: ConnectionOptions) -> Result
                 unreachable!("The definition holds a network target.");
             };
             let terminal = stdin().is_terminal();
-            if target.password.is_none() && target.engine.needs_password() && terminal {
-                let prompt = if target.engine.uses_token() {
-                    text::token_prompt(target.engine.label())
-                } else {
-                    text::password_prompt(&target.user)
-                };
+            if target.password.is_none() && target.needs_password() && terminal {
+                let prompt = target
+                    .secret_prompt()
+                    .unwrap_or_else(|| text::password_prompt(&target.user));
                 target.password = read_password(&prompt).map_err(|error| error.to_string())?;
             }
             if let Some(registry) = target.kafka.registry.as_mut()

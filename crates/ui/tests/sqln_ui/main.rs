@@ -23,6 +23,7 @@ mod kit;
 mod messages;
 mod mongodb;
 mod palette;
+mod prometheus;
 mod result_numbers;
 mod run_preview;
 mod run_subquery;

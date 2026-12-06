@@ -10,8 +10,9 @@ const LIMITED: &[(Action, [bool; 3])] = &[
     (Action::GridImport, [true, true, false]),
     (Action::GridApply, [false, true, false]),
     (Action::GridClearFilters, [false, true, false]),
-    (Action::GridFocusFilter, [false, true, false]),
-    (Action::GridFocusOrder, [false, true, false]),
+    // The filter fields exist in the table and in a Prometheus result of the console.
+    (Action::GridFocusFilter, [true, true, false]),
+    (Action::GridFocusOrder, [true, true, false]),
     (Action::GridSortColumn, [false, true, false]),
     (Action::GridLoadMore, [false, true, false]),
     (Action::GridCountRows, [false, true, false]),

@@ -271,9 +271,36 @@ impl App {
                 Some(tab) => self.console_mut().active = tab,
                 None => self.input.drag = Some(Drag::Editor),
             }
+        } else if self.layout.console.range.contains(position) {
+            self.navigator_focused = false;
+            let layout = self.layout.console.range;
+            let console = self.console_mut();
+            console.focus = Focus::Results;
+            let field = console.results.get(console.active).and_then(|result| {
+                result
+                    .range
+                    .as_ref()
+                    .and_then(|bar| crate::ui::searchbar::range_field_at(layout, bar, mouse.column))
+            });
+            if let Some(field) = field
+                && let Some(bar) = console
+                    .results
+                    .get_mut(console.active)
+                    .and_then(|result| result.range.as_mut())
+            {
+                bar.focus = field;
+            }
         } else if in_results {
             self.navigator_focused = false;
-            self.console_mut().focus = Focus::Results;
+            let console = self.console_mut();
+            console.focus = Focus::Results;
+            if let Some(bar) = console
+                .results
+                .get_mut(console.active)
+                .and_then(|result| result.range.as_mut())
+            {
+                bar.focus = crate::result::RangeFocus::None;
+            }
             if !self.start_column_drag(mouse) {
                 self.point_at_cell(mouse, false);
             }

@@ -70,6 +70,29 @@ pub struct ResultTab {
     /// The last counts of a finished read with a meter, such as a Kafka read: the
     /// messages scanned and matched, and the reason that ended the read.
     pub read: Option<ProgressSnapshot>,
+    /// The range and the step of a new read of a PromQL expression. Only the result of
+    /// a PromQL expression of a Prometheus console has one.
+    pub range: Option<RangeBar>,
+}
+
+/// The fields of the range bar of a Prometheus result. `Enter` runs the expression
+/// again with `OVER <range> STEP <step>`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RangeBar {
+    /// The range, such as `6h` or `A..B`. Empty reads an instant at the current time.
+    pub range: String,
+    /// The step, such as `1m`. Empty lets the connector pick the step.
+    pub step: String,
+    pub focus: RangeFocus,
+}
+
+/// The field of the range bar that has the focus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RangeFocus {
+    #[default]
+    None,
+    Range,
+    Step,
 }
 
 /// The action of a key in the results panel.
@@ -124,6 +147,15 @@ pub struct RowWindow {
     pub indent: usize,
 }
 
+/// Returns the text of the field of the range bar that has the focus.
+fn range_field(bar: &mut RangeBar) -> &mut String {
+    if bar.focus == RangeFocus::Step {
+        &mut bar.step
+    } else {
+        &mut bar.range
+    }
+}
+
 impl ResultTab {
     pub fn new(number: usize, columns: Vec<String>) -> Self {
         Self {
@@ -145,6 +177,7 @@ impl ResultTab {
             dropped: 0,
             progress: None,
             read: None,
+            range: None,
         }
     }
 
@@ -326,6 +359,112 @@ impl ResultTab {
             }
             None => false,
         }
+    }
+
+    /// Returns true when a field of the range bar has the focus.
+    pub fn range_focused(&self) -> bool {
+        self.range
+            .as_ref()
+            .is_some_and(|bar| bar.focus != RangeFocus::None)
+    }
+
+    /// Gives the focus to a field of the range bar: `step` selects the step field.
+    /// It returns false when the result has no range bar.
+    pub fn focus_range(&mut self, step: bool) -> bool {
+        let Some(bar) = &mut self.range else {
+            return false;
+        };
+        bar.focus = if step {
+            RangeFocus::Step
+        } else {
+            RangeFocus::Range
+        };
+        true
+    }
+
+    /// Returns the statement of a new read of the expression with the texts of the
+    /// range bar: `<expression> OVER <range> STEP <step>`. The clause of the first read
+    /// leaves, so the bar always shows the texts that the user wrote. An error names the
+    /// bad value.
+    pub fn range_statement(&self) -> Result<String, String> {
+        let bar = self
+            .range
+            .as_ref()
+            .ok_or_else(|| "This result has no range bar.".to_owned())?;
+        use crate::sql::elasticsearch::Statement;
+        use crate::sql::prometheus::{parse_statement, parse_window};
+
+        let Ok(Statement::Sql(source)) = parse_statement(&self.source.sql) else {
+            return Err(text::PROMETHEUS_RANGE_READ_ONLY.to_owned());
+        };
+        let (expression, _) = parse_window(&source)?;
+        // Parentheses keep the expression in PromQL when it looks like a request line.
+        let mut statement = if matches!(parse_statement(&expression), Ok(Statement::Sql(_))) {
+            expression
+        } else {
+            format!("({expression}\n)")
+        };
+        if !bar.range.trim().is_empty() {
+            if crate::sql::tokenize(&statement, crate::sql::Dialect::Prometheus)
+                .last()
+                .is_some_and(|token| token.kind == crate::sql::TokenKind::Comment)
+            {
+                statement.push('\n');
+                statement.push_str("OVER ");
+            } else {
+                statement.push_str(" OVER ");
+            }
+            statement.push_str(bar.range.trim());
+        }
+        if !bar.step.trim().is_empty() {
+            statement.push_str(" STEP ");
+            statement.push_str(bar.step.trim());
+        }
+        parse_window(&statement)?;
+        if !matches!(parse_statement(&statement), Ok(Statement::Sql(_))) {
+            return Err(text::PROMETHEUS_RANGE_READ_ONLY.to_owned());
+        }
+        Ok(statement)
+    }
+
+    /// Writes pasted text in the field of the range bar that has the focus. It returns
+    /// false without a focused field.
+    pub fn paste_in_range(&mut self, text: &str) -> bool {
+        match &mut self.range {
+            Some(bar) if bar.focus != RangeFocus::None => {
+                range_field(bar).push_str(text);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Applies a key to the range bar. `Some` holds the statement of a new read that
+    /// `Enter` asks for, or the reason that refuses it. `None` is a key for another
+    /// part of the screen.
+    pub fn on_range_key(&mut self, key: KeyEvent) -> Option<Result<String, String>> {
+        let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
+        if !self.range_focused() {
+            return None;
+        }
+        let bar = self.range.as_mut()?;
+        match key.code {
+            KeyCode::Enter => return Some(self.range_statement()),
+            KeyCode::Tab | KeyCode::BackTab => {
+                let forward = key.code == KeyCode::Tab;
+                bar.focus = match (bar.focus, forward) {
+                    (RangeFocus::Step, true) | (RangeFocus::Range, false) => RangeFocus::Range,
+                    _ => RangeFocus::Step,
+                };
+            }
+            KeyCode::Esc => bar.focus = RangeFocus::None,
+            KeyCode::Backspace => {
+                range_field(bar).pop();
+            }
+            KeyCode::Char(c) if plain => range_field(bar).push(c),
+            _ => return None,
+        }
+        None
     }
 
     /// Applies a key to the search bar.

@@ -61,12 +61,15 @@ fn read(
         None => definition.schemas.clone(),
     };
     executor.manager.load_catalog(connection, 0, schemas);
-    let catalog = executor
+    let mut catalog = executor
         .answer(|event| match event {
             ExecEvent::CatalogLoaded { catalog, .. } => Some(catalog),
             _ => None,
         })?
         .map_err(Error::failed)?;
+    catalog.schemas.retain(|schema| {
+        !crate::sql::prometheus::is_hidden_schema(dialect.language(), &schema.name)
+    });
     if let Some(schema) = &request.schema
         && catalog.schema(schema).is_none()
     {

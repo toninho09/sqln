@@ -725,7 +725,7 @@ pub(super) const DEFAULTS: &[Item] = &[
         &["f"],
         &[],
     )
-    .only(Grids::TABLE),
+    .only(Grids::RESULTS),
     both(
         Action::GridFocusOrder,
         Region::Grid,
@@ -733,7 +733,7 @@ pub(super) const DEFAULTS: &[Item] = &[
         &["o"],
         &[],
     )
-    .only(Grids::TABLE),
+    .only(Grids::RESULTS),
     both(
         Action::GridSortColumn,
         Region::Grid,

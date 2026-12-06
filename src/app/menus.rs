@@ -535,6 +535,9 @@ impl App {
             let language = connection.dialect.language();
             let place = fit(&printable(&connection.name), PALETTE_CONNECTION).0;
             for schema in &catalog.schemas {
+                if crate::sql::prometheus::is_hidden_schema(language, &schema.name) {
+                    continue;
+                }
                 for relation in &schema.relations {
                     let view = relation.kind == RelationKind::View;
                     let word = relation_word(language, &schema.name, view);
@@ -763,5 +766,9 @@ fn relation_word(language: Language, schema: &str, view: bool) -> &'static str {
         Language::Kafka => text::ROW_TOPIC,
         Language::Mongodb => text::ROW_COLLECTION,
         Language::Elasticsearch => text::ROW_INDEX,
+        Language::Prometheus if schema == crate::sql::prometheus::TARGETS => text::ROW_TARGET,
+        Language::Prometheus if schema == crate::sql::prometheus::RULES => text::ROW_RULE,
+        Language::Prometheus if schema == crate::sql::prometheus::ALERTS => text::ROW_ALERT,
+        Language::Prometheus => text::ROW_METRIC,
     }
 }

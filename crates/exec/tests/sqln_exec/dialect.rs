@@ -23,6 +23,7 @@ fn agent_dialect_names_stay_fixed() {
             "MongoDB",
             "MySql",
             "Postgres",
+            "Prometheus",
             "Redis",
             "Sqlite"
         ]

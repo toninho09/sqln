@@ -90,6 +90,11 @@ pub mod cassandra {
     pub use sqln_cassandra::*;
 }
 
+#[cfg(feature = "prometheus")]
+pub mod prometheus {
+    pub use sqln_prometheus::*;
+}
+
 /// The connector of a source whose driver is not in this build. It keeps the dialect of
 /// the source, so the connection stays visible and editable, and each connection
 /// attempt explains the missing feature.
@@ -190,6 +195,14 @@ pub fn network_connector(target: NetworkTarget) -> Arc<dyn Connector> {
             Dialect::Cassandra,
             "Cassandra",
             "cassandra",
+        )),
+        #[cfg(feature = "prometheus")]
+        Engine::Prometheus => Arc::new(prometheus::PrometheusConnector::new(target)),
+        #[cfg(not(feature = "prometheus"))]
+        Engine::Prometheus => Arc::new(Unavailable::new(
+            Dialect::Prometheus,
+            "Prometheus",
+            "prometheus",
         )),
     }
 }

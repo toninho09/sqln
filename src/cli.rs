@@ -19,6 +19,7 @@ pub fn guide(language: Language) -> Option<&'static str> {
         Language::Mongodb => Some(crate::sql::mongodb::GUIDE),
         Language::Elasticsearch => Some(crate::sql::elasticsearch::GUIDE),
         Language::Cql => Some(crate::sql::cql::GUIDE),
+        Language::Prometheus => Some(crate::sql::prometheus::GUIDE),
     }
 }
 
@@ -34,6 +35,7 @@ pub fn help(topic: &str) -> Option<&'static str> {
         "mongodb" => guide(Language::Mongodb),
         "elasticsearch" => guide(Language::Elasticsearch),
         "cassandra" => guide(Language::Cql),
+        "prometheus" => guide(Language::Prometheus),
         _ => None,
     }
 }

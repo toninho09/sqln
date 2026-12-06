@@ -71,6 +71,22 @@ pub fn validate(statements: &[String], dialect: Dialect) -> Result<(), Error> {
                     return Err(refused());
                 }
             }
+            Language::Prometheus => {
+                use crate::sql::{elasticsearch::Statement, prometheus};
+
+                let statement = prometheus::parse_statement(sql)
+                    .map_err(|error| unparsed("Prometheus", &error.message, error.offset))?;
+                match statement {
+                    Statement::Sql(expression) => {
+                        prometheus::parse_window(&expression)
+                            .map_err(|error| unparsed("Prometheus", &error, 0))?;
+                    }
+                    Statement::Rest(request) if !prometheus::is_read_request(&request) => {
+                        return Err(refused());
+                    }
+                    Statement::Rest(_) => {}
+                }
+            }
             Language::Cql => {
                 // The server has no read-only session, so only the known reads run.
                 if !crate::sql::cql::is_known_read(sql) {

@@ -23,6 +23,30 @@ fn a_full_text_gives_each_part() {
 }
 
 #[test]
+fn prometheus_prompts_only_when_authentication_needs_a_secret() {
+    for (uri, password, prompt) in [
+        ("prometheus://host", false, None),
+        ("prometheus://user@host", true, None),
+        (
+            "prometheus://host?auth=bearer",
+            true,
+            Some("Prometheus token: "),
+        ),
+        (
+            "prometheus://host?auth=header",
+            true,
+            Some("Prometheus Authorization header value: "),
+        ),
+        ("prometheus://host?header=X-Scope-OrgID:team", false, None),
+        ("prometheus://host?auth=bearer&auth=basic", false, None),
+    ] {
+        let target = parse_uri(uri).unwrap();
+        assert_eq!(target.needs_password(), password, "{uri}");
+        assert_eq!(target.secret_prompt().as_deref(), prompt, "{uri}");
+    }
+}
+
+#[test]
 fn each_engine_has_its_scheme_and_port() {
     for (uri, engine, port) in [
         ("postgres://u@h", Engine::Postgres, 5432),

@@ -3,7 +3,7 @@
 # Usage: scripts/test-integration.sh [--tls] [group ...]
 #        scripts/test-integration.sh --running
 #
-# Groups: sql, redis, kafka, http, mongodb, search, cql. Without a group, all groups run.
+# Groups: sql, redis, kafka, http, mongodb, search, metrics, cql. Without a group, all groups run.
 # The script builds the tests before it starts a database. Each group starts
 # only its services, runs only the tests that use them, and removes the services
 # with their volumes.
@@ -20,7 +20,7 @@
 # service goes in tls_services().
 
 compose="docker compose -f compose.test.yaml"
-all_groups="sql redis kafka http mongodb search cql"
+all_groups="sql redis kafka http mongodb search metrics cql"
 
 services() {
   case "$1" in
@@ -30,6 +30,7 @@ services() {
     http) echo "clickhouse libsql" ;;
     mongodb) echo "mongodb" ;;
     search) echo "elasticsearch opensearch" ;;
+    metrics) echo "prometheus" ;;
     cql) echo "cassandra scylla" ;;
   esac
 }
@@ -41,6 +42,7 @@ tls_services() {
     redis) echo "redis-tls" ;;
     mongodb) echo "mongodb-tls" ;;
     search) echo "elasticsearch-tls" ;;
+    metrics) echo "prometheus-tls" ;;
     cql) echo "scylla-tls" ;;
   esac
 }
@@ -54,6 +56,7 @@ vars() {
     http) echo "SQLN_TEST_CLICKHOUSE SQLN_TEST_LIBSQL" ;;
     mongodb) echo "SQLN_TEST_MONGODB" ;;
     search) echo "SQLN_TEST_ELASTICSEARCH SQLN_TEST_OPENSEARCH" ;;
+    metrics) echo "SQLN_TEST_PROMETHEUS SQLN_PROMETHEUS_TLS_PORT" ;;
     cql) echo "SQLN_TEST_CASSANDRA SQLN_TEST_SCYLLA" ;;
   esac
 }
@@ -72,6 +75,8 @@ plan() {
     http) printf '%s\n' "sqln data_edit_exec::" "sqln_clickhouse" "sqln_libsql" ;;
     mongodb) printf '%s\n' "sqln_mongodb" "sqln_runtime ai_schema::mongodb" ;;
     search) printf '%s\n' "sqln_elasticsearch" ;;
+    metrics) printf '%s\n' "sqln_prometheus" "sqln_sql prometheus::" \
+      "sqln_exec prometheus::" "sqln_ui prometheus::" "sqln prometheus::" ;;
     cql) printf '%s\n' "sqln_cassandra" "sqln batch::cassandra_describe" \
       "sqln_runtime ai_schema::cassandra" ;;
   esac
