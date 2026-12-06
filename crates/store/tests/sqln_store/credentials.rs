@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use keyring_core::api::CredentialStoreApi;
+use sqln_session::connector::duckdb::{DataUrl, DuckdbSource, DuckdbTarget, Storage};
 use sqln_session::connector::sqlite::SqliteTarget;
 use sqln_session::connector::target::{
     Address, ClientCertificate, Engine, NetworkTarget, Secret, Tls, TlsFiles,
@@ -217,6 +218,62 @@ fn moving_a_project_with_relative_transport_files_does_not_change_the_vault_iden
         Identity::of(&key, &first).unwrap().account().unwrap(),
         Identity::of(&key, &second).unwrap().account().unwrap(),
     );
+}
+
+fn bucket(url: &str, storage: Option<Storage>) -> Definition {
+    Definition::new(
+        "files",
+        Source::Duckdb(DuckdbTarget {
+            source: DuckdbSource::DataUrl(DataUrl::parse(url).unwrap()),
+            allow_create: false,
+            read_only: true,
+            storage,
+        }),
+    )
+}
+
+#[test]
+fn a_data_file_on_a_bucket_has_a_vault_identity_and_other_data_files_have_none() {
+    let key = ConnectionKey {
+        scope: Scope::Project,
+        id: ID.into(),
+    };
+    let identity = Identity::of(&key, &bucket("s3://KEY@bucket.example/a.csv", None)).unwrap();
+    assert_eq!(
+        identity.account().unwrap(),
+        format!("project/{ID}/duckdb/s3/bucket.example/KEY")
+    );
+    let other = Identity::of(&key, &bucket("s3://KEY@other.example/a.csv", None)).unwrap();
+    assert_ne!(identity, other);
+    let no_key = Identity::of(&key, &bucket("s3://bucket.example/a.csv", None)).unwrap();
+    assert_eq!(
+        no_key.account().unwrap(),
+        format!("project/{ID}/duckdb/s3/bucket.example/")
+    );
+    for url in ["https://h/a.csv", "hf://datasets/o/d/a.csv"] {
+        assert!(Identity::of(&key, &bucket(url, None)).is_none(), "{url}");
+    }
+    let local = Definition::duckdb(DuckdbTarget::new(PathBuf::from("data.csv")));
+    assert!(Identity::of(&key, &local).is_none());
+    let mut definition = bucket("s3://bucket.example/a.csv", None);
+    definition.set_password(Some(Secret::new(PASSWORD)));
+    let secret = definition.password();
+    assert_eq!(secret.as_ref().map(Secret::expose), Some(PASSWORD));
+    let Source::Duckdb(target) = &mut definition.source else {
+        panic!("Expected a DuckDB target")
+    };
+    target.storage = Some(Storage {
+        access_key: "KEY".into(),
+        secret,
+        region: None,
+        endpoint: None,
+    });
+    let identity = Identity::of(&key, &definition).unwrap();
+    assert_eq!(
+        identity.account().unwrap(),
+        format!("project/{ID}/duckdb/s3/bucket.example/KEY")
+    );
+    assert!(!format!("{identity:?}").contains(PASSWORD));
 }
 
 #[test]

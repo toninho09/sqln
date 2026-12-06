@@ -414,6 +414,13 @@ impl App {
             self.perform_analysis(action);
             return;
         }
+        if action == Action::Stop
+            && self.navigator_focused
+            && let Some(connection) = self.url_copy_at_focus()
+        {
+            self.stop_url_copy(connection);
+            return;
+        }
         let done = match self.tabs.screen {
             Screen::Diagram(_) => self.perform_on_diagram(action),
             Screen::Compare(_) => self.perform_on_compare(action),
@@ -480,7 +487,13 @@ impl App {
             Action::ContextCommands => self.open_command_page(self.context_region()),
             Action::EditorSave => self.save_now(),
             action if action.region() == Region::Editor => self.perform_editor_command(action),
-            Action::Stop => self.stop(self.tabs.active),
+            Action::Stop => {
+                if !self.stop(self.tabs.active)
+                    && let Some(connection) = self.url_copy_at_focus()
+                {
+                    self.stop_url_copy(connection);
+                }
+            }
             Action::ToggleMode => self.toggle_mode(),
             Action::Commit => self.transaction(TransactionCommand::Commit),
             Action::Rollback => self.transaction(TransactionCommand::Rollback),
@@ -680,7 +693,9 @@ impl App {
     /// Returns true for an action that acts on the home screen: a command of the
     /// explorer, the focus key toward the explorer, or a command that needs no tab.
     pub(super) fn home_allows(&self, action: Action) -> bool {
-        action == self.explorer_entry() || home_allows(action)
+        action == self.explorer_entry()
+            || (action == Action::Stop && self.url_copy_at_focus().is_some())
+            || home_allows(action)
     }
 
     fn toggle_navigator(&mut self) {

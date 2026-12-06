@@ -93,6 +93,21 @@ Other rules:
 | Databricks | 443 | No. It uses a token. |
 | libSQL/Turso | 443 | No. It uses a token. |
 
+## Data URLs
+
+Select **DuckDB** and enter the URL in **File**. The supported formats are CSV, TSV, JSON, JSONL, NDJSON, and Parquet. The text formats also accept `.gz` or `.zst`. Parquet does not accept outer compression.
+
+| Scheme | Extension | Credentials |
+|---|---|---|
+| `http`, `https` | `httpfs` | Optional `user:password@` in the URL. SQLN saves the full URL in `file`. |
+| `s3`, `gs` | `httpfs` | Access key, Secret key, Region, and Endpoint. |
+| `azure`, `abfs`, `abfss` | `azure` | Access key is the account name. Secret key is the account key. Endpoint is optional. |
+| `hf` | `httpfs` | Public datasets only. |
+
+For a public bucket, leave the storage fields empty. To set storage fields, enter an access key. For bucket credentials, select **System vault** to keep the secret key after the session. The `storage` object holds `accessKey`, `region`, and `endpoint`. The connection's `credential` field selects how to store the secret key. SQLN does not write the secret key to `storage`.
+
+SQLN asks to download the extension only if it is missing. For HTTP and HTTPS, **Copy the file** uses a temporary copy instead. In the navigator, **Stop** cancels the copy of the selected connection. In a console, **Stop** cancels the copy of that connection when the console is idle. Disconnect to remove the copy and return to the URL. SQLN asks again when the size is unknown or above 1 GiB. If you confirm a copy of unknown size, SQLN copies until the server finishes or you stop it.
+
 ## Credentials
 
 ![Credentials section with user, password, and credential choice](images/connection-credentials.png)
@@ -191,7 +206,8 @@ See [Settings](SETTINGS.md#files-and-folders) for the file location.
 |---|---|
 | `id`, `name`, `kind` | Identity. `kind` is `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `elasticsearch`, or `cassandra`. |
 | `host`, `port`, `database`, `username` | Network address and user. |
-| `file` | SQLite or DuckDB file. |
+| `file` | SQLite or DuckDB file, or a DuckDB data URL. |
+| `storage` | Optional bucket settings for a DuckDB data URL. |
 | `credential` | `none`, `session`, `vault`, or `globalPlainText` (global file only). |
 | `tls` | `mode` (`verify` or `disabled`), `caFile`, `clientCert`, `clientKey`. No object means automatic. |
 | `pool.maxConnections` | Pool limit. |

@@ -931,6 +931,8 @@ Changing the destination, the user, or the TLS changes the key, so the previous 
 
 ## 9. Credential reference
 
+A DuckDB bucket uses a separate vault destination with the scheme, host, and access key. Its account is `{scope}/{connection_id}/duckdb/{scheme}/{host}/{access_key}`, with each destination part escaped. If the connection specifies an endpoint, append the escaped endpoint to the account. The existing network account format does not change.
+
 In the vault, each entry uses the service `sqln` and an account with this format:
 
 ```text

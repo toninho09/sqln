@@ -4,9 +4,24 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crossterm::event::{Event, KeyCode};
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use sqln::app::{App, Options};
 use sqln::catalog::RelationRef;
+use sqln::clipboard::MemoryClipboard;
 use sqln::connection::{Definition, Source};
-use sqln::connector::duckdb::{DuckdbConnector, DuckdbSource, DuckdbTarget};
+use sqln::connector::duckdb::{DuckdbConnector, DuckdbSource, DuckdbTarget, Extension};
+use sqln::connector::target::Secret;
+use sqln::form::{ConnectionForm, Field, Kind};
+use sqln::store::config::CredentialName;
+use sqln::ui::theme::Theme;
+use sqln_testkit::http::HttpServer;
+
+use crate::common::{ctrl, key};
 use sqln::connector::{Connector, SessionContext, TransactionCommand, TransactionState};
 use sqln::exec::{
     ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, Manager, ResultSink, RunOptions, Settings,
@@ -404,6 +419,7 @@ fn a_read_only_connection_refuses_a_write() {
             source: DuckdbSource::File(path),
             allow_create: false,
             read_only: true,
+            storage: None,
         },
         Settings::default(),
     );
@@ -503,6 +519,7 @@ fn a_definition_round_trips_through_the_configuration() {
             source: DuckdbSource::File(path.clone()),
             allow_create: true,
             read_only: false,
+            storage: None,
         }),
     );
     definition.read_only = true;
@@ -528,6 +545,7 @@ fn a_relative_base_folder_resolves_the_file() {
                 source: DuckdbSource::File(PathBuf::from("data/app.duckdb")),
                 allow_create: false,
                 read_only: false,
+                storage: None,
             }),
         )
     };
@@ -1002,4 +1020,261 @@ fn results_carry_the_duckdb_column_types() {
         [Some("INTEGER"), Some("VARCHAR"), Some("DECIMAL(5,2)")],
         "{run:?}"
     );
+}
+
+// A data file on the network: the question of the extension, and the copy of the file.
+
+fn settle(app: &mut App, done: impl Fn(&str) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        app.drain_events();
+        let screen = screen(app);
+        if done(&screen) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the application did not arrive: {screen}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn screen(app: &mut App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal.draw(|frame| app.draw(frame)).unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// An application with one connection that needs a DuckDB extension to read its file.
+/// The dialog of the extension is open.
+fn url_app(url: &str, extension: Extension) -> App {
+    use crate::common::mock::{Connect, MockConnector, RunHandler};
+    use sqln::connector::StatementEnd;
+    use sqln::sql::Dialect;
+
+    let run: RunHandler = Arc::new(|_, sink| {
+        Box::pin(async move {
+            sink.finish().await;
+            Ok(StatementEnd::default())
+        })
+    });
+    let connector = MockConnector::new(Dialect::DuckDb, run);
+    connector.when_connecting(Connect::NeedsExtension(extension, url.to_owned()));
+    let options = Options {
+        connector: Some(Arc::new(connector)),
+        label: Some("files".to_owned()),
+        ..Options::default()
+    };
+    let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));
+    let mut app = App::new(options, clipboard, Theme::plain());
+    // The catalog loads when the user asks for it: the key of the refresh in the explorer.
+    app.on_event(Event::Key(ctrl('w')));
+    app.on_event(Event::Key(key(KeyCode::Char('h'))));
+    app.on_event(Event::Key(key(KeyCode::Char('r'))));
+    settle(&mut app, |screen| screen.contains("Network file"));
+    app
+}
+
+/// Presses the option `index` of the open dialog. The first option has the focus.
+fn choose(app: &mut App, index: usize) {
+    for _ in 0..index {
+        app.on_event(Event::Key(key(KeyCode::Tab)));
+    }
+    app.on_event(Event::Key(key(KeyCode::Enter)));
+}
+
+#[test]
+fn a_missing_extension_opens_a_dialog_and_cancel_keeps_the_failure() {
+    let mut app = url_app("https://example.test/a.csv", Extension::Httpfs);
+    let shown = screen(&mut app);
+    assert!(shown.contains("Network file"), "{shown}");
+    assert!(
+        shown.contains("The connection reads https://example.test/a.csv."),
+        "{shown}"
+    );
+    assert!(shown.contains("extension httpfs"), "{shown}");
+    assert!(shown.contains("Download"), "{shown}");
+    assert!(shown.contains("Copy the file"), "{shown}");
+    assert!(shown.contains("does not inform the size"), "{shown}");
+
+    // Cancel keeps the failure of the connection. The reason stays in the status until
+    // the next key, and the row of the explorer shows the failure.
+    choose(&mut app, 0);
+    let shown = screen(&mut app);
+    assert!(!shown.contains("Network file"), "{shown}");
+    assert!(shown.contains("(failed)"), "{shown}");
+    assert!(shown.contains("is not installed"), "{shown}");
+}
+
+#[test]
+fn the_copy_option_copies_the_file_and_clears_the_status() {
+    let server = HttpServer::start(|_| (200, b"id,name\n1,a\n".to_vec()), Duration::ZERO);
+    let mut app = url_app(&format!("{}/a.csv", server.url), Extension::Httpfs);
+    let shown = screen(&mut app);
+    assert!(shown.contains("Size of the file: 12"), "{shown}");
+
+    // The third option is the copy. A file of a known size under the limit needs no
+    // second question.
+    choose(&mut app, 2);
+    settle(&mut app, |screen| {
+        !screen.contains("Network file") && !screen.contains("Copying the file")
+    });
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2, "a HEAD and a GET: {requests:?}");
+    assert!(requests[0].starts_with("HEAD "));
+    assert!(requests[1].starts_with("GET "));
+}
+
+#[test]
+fn stop_cancels_the_copy_and_removes_the_part_of_the_file() {
+    let server = HttpServer::start(|_| (200, vec![b'x'; 4096]), Duration::from_millis(1500));
+    let mut app = url_app(&format!("{}/stopped.csv", server.url), Extension::Httpfs);
+    choose(&mut app, 2);
+    settle(&mut app, |screen| screen.contains("Copying the file"));
+    app.on_event(Event::Key(ctrl('w')));
+    app.on_event(Event::Key(key(KeyCode::Char('x'))));
+    app.on_event(Event::Key(ctrl('w')));
+    app.on_event(Event::Key(key(KeyCode::Char('l'))));
+    settle(&mut app, |screen| screen.contains("the user stopped it"));
+    let left: Vec<_> = std::fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("sqln-copy-")
+        })
+        .filter(|entry| entry.path().join("stopped.csv").exists())
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// Writes a value in a field: a path field takes the choice of the file browser, and
+/// another field takes a paste.
+fn fill(form: &mut ConnectionForm, field: Field, text: &str) {
+    form.focus_on(field);
+    if field.is_path() {
+        form.set_focused_path(text);
+    } else {
+        form.on_paste(text);
+    }
+}
+
+#[test]
+fn the_form_accepts_a_url_and_the_keys_of_a_bucket() {
+    let mut form = ConnectionForm::new();
+    form.kind = Kind::Duckdb;
+    fill(&mut form, Field::Name, "files");
+    form.focus_on(Field::File);
+    form.on_paste("duckdb:https://user:pass@example.test/a.csv.gz");
+    assert_eq!(
+        form.text(Field::File),
+        "https://user:pass@example.test/a.csv.gz"
+    );
+    let definition = form.definition().expect("a definition");
+    assert_eq!(definition.name, "files");
+    let Source::Duckdb(target) = &definition.source else {
+        panic!("Expected a DuckDB target")
+    };
+    let DuckdbSource::DataUrl(url) = &target.source else {
+        panic!("Expected a data URL")
+    };
+    assert_eq!(url.url, "https://example.test/a.csv.gz");
+    assert_eq!(url.text(), "https://user:pass@example.test/a.csv.gz");
+    assert_eq!(url.stem(), "a");
+    assert!(target.storage.is_none());
+    for field in [Field::StorageKey, Field::StorageSecret, Field::Credential] {
+        assert!(!form.fields().contains(&field), "{field:?}");
+    }
+
+    // A bucket shows its keys.
+    fill(&mut form, Field::File, "s3://bucket.example/vendas.parquet");
+    for field in [
+        Field::StorageRegion,
+        Field::StorageEndpoint,
+        Field::StorageKey,
+        Field::StorageSecret,
+        Field::Credential,
+    ] {
+        assert!(form.fields().contains(&field), "{field:?}");
+    }
+    let definition = form.definition().expect("a public bucket");
+    let Source::Duckdb(target) = &definition.source else {
+        panic!("Expected a DuckDB target")
+    };
+    assert!(target.storage.is_none());
+
+    fill(&mut form, Field::StorageRegion, "us-east-1");
+    let Err(invalid) = form.definition() else {
+        panic!("Expected a missing access key")
+    };
+    assert_eq!(invalid.field, Field::StorageKey);
+    fill(&mut form, Field::StorageKey, "KEY");
+    fill(&mut form, Field::StorageSecret, "SECRET");
+    fill(&mut form, Field::StorageEndpoint, "https://minio.local");
+    let definition = form.definition().expect("a definition");
+    let Source::Duckdb(target) = &definition.source else {
+        panic!("Expected a DuckDB target")
+    };
+    let storage = target.storage.as_ref().expect("the keys of the bucket");
+    assert_eq!(storage.access_key, "KEY");
+    assert_eq!(storage.secret.as_ref().map(Secret::expose), Some("SECRET"));
+    assert_eq!(storage.region.as_deref(), Some("us-east-1"));
+    assert_eq!(storage.endpoint.as_deref(), Some("https://minio.local"));
+    assert_eq!(form.credential, CredentialName::Vault);
+
+    // An access key in the URL fills the field, and the edit of a saved connection
+    // shows each key again.
+    fill(
+        &mut form,
+        Field::File,
+        "gs://KEY@bucket.example/vendas.parquet",
+    );
+    let definition = form.definition().expect("a definition");
+    let again = ConnectionForm::editing(7, &definition, false);
+    assert_eq!(again.text(Field::StorageKey), "KEY");
+    assert_eq!(again.text(Field::StorageSecret), "SECRET");
+    assert_eq!(again.text(Field::StorageRegion), "us-east-1");
+    assert_eq!(again.text(Field::StorageEndpoint), "https://minio.local");
+    // The access key left the address for its own field.
+    assert_eq!(
+        again.text(Field::File),
+        "gs://bucket.example/vendas.parquet"
+    );
+
+    // A scheme that reads no data file, and an address without a suffix, are refused in
+    // the field of the file.
+    for (text, reason) in [
+        ("ftp://example.test/a.csv", "does not read a data file"),
+        ("https://example.test/a", "has no data suffix"),
+        ("s3://KEY:SECRET@bucket.example/a.csv", "access key only"),
+        ("https://example.test/a*.csv", "as a pattern"),
+    ] {
+        fill(&mut form, Field::File, text);
+        let Err(invalid) = form.definition() else {
+            panic!("{text} must be refused")
+        };
+        assert_eq!(invalid.field, Field::File, "{text}");
+        assert!(
+            invalid.message.contains(reason),
+            "{text}: {}",
+            invalid.message
+        );
+    }
+    fill(&mut form, Field::File, "sales.csv.gz");
+    let definition = form.definition().expect("a definition");
+    let Source::Duckdb(target) = &definition.source else {
+        panic!("Expected a DuckDB target")
+    };
+    assert!(matches!(&target.source, DuckdbSource::Data(path) if path.ends_with("sales.csv.gz")));
 }

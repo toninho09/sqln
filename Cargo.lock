@@ -5084,6 +5084,7 @@ name = "sqln-runtime"
 version = "0.7.0"
 dependencies = [
  "futures-util",
+ "libc",
  "rusqlite",
  "serde_json",
  "sqln-connector",

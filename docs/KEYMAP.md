@@ -110,7 +110,7 @@ Grid Apply controls its own short transaction.
 | `A` | Run the statement and show its plan |
 | `M` | Explain the last error with AI, when available |
 | `T` | Explain the plan on screen with AI, when available |
-| `x` | Stop the script or the table query |
+| `x` | Stop the script, table query, or file copy of the focused connection |
 | `f` | Format the SQL |
 | `/` | Comment or uncomment the lines |
 | `m` | Switch between autocommit and manual |

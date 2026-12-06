@@ -28,7 +28,7 @@ zeroize.workspace = true
 [dev-dependencies]
 futures-util.workspace = true
 proptest.workspace = true
-sqln-testkit = { workspace = true, features = ["mock"] }
+sqln-testkit = { workspace = true, features = ["http", "mock"] }
 
 [lints]
 workspace = true

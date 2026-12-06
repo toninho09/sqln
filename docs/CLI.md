@@ -41,7 +41,11 @@ Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `red
 | `--ddl` | Write the DDL of one object with `describe` |
 | `--single-transaction` | Run the whole script in one transaction that rolls back on any failure |
 | `--continue-on-error` | Keep running after a failed instruction and report every failure |
-| `--yes` | Authorize protected execution and missing database creation; it does not authorize trust |
+| `--yes` | Authorize protected execution, missing database creation, and a DuckDB extension download or file copy. It does not authorize trust. |
+| `--storage-key <id>` | Set the access key for a DuckDB bucket URL. |
+| `--storage-key-file <file>` | Read the secret key from a file. |
+| `--storage-region <name>` | Set the region for S3 or Google Cloud Storage. |
+| `--storage-endpoint <url>` | Set the storage endpoint. |
 | `--password-file <file>` | Read the password of a command without the interface from a UTF-8 file |
 | `--log <file>` | Write the event log |
 | `-h`, `--help` | Show command-line help; after a command, show its topic |
@@ -66,6 +70,10 @@ For Turso, type the database token in the **Token** field of the form. A connect
 MongoDB uses port 27017. The path is the start database of the consoles, `test` without a path, and also the authentication database without `authSource`. Write one host: for a replica set, add `replicaSet=<name>`, or use `mongodb+srv://`, which uses TLS unless the text has `tls=false`. The connection text also accepts `authSource`, `authMechanism`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, `directConnection`, and `tls=true|false`. The **SRV record** field of the form is the `+srv` form.
 Elasticsearch and OpenSearch use port 9200, with `elasticsearch://` or `opensearch://`. A user is optional. `auth=apikey` reads the password as an API key, and `cloud_id=<id>` gives the host of an Elastic Cloud deployment, always with TLS.
 Cassandra and ScyllaDB use port 9042, with `cassandra://` or `scylladb://`. A user is optional. The path is the keyspace of the consoles, and it keeps the case that you write. SQLN uses each node of the cluster.
+
+Open a data URL with `sqln 'duckdb:https://example.com/sales.parquet'`. The `duckdb:` prefix is required. See [Data URLs](CONNECTIONS.md#data-urls) for the supported schemes and formats.
+
+In batch mode, SQLN asks before it downloads a missing extension. For HTTP and HTTPS, it asks before it copies the file if the download fails. Use `--yes` with `--execute` to authorize both. If the server reports a size, SQLN stops the copy above that size or 1 GiB, whichever is larger. For a bucket, give the access key with `--storage-key`. S3 and Google Cloud Storage also accept the access key before `@` in the URL. SQLN reads the secret from `--storage-key-file`, `--password-file`, `SQLN_PASSWORD`, a saved credential, or the terminal, in that order. An access key or endpoint override does not reuse a saved secret.
 
 ## Options of a target
 
@@ -190,7 +198,7 @@ Output can reach the consumer before `COMMIT`, even when `COMMIT` later fails. A
 A script that ends its own transaction makes the final `COMMIT` fail. On PostgreSQL, a failure inside the transaction can make later instructions fail with the server message.
 An instruction outside `--single-transaction` that leaves a transaction open fails and SQLN rolls it back.
 
-Without `--yes`, protected execution and missing database creation need a terminal confirmation. The default answer is No.
+Without `--yes`, protected execution, database creation, extension downloads, and file copies need a terminal confirmation. The default answer is No.
 The question uses the controlling terminal, so redirected input and output stay separate.
 Without a terminal, SQLN refuses the operation and reports the required authorization.
 `--yes` does not remove read-only or TLS protection. Trust for a saved network connection remains a separate terminal confirmation.

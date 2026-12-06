@@ -368,11 +368,16 @@ impl App {
                     connection.is_some_and(|item| Explain::new(item.dialect, analyze).is_some());
                 !in_table && idle && plans
             }
+            Action::Stop if self.navigator_focused && self.url_copy_at_focus().is_some() => true,
             Action::Stop => match self.tabs.screen {
                 Screen::Compare(index) => self.tabs.compares[index].is_busy(),
                 Screen::Diagram(index) => self.tabs.diagrams[index].is_busy(),
                 Screen::Table(index) => self.tabs.tables[index].is_busy(),
-                Screen::Console => !idle || self.ai_explanation_running(console.id),
+                Screen::Console => {
+                    !idle
+                        || self.ai_explanation_running(console.id)
+                        || self.url_copy_at_focus().is_some()
+                }
             },
             Action::ToggleMode => !in_table && idle && transactions && !self.agent.owns(console.id),
             Action::Commit => {

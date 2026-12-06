@@ -232,6 +232,11 @@ impl App {
             });
             return;
         }
+        self.start_form_test_with(definition);
+    }
+
+    /// Starts the test of the form with a definition that passed its checks.
+    pub(in crate::app) fn start_form_test_with(&mut self, definition: Definition) {
         if !self.ensure_manager() {
             return;
         }
@@ -279,6 +284,20 @@ impl App {
         if self.on_password_verified(test, &result) {
             return;
         }
+        if !self.is_form_test(test) {
+            return;
+        }
+        if let Err(error) = &result
+            && let Some(missing) = &error.extension_missing
+            && let Some(Ok(definition)) = self.form_definition()
+            && self.on_test_extension(&definition, missing, test)
+        {
+            if let Some(form) = &mut self.modals.form {
+                form.close_schema_list();
+                form.note = Some(FormNote::Info(text::FORM_TEST_EXTENSION.to_owned()));
+            }
+            return;
+        }
         let Some(form) = self
             .modals
             .form
@@ -301,6 +320,13 @@ impl App {
         };
     }
 
+    pub(super) fn is_form_test(&self, test: u64) -> bool {
+        self.modals
+            .form
+            .as_ref()
+            .is_some_and(|form| form.test == Some(test))
+    }
+
     pub(in crate::app) fn disconnect_form(&mut self) {
         let Some(id) = self.modals.form.as_ref().and_then(|form| form.editing) else {
             return;
@@ -312,9 +338,7 @@ impl App {
             }
             return;
         }
-        if let Some(manager) = &self.manager {
-            manager.disconnect(id);
-        }
+        self.disconnect_pool(id);
     }
 
     pub(in crate::app) fn save_form(&mut self) {
@@ -525,10 +549,7 @@ impl App {
         // The password of a plain text connection is not in the form, so both values are
         // usually absent. A changed destination has no entry in the plain text file: the
         // next connection then asks for the password.
-        let typed = |definition: &Definition| match &definition.source {
-            Source::Network(target) => target.password.clone(),
-            _ => None,
-        };
+        let typed = |definition: &Definition| definition.password();
         let keeps_plain = credential == CredentialName::GlobalPlainText
             && matches!(definition.source, Source::Network(_))
             && self
@@ -537,10 +558,13 @@ impl App {
                 .as_ref()
                 .and_then(|form| form.base.as_ref())
                 .is_some_and(|(base, _)| typed(base) == typed(&definition));
-        if credential != CredentialName::Vault && !keeps_plain {
-            credential = match &definition.source {
-                Source::Network(target) if target.password.is_some() => CredentialName::Session,
-                _ => CredentialName::None,
+        if !definition.has_credentials() {
+            credential = CredentialName::None;
+        } else if credential != CredentialName::Vault && !keeps_plain {
+            credential = if definition.password().is_some() {
+                CredentialName::Session
+            } else {
+                CredentialName::None
             };
         }
         if let Some(key) = &key {
@@ -599,6 +623,7 @@ impl App {
         }
         let connector = crate::connector::open(&definition);
         let settings = self.connection_settings(Some(id), Some(&definition));
+        self.discard_url_file(id);
         if let Some(manager) = &mut self.manager {
             manager.replace_connection(id, connector.clone(), settings);
         }

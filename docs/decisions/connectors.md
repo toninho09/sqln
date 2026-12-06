@@ -2,6 +2,14 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Open data files from URLs — 2026-12-05
+
+Use `duckdb:<url>` to open a view of an HTTP, HTTPS, S3, Google Cloud Storage, Azure, or public Hugging Face file in memory. Keep the current DuckDB build. Ask only when the required extension is not installed. DuckDB SQL in a console keeps automatic installation.
+
+Offer a temporary copy for HTTP and HTTPS. Ask again if the size is unknown or above 1 GiB. Let **Stop** cancel the copy. In batch mode, `--yes` authorizes the download and the copy.
+
+Store bucket secret keys separately from the URL and the configuration. Use the vault for persistent secrets. Accept HTTP and HTTPS user information in `file`. Support one `.gz` or `.zst` suffix on local and remote text data files. DuckDB does not support outer compression on Parquet.
+
 ## Answers of the branch review — 2026-12-04
 
 A review of the branch found five behaviors that no decision covered. The owner chose each answer.

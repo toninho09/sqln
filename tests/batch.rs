@@ -1049,6 +1049,30 @@ fn duckdb_uses_the_same_output_contract() {
 }
 
 #[test]
+fn duckdb_url_needs_authorization_to_download_an_extension() {
+    let home = Home::new();
+    for target in [
+        "duckdb:https://example.test/items.csv.gz",
+        "duckdb:s3://bucket.example/items.parquet",
+        "duckdb:hf://datasets/owner/repo/items.parquet",
+    ] {
+        let output = home.run(&[
+            target,
+            "--execute",
+            "SELECT * FROM items",
+            "--output",
+            "csv",
+        ]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("Use --yes to authorize the download.")
+        );
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
 fn password_sources_preserve_spaces_and_follow_priority() {
     for source in ["file", "environment", "uri"] {
         let home = Home::new();

@@ -278,6 +278,13 @@ enum DialogAction {
     SqlFileCancel,
     SqlFileCopy,
     SqlFileLinked,
+    /// Downloads the DuckDB extension that a data file on the network needs.
+    CancelUrlFile,
+    DownloadExtension,
+    /// Copies a data file from the network to a temporary folder.
+    CopyUrl,
+    /// Confirms the copy of a large file, or of a file of an unknown size.
+    CopyUrlConfirmed,
     /// The answers of the questions of a console that links to a file.
     SqlFileReload(ConsoleId),
     SqlFileOverwrite(ConsoleId),
@@ -448,6 +455,8 @@ pub struct App {
     pending: Pending,
     /// Reads, exports, imports, and vault writes in progress.
     background: Background,
+    /// The data file on the network that waits for an extension or for its copy.
+    url_file: Option<connections::UrlFile>,
     choices: Choices,
     counters: Counters,
     /// The catalog of a console without a connection.
@@ -531,6 +540,8 @@ struct Background {
     import_probes: import::ProbeChannel,
     /// The answers of the vault writes of Schema Registry passwords.
     registry_writes: connections::VaultWrites,
+    /// The answers of the downloads of a DuckDB extension.
+    installs: connections::Installs,
 }
 
 /// The first choices of the next export and import dialogs.
@@ -622,6 +633,7 @@ impl App {
                 dialect_failures: Vec::new(),
             },
             background: Background::default(),
+            url_file: None,
             choices: Choices {
                 export: options.export_choices.clone(),
                 import: options.import_choices.clone(),

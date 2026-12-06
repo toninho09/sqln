@@ -388,7 +388,7 @@ impl App {
         self.sync_command_history();
         let ticked = self.tick();
         let authorized = self.poll_auth();
-        let probed = self.poll_probes() | self.poll_registry_writes();
+        let probed = self.poll_probes() | self.poll_registry_writes() | self.poll_installs();
         let changed =
             self.has_work() || ticked || authorized || probed || agent_changed || ai_changed;
         if changed {
@@ -461,11 +461,31 @@ impl App {
             ExecEvent::DialectRead { connection, result } => {
                 self.on_dialect_read(connection, &result);
             }
-            ExecEvent::Disconnected { connection } => self.on_disconnected(connection),
+            ExecEvent::Disconnected { connection, pool } => self.on_disconnected(connection, pool),
             ExecEvent::IdleClosed { connection } => self.on_idle_closed(connection),
             ExecEvent::PasswordRefused { connection, pool } => {
                 crate::log::event("password refused");
                 self.on_password_refused(connection, pool);
+            }
+            ExecEvent::ExtensionMissing {
+                connection,
+                pool,
+                extension,
+                url,
+                size,
+            } => self.on_extension_missing(connection, pool, extension, url, size),
+            ExecEvent::UrlCopyProgress {
+                connection,
+                pool,
+                bytes,
+                total,
+            } => self.on_url_copy_progress(connection, pool, bytes, total),
+            ExecEvent::UrlCopied {
+                connection,
+                pool,
+                result,
+            } => {
+                self.on_url_copied(connection, pool, result);
             }
             event => {
                 if let ExecEvent::ExecutionFinished { end, console, .. } = &event {

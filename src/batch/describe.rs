@@ -37,6 +37,7 @@ pub fn describe(access: Access, request: Describe) -> Result<(), Error> {
         return Err(Error::usage(text::DESCRIBE_NO_STRUCTURE));
     }
     auth::authenticate(&mut definition, stored.as_ref(), &access)?;
+    let _copy = super::url::prepare(&mut definition, stored.as_ref(), &access, false)?;
     let mut executor = Executor::new()?;
     let connection = executor.add(&definition, true);
     crate::log::event("describe started");

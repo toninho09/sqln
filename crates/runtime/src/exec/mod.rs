@@ -2,6 +2,7 @@
 //! The types of the executions come from `sqln-exec`.
 
 mod ai;
+mod copies;
 mod runner;
 
 pub use sqln_exec::exec::*;
@@ -9,7 +10,7 @@ pub use sqln_exec::exec::*;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{self, Receiver, Sender, UnboundedSender};
@@ -44,11 +45,21 @@ impl Binding {
     }
 
     fn refusal(&self, error: &ConnectError) -> Option<ExecEvent> {
-        error
-            .password_refused
-            .then_some(ExecEvent::PasswordRefused {
+        if error.password_refused {
+            return Some(ExecEvent::PasswordRefused {
                 connection: self.connection,
                 pool: self.serial,
+            });
+        }
+        error
+            .extension_missing
+            .as_ref()
+            .map(|missing| ExecEvent::ExtensionMissing {
+                connection: self.connection,
+                pool: self.serial,
+                extension: missing.extension,
+                url: missing.url.clone(),
+                size: None,
             })
     }
 }
@@ -92,6 +103,8 @@ pub struct Manager {
     /// Wakes the main loop after an event or a background operation. It does nothing
     /// outside the interface.
     wake: Wake,
+    /// The copies of the files at URLs of the connections.
+    copies: Arc<copies::Copies>,
 }
 
 impl Manager {
@@ -135,6 +148,7 @@ impl Manager {
             .enable_all()
             .build()?;
         let (events, receiver) = mpsc::channel(capacity);
+        copies::clean_stale();
         let manager = Self {
             runtime,
             blocking: Arc::new(tokio::sync::Semaphore::new(1)),
@@ -150,6 +164,7 @@ impl Manager {
             histories: HashMap::new(),
             active_history: None,
             wake: Wake::new(),
+            copies: Arc::new(copies::Copies::default()),
         };
         Ok((manager, receiver))
     }
@@ -266,9 +281,10 @@ impl Manager {
         self.connections.insert(connection, binding);
     }
 
-    /// Removes a pool. Its idle sessions close in the runtime, and its command before
-    /// the connection stops.
+    /// Removes a pool. Its idle sessions close in the runtime, its copies of files at URLs
+    /// leave, and its command before the connection stops.
     pub fn remove_connection(&mut self, connection: ConnectionId) {
+        self.copies.remove(connection);
         if let Some(binding) = self.connections.remove(&connection) {
             self.runtime.spawn(async move {
                 binding.pool.close_idle();
@@ -584,7 +600,12 @@ impl Manager {
                     }
                 }
                 Err(error) => {
-                    if let Some(refusal) = binding.refusal(&error) {
+                    if let Some(mut refusal) = binding.refusal(&error) {
+                        if let ExecEvent::ExtensionMissing { url, size, .. } = &mut refusal
+                            && (url.starts_with("http://") || url.starts_with("https://"))
+                        {
+                            *size = crate::connector::http::size(url).await;
+                        }
                         let _ = events.send(refusal).await;
                     }
                     Err(Failure::from(error).one_line())
@@ -680,15 +701,24 @@ impl Manager {
         };
         let pool = binding.pool.clone();
         let limit = binding.settings().stop_grace;
+        let serial = binding.serial;
         let events = self.events.clone();
         self.runtime.spawn(async move {
-            pool.close_idle();
             let deadline = tokio::time::Instant::now() + limit;
-            while pool.has_sessions() && tokio::time::Instant::now() < deadline {
+            loop {
+                pool.close_idle();
+                if !pool.has_sessions() || tokio::time::Instant::now() >= deadline {
+                    break;
+                }
                 tokio::time::sleep(DISCONNECT_CHECK).await;
             }
             pool.release().await;
-            let _ = events.send(ExecEvent::Disconnected { connection }).await;
+            let _ = events
+                .send(ExecEvent::Disconnected {
+                    connection,
+                    pool: serial,
+                })
+                .await;
         });
     }
 
@@ -722,6 +752,77 @@ impl Manager {
                 .send(ExecEvent::ConnectionTested { test, result })
                 .await;
         });
+    }
+
+    /// Copies the file at a URL to the temporary folder of the connection. `name` is the
+    /// name of the copy, and `limit` is the most bytes that the copy takes. The events tell
+    /// the progress and the end. A copy that was in progress stops first.
+    pub fn copy_url(
+        &self,
+        connection: ConnectionId,
+        url: String,
+        name: &str,
+        limit: u64,
+    ) -> std::io::Result<()> {
+        let pool = self
+            .pool_serial(connection)
+            .ok_or(std::io::ErrorKind::NotFound)?;
+        let (dest, cancel) = self.copies.start(connection, name)?;
+        let copies = Arc::clone(&self.copies);
+        let events = self.events.clone();
+        self.runtime.spawn(async move {
+            let mut last = Instant::now() - Duration::from_secs(1);
+            let sender = events.clone();
+            let progress = move |bytes: u64, total: Option<u64>| {
+                if last.elapsed() >= Duration::from_millis(250) {
+                    last = Instant::now();
+                    let _ = sender.try_send(ExecEvent::UrlCopyProgress {
+                        connection,
+                        pool,
+                        bytes,
+                        total,
+                    });
+                }
+            };
+            let copied =
+                crate::connector::http::copy_to_file(&url, &dest, limit, cancel.clone(), progress)
+                    .await;
+            let result = copied.map(|total| {
+                let _ = events.try_send(ExecEvent::UrlCopyProgress {
+                    connection,
+                    pool,
+                    bytes: total,
+                    total: Some(total),
+                });
+                dest.clone()
+            });
+            if result.is_err() {
+                copies.remove_failed(connection, &dest);
+            }
+            let _ = events
+                .send(ExecEvent::UrlCopied {
+                    connection,
+                    pool,
+                    result: result.map_err(|error| error.message),
+                })
+                .await;
+        });
+        Ok(())
+    }
+
+    /// Returns true while the connection has a temporary copy or is making one.
+    pub fn has_copy(&self, connection: ConnectionId) -> bool {
+        self.copies.contains(connection)
+    }
+
+    /// Removes the temporary copy of the connection.
+    pub fn remove_copy(&self, connection: ConnectionId) {
+        self.copies.remove(connection);
+    }
+
+    /// Stops the copy of the file at a URL of the connection.
+    pub fn stop_copy(&self, connection: ConnectionId) {
+        self.copies.stop(connection);
     }
 
     /// Ends the tasks without a wait for a statement that does not answer.

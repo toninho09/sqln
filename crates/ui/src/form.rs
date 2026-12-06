@@ -12,7 +12,7 @@ use crate::connection::{
     DEFAULT_SQL_SECONDS, Definition, Source,
 };
 use crate::connector::Failure;
-use crate::connector::duckdb::DuckdbTarget;
+use crate::connector::duckdb::{DataUrl, DuckdbSource, DuckdbTarget, Storage};
 use crate::connector::sqlite::{SqliteTarget, validate_path};
 use crate::connector::target::{
     Address, ClientCertificate, DatabricksOptions, ElasticOptions, Engine, KafkaOptions,
@@ -71,6 +71,14 @@ pub enum Field {
     /// API key.
     ElasticAuth,
     File,
+    /// The access key of a bucket that holds the data file.
+    StorageKey,
+    /// The secret key of a bucket.
+    StorageSecret,
+    /// The region of a bucket.
+    StorageRegion,
+    /// The endpoint of a bucket, for a service that is compatible with S3.
+    StorageEndpoint,
     ForeignKeys,
     BusyTimeout,
     /// The schemas, or the Redis databases, that the explorer shows.
@@ -115,7 +123,7 @@ impl Field {
             | Field::Theme
             | Field::Icon => FieldStyle::Choice,
             Field::ReadOnly | Field::Production | Field::Srv => FieldStyle::Flag,
-            Field::Password | Field::RegistryPassword => FieldStyle::Secret,
+            Field::Password | Field::RegistryPassword | Field::StorageSecret => FieldStyle::Secret,
             Field::Test | Field::Save | Field::Disconnect | Field::Cancel => FieldStyle::Button,
             _ => FieldStyle::Text,
         }
@@ -134,12 +142,16 @@ impl Field {
             | Field::Database
             | Field::Warehouse
             | Field::CloudId
-            | Field::File => Group::Address,
+            | Field::File
+            | Field::StorageRegion
+            | Field::StorageEndpoint => Group::Address,
             Field::User
             | Field::Password
             | Field::Sasl
             | Field::ElasticAuth
-            | Field::Credential => Group::Credentials,
+            | Field::Credential
+            | Field::StorageKey
+            | Field::StorageSecret => Group::Credentials,
             Field::Tls | Field::CaFile | Field::ClientCertificate | Field::ClientKey => {
                 Group::Security
             }
@@ -444,6 +456,14 @@ impl ConnectionForm {
                 let file = target.file_display();
                 form.stored_file = Some(file.clone());
                 form.set(Field::File, file);
+                if let Some(storage) = &target.storage {
+                    form.set(Field::StorageKey, storage.access_key.clone());
+                    form.set_optional(Field::StorageRegion, &storage.region);
+                    form.set_optional(Field::StorageEndpoint, &storage.endpoint);
+                    if let Some(secret) = &storage.secret {
+                        form.set(Field::StorageSecret, secret.expose().to_owned());
+                    }
+                }
             }
             Source::Network(target) => form.fill_network(target),
         }
@@ -521,6 +541,12 @@ impl ConnectionForm {
         self.texts.insert(field, Zeroizing::new(value));
     }
 
+    fn set_optional(&mut self, field: Field, value: &Option<String>) {
+        if let Some(value) = value {
+            self.set(field, value.clone());
+        }
+    }
+
     pub fn text(&self, field: Field) -> &str {
         self.texts.get(&field).map_or("", |value| value.as_str())
     }
@@ -565,7 +591,19 @@ impl ConnectionForm {
         }
         match self.kind {
             Kind::Sqlite => fields.extend([Field::File, Field::ForeignKeys, Field::BusyTimeout]),
-            Kind::Duckdb => fields.extend([Field::File, Field::Schemas]),
+            Kind::Duckdb => {
+                fields.push(Field::File);
+                if self.storage_bucket() {
+                    fields.extend([
+                        Field::StorageRegion,
+                        Field::StorageEndpoint,
+                        Field::StorageKey,
+                        Field::StorageSecret,
+                        Field::Credential,
+                    ]);
+                }
+                fields.push(Field::Schemas);
+            }
             _ if self.use_uri => fields.extend([Field::Entry, Field::Uri, Field::Credential]),
             _ => {
                 fields.push(Field::Entry);
@@ -811,6 +849,7 @@ impl ConnectionForm {
     }
 
     fn insert(&mut self, text: &str) {
+        let was_bucket = self.focus == Field::File && self.storage_bucket();
         let value = self.texts.entry(self.focus).or_default();
         let byte = value
             .char_indices()
@@ -818,6 +857,17 @@ impl ConnectionForm {
             .map_or(value.len(), |(byte, _)| byte);
         value.insert_str(byte, text);
         self.cursor += text.chars().count();
+        self.default_storage_credential(was_bucket);
+    }
+
+    fn default_storage_credential(&mut self, was_bucket: bool) {
+        if self.focus == Field::File
+            && self.editing.is_none()
+            && !was_bucket
+            && self.storage_bucket()
+        {
+            self.credential = CredentialName::Vault;
+        }
     }
 
     fn delete_before_cursor(&mut self) {
@@ -835,8 +885,10 @@ impl ConnectionForm {
 
     /// Writes the choice of the file browser in the focused field.
     pub fn set_focused_path(&mut self, path: &str) {
+        let was_bucket = self.focus == Field::File && self.storage_bucket();
         self.set(self.focus, path.to_owned());
         self.cursor = self.focused_len();
+        self.default_storage_credential(was_bucket);
     }
 
     /// Opens the list of the schemas. The names of the field are marked. The names of
@@ -894,6 +946,13 @@ impl ConnectionForm {
                 open.list.paste(text);
             }
             return;
+        }
+        if self.focus == Field::File && self.kind == Kind::Duckdb {
+            // A pasted target, such as `duckdb:https://host/a.csv`, keeps its address only.
+            if let Some(rest) = text.strip_prefix("duckdb:") {
+                self.insert(rest);
+                return;
+            }
         }
         if matches!(self.focus.style(), FieldStyle::Text | FieldStyle::Secret) {
             let line = Zeroizing::new(
@@ -1246,10 +1305,51 @@ impl ConnectionForm {
         Ok(target)
     }
 
+    /// Returns `true` when the file is the URL of a bucket. Then the form shows its keys.
+    fn storage_bucket(&self) -> bool {
+        DataUrl::parse(self.trimmed(Field::File)).is_ok_and(|url| url.scheme.is_bucket())
+    }
+
+    fn optional_text(&self, field: Field) -> Option<String> {
+        Some(self.trimmed(field).to_owned()).filter(|text| !text.is_empty())
+    }
+
+    fn storage_secret(&self) -> Option<Secret> {
+        Some(self.text(Field::StorageSecret))
+            .filter(|text| !text.is_empty())
+            .map(Secret::new)
+    }
+
     fn duckdb_target(&self) -> Result<DuckdbTarget, Invalid> {
         let file = self.trimmed(Field::File);
         if file.is_empty() {
             return Err(invalid(Field::File, text::FORM_NEEDS_FILE));
+        }
+        if file.contains("://") {
+            // A data file on the network. The user information of the URL stays in it.
+            let url = DataUrl::parse(file).map_err(|reason| invalid(Field::File, reason))?;
+            let mut target = DuckdbTarget::in_memory();
+            if url.scheme.is_bucket() {
+                let access_key = self
+                    .optional_text(Field::StorageKey)
+                    .or_else(|| url.access_key.clone());
+                let secret = self.storage_secret();
+                let region = self.optional_text(Field::StorageRegion);
+                let endpoint = self.optional_text(Field::StorageEndpoint);
+                if let Some(access_key) = access_key.filter(|key| !key.trim().is_empty()) {
+                    target.storage = Some(Storage {
+                        access_key,
+                        secret,
+                        region,
+                        endpoint,
+                    });
+                } else if secret.is_some() || region.is_some() || endpoint.is_some() {
+                    return Err(invalid(Field::StorageKey, text::FORM_STORAGE_NEEDS_KEY));
+                }
+            }
+            target.source = DuckdbSource::DataUrl(url);
+            target.read_only = self.read_only;
+            return Ok(target);
         }
         if file.eq_ignore_ascii_case(":memory:") {
             // A database in memory needs no file, and it lives in one session.

@@ -93,6 +93,10 @@ fn label(kind: Kind, field: Field) -> &'static str {
         Field::CloudId => text::FIELD_CLOUD_ID,
         Field::ElasticAuth => text::FIELD_AUTH,
         Field::File => text::FIELD_FILE,
+        Field::StorageKey => text::FIELD_STORAGE_KEY,
+        Field::StorageSecret => text::FIELD_STORAGE_SECRET,
+        Field::StorageRegion => text::FIELD_STORAGE_REGION,
+        Field::StorageEndpoint => text::FIELD_STORAGE_ENDPOINT,
         Field::ForeignKeys => text::FIELD_FOREIGN_KEYS,
         Field::BusyTimeout => text::FIELD_BUSY,
         Field::Pool => text::FIELD_POOL,
@@ -200,12 +204,14 @@ pub fn field_value(form: &ConnectionForm, field: Field) -> Option<String> {
 /// Writes a text value, and it keeps the cursor inside the width.
 fn text_line(form: &ConnectionForm, field: Field, width: usize, theme: &Theme) -> Line<'static> {
     let text = match field {
-        Field::Password | Field::RegistryPassword => form.text(field).to_owned(),
+        Field::Password | Field::RegistryPassword | Field::StorageSecret => {
+            form.text(field).to_owned()
+        }
         Field::Uri => hide_uri_password(&printable(form.text(field)), MASK),
         _ => printable(form.text(field)),
     };
     let mode = match field {
-        Field::Password | Field::RegistryPassword => FieldMode::Masked {
+        Field::Password | Field::RegistryPassword | Field::StorageSecret => FieldMode::Masked {
             mask: MASK,
             limit: None,
         },

@@ -57,13 +57,81 @@ fn open(target: &DuckdbTarget) -> Result<Connection, ConnectError> {
         }
         DuckdbSource::Memory => Connection::open_in_memory_with_flags(config)
             .map_err(|error| ConnectError::new(error.to_string())),
-        DuckdbSource::Data(path) => open_data(path),
+        DuckdbSource::Data(_) | DuckdbSource::DataUrl(_) => open_data(target),
     }
+}
+
+/// The data file of a view: the text that DuckDB reads, the base of the name of the view,
+/// and the format. A URL also carries its extension and its credentials.
+struct DataFile<'a> {
+    text: String,
+    base: String,
+    format: DataFormat,
+    compression: Option<Compression>,
+    url: Option<&'a DataUrl>,
+    storage: Option<&'a Storage>,
 }
 
 /// Opens one database in memory with a view of a data file. DuckDB cannot open a database
 /// in memory read-only, so the sessions of a read-only connection refuse the changes.
-fn open_data(path: &Path) -> Result<Connection, ConnectError> {
+fn open_data(target: &DuckdbTarget) -> Result<Connection, ConnectError> {
+    let file = match &target.source {
+        DuckdbSource::Data(path) => data_file(path),
+        DuckdbSource::DataUrl(url) => Ok(DataFile {
+            text: url.url.clone(),
+            base: url.stem(),
+            format: url.format(),
+            compression: DataFormat::compression(Path::new(url.file_name())),
+            url: Some(url),
+            storage: target.storage.as_ref(),
+        }),
+        DuckdbSource::File(_) | DuckdbSource::Memory => {
+            return Err(ConnectError::new("The source is not a data file."));
+        }
+    }?;
+    if file.format == DataFormat::Parquet && file.compression.is_some() {
+        return Err(ConnectError::new(
+            "DuckDB cannot read Parquet inside a .gz or .zst file. Remove the outer compression, then open the .parquet file.",
+        ));
+    }
+    let failed = |error: duckdb::Error| ConnectError::new(error.to_string());
+    let connection = Connection::open_in_memory().map_err(failed)?;
+    if let Some(url) = file.url {
+        load_extension(&connection, url)?;
+        if let Some(auth) = url.basic_auth() {
+            let header = quote_literal(auth.expose(), Dialect::DuckDb);
+            let scope = quote_literal(&url.url, Dialect::DuckDb);
+            connection.execute_batch(&format!(
+                "CREATE SECRET (TYPE http, EXTRA_HTTP_HEADERS MAP {{'Authorization': {header}}}, SCOPE {scope})"
+            )).map_err(|_| ConnectError::new("DuckDB cannot set the HTTP credentials. Check the URL."))?;
+        }
+        let settings = file
+            .storage
+            .filter(|_| url.scheme.is_bucket())
+            .map(|storage| url.extension().settings(storage))
+            .unwrap_or_default();
+        for (name, value) in settings {
+            let value = quote_literal(&value, Dialect::DuckDb);
+            connection
+                .execute_batch(&format!("SET {name} = {value}"))
+                .map_err(|_| {
+                    ConnectError::new(format!(
+                        "DuckDB cannot set {name}. Check the storage settings."
+                    ))
+                })?;
+        }
+    }
+    let read = read_function(file.format, &file.text, file.compression);
+    let name = quote_identifier(&view_name(&file.base), Dialect::DuckDb);
+    connection
+        .execute_batch(&format!("CREATE VIEW {name} AS SELECT * FROM {read}"))
+        .map_err(failed)?;
+    Ok(connection)
+}
+
+/// Reads the path of a data file of this computer, and refuses what DuckDB would read
+/// as another file than the one that the user gave.
+fn data_file(path: &Path) -> Result<DataFile<'static>, ConnectError> {
     let refused = |reason: &str| ConnectError::new(format!("{reason}: {}", path.display()));
     if !path.is_file() {
         return Err(refused("The data file does not exist"));
@@ -77,28 +145,89 @@ fn open_data(path: &Path) -> Result<Connection, ConnectError> {
             "DuckDB reads *, ?, and [ in a path as a pattern. Rename the file or its folder",
         ));
     }
+    Ok(DataFile {
+        text: text.to_owned(),
+        base: DataFormat::stem(path).unwrap_or_default(),
+        format: DataFormat::of(path).unwrap_or(DataFormat::Csv),
+        compression: DataFormat::compression(path),
+        url: None,
+        storage: None,
+    })
+}
+
+/// The function of DuckDB that reads a data file. DuckDB reads a `.gz` or `.zst` suffix
+/// of the name by itself.
+fn read_function(format: DataFormat, text: &str, compression: Option<Compression>) -> String {
     let file = quote_literal(text, Dialect::DuckDb);
-    let read = match DataFormat::of(path) {
-        Some(DataFormat::Parquet) => format!("read_parquet({file})"),
-        Some(DataFormat::Json) => format!("read_json({file})"),
-        Some(DataFormat::Tsv) => format!("read_csv({file}, delim = '\t')"),
-        Some(DataFormat::Csv) | None => format!("read_csv({file})"),
+    let codec = match compression {
+        Some(Compression::Gzip) => ", compression = 'gzip'",
+        Some(Compression::Zstd) => ", compression = 'zstd'",
+        None => "",
     };
-    let name = quote_identifier(&view_name(path), Dialect::DuckDb);
+    match format {
+        DataFormat::Parquet => format!("read_parquet({file})"),
+        DataFormat::Json => format!("read_json({file}{codec})"),
+        DataFormat::Tsv => format!("read_csv({file}{codec}, delim = '\t')"),
+        DataFormat::Csv => format!("read_csv({file}{codec})"),
+    }
+}
+
+/// Loads the extension of DuckDB that reads the URL. The connection fails when the
+/// computer did not install the extension: the application asks the user first, and
+/// nothing downloads the extension without that answer.
+fn load_extension(connection: &Connection, url: &DataUrl) -> Result<(), ConnectError> {
+    let extension = url.extension();
+    let name = extension.name();
+    let (installed, loaded) = extension_state(connection, name)?;
+    if !installed {
+        return Err(ConnectError::missing_extension(extension, &url.url));
+    }
+    if !loaded {
+        connection
+            .execute_batch(&format!("LOAD {name}"))
+            .map_err(|error| ConnectError::new(error.to_string()))?;
+    }
+    Ok(())
+}
+
+/// Returns `installed` and `loaded` for an extension of DuckDB.
+fn extension_state(connection: &Connection, name: &str) -> Result<(bool, bool), ConnectError> {
+    let failed = |error: duckdb::Error| ConnectError::new(error.to_string());
+    let mut statement = connection
+        .prepare("SELECT installed, loaded FROM duckdb_extensions() WHERE extension_name = ?")
+        .map_err(failed)?;
+    let mut rows = statement.query([name]).map_err(failed)?;
+    match rows.next().map_err(failed)? {
+        Some(row) => {
+            let installed: bool = row.get(0).map_err(failed)?;
+            let loaded: bool = row.get(1).map_err(failed)?;
+            Ok((installed, loaded))
+        }
+        None => Ok((false, false)),
+    }
+}
+
+/// Installs an extension of DuckDB in the folder of the user, from extensions.duckdb.org.
+/// A new connection loads it. A failure says why, and changes nothing.
+pub fn install_extension(extension: Extension) -> Result<(), ConnectError> {
     let failed = |error: duckdb::Error| ConnectError::new(error.to_string());
     let connection = Connection::open_in_memory().map_err(failed)?;
     connection
-        .execute_batch(&format!("CREATE VIEW {name} AS SELECT * FROM {read}"))
-        .map_err(failed)?;
-    Ok(connection)
+        .execute_batch(&format!("INSTALL {}", extension.name()))
+        .map_err(failed)
+}
+
+/// True when the computer installed the extension of DuckDB.
+pub fn extension_installed(extension: Extension) -> Result<bool, ConnectError> {
+    let connection =
+        Connection::open_in_memory().map_err(|error| ConnectError::new(error.to_string()))?;
+    extension_state(&connection, extension.name()).map(|(installed, _)| installed)
 }
 
 /// Returns the name of the view of a data file: the name of the file without its suffix,
 /// with `_` for each character that a plain name cannot hold.
-fn view_name(path: &Path) -> String {
-    let stem = path.file_stem().map(|stem| stem.to_string_lossy());
-    let name: String = stem
-        .unwrap_or_default()
+fn view_name(base: &str) -> String {
+    let name: String = base
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '_' })
         .collect();
@@ -901,5 +1030,92 @@ impl Session for DuckdbSession {
         let (reply, answer) = oneshot::channel();
         let request = Request::Columns(schema.to_owned(), relation.to_owned(), reply);
         self.ask(request, answer).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_path(name: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!(
+            "sqln-duckdb-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|time| time.as_nanos())
+                .unwrap_or_default()
+        ));
+        std::fs::create_dir_all(&folder).unwrap();
+        folder.join(name)
+    }
+
+    #[test]
+    fn the_view_name_loses_the_suffixes_and_keeps_only_plain_characters() {
+        assert_eq!(view_name("vendas"), "vendas");
+        assert_eq!(view_name("a b"), "a_b");
+        assert_eq!(view_name("1a"), "t_1a");
+        assert_eq!(view_name(""), "data");
+        assert_eq!(view_name("数据"), "数据");
+    }
+
+    #[test]
+    fn a_compressed_csv_file_opens_as_a_view() {
+        let path = temp_path("sales.csv.gz");
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(&format!(
+                "COPY (SELECT 1 AS id, 'a' AS name UNION ALL SELECT 2, 'b') TO {} (FORMAT CSV, HEADER)",
+                quote_literal(path.to_str().unwrap(), Dialect::DuckDb)
+            ))
+            .unwrap();
+        let target = DuckdbTarget {
+            source: DuckdbSource::Data(path.clone()),
+            allow_create: false,
+            read_only: true,
+            storage: None,
+        };
+        let connection = open(&target).unwrap();
+        let count: i64 = connection
+            .query_row("SELECT count(*) FROM sales", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 2);
+        let names: Vec<String> = connection
+            .prepare("SELECT name FROM sales ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(names, ["a", "b"]);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn the_state_of_an_extension_tells_installed_and_loaded() {
+        let connection = Connection::open_in_memory().unwrap();
+        assert_eq!(
+            extension_state(&connection, "parquet").unwrap(),
+            (true, true)
+        );
+        assert_eq!(
+            extension_state(&connection, "no_such_extension").unwrap(),
+            (false, false)
+        );
+        assert!(extension_installed(Extension::Httpfs).is_ok());
+    }
+
+    #[test]
+    fn a_missing_extension_fails_the_connection_with_its_marker() {
+        let error = ConnectError::missing_extension(Extension::Azure, "https://example.test/a.csv");
+        assert_eq!(
+            error.message,
+            "The DuckDB extension azure is not installed. SQLN needs it to read https://example.test/a.csv."
+        );
+        assert_eq!(
+            error.extension_missing.map(|m| m.extension),
+            Some(Extension::Azure)
+        );
+        assert!(ConnectError::new("x").extension_missing.is_none());
     }
 }

@@ -11,6 +11,7 @@ pub const DISCONNECTED: &str = "Disconnected.";
 pub const SESSION_IN_USE: &str = "A session is still in use. It closes at its end.";
 pub const NOT_CONNECTED: &str = "This connection has no open session.";
 pub const FORM_TESTING: &str = "Testing the connection.";
+pub const FORM_TEST_EXTENSION: &str = "The test waits for the DuckDB extension.";
 pub const SCHEMA_LIST_READING: &str = "Reading the names.";
 pub const NO_SCHEMA_MATCH: &str = "No name has this text.";
 pub const FORM_TEST_OK: &str = "The connection works.";
@@ -114,6 +115,112 @@ pub const FIELD_CA: &str = "CA file";
 pub const FIELD_CLIENT_CERTIFICATE: &str = "Client certificate";
 pub const FIELD_CLIENT_KEY: &str = "Client key";
 pub const FIELD_FILE: &str = "File";
+pub const FIELD_STORAGE_KEY: &str = "Access key";
+pub const FORM_STORAGE_NEEDS_KEY: &str = "Storage settings need an access key.";
+pub const FIELD_STORAGE_SECRET: &str = "Secret key";
+pub const FIELD_STORAGE_REGION: &str = "Region";
+pub const FIELD_STORAGE_ENDPOINT: &str = "Endpoint";
+pub const TITLE_NETWORK_FILE: &str = "Network file";
+pub const TITLE_COPY_FILE: &str = "Copy the file";
+pub const OPTION_DOWNLOAD: &str = "Download";
+pub const OPTION_COPY_FILE: &str = "Copy the file";
+pub const STATUS_DOWNLOADING_EXTENSION: &str = "Downloading the DuckDB extension";
+/// The limit of a copy of a data file from the network without a second question.
+pub const URL_COPY_LIMIT: u64 = 1 << 30;
+
+/// The byte limit after the copy has the required approval.
+pub fn url_copy_limit(size: Option<u64>) -> u64 {
+    size.unwrap_or(u64::MAX).max(URL_COPY_LIMIT)
+}
+
+/// The question of the DuckDB extension that reads a data file in place.
+pub fn network_file(url: &str, extension: &str) -> String {
+    format!(
+        "The connection reads {url}.\nSQLN needs the DuckDB extension {extension} to read it in place. Download it from extensions.duckdb.org?\nSQLN installs it in the DuckDB extension folder of this user."
+    )
+}
+
+/// The size of a data file for a question. A server does not always inform it.
+pub fn network_file_size(size: Option<u64>) -> String {
+    match size {
+        Some(size) => format!("Size of the file: {}.", super::common::byte_size(size)),
+        None => "The server does not inform the size of the file.".to_owned(),
+    }
+}
+
+/// The question of a copy after a failed download of the extension.
+pub fn network_file_download_failed(reason: &str) -> String {
+    format!(
+        "The download of the DuckDB extension failed: {reason}\nCopy the file to a temporary folder instead? SQLN removes the copy when the connection closes."
+    )
+}
+
+/// The second question of a copy, for a large file or a file of an unknown size.
+pub fn network_file_copy(size: Option<u64>) -> String {
+    format!(
+        "Copy the file to a temporary folder?\n{} SQLN removes the copy when the connection closes.",
+        network_file_size(size)
+    )
+}
+
+/// The reason of a connection that needs a DuckDB extension that is not installed.
+pub fn extension_missing(extension: &str, url: &str) -> String {
+    format!("The DuckDB extension {extension} is not installed. SQLN needs it to read {url}.")
+}
+
+/// The reason of a failed download of an extension.
+pub fn extension_download_reason(reason: &str) -> String {
+    format!("The download of the DuckDB extension failed: {reason}")
+}
+
+/// The failure of a download of an extension, with the next action.
+pub fn extension_download_failed(reason: &str) -> String {
+    format!(
+        "{} Install the extension in this computer, then connect again.",
+        extension_download_reason(reason)
+    )
+}
+
+/// The question of a download of an extension, for the commands without the interface.
+pub fn extension_download_question(extension: &str) -> String {
+    format!(
+        "The DuckDB extension {extension} is not installed. Download it from extensions.duckdb.org?"
+    )
+}
+
+/// The question of the secret key of a bucket on the terminal.
+pub fn storage_secret_prompt(key: &str, host: &str) -> String {
+    use crate::grid::printable;
+
+    format!("Secret key for {} at {}: ", printable(key), printable(host))
+}
+
+/// The progress of a copy of a data file.
+pub fn url_copy_progress(bytes: u64, total: Option<u64>) -> String {
+    match total {
+        Some(total) if total >= bytes && total > 0 => {
+            let percent = bytes * 100 / total;
+            format!(
+                "Copying the file: {percent}% ({} of {}).",
+                super::common::byte_size(bytes),
+                super::common::byte_size(total)
+            )
+        }
+        Some(total) => format!(
+            "Copying the file: {} of {}.",
+            super::common::byte_size(bytes),
+            super::common::byte_size(total)
+        ),
+        None => format!("Copying the file: {}.", super::common::byte_size(bytes)),
+    }
+}
+
+pub const URL_COPY_START_FAILED: &str =
+    "SQLN cannot create a temporary folder for the copy. Check access to the temporary folder.";
+
+pub fn url_copy_stopping() -> &'static str {
+    "Stopping the copy…"
+}
 pub const FIELD_FOREIGN_KEYS: &str = "foreign_keys";
 pub const FIELD_BUSY: &str = "Lock limit (seconds)";
 pub const FIELD_POOL: &str = "Pool limit";

@@ -425,6 +425,18 @@ pub struct RegistryEntry {
     pub username: Option<String>,
 }
 
+/// The keys of the bucket that a DuckDB connection reads. The secret key stays in the
+/// system vault.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct StorageEntry {
+    pub access_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct PoolEntry {
@@ -465,6 +477,9 @@ pub struct ConnectionEntry {
     pub credential: CredentialName,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+    /// The keys of the bucket of a DuckDB connection that reads a file at a URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<StorageEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreign_keys: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -754,6 +769,27 @@ fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
                     _ => "A SQLite connection needs a file.".to_owned(),
                 });
             }
+            if entry.kind == KindName::Duckdb
+                && let Err(reason) =
+                    crate::connector::duckdb::file_source(entry.file.as_deref().unwrap_or_default())
+            {
+                return Err(format!("file: {reason}"));
+            }
+            if let Some(storage) = &entry.storage {
+                let bucket = matches!(
+                    crate::connector::duckdb::file_source(entry.file.as_deref().unwrap_or_default()),
+                    Ok(crate::connector::duckdb::DuckdbSource::DataUrl(ref url)) if url.scheme.is_bucket()
+                );
+                if !bucket {
+                    return Err(
+                        "storage: Only a DuckDB connection with an s3, gs, or azure URL takes storage keys."
+                            .to_owned(),
+                    );
+                }
+                if storage.access_key.trim().is_empty() {
+                    return Err("storage: The access key is empty.".to_owned());
+                }
+            }
         }
         Some(engine) => {
             // A Cloud ID gives the host of an Elasticsearch connection.
@@ -885,11 +921,26 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
     let source = match entry.kind.engine() {
         None if entry.kind == KindName::Duckdb => {
             let file = entry.file.clone().unwrap_or_default();
+            // The validation refused a bad URL, so this path is only a guard.
+            let source = crate::connector::duckdb::file_source(&file).unwrap_or_else(|_| {
+                crate::connector::duckdb::DuckdbSource::File(PathBuf::from(file))
+            });
             let mut target = DuckdbTarget {
-                source: crate::connector::duckdb::file_source(&file),
+                source,
                 ..DuckdbTarget::new(PathBuf::new())
             };
             target.read_only = entry.read_only;
+            if let Some(storage) = &entry.storage
+                && let crate::connector::duckdb::DuckdbSource::DataUrl(url) = &target.source
+                && url.scheme.is_bucket()
+            {
+                target.storage = Some(crate::connector::duckdb::Storage {
+                    access_key: storage.access_key.clone(),
+                    secret: None,
+                    region: storage.region.clone(),
+                    endpoint: storage.endpoint.clone(),
+                });
+            }
             Source::Duckdb(target)
         }
         None => {
@@ -1012,6 +1063,7 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
         username: None,
         credential: CredentialName::None,
         file: None,
+        storage: None,
         foreign_keys: None,
         busy_timeout_millis: None,
         read_only: definition.read_only,
@@ -1057,7 +1109,13 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
             entry.file = Some(match &target.source {
                 crate::connector::duckdb::DuckdbSource::File(path)
                 | crate::connector::duckdb::DuckdbSource::Data(path) => path_text(path),
+                crate::connector::duckdb::DuckdbSource::DataUrl(url) => url.text(),
                 crate::connector::duckdb::DuckdbSource::Memory => ":memory:".to_owned(),
+            });
+            entry.storage = target.storage.as_ref().map(|storage| StorageEntry {
+                access_key: storage.access_key.clone(),
+                region: storage.region.clone(),
+                endpoint: storage.endpoint.clone(),
             });
         }
         Source::Network(target) => {

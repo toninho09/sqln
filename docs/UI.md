@@ -174,7 +174,9 @@ The **Reopen tabs** option of the Settings dialog (`reopenTabs` in `config.json`
 
 `sqln file.db`, `sqln data.parquet`, and `sqln postgres://user@host/database` open a connection for this session only.
 In that case, the saved tabs do not open, the **Create project** question does not appear, and nothing goes to the files.
-A data file (CSV, TSV, JSON, JSON Lines, or Parquet) opens a DuckDB database in memory with a view of the file.
+A data file (CSV, TSV, JSON, JSON Lines, or Parquet) opens a DuckDB database in memory with a view of the file. A text file can have a `.gz` or `.zst` suffix.
+
+A `duckdb:<url>` target opens in the same way. If it needs an extension download, SQLN shows **Network file** with **Cancel** and **Download**. For HTTP and HTTPS, the dialog also shows the size if known and offers **Copy the file**. The status shows copy progress. **Stop** cancels the copy.
 `sqln -c <name>` opens the saved tabs, and then opens or selects a console of the connection, as `Enter` in the explorer does. It runs no SQL.
 With `--read-only`, the status bar starts with `<name> is read-only in this session. Start without --read-only to write.` The connection form keeps the saved value.
 The project uses the list of its `workspace.json`. Without a project, the application uses the global list.
@@ -906,7 +908,7 @@ The form has a sidebar, as the Settings dialog has. Each section shows its own f
 | Security | TLS, CA file, client certificate, and client key |
 | Options | Schemas (Databases in MySQL, ClickHouse, and Redis; Keyspaces in Cassandra/ScyllaDB), SQLite foreign keys and busy limit, Kafka consumer group and topics, Pool, Read only (not in Kafka), Production, Connect limit, Run before connecting, Statement limit, Idle limit, Theme, and Icon |
 
-A section without fields stays out of the sidebar, so SQLite has no Credentials and no Security. DuckDB shows File and Schemas, and it has no busy timeout or foreign keys.
+A section without fields stays out of the sidebar, so SQLite has no Credentials and no Security. DuckDB shows File and Schemas, and it has no busy timeout or foreign keys. For a bucket URL, Address adds Region and Endpoint. Credentials shows Access key, Secret key, and Credential. A form test offers only Download and Cancel when the extension is missing.
 Databricks shows Catalog and Warehouse in Address, and Token in place of User and Password. The Schemas field holds `catalog.schema` names.
 ClickHouse shows the fields of MySQL: its databases are the schemas of the explorer. libSQL shows Host and Port in Address, and Token in place of User and Password; it has no Database and no Schemas field.
 The **Type** choice has this order: PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, DuckDB, and Kafka. MongoDB adds the **SRV record** flag after **Host**, and the flag hides **Port**.

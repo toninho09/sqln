@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use self::duckdb::Extension;
 use crate::catalog::{Catalog, ColumnNote, ForeignKey};
 use crate::sink::{ReadLimit, ResultSink};
 use crate::sql::Dialect;
@@ -142,6 +143,17 @@ pub struct ConnectError {
     pub tls_refused: Option<TlsRefusal>,
     /// The configuration that can correct the failure, read from a code or a setting.
     pub fix: Option<Fix>,
+    /// The extension of DuckDB that the connection needs, and the URL that needs it.
+    /// The computer did not install the extension, and nothing downloaded it.
+    pub extension_missing: Option<ExtensionMissing>,
+}
+
+/// The extension of DuckDB that a connection needs, and the URL of the data file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtensionMissing {
+    pub extension: Extension,
+    /// The URL without its user information.
+    pub url: String,
 }
 
 /// Why the server refused the TLS mode of a connection attempt.
@@ -162,6 +174,7 @@ impl ConnectError {
             kind: ErrorKind::Other,
             tls_refused: None,
             fix: None,
+            extension_missing: None,
         }
     }
 
@@ -172,6 +185,20 @@ impl ConnectError {
             kind: ErrorKind::Auth,
             tls_refused: None,
             fix: None,
+            extension_missing: None,
+        }
+    }
+
+    /// The connection needs an extension of DuckDB that the computer did not install.
+    pub fn missing_extension(extension: Extension, url: impl Into<String>) -> Self {
+        let url = url.into();
+        Self {
+            message: sqln_core::text::extension_missing(extension.name(), &url),
+            password_refused: false,
+            kind: ErrorKind::Other,
+            tls_refused: None,
+            fix: None,
+            extension_missing: Some(ExtensionMissing { extension, url }),
         }
     }
 

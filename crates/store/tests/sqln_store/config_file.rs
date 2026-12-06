@@ -186,6 +186,107 @@ fn an_elasticsearch_entry_keeps_its_cloud_id_and_api_key_choice() {
 }
 
 #[test]
+fn a_duckdb_entry_keeps_the_storage_keys_and_never_the_secret() {
+    use sqln_session::connector::duckdb::{DataScheme, DuckdbSource};
+    use sqln_store::store::connection::Source;
+
+    let dir = temp_dir!("config-duckdb-storage");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let write = |text: &str| fs::write(store.global.config_file(), text).unwrap();
+    write(
+        r#"{"version":1,"connections":[{"id":"d","name":"sales","kind":"duckdb","file":"s3://KEY@bucket.example/sales.parquet.gz","storage":{"accessKey":"KEY","region":"us-east-1","endpoint":"https://minio.example"},"credential":"vault"}]}"#,
+    );
+    let config = config::load(&store).config.unwrap();
+    let mut definition = config.connections[0].definition.clone();
+    assert_eq!(definition.name, "sales");
+    let Source::Duckdb(target) = &definition.source else {
+        panic!("duckdb")
+    };
+    let DuckdbSource::DataUrl(url) = &target.source else {
+        panic!("data url")
+    };
+    assert_eq!(url.scheme, DataScheme::S3);
+    assert_eq!(url.stem(), "sales");
+    assert_eq!(url.file_name(), "sales.parquet.gz");
+    let storage = target.storage.as_ref().unwrap();
+    assert_eq!(storage.access_key, "KEY");
+    assert_eq!(storage.region.as_deref(), Some("us-east-1"));
+    assert_eq!(storage.endpoint.as_deref(), Some("https://minio.example"));
+    assert!(storage.secret.is_none());
+    assert!(definition.has_credentials());
+    definition.set_password(Some(sqln_session::connector::target::Secret::new("SECRET")));
+    assert_eq!(
+        definition
+            .password()
+            .map(|secret| secret.expose().to_owned())
+            .as_deref(),
+        Some("SECRET")
+    );
+    let entry = config::to_entry("d", &definition);
+    let saved = serde_json::to_string(&entry).unwrap();
+    assert!(
+        saved.contains("\"storage\":{\"accessKey\":\"KEY\""),
+        "{saved}"
+    );
+    assert!(!saved.contains("SECRET"), "{saved}");
+    assert!(
+        saved.contains("\"file\":\"s3://bucket.example/sales.parquet.gz\""),
+        "{saved}"
+    );
+    assert!(!saved.contains("KEY@"), "{saved}");
+
+    // The keys need a bucket URL, and the access key cannot be empty.
+    for (file, storage, reason) in [
+        (
+            "https://h/a.csv",
+            r#","storage":{"accessKey":"KEY"}"#,
+            "storage: Only a DuckDB connection with an s3, gs, or azure URL takes storage keys.",
+        ),
+        (
+            "s3://bucket.example/a.csv",
+            r#","storage":{"accessKey":""}"#,
+            "storage: The access key is empty.",
+        ),
+        (
+            "sftp://h/a.csv",
+            "",
+            "file: The scheme sftp does not read a data file. Use http, https, s3, gs, azure, or hf.",
+        ),
+        (
+            "https://h/a.gz",
+            "",
+            "file: The address has no data suffix (csv, tsv, json, jsonl, ndjson, parquet, each with or without .gz or .zst).",
+        ),
+    ] {
+        write(&format!(
+            r#"{{"version":1,"connections":[{{"id":"d","name":"sales","kind":"duckdb","file":"{file}"{storage}}}]}}"#
+        ));
+        let error = config::load(&store).config.unwrap_err();
+        assert!(error.message.contains(reason), "{file}: {}", error.message);
+    }
+    // A compressed local file and a plain URL stay valid without keys. A file without a
+    // data suffix stays a database file.
+    for file in [
+        "data/sales.csv.gz",
+        "data/sales.parquet.ZST",
+        "https://h/sales.csv",
+        "app.gz",
+    ] {
+        write(&format!(
+            r#"{{"version":1,"connections":[{{"id":"d","name":"sales","kind":"duckdb","file":"{file}"}}]}}"#
+        ));
+        let config = config::load(&store).config.unwrap();
+        let entry = config::to_entry("d", &config.connections[0].definition);
+        assert_eq!(entry.file.as_deref(), Some(file));
+        assert!(entry.storage.is_none());
+    }
+}
+
+#[test]
 fn a_kafka_entry_keeps_its_batch_and_refuses_a_zero_or_another_engine() {
     use sqln_store::store::connection::Source;
 

@@ -6,6 +6,7 @@ mod check;
 mod describe;
 #[cfg(unix)]
 mod output;
+mod url;
 
 use std::io::{self, BufWriter, IsTerminal, Read, Write};
 use std::path::PathBuf;
@@ -46,6 +47,11 @@ pub struct Access {
     pub connection: Option<String>,
     pub scope: Option<Scope>,
     pub password_file: Option<PathBuf>,
+    /// The keys of the bucket of a data file on the network.
+    pub storage_key: Option<String>,
+    pub storage_key_file: Option<PathBuf>,
+    pub storage_region: Option<String>,
+    pub storage_endpoint: Option<String>,
     /// The connection options of the flags. A saved connection takes only `read_only`.
     pub connection_options: ConnectionOptions,
 }
@@ -148,9 +154,10 @@ fn resolve(access: &Access) -> Result<(Definition, Option<config::Stored>), Erro
         ),
         OpenTarget::Duckdb(text) => (
             Definition::duckdb(DuckdbTarget {
-                source: duckdb_source(&text),
+                source: duckdb_source(&text).map_err(Error::usage)?,
                 allow_create: false,
                 read_only: false,
+                storage: None,
             }),
             flags,
         ),
@@ -334,6 +341,12 @@ pub fn run(options: Options) -> Result<(), Error> {
     let risk = confirm_risk(&statements, dialect, &definition, options.yes)?;
     allow_create(&mut definition, options.yes)?;
     auth::authenticate(&mut definition, stored.as_ref(), &options.access)?;
+    let _copy = url::prepare(
+        &mut definition,
+        stored.as_ref(),
+        &options.access,
+        options.yes,
+    )?;
 
     let mut executor = Executor::new()?;
     let connection = executor.add(&definition, false);

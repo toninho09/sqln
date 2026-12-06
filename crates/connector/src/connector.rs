@@ -31,6 +31,21 @@ pub mod duckdb {
     #[cfg(feature = "duckdb")]
     pub use sqln_duckdb::*;
     pub use sqln_session::connector::duckdb::*;
+
+    #[cfg(not(feature = "duckdb"))]
+    pub fn extension_installed(_extension: Extension) -> Result<bool, super::ConnectError> {
+        Err(unavailable())
+    }
+
+    #[cfg(not(feature = "duckdb"))]
+    pub fn install_extension(_extension: Extension) -> Result<(), super::ConnectError> {
+        Err(unavailable())
+    }
+
+    #[cfg(not(feature = "duckdb"))]
+    fn unavailable() -> super::ConnectError {
+        super::ConnectError::new("This build does not include DuckDB. Enable the duckdb feature.")
+    }
 }
 
 pub mod redis {

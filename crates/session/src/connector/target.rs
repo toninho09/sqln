@@ -850,7 +850,7 @@ impl NetworkTarget {
     }
 }
 
-fn percent_decode(text: &str, name: &str) -> Result<String, String> {
+pub(super) fn percent_decode(text: &str, name: &str) -> Result<String, String> {
     let bytes = text.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
@@ -1058,7 +1058,7 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
             return Err(
                 "The scheme must be postgres, mysql, redis, kafka, databricks, \
                  clickhouse, libsql, mongodb, mongodb+srv, elasticsearch, opensearch, \
-                 cassandra, or scylladb."
+                 cassandra, or scylladb. Prefix a data file address with duckdb:."
                     .to_owned(),
             );
         }

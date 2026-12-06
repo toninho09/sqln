@@ -58,7 +58,7 @@ fn password(
     stored: Option<&config::Stored>,
     access: &Access,
 ) -> Result<(), Error> {
-    if !matches!(definition.source, Source::Network(_)) {
+    if !definition.has_credentials() {
         return Ok(());
     }
     let identity = stored.and_then(|stored| {
@@ -102,7 +102,7 @@ fn password(
         }
     }
     let Source::Network(target) = &mut definition.source else {
-        unreachable!()
+        return Ok(());
     };
     let explicit = if let Some(path) = &access.password_file {
         let mut text = Zeroizing::new(std::fs::read_to_string(path)

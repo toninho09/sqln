@@ -324,34 +324,35 @@ impl App {
         }
     }
 
-    pub(super) fn stop(&mut self, index: usize) {
+    pub(super) fn stop(&mut self, index: usize) -> bool {
         let id = self.tabs.consoles[index].id;
         if self.cancel_ai_explanation(id) {
-            return;
+            return true;
         }
         if self.cancel_agent_console(id) {
             if self.tabs.consoles[index].closing && !self.tabs.consoles[index].is_busy() {
                 self.close_step(id);
             }
-            return;
+            return true;
         }
         if self.stop_export(id) {
-            return;
+            return true;
         }
         if self.cancel_auth_console(id) || self.cancel_dialect_wait(id) {
             if self.tabs.consoles[index].closing {
                 self.close_step(id);
             }
-            return;
+            return true;
         }
         let console = &mut self.tabs.consoles[index];
-        if !console.is_busy() {
-            return;
-        }
-        if let Some(manager) = &self.manager {
+        if console.is_busy()
+            && let Some(manager) = &self.manager
+        {
             manager.stop(console.id);
             console.phase = Phase::Stopping;
+            return true;
         }
+        false
     }
 
     /// Returns false until a session of the connection reads the part of the dialect that

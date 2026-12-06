@@ -11,7 +11,7 @@ use super::export::ExportRead;
 use super::import::ImportStep;
 use super::{App, DialogAction};
 use crate::catalog::RelationRef;
-use crate::connection::{CatalogState, ConnectionKey, Definition, Source};
+use crate::connection::{CatalogState, ConnectionKey, Definition};
 use crate::connector::ConnectError;
 use crate::connector::target::Secret;
 use crate::console::Phase;
@@ -149,16 +149,11 @@ impl Target {
     }
 
     fn password(&self) -> Option<Secret> {
-        match &self.definition.source {
-            Source::Network(target) => target.password.clone(),
-            _ => None,
-        }
+        self.definition.password()
     }
 
     fn set_password(&mut self, password: Option<Secret>) {
-        if let Source::Network(target) = &mut self.definition.source {
-            target.password = password;
-        }
+        self.definition.set_password(password);
     }
 }
 
@@ -256,11 +251,11 @@ impl App {
     /// open a question.
     pub(super) fn signed_in(&self, id: ConnectionId) -> bool {
         self.connection(id).is_some_and(|connection| {
-            let network = connection
+            let credentials = connection
                 .definition
                 .as_ref()
-                .is_some_and(|definition| matches!(definition.source, Source::Network(_)));
-            !network
+                .is_some_and(Definition::has_credentials);
+            !credentials
                 || connection.key.is_none()
                 || (self.auth.ready.get(&id) == Some(&connection.generation)
                     && !self.is_refused(id))
@@ -285,7 +280,7 @@ impl App {
         let Some(definition) = connection
             .definition
             .clone()
-            .filter(|definition| matches!(definition.source, Source::Network(_)))
+            .filter(Definition::has_credentials)
         else {
             self.dispatch_authorized(action, None);
             return;
@@ -339,7 +334,7 @@ impl App {
         let Some(form) = &self.modals.form else {
             return;
         };
-        if self.persist.is_none() || !matches!(definition.source, Source::Network(_)) {
+        if self.persist.is_none() || !definition.has_credentials() {
             self.dispatch_authorized(Use::Test { test, names }, Some(definition));
             return;
         }
@@ -892,6 +887,7 @@ impl App {
                     return;
                 }
                 let settings = self.connection_settings(Some(id), Some(&definition));
+                self.discard_url_file(id);
                 if let Some(manager) = &mut self.manager {
                     manager.replace_connection(id, crate::connector::open(&definition), settings);
                 }

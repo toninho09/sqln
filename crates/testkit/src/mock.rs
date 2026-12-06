@@ -36,6 +36,9 @@ pub enum Connect {
     Works,
     /// The attempt fails with this reason.
     Refuses(String),
+    /// The attempt fails because a DuckDB extension is missing, as a data file on the
+    /// network needs. The application asks before it downloads the extension.
+    NeedsExtension(sqln_session::connector::duckdb::Extension, String),
     /// The attempt never ends.
     Hangs,
 }
@@ -187,6 +190,9 @@ impl Connector for MockConnector {
         match connect {
             Connect::Hangs => return std::future::pending().await,
             Connect::Refuses(reason) => return Err(ConnectError::new(reason)),
+            Connect::NeedsExtension(extension, url) => {
+                return Err(ConnectError::missing_extension(extension, &url));
+            }
             Connect::Works => {}
         }
         if let Some(dialect) = self.0.server_dialect.lock().unwrap().take() {

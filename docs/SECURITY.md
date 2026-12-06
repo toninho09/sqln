@@ -24,6 +24,14 @@ A real Linux desktop unlock dialog still needs manual validation; container test
 Imported destinations and new project paths require trust confirmation before stored-credential access.
 Use `p` in the navigator to remove a saved password. Removing a connection asks about password deletion separately.
 
+## DuckDB data URLs
+
+When you open a URL as a data file, SQLN asks before it downloads a missing DuckDB extension. DuckDB installs the extension in your user folder. DuckDB SQL in a console keeps its usual automatic installation behavior.
+
+Save bucket secret keys in **System vault**, not in a URL. HTTP and HTTPS credentials in the URL remain in plain text in the saved **File** field. Treat that configuration as a secret.
+
+The HTTP or HTTPS copy option writes the data to a temporary folder. **Stop** removes a partial copy. SQLN removes completed copies when you disconnect or close the connection. The next session uses the original URL.
+
 ## TLS
 
 Without a TLS choice, SQLN uses the automatic mode:

@@ -205,6 +205,27 @@ fn each_help_form_prints_its_text_and_creates_no_file() {
 }
 
 #[test]
+fn duckdb_storage_options_are_in_execute_help() {
+    let home = Home::new();
+    let help = home.run(&["help", "execute"]);
+    assert!(help.status.success());
+    for flag in [
+        "--storage-key",
+        "--storage-key-file",
+        "--storage-region",
+        "--storage-endpoint",
+    ] {
+        assert!(text_of(&help.stdout).contains(flag), "Missing {flag}");
+    }
+    let output = home.run(&[
+        "duckdb:s3://bucket.example/a.parquet",
+        "--storage-key",
+        "KEY",
+    ]);
+    refused(&output, 2, "need --execute");
+}
+
+#[test]
 fn a_usage_error_names_the_help_and_does_not_print_it() {
     let home = Home::new();
     for (args, reason) in [

@@ -525,7 +525,7 @@ impl App {
     ) -> Result<Definition, String> {
         let entry_of = |definition: &Definition, credential| {
             let mut entry = config::to_entry(&key.id, definition);
-            if matches!(definition.source, crate::connection::Source::Network(_)) {
+            if definition.has_credentials() {
                 entry.credential = credential;
             }
             entry

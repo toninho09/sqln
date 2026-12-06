@@ -27,6 +27,9 @@ use crate::ui::text;
 
 mod form;
 mod navigator;
+mod url_file;
+
+pub(in crate::app) use url_file::{Installs, UrlFile};
 
 impl App {
     /// Starts the manager at its first use, so a start without a database has no runtime.
@@ -492,15 +495,32 @@ impl App {
             self.status = Some(text::connection_in_use(&console));
             return;
         }
-        let Some(manager) = &self.manager else { return };
-        if manager.is_connected(id) {
-            manager.disconnect(id);
-        } else {
+        self.disconnect_pool(id);
+    }
+
+    pub(super) fn can_disconnect(&self, id: ConnectionId) -> bool {
+        self.manager
+            .as_ref()
+            .is_some_and(|manager| manager.is_connected(id) || manager.has_copy(id))
+    }
+
+    fn disconnect_pool(&mut self, id: ConnectionId) {
+        if !self.can_disconnect(id) {
             self.status = Some(text::NOT_CONNECTED.to_owned());
+            return;
+        }
+        if self.url_copy_running(id) {
+            self.discard_url_file(id);
+        }
+        if let Some(manager) = &self.manager {
+            manager.disconnect(id);
         }
     }
 
-    pub(super) fn on_disconnected(&mut self, id: ConnectionId) {
+    pub(super) fn on_disconnected(&mut self, id: ConnectionId, pool: u64) {
+        if !self.is_current_pool(id, pool) {
+            return;
+        }
         self.invalidate_ai_schema(id);
         self.forget_ai_schema(id);
         let connected = self
@@ -510,6 +530,22 @@ impl App {
         if connected {
             self.status = Some(text::SESSION_IN_USE.to_owned());
             return;
+        }
+        let has_copy = self
+            .manager
+            .as_ref()
+            .is_some_and(|manager| manager.has_copy(id));
+        self.discard_url_file(id);
+        if has_copy
+            && let Some(definition) = self
+                .connection(id)
+                .and_then(|item| item.definition.as_ref())
+        {
+            let settings = self.connection_settings(Some(id), Some(definition));
+            let connector = crate::connector::open(definition);
+            if let Some(manager) = &mut self.manager {
+                manager.replace_connection(id, connector, settings);
+            }
         }
         self.status = Some(text::DISCONNECTED.to_owned());
         self.pending
@@ -622,6 +658,7 @@ impl App {
         }
         self.close_tabs_using(id);
         self.cancel_definitions_of(id);
+        self.discard_url_file(id);
         if let Some(manager) = &mut self.manager {
             manager.remove_connection(id);
         }

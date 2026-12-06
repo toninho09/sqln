@@ -21,6 +21,10 @@ pub const OPTIONS: &[&str] = &[
     "--continue-on-error",
     "--yes",
     "--password-file",
+    "--storage-key",
+    "--storage-key-file",
+    "--storage-region",
+    "--storage-endpoint",
     "--log",
     "--dialect",
 ];
@@ -106,11 +110,20 @@ Options:
                          Elasticsearch, and Cassandra have no support.
   --continue-on-error   Keep running after a failed instruction and report
                          every failure. The exit code still marks a failure.
-  --yes                 Authorize protected execution and database creation.
+  --yes                 Authorize protected execution, database creation,
+                        and DuckDB extension downloads and file copies.
                          Without it, SQLN asks on the terminal. Trust stays separate.
   --password-file <file> Read the password of a command without the interface.
                          Otherwise use SQLN_PASSWORD, then a saved credential,
                          then a terminal question.
+  --storage-key <id>    Give the access key of an s3, gs, or azure data file.
+  --storage-key-file <file>
+                         Read the secret key of the bucket. Next come
+                         SQLN_PASSWORD, a saved credential, and a terminal question.
+  --storage-region <name>
+                         Set the region of an s3 or gs data file.
+  --storage-endpoint <url>
+                         Set the endpoint of an s3, gs, or azure data file.
   --log <file>           Write a log of events, without SQL or values.
   -h, --help             Show this text. After a command, show its topic.
   -V, --version          Show the version.
@@ -191,6 +204,13 @@ gives its fields. Redis and MongoDB have no structure.
   --project <folder>     Use the project in this folder.
   --password-file <file> Read the password. Next come SQLN_PASSWORD, a saved
                          credential, and a terminal question.
+  --storage-key <id>    Give the access key of an s3, gs, or azure data file.
+  --storage-key-file <file>
+                         Read the secret key of the bucket, with the same rules.
+  --storage-region <name>
+                         Set the region of an s3 or gs data file.
+  --storage-endpoint <url>
+                         Set the endpoint of an s3, gs, or azure data file.
   --log <file>           Write a log of events, without SQL or values.
 
 describe opens a read-only session and creates no file. It uses the password and
@@ -224,6 +244,13 @@ instructions run in order on one session.
   --yes                  Authorize a protected execution and a missing database.
   --password-file <file> Read the password. Next come SQLN_PASSWORD, a saved
                          credential, and a terminal question.
+  --storage-key <id>    Give the access key of an s3, gs, or azure data file.
+  --storage-key-file <file>
+                         Read the secret key of the bucket, with the same rules.
+  --storage-region <name>
+                         Set the region of an s3 or gs data file.
+  --storage-endpoint <url>
+                         Set the endpoint of an s3, gs, or azure data file.
 
 Examples:
   sqln app.db --execute \"SELECT * FROM users\" --output json

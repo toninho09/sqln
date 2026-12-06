@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::catalog::{Catalog, ColumnNote, ForeignKey, RelationRef};
 use crate::command_log::{LogEvent, TraceContext, TraceEvent};
+use crate::connector::duckdb::Extension;
 use crate::connector::{ConnectError, Failure, Fix, StatementEnd, TransactionState};
 use crate::export::ExportWriter;
 use crate::grid::Row;
@@ -169,9 +170,35 @@ pub enum ExecEvent {
         connection: ConnectionId,
         pool: u64,
     },
+    /// A session of the connection needs an extension of DuckDB that the computer did
+    /// not install. Nothing downloaded it. `size` is the size of the file when the server
+    /// of an `http` or `https` URL tells it.
+    ExtensionMissing {
+        connection: ConnectionId,
+        pool: u64,
+        extension: Extension,
+        /// The URL without its user information.
+        url: String,
+        size: Option<u64>,
+    },
+    /// A copy of the file at a URL of the connection grows.
+    UrlCopyProgress {
+        connection: ConnectionId,
+        pool: u64,
+        bytes: u64,
+        total: Option<u64>,
+    },
+    /// A copy of the file at a URL of the connection ended. `Ok` holds the path of the
+    /// copy.
+    UrlCopied {
+        connection: ConnectionId,
+        pool: u64,
+        result: Result<std::path::PathBuf, String>,
+    },
     /// The idle sessions of a connection closed.
     Disconnected {
         connection: ConnectionId,
+        pool: u64,
     },
     /// Idle sessions of a connection reached the idle limit and closed.
     IdleClosed {
@@ -242,6 +269,9 @@ impl ExecEvent {
             | ExecEvent::CommandLog { .. }
             | ExecEvent::CatalogLoaded { .. }
             | ExecEvent::PasswordRefused { .. }
+            | ExecEvent::ExtensionMissing { .. }
+            | ExecEvent::UrlCopyProgress { .. }
+            | ExecEvent::UrlCopied { .. }
             | ExecEvent::ColumnsLoaded { .. }
             | ExecEvent::ConnectionTested { .. }
             | ExecEvent::DialectRead { .. }

@@ -94,12 +94,7 @@ impl App {
             NavigatorEdit => on_connection,
             NavigatorDelete => on_connection || on_console,
             NavigatorDisconnect => {
-                on_connection
-                    && item.is_some_and(|item| {
-                        self.manager
-                            .as_ref()
-                            .is_some_and(|manager| manager.is_connected(item.id))
-                    })
+                on_connection && item.is_some_and(|item| self.can_disconnect(item.id))
             }
             NavigatorDeletePassword => {
                 on_connection && item.is_some_and(|item| self.saved_identity(item).is_some())

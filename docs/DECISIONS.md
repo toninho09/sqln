@@ -31,6 +31,7 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-12-05 | [Open data files from URLs](decisions/connectors.md#open-data-files-from-urls--2026-12-05) | Connectors and sessions |
 | 2026-12-04 | [An export whose file does not get its name](decisions/files-and-persistence.md#an-export-whose-file-does-not-get-its-name--2026-12-04) | Files and persistence |
 | 2026-12-04 | [A project settings file that links outside the project](decisions/files-and-persistence.md#a-project-settings-file-that-links-outside-the-project--2026-12-04) | Files and persistence |
 | 2026-12-04 | [Answers of the branch review](decisions/connectors.md#answers-of-the-branch-review--2026-12-04) | Connectors and sessions |

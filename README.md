@@ -222,7 +222,15 @@ sqln logs.ndjson --execute 'SELECT count(*) FROM logs' --output csv
 ```
 
 SQLN opens a DuckDB database in memory with one view of the file. The view has the name of the file without its suffix: `sales.csv` is `sales`. Another character than a letter, a digit, or `_` becomes `_`, and a name with a leading digit gets `t_`.
-The suffixes are `.csv`, `.tsv`, `.json`, `.jsonl`, `.ndjson`, and `.parquet`. A saved DuckDB connection takes such a file too.
+The suffixes are `.csv`, `.tsv`, `.json`, `.jsonl`, `.ndjson`, and `.parquet`. Add `.gz` or `.zst` to a text format for a compressed file. Parquet supports internal compression, not an outer `.gz` or `.zst` file. The view name omits both suffixes.
+
+Use the `duckdb:` prefix to open a URL:
+
+```sh
+sqln 'duckdb:https://example.com/sales.parquet'
+```
+
+SQLN asks before it downloads a missing DuckDB extension. For HTTP and HTTPS, you can copy the file to a temporary folder instead. Disconnect to remove the copy and return to the URL. See [Data URLs](docs/CONNECTIONS.md#data-urls) for supported addresses and credentials.
 
 Or connect to a server:
 
