@@ -5,6 +5,8 @@ This guide shows how to work with MongoDB in SQLN. A MongoDB console accepts a s
 ## Contents
 
 - [Connect](#connect)
+- [Configure the connection](#configure-the-connection)
+- [Connection texts and options](#connection-texts-and-options)
 - [Explore the databases](#explore-the-databases)
 - [Write commands](#write-commands)
 - [Values](#values)
@@ -13,6 +15,7 @@ This guide shows how to work with MongoDB in SQLN. A MongoDB console accepts a s
 - [Read-only connections](#read-only-connections)
 - [Stop a command](#stop-a-command)
 - [AI completion and MCP](#ai-completion-and-mcp)
+- [Troubleshooting](#troubleshooting)
 - [Limits](#limits)
 
 ## Connect
@@ -39,6 +42,83 @@ TLS:
 - Without a TLS choice, a local address uses no TLS, and a remote address uses verified TLS. SQLN does not try again without TLS.
 - Without a CA file, SQLN verifies the server with the system roots.
 - MongoDB reads the client certificate and its key from one PEM file. Give that file as the certificate and as the key.
+
+## Configure the connection
+
+In the navigator, press `a` to add a connection, then choose **MongoDB** in **Type**. The form has the sections **General**, **Address**, **Credentials**, **Security**, and **Options**.
+
+![General section of a new MongoDB connection with the MongoDB type and a name](images/mongodb-form-general.png)
+
+| Field | Value | Notes |
+|---|---|---|
+| **Type** | MongoDB | The icon in the navigator is `mg`. |
+| **Name** | Any name, such as `shop-prod` | Unique in its scope. |
+| **Folder** | Optional | Groups connections in the explorer. |
+| **Scope** | Project or Global | A project connection is saved in `.sqln/config.json`. |
+
+The **Address** section holds the server and the start database:
+
+![Address section with the host, port, and database of a MongoDB server](images/mongodb-form-address.png)
+
+| Field | Default | Notes |
+|---|---|---|
+| **Host or socket** | Empty | One host name or IP address. Do not write the scheme. For a replica set, use a SRV host or add `replicaSet` to the text. |
+| **SRV record** | Off | Turn it on for a `mongodb+srv` host. The port hides, and the connection always uses TLS. |
+| **Port** | 27017 | The port of the server. |
+| **Database** | `test` | The start database of each console. |
+
+The **Credentials** section holds the user:
+
+![Credentials section with the user of a MongoDB connection](images/mongodb-form-credentials.png)
+
+| Field | Notes |
+|---|---|
+| **User**, **Password** | The user. Leave both empty for a server without authentication. |
+| **Credential** | **Session only** keeps the password in memory. **System vault** saves it in the Keychain or Secret Service. |
+
+The **Options** section holds the databases that the explorer shows, plus the shared settings:
+
+| Field | Default | Notes |
+|---|---|---|
+| **Databases** | Empty (all) | The databases that the explorer shows, after the **Database** of the address. |
+| **Pool limit** | 5 | The number of connections. |
+| **Read only** | Off | Runs only the known reads. See [Read-only connections](#read-only-connections). |
+| **Production** | Off | Asks before each command outside the read list. |
+
+The form has no field for the driver parameters, such as `authSource` and `replicaSet`. Put them in the connection text, and the form keeps them through an edit.
+
+## Connection texts and options
+
+The command line and the URI entry of the form accept the same connection text:
+
+```text
+mongodb://alice:secret@db.example.com:27017/shop?authSource=admin&replicaSet=rs0&tls=true
+```
+
+| Part | Values |
+|---|---|
+| Scheme | `mongodb` or `mongodb+srv`. An SRV text has no port and always uses TLS. |
+| User and password | Optional. The password is percent-encoded. |
+| Host, port, database | The server and the start database. The default port is 27017. |
+| `authSource` | The authentication database. Without it, the path is also the authentication database. |
+| `authMechanism` | The mechanism, such as `SCRAM-SHA-256` or `SCRAM-SHA-1`. |
+| `replicaSet` | The name of the replica set. |
+| `readPreference` | Such as `primary`, `secondary`, or `nearest`. |
+| `retryWrites`, `retryReads` | `true` or `false`. |
+| `w` | The write concern, such as `majority`. |
+| `appName` | The name that the server shows for the client. |
+| `directConnection` | `true` connects to that server only. |
+| `tls` | `true` or `false`. A remote address uses verified TLS without it. |
+
+`config.json` keeps the settings under the connection:
+
+| Key | Meaning |
+|---|---|
+| `host`, `port`, `database`, `username` | The server and the start database. |
+| `srv` | `true` for a `mongodb+srv` host. |
+| `mongodbOptions` | An object of the driver parameters, such as `{"authSource": "admin", "replicaSet": "rs0"}`. |
+
+The password stays in the vault. The form keeps `mongodbOptions` through an edit, so a parameter of the text stays after you change another field.
 
 ## Explore the databases
 
@@ -164,6 +244,17 @@ SQLN refuses `watch()` and `$changeStream` in all execution modes because they d
 The AI completion and the MCP agents get a short guide of this syntax (`syntax.MongoDB` of `get_context`). Without full access, an agent runs only the reads of the list above.
 
 Without the interface, `sqln help mongodb` prints the same guide, and `sqln describe <target>` lists the collections.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `MongoDB refused the user or the password.` | Check the user, the password, and `authSource`. Without `authSource`, the path is also the authentication database. |
+| `Write one host.` | A plain `mongodb://` text holds one host. Add `replicaSet=<name>` to one member, or use `mongodb+srv://`. |
+| `MongoDB reads the client certificate and its key from one PEM file.` | Put the certificate and its key in one PEM file, and give that file as both the certificate and the key. |
+| `SQLN found no system root certificates for MongoDB.` | The system has no root certificates. Give the **CA file** of the server. |
+| `The MongoDB database name needs 1 to 63 characters…` | Fix the name: no spaces, and none of `/ \ . " $ * < > : | ?`. |
+| `Write a sort document in Order, such as {age: -1}.` | A click on a column does not sort a collection tab. Write the sort document in **Order**. |
 
 ## Limits
 

@@ -154,10 +154,19 @@ impl PrometheusSession {
         body: Option<&Body>,
         limit: usize,
     ) -> Result<Answer, ExecError> {
+        self.cancellable(self.api.send(method, path, body, limit))
+            .await
+    }
+
+    /// Waits for a request, and ends the wait when Stop cancels it.
+    async fn cancellable<T>(
+        &self,
+        request: impl Future<Output = Result<T, ExecError>>,
+    ) -> Result<T, ExecError> {
         let running = CancellationToken::new();
         *self.canceller.running() = Some(running.clone());
         let answer = tokio::select! {
-            answer = self.api.send(method, path, body, limit) => answer,
+            answer = request => answer,
             () = running.cancelled() => Err(ExecError::with_kind(
                 ErrorKind::Canceled,
                 text::PROMETHEUS_CANCEL_CLOSED,
@@ -168,13 +177,13 @@ impl PrometheusSession {
     }
 
     /// Reads the `data` of an internal request, which the command history shows as a
-    /// hidden record.
+    /// hidden record. Stop ends the wait as it does for a statement.
     async fn data(&self, path: &str) -> Result<Value, ExecError> {
-        trace::observe(
+        self.cancellable(trace::observe(
             self.trace.clone(),
             format!("GET {path}"),
             self.api.read(path),
-        )
+        ))
         .await
     }
 
@@ -399,7 +408,8 @@ impl Session for PrometheusSession {
                         grids::relation(name, kind)
                     })
                     .collect(),
-                Err(_) => Vec::new(),
+                Err(error) if unreadable(&error) => Vec::new(),
+                Err(error) => return Err(error),
             };
             lists.push(grids::schema(schema_name, relations));
         }
@@ -409,7 +419,8 @@ impl Session for PrometheusSession {
                 .into_iter()
                 .map(|name| grids::relation(name, RelationKind::View))
                 .collect(),
-            Err(_) => Vec::new(),
+            Err(error) if unreadable(&error) => Vec::new(),
+            Err(error) => return Err(error),
         };
         Ok(Catalog {
             schemas: std::iter::once(grids::schema(METRICS, metrics))
@@ -495,4 +506,15 @@ impl Session for PrometheusSession {
             _ => Ok((Vec::new(), Vec::new())),
         }
     }
+}
+
+/// Whether a list of the catalog stays empty after the error, as when the account
+/// cannot read it or the server does not serve it. A stop, a time limit, a broken
+/// connection, or a busy server ends the read of the catalog instead, so it does not
+/// look complete.
+fn unreadable(error: &ExecError) -> bool {
+    !matches!(
+        error.kind,
+        ErrorKind::Canceled | ErrorKind::Timeout | ErrorKind::Connection | ErrorKind::Resource
+    )
 }

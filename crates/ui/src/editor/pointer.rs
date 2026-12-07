@@ -104,9 +104,13 @@ impl SqlEditor {
 
     pub(super) fn point_vim(&mut self, mouse: MouseEvent, position: Index2) {
         self.handler.on_mouse_event(mouse, &mut self.state);
-        let last_col = buffer::row(&self.state.lines, position.row)
-            .len()
-            .saturating_sub(1);
+        // Insert mode has a place after the last character, as the keys give.
+        let length = buffer::row(&self.state.lines, position.row).len();
+        let last_col = if self.state.mode == EditorMode::Insert {
+            length
+        } else {
+            length.saturating_sub(1)
+        };
         self.state.cursor = Index2::new(position.row, position.col.min(last_col));
         if let Some(selection) = &mut self.state.selection {
             selection.end = self.state.cursor;

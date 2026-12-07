@@ -177,6 +177,16 @@ impl Extension {
 
     /// The settings that give the extension the credentials of a bucket, in order.
     /// Azure reads the secret key in its connection string, and it has no region.
+    /// The reason to refuse the storage keys. The connection string of Azure joins its
+    /// parts with `;` and `=`, so an access key with them could add a part, such as
+    /// another endpoint that would receive the secret.
+    pub fn refusal(self, storage: &Storage) -> Option<&'static str> {
+        let joins = |c: char| c == ';' || c == '=' || c.is_whitespace() || c.is_control();
+        (self == Self::Azure && storage.access_key.contains(joins)).then_some(
+            "The Azure account name cannot hold ;, =, spaces, or control characters. Check the access key.",
+        )
+    }
+
     pub fn settings(self, storage: &Storage) -> Vec<(&'static str, String)> {
         let (key, secret, region, endpoint) = match self {
             Self::Httpfs => (
@@ -232,6 +242,11 @@ impl DataUrl {
     /// Reads the text of a URL. The error is the reason of the refusal.
     pub fn parse(text: &str) -> Result<Self, String> {
         let text = text.trim();
+        // The address reaches the screen and the saved file, so it holds no control
+        // character.
+        if text.contains(char::is_control) {
+            return Err("The address has a control character.".to_owned());
+        }
         let (scheme, rest) = text
             .split_once("://")
             .filter(|(scheme, _)| !scheme.is_empty())
@@ -286,7 +301,10 @@ impl DataUrl {
         if host.is_empty() {
             return Err("The address has no host.".to_owned());
         }
-        if host.contains(|c: char| c.is_control() || c.is_whitespace() || c == '\\') {
+        // A second `@` would make a client read other user information than DuckDB.
+        if host.contains(|c: char| c.is_whitespace() || c == '\\')
+            || (kind != DataScheme::Azure && host.contains('@'))
+        {
             return Err("The address has an invalid host.".to_owned());
         }
         let path_end = after.find(['?', '#']).unwrap_or(after.len());

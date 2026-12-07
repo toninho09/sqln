@@ -1013,12 +1013,12 @@ The rendered documentation site lives at <https://toninho09.github.io/sqln/>.
 - [Architecture](docs/ARCHITECTURE.md): execution, storage, credentials, and module rules.
 - [Decisions](docs/DECISIONS.md): approved choices and tradeoffs.
 - [UI reference](docs/UI.md): interface structure and layouts.
-- [Kafka guide](docs/KAFKA.md): Kafka reads, filters, and examples.
-- [MongoDB guide](docs/MONGODB.md): the shell subset, the grid, and the limits.
-- [Elasticsearch guide](docs/ELASTICSEARCH.md): REST requests, SQL, index tabs, the import, and the limits.
-- [Grafana Loki guide](docs/LOKI.md): LogQL, range queries, live logs, and the explorer.
-- [Prometheus guide](docs/PROMETHEUS.md): PromQL, the range clause, the range bar, the lists, and the limits.
-- [Cassandra and ScyllaDB guide](docs/CASSANDRA.md): CQL, keyspaces, parameters, table pages, and the limits.
+- [Kafka guide](docs/KAFKA.md): setup with SASL and the Schema Registry, reads and filters, query examples, and troubleshooting.
+- [MongoDB guide](docs/MONGODB.md): setup and sign-in, the shell subset, the grid, query examples, and troubleshooting.
+- [Elasticsearch guide](docs/ELASTICSEARCH.md): setup and sign-in, REST requests, SQL, index tabs, the import, query examples, and troubleshooting.
+- [Grafana Loki guide](docs/LOKI.md): setup and sign-in, LogQL with query examples, range queries, live logs, the explorer, and troubleshooting.
+- [Prometheus guide](docs/PROMETHEUS.md): setup and sign-in, PromQL with query examples, the range clause, the range bar, the lists, and troubleshooting.
+- [Cassandra and ScyllaDB guide](docs/CASSANDRA.md): setup and sign-in, CQL, keyspaces, parameters, table pages, query examples, and troubleshooting.
 - [AI completion](docs/AI_COMPLETION.md): setup, providers, limits, and consent.
 - [Local MCP assistant](docs/MCP.md): client setup, tools, and security.
 - [Consolidated plan](docs/INITIAL_PLAN.md): scope, implementation state, and pending release checks.

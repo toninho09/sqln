@@ -296,8 +296,21 @@ impl<'a> Lexer<'a> {
         starts_line(self.sql, start)
     }
 
+    /// PostgreSQL continues a word with `$`, so `a$$b$` is one name and opens no quote.
     fn after_word(&self, start: usize) -> bool {
-        start > 0 && is_word_byte(self.sql.as_bytes()[start - 1])
+        let bytes = self.sql.as_bytes();
+        let mut before = start;
+        while before > 0 && bytes[before - 1] == b'$' {
+            before -= 1;
+        }
+        // The `$` of a token before, such as the end of `$$a$$`, continues no word.
+        if let Some(previous) = self
+            .previous
+            .filter(|token| token.kind == TokenKind::String)
+        {
+            before = before.max(previous.end().min(start));
+        }
+        before > 0 && is_word_byte(bytes[before - 1])
     }
 
     /// Returns true for the PostgreSQL form `E'text'`.

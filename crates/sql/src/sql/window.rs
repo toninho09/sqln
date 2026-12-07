@@ -14,11 +14,12 @@ pub enum Window {
 
 /// The full steps that `auto_step` picks from, in seconds. One of each unit: `y` is
 /// 365 days and `w` is 7 days.
-const STEPS: [f64; 19] = [
+/// The list is in ascending order, because `auto_step` takes the first step that fits.
+const STEPS: [f64; 20] = [
     1.0, 2.0, 5.0, 10.0, 15.0, 30.0, //
     60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, //
-    3600.0, 7200.0, 18000.0, 36000.0, 108000.0, //
-    86400.0, 604800.0,
+    3600.0, 7200.0, 18000.0, 36000.0, 54000.0, //
+    86400.0, 108000.0, 604800.0,
 ];
 
 /// The largest number of points that a range query draws per series.

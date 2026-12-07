@@ -12,7 +12,9 @@ from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
+from elasticsearch_fixture import elasticsearch_server
 from loki_fixture import loki_server
+from prometheus_fixture import prometheus_server
 from sheets import write_sheets
 from terminal import Painter, Terminal
 
@@ -283,6 +285,24 @@ def focus_sections(t):
     raise SystemExit("The section list of the connection form does not get the focus.")
 
 
+def select_kind(t, name):
+    """Changes the Type of a new connection until it shows `name`."""
+    for _ in range(20):
+        if name in t.text():
+            return
+        t.key("right", quiet=False)
+        t.settle(0.2)
+    t.fail(f"The type {name} does not appear.")
+
+
+def trust_destination(t, first):
+    """Opens the navigator, confirms the trust of the server, and waits for its first list."""
+    t.key("^w", "h", "right")
+    t.until("Confirm destination")
+    t.key("tab", "enter")
+    t.until(first)
+
+
 def next_section(t):
     focus_sections(t)
     t.key("down")
@@ -315,9 +335,244 @@ def connection_form(painter):
         t.shot("connection-options", "Pool limit")
 
 
+def prometheus(painter):
+    """The explorer, the PromQL grid, the range bar, and a REST request."""
+    with prometheus_server() as port:
+        connection = {"name": "metrics", "kind": "prometheus", "host": "127.0.0.1", "port": port}
+        with sqln(painter, connection=connection) as t:
+            trust_destination(t, "metrics")
+            t.key("down", "down", "right")
+            t.until("http_requests_t")
+            t.settle()
+            t.shot("prometheus-explorer", "http_requests_t")
+            t.key("^w", "l")
+            t.paste("sum by (job, status) (rate(http_requests_total[5m])) OVER 1h STEP 5m")
+            t.key("f5")
+            t.shot("prometheus-range", "36 rows")
+            t.key("^w", "j")
+            t.shot("prometheus-range-bar", "f range")
+            t.key("^w", "k", "^a")
+            t.paste("GET /api/v1/targets?state=any")
+            t.key("f5")
+            t.shot("prometheus-rest", "droppedTargets")
+
+
+def loki(painter):
+    """A LogQL log grid, a metric grid, and the streams of the explorer."""
+    with loki_server() as port:
+        connection = {"name": "logs", "kind": "loki", "host": "127.0.0.1", "port": port}
+        with sqln(painter, connection=connection) as t:
+            trust_destination(t, "streams")
+            t.key("down", "down", "right")
+            t.until('{env="prod"')
+            t.settle()
+            t.shot("loki-explorer", '{env="prod"')
+            t.key("^w", "l")
+            t.paste('{job="api"} |= "error" OVER 1h LIMIT 100')
+            t.key("f5")
+            t.shot("loki-logs", "5 rows")
+            t.key("^w", "k", "^a")
+            t.paste('count_over_time({job="api"} |= "error" [5m]) OVER 1h STEP 5m')
+            t.key("f5")
+            t.shot("loki-metric", "24 rows")
+
+
+def prometheus_form(painter):
+    """A Prometheus connection with a bearer token and a free header."""
+    with sqln(painter) as t:
+        t.key("^w", "h")
+        t.key("a")
+        select_kind(t, "Prometheus")
+        t.key("tab")
+        t.paste("metrics-prod")
+        t.shot("prometheus-form-general", "Prometheus")
+        next_section(t)
+        t.key("tab")
+        t.paste("prometheus.example.com")
+        t.key("tab")
+        t.paste("9090")
+        t.shot("prometheus-form-address", "prometheus.example.com")
+        next_section(t)
+        t.key("tab")
+        t.key("right")
+        t.key("tab")
+        t.paste("glsa_2x9ztoken")
+        t.key("tab")
+        t.paste("X-Scope-OrgID: team-api")
+        t.shot("prometheus-form-credentials", "Bearer token")
+
+
+def loki_form(painter):
+    """A Loki connection with a bearer token and a free header."""
+    with sqln(painter) as t:
+        t.key("^w", "h")
+        t.key("a")
+        select_kind(t, "Loki")
+        t.key("tab")
+        t.paste("logs-prod")
+        t.shot("loki-form-general", "Loki")
+        next_section(t)
+        t.key("tab")
+        t.paste("loki.example.com")
+        t.key("tab")
+        t.paste("3100")
+        t.shot("loki-form-address", "loki.example.com")
+        next_section(t)
+        t.key("tab")
+        t.key("right")
+        t.key("tab")
+        t.paste("glsa_7k4mtenant")
+        t.key("tab")
+        t.paste("X-Scope-OrgID: team-api")
+        t.shot("loki-form-credentials", "Bearer token")
+
+
+def elasticsearch(painter):
+    """The explorer, a search grid, and a SQL grid of an Elasticsearch server."""
+    with elasticsearch_server() as port:
+        connection = {"name": "search", "kind": "elasticsearch", "host": "127.0.0.1", "port": port}
+        with sqln(painter, connection=connection) as t:
+            t.key("^w", "h", "right")
+            t.until("Confirm destination")
+            t.key("tab", "enter")
+            t.until("indices")
+            t.key("down", "down", "right")
+            t.until("payments")
+            t.settle()
+            t.shot("elasticsearch-explorer", "payments")
+            t.key("^w", "l")
+            t.paste('GET /orders/_search\n{"query": {"match": {"status": "FAILED"}}, "size": 20}')
+            t.key("f5")
+            t.shot("elasticsearch-search", "3 rows")
+            t.key("^w", "k", "^a")
+            t.paste("SELECT status, COUNT(*) AS orders FROM orders GROUP BY status")
+            t.key("f5")
+            t.shot("elasticsearch-sql", "2 rows")
+
+
+def elasticsearch_form(painter):
+    """An Elasticsearch connection with an API key."""
+    with sqln(painter) as t:
+        t.key("^w", "h")
+        t.key("a")
+        select_kind(t, "Elasticsearch")
+        t.key("tab")
+        t.paste("search-prod")
+        t.shot("elasticsearch-form-general", "Elasticsearch")
+        next_section(t)
+        t.key("tab")
+        t.paste("search.example.com")
+        t.key("tab")
+        t.paste("9200")
+        t.shot("elasticsearch-form-address", "search.example.com")
+        next_section(t)
+        t.key("tab")
+        t.key("right")
+        t.key("tab")
+        t.paste("VnVhZ2xvc2VkLWFwaS1rZXk=")
+        t.shot("elasticsearch-form-credentials", "API key")
+
+
+def mongodb_form(painter):
+    """A MongoDB connection with a user and a password."""
+    with sqln(painter) as t:
+        t.key("^w", "h")
+        t.key("a")
+        select_kind(t, "MongoDB")
+        t.key("tab")
+        t.paste("shop-prod")
+        t.shot("mongodb-form-general", "MongoDB")
+        next_section(t)
+        t.key("tab")
+        t.paste("mongo.example.com")
+        # Skip the SRV record flag, which takes one tab stop.
+        t.key("tab", "tab")
+        t.paste("27017")
+        t.key("tab")
+        t.paste("shop")
+        t.shot("mongodb-form-address", "mongo.example.com")
+        next_section(t)
+        t.key("tab")
+        t.paste("alice")
+        t.key("tab")
+        t.paste("correct-horse")
+        t.shot("mongodb-form-credentials", "alice")
+
+
+def cassandra_form(painter):
+    """A Cassandra connection with a keyspace and a user."""
+    with sqln(painter) as t:
+        t.key("^w", "h")
+        t.key("a")
+        select_kind(t, "Cassandra/ScyllaDB")
+        t.key("tab")
+        t.paste("shop-prod")
+        t.shot("cassandra-form-general", "Cassandra/ScyllaDB")
+        next_section(t)
+        t.key("tab")
+        t.paste("cassandra.example.com")
+        t.key("tab")
+        t.paste("9042")
+        t.key("tab")
+        t.paste("shop")
+        t.shot("cassandra-form-address", "cassandra.example.com")
+        next_section(t)
+        t.key("tab")
+        t.paste("alice")
+        t.key("tab")
+        t.paste("correct-horse")
+        t.shot("cassandra-form-credentials", "alice")
+
+
+def kafka_form(painter):
+    """A Kafka connection with SASL and a Schema Registry."""
+    with sqln(painter) as t:
+        t.key("^w", "h")
+        t.key("a")
+        select_kind(t, "Kafka")
+        t.key("tab")
+        t.paste("billing")
+        t.shot("kafka-form-general", "Kafka")
+        next_section(t)
+        t.key("tab")
+        t.paste("kafka.example.com")
+        t.key("tab")
+        t.paste("9093")
+        t.shot("kafka-form-address", "kafka.example.com")
+        next_section(t)
+        t.key("tab")
+        t.paste("alice")
+        t.key("tab")
+        t.paste("correct-horse")
+        t.shot("kafka-form-credentials", "SCRAM-SHA-512")
+        next_section(t)
+        next_section(t)
+        t.key("tab")
+        t.paste("https://registry.example.com")
+        t.shot("kafka-form-registry", "Registry URL")
+
+
 SCENARIOS = {
     scenario.__name__: scenario
-    for scenario in [home, console, loki_tail, editor, table, import_file, settings, connection_form]
+    for scenario in [
+        home,
+        console,
+        loki_tail,
+        editor,
+        table,
+        import_file,
+        settings,
+        connection_form,
+        prometheus,
+        loki,
+        prometheus_form,
+        loki_form,
+        elasticsearch,
+        elasticsearch_form,
+        mongodb_form,
+        cassandra_form,
+        kafka_form,
+    ]
 }
 
 

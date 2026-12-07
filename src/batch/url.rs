@@ -156,7 +156,7 @@ fn storage(
         let reference =
             stored.is_some_and(|stored| stored.credential != config::CredentialName::None);
         if let Some(mut terminal) = controlling_terminal() {
-            let prompt = text::storage_secret_prompt(&key, &url.host);
+            let prompt = text::storage_secret_prompt(&key, &url.host, storage.endpoint.as_deref());
             storage.secret = crate::terminal::read_password_to(&prompt, &mut terminal)?;
         } else if reference {
             return Err(Error::failed(
@@ -262,8 +262,10 @@ fn copy(file: NetworkFile, limit: u64) -> Result<Option<Copy>, Error> {
         .enable_all()
         .build()
         .map_err(|error| Error::failed(error.to_string()))?;
+    // The prefix of the copies of the interface: a run that a signal ends leaves its
+    // folder, and the next start of the interface removes it.
     let folder = std::env::temp_dir().join(format!(
-        "sqln-batch-copy-{}-{}",
+        "sqln-copy-{}-{}",
         std::process::id(),
         uuid::Uuid::new_v4()
     ));

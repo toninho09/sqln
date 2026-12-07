@@ -724,6 +724,26 @@ async fn a_stop_closes_the_request() {
 }
 
 #[tokio::test]
+async fn a_stop_closes_the_read_of_the_catalog() {
+    let server = HttpServer::start(
+        |_| (200, BUILD_INFO.as_bytes().to_vec()),
+        Duration::from_secs(3),
+    );
+    let mut session = connector(&server, "").connect().await.unwrap();
+    let canceller = session.canceller();
+    let run = tokio::spawn(async move {
+        let result = session.read_catalog().await;
+        (session, result)
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    canceller.cancel().await.unwrap();
+    let (_, result) = run.await.unwrap();
+    let error = result.expect_err("a stopped catalog read fails");
+    assert_eq!(error.kind, ErrorKind::Canceled);
+    assert_eq!(error.message, text::LOKI_CANCEL_CLOSED);
+}
+
+#[tokio::test]
 async fn a_sink_stop_closes_the_request() {
     let server = HttpServer::start(
         |_| (200, BUILD_INFO.as_bytes().to_vec()),

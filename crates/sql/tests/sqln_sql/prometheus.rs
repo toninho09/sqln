@@ -189,6 +189,9 @@ fn auto_step_keeps_the_range_at_240_points() {
     assert_eq!(window::auto_step(240.0), 2.0);
     assert_eq!(window::auto_step(14_399.0), 60.0);
     assert_eq!(window::auto_step(14_400.0), 120.0);
+    // One day fits 239 days in 240 points, so the step is not 30 hours.
+    assert_eq!(window::auto_step(239.0 * 86_400.0), 86_400.0);
+    assert_eq!(window::auto_step(100.0 * 86_400.0), 54_000.0);
     for range in [240.0, 600.0, 864_000.0, 8_640_000.0, 1.0e9] {
         let step = window::auto_step(range);
         assert!((range / step).floor() < 240.0);

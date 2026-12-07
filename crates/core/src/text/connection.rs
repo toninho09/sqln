@@ -189,10 +189,19 @@ pub fn extension_download_question(extension: &str) -> String {
 }
 
 /// The question of the secret key of a bucket on the terminal.
-pub fn storage_secret_prompt(key: &str, host: &str) -> String {
+pub fn storage_secret_prompt(key: &str, host: &str, endpoint: Option<&str>) -> String {
     use crate::grid::printable;
 
-    format!("Secret key for {} at {}: ", printable(key), printable(host))
+    // The secret goes to the endpoint, which a project file can set, so it shows.
+    match endpoint {
+        Some(endpoint) => format!(
+            "Secret key for {} at {} via {}: ",
+            printable(key),
+            printable(host),
+            printable(endpoint)
+        ),
+        None => format!("Secret key for {} at {}: ", printable(key), printable(host)),
+    }
 }
 
 /// The progress of a copy of a data file.

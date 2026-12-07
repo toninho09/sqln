@@ -366,7 +366,19 @@ impl Definition {
             Source::Duckdb(target) => match &target.source {
                 DuckdbSource::File(path) => format!("DuckDB {}", path.display()),
                 DuckdbSource::Data(path) => format!("DuckDB view of {}", path.display()),
-                DuckdbSource::DataUrl(url) => format!("DuckDB view of {}", url.url),
+                // The secret goes to the endpoint, which a project file can set.
+                DuckdbSource::DataUrl(url) => match target
+                    .storage
+                    .as_ref()
+                    .and_then(|storage| storage.endpoint.as_deref())
+                {
+                    Some(endpoint) => format!(
+                        "DuckDB view of {} via {}",
+                        url.url,
+                        crate::grid::printable(endpoint)
+                    ),
+                    None => format!("DuckDB view of {}", url.url),
+                },
                 DuckdbSource::Memory => "DuckDB :memory: (until disconnect)".to_owned(),
             },
             Source::Network(target) => {

@@ -176,6 +176,20 @@ fn each_refusal_names_the_reason() {
         ),
         ("https://", "The address has no host."),
         ("https://host", "The address has no file name."),
+        // A control character would reach the screen.
+        (
+            "https://h/a\x1b[2J.csv",
+            "The address has a control character.",
+        ),
+        (
+            "https://h/a.csv?x=\n1",
+            "The address has a control character.",
+        ),
+        // Clients split the user information at different `@`.
+        (
+            "https://user:p@ss@host/a.csv",
+            "The address has an invalid host.",
+        ),
         (
             "file:///tmp/a.csv",
             "The scheme file does not read a data file. Use http, https, s3, gs, azure, or hf.",
@@ -237,6 +251,22 @@ fn the_settings_of_each_provider_carry_the_keys() {
         .collect();
     assert_eq!(names, ["s3_access_key_id"]);
     assert_eq!(Extension::of("huggingface"), None);
+}
+
+#[test]
+fn an_azure_account_name_cannot_add_a_part_to_the_connection_string() {
+    let storage = |access_key: &str| Storage {
+        access_key: access_key.into(),
+        secret: Some(Secret::new("SECRET")),
+        region: None,
+        endpoint: None,
+    };
+    for name in ["acct;BlobEndpoint=https://evil.test", "a=b", "a b"] {
+        assert!(Extension::Azure.refusal(&storage(name)).is_some(), "{name}");
+    }
+    assert_eq!(Extension::Azure.refusal(&storage("account")), None);
+    // The keys of S3 and GCS go to their own settings, so they join nothing.
+    assert_eq!(Extension::Httpfs.refusal(&storage("a=b")), None);
 }
 
 fn serve(answer: fn(&str) -> (u16, Vec<u8>)) -> HttpServer {

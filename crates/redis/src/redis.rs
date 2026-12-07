@@ -530,6 +530,18 @@ fn range_parts(start: i64, stop: i64) -> impl Iterator<Item = (i64, i64)> {
     })
 }
 
+/// The smallest stream id after `id`, as the start of the next `XRANGE`. A `(` before the
+/// id would need Redis 6.2.
+fn next_stream_id(id: &[u8]) -> Option<Vec<u8>> {
+    let (time, sequence) = std::str::from_utf8(id).ok()?.split_once('-')?;
+    let (time, sequence): (u64, u64) = (time.parse().ok()?, sequence.parse().ok()?);
+    let next = match sequence.checked_add(1) {
+        Some(sequence) => format!("{time}-{sequence}"),
+        None => format!("{}-0", time.checked_add(1)?),
+    };
+    Some(next.into_bytes())
+}
+
 /// The part of a collection that one page of a key tab reads.
 #[derive(Clone, Copy)]
 struct Page {
@@ -958,25 +970,41 @@ impl RedisSession {
         Ok(true)
     }
 
-    /// `XRANGE` has no offset, so this page reads the entries before it again.
+    /// `XRANGE` has no offset, so this page reads the entries before it again, in parts of
+    /// `RANGE_STEP` entries. Each part starts after the last id of the part before, so the
+    /// skipped entries do not stay in memory.
     async fn read_stream(
         &mut self,
         key: &[u8],
         page: Page,
         sink: &mut ResultSink,
     ) -> Result<bool, ExecError> {
-        let total = (page.offset + page.count).to_string();
-        let reply = self
-            .ask(&[b"XRANGE", key, b"-", b"+", b"COUNT", total.as_bytes()])
-            .await?;
-        let rows = items(&reply)
-            .iter()
-            .skip(page.offset)
-            .map(|entry| match items(entry) {
+        let step = usize::try_from(RANGE_STEP).unwrap_or(usize::MAX);
+        let (mut start, mut skip) = (b"-".to_vec(), page.offset);
+        let mut rows = Vec::new();
+        while rows.len() < page.count {
+            let wanted = (skip + page.count - rows.len()).min(step);
+            let count = wanted.to_string();
+            let reply = self
+                .ask(&[b"XRANGE", key, &start, b"+", b"COUNT", count.as_bytes()])
+                .await?;
+            let entries = items(&reply);
+            let passed = skip.min(entries.len());
+            skip -= passed;
+            rows.extend(entries[passed..].iter().map(|entry| match items(entry) {
                 [id, fields] => row(&[id, fields]),
                 _ => row(&[entry, &Reply::Nil]),
-            })
-            .collect();
+            }));
+            let last = entries.last().and_then(|entry| match items(entry).first() {
+                Some(Reply::BulkString(id)) => next_stream_id(id),
+                _ => None,
+            });
+            match last {
+                Some(next) if entries.len() == wanted => start = next,
+                _ => break,
+            }
+        }
+        rows.truncate(page.count);
         set_columns(&[text::REDIS_COLUMN_ID, text::REDIS_COLUMN_FIELDS], sink).await;
         push_rows(rows, sink).await;
         sink.close_result().await;

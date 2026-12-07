@@ -663,8 +663,12 @@ mod tests {
     #[test]
     fn the_bucket_prompt_does_not_contain_terminal_controls() {
         assert_eq!(
-            text::storage_secret_prompt("line\n\x1b[0m", "a\rb"),
+            text::storage_secret_prompt("line\n\x1b[0m", "a\rb", None),
             "Secret key for line↵�[0m at a␍b: "
+        );
+        assert_eq!(
+            text::storage_secret_prompt("key", "bucket", Some("https://e\x1b.test")),
+            "Secret key for key at bucket via https://e�.test: "
         );
     }
 

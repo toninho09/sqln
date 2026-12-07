@@ -103,6 +103,30 @@ pub(super) enum Use {
 }
 
 impl Use {
+    /// Returns true for a read that SQLN starts without an action of the user. After a
+    /// refused password, such a read stops and asks for no password: the catalog at a
+    /// key, the columns of a completion, and the schema of AI completion. Each new kind
+    /// of background read belongs here. The read of the dialect for an agent is not one:
+    /// the agent asks again, and the dialog explains the refusal.
+    fn background(&self) -> bool {
+        match self {
+            Self::AiSchema(..) | Self::Catalog(..) | Self::Columns(..) => true,
+            Self::Agent { .. }
+            | Self::Run { .. }
+            | Self::Page { .. }
+            | Self::Diagram { .. }
+            | Self::Compare { .. }
+            | Self::Definition { .. }
+            | Self::Export { .. }
+            | Self::Import { .. }
+            | Self::Edit { .. }
+            | Self::Test { .. }
+            | Self::Save
+            | Self::NewPassword
+            | Self::Dialect { .. } => false,
+        }
+    }
+
     fn console(&self) -> Option<ConsoleId> {
         match self {
             Self::Agent { console, .. }
@@ -291,7 +315,7 @@ impl App {
         };
         let refused = self.is_refused(id) && !matches!(action, Use::Save);
         // Only an action of the user can reach the database after a refusal.
-        if refused && matches!(action, Use::Catalog(..) | Use::Columns(..)) {
+        if refused && action.background() {
             self.cancel_auth_use(&action);
             return;
         }

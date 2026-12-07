@@ -604,7 +604,14 @@ impl Manager {
                         if let ExecEvent::ExtensionMissing { url, size, .. } = &mut refusal
                             && (url.starts_with("http://") || url.starts_with("https://"))
                         {
-                            *size = crate::connector::http::size(url).await;
+                            // The request needs the user information of a URL that
+                            // asks for it. The event keeps the URL without it.
+                            let source = error
+                                .extension_missing
+                                .as_ref()
+                                .and_then(|missing| missing.source.as_ref());
+                            let full = source.map_or(url.as_str(), |source| source.expose());
+                            *size = crate::connector::http::size(full).await;
                         }
                         let _ = events.send(refusal).await;
                     }

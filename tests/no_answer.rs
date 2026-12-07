@@ -363,6 +363,30 @@ fn with_a_transaction_the_close_needs_a_confirmation() {
 }
 
 #[test]
+fn an_answer_that_this_statement_did_not_ask_for_keeps_the_session() {
+    // The dialog of an earlier statement can stay open while the next one runs.
+    let _serial = serial();
+    let fake = Fake::new();
+    fake.answer_cancel.store(true, Ordering::SeqCst);
+    let mut h = harness(&fake);
+    fake.hang.store(false, Ordering::SeqCst);
+    fake.set_transaction(TransactionState::Open);
+    h.start(&["BEGIN"]);
+    h.finish();
+
+    fake.hang.store(true, Ordering::SeqCst);
+    h.start(&["UPDATE slow"]);
+    h.wait_running(2);
+    h.manager.confirm_close(h.console, true);
+    std::thread::sleep(GRACE * 2);
+    h.manager.stop(h.console);
+    let (statuses, end, _, _) = h.finish();
+    assert_eq!(statuses, [StatementStatus::Stopped]);
+    assert_eq!(end, ExecutionEnd::Stopped);
+    assert_eq!(fake.opened.load(Ordering::SeqCst), 1, "the session stays");
+}
+
+#[test]
 fn a_stop_after_keep_waiting_asks_again() {
     let _serial = serial();
     let fake = Fake::new();

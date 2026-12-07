@@ -5,6 +5,8 @@ This guide shows how to work with Cassandra and ScyllaDB in SQLN. The two server
 ## Contents
 
 - [Connect](#connect)
+- [Configure the connection](#configure-the-connection)
+- [Connection texts and options](#connection-texts-and-options)
 - [Explore the keyspaces](#explore-the-keyspaces)
 - [Write statements](#write-statements)
 - [Parameters](#parameters)
@@ -13,6 +15,7 @@ This guide shows how to work with Cassandra and ScyllaDB in SQLN. The two server
 - [Read-only and production connections](#read-only-and-production-connections)
 - [Stop a statement](#stop-a-statement)
 - [AI completion and MCP](#ai-completion-and-mcp)
+- [Troubleshooting](#troubleshooting)
 - [Limits](#limits)
 
 ## Connect
@@ -40,6 +43,73 @@ TLS:
 - The certificate of a node can name the address of the node or the host of the connection.
 
 The command before the connection is refused, because the nodes give their own addresses.
+
+## Configure the connection
+
+In the navigator, press `a` to add a connection, then choose **Cassandra/ScyllaDB** in **Type**. The form has the sections **General**, **Address**, **Credentials**, **Security**, and **Options**.
+
+![General section of a new Cassandra connection with the Cassandra/ScyllaDB type and a name](images/cassandra-form-general.png)
+
+| Field | Value | Notes |
+|---|---|---|
+| **Type** | Cassandra/ScyllaDB | The icon in the navigator is `cs`. One type serves both servers. |
+| **Name** | Any name, such as `shop-prod` | Unique in its scope. |
+| **Folder** | Optional | Groups connections in the explorer. |
+| **Scope** | Project or Global | A project connection is saved in `.sqln/config.json`. |
+
+The **Address** section holds a node and the keyspace:
+
+![Address section with the host, port, and keyspace of a Cassandra node](images/cassandra-form-address.png)
+
+| Field | Default | Notes |
+|---|---|---|
+| **Host or socket** | Empty | The host name or IP address of one node. SQLN finds the other nodes. A socket is refused. |
+| **Port** | 9042 | The CQL native transport port. |
+| **Keyspace** | Empty | The keyspace of each console. Without it, each table name needs its keyspace, such as `shop.orders`. The name is case-sensitive. |
+
+The **Credentials** section holds the user:
+
+![Credentials section with the user of a Cassandra connection](images/cassandra-form-credentials.png)
+
+| Field | Notes |
+|---|---|
+| **User**, **Password** | The user. Leave both empty for a server without authentication. |
+| **Credential** | **Session only** keeps the password in memory. **System vault** saves it in the Keychain or Secret Service. |
+
+The **Security** section holds the TLS files. The **Options** section holds the keyspaces that the explorer shows, plus the shared settings:
+
+| Field | Default | Notes |
+|---|---|---|
+| **Keyspaces** | Empty (all) | The keyspaces that the explorer shows. The system keyspaces stay hidden. |
+| **Pool limit** | 5 | The number of connections. |
+| **Read only** | Off | Runs only the known reads. See [Read-only and production connections](#read-only-and-production-connections). |
+| **Production** | Off | Asks before a statement outside the reads and `USE`. |
+
+## Connection texts and options
+
+The command line and the URI entry of the form accept the same connection text:
+
+```text
+cassandra://alice:secret@node1.example.com:9042/shop
+scylladb://alice:secret@node1.example.com/shop
+```
+
+| Part | Values |
+|---|---|
+| Scheme | `cassandra` or `scylladb`. They are equal. |
+| User and password | Optional. A server with `PasswordAuthenticator` needs one. Without a password, SQLN asks for it in a terminal. |
+| Host and port | The node. The default port is 9042. |
+| Path | The keyspace. It is case-sensitive. |
+
+`config.json` keeps the settings under the connection:
+
+| Key | Meaning |
+|---|---|
+| `host`, `port`, `username` | The node and the user. |
+| `database` | The keyspace of each console. |
+| `schemas` | The keyspaces that the explorer shows. |
+
+The password stays in the vault. The other nodes come from the cluster, so a text cannot set them, and the **pre-connect** command is refused.
 
 ## Explore the keyspaces
 
@@ -113,6 +183,17 @@ CQL has no cancel request. **Stop** ends the wait of the statement, and the sess
 AI completion writes CQL. AI completion and MCP get a short CQL guide for a Cassandra or ScyllaDB connection. An agent runs only `SELECT`, `DESCRIBE`, `DESC`, and `LIST`. It cannot run `USE`; it names the keyspace in each table name.
 
 Without the interface, `sqln help cassandra` prints the same guide.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `Cassandra refused the user or the password.` | Check the user and the password. A server with `PasswordAuthenticator` needs a user. |
+| `The keyspace name must have 1 to 48 ASCII letters, digits, or underscores.` | Fix the keyspace name. The name is case-sensitive, so write it as the server stores it. |
+| A node of the cluster is missing. | Each node must be reachable at the address it gives (`broadcast_rpc_address`). Behind a NAT or a port forward, that address must reach SQLN. |
+| `SQLN cannot send a parameter of the CQL type …` | A list, a set, a map, a tuple, a user type, and a `duration` cannot be parameters. Write them in the statement. |
+| A table tab fails with `ALLOW FILTERING`. | A filter on a column outside the primary key needs `ALLOW FILTERING` in **Filter**. An order needs a clustering column of one partition. |
+| A statement still runs after **Stop**. | CQL has no cancel request. **Stop** ends the wait, and the server can still complete a write. |
 
 ## Limits
 

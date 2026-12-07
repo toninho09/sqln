@@ -864,10 +864,7 @@ pub fn column_edge_at(result: &ResultTab, area: Rect, column: u16, row: u16) -> 
     if row != area.y {
         return None;
     }
-    visible_columns(&result.table, &result.view, grid_body(area, &result.table))
-        .into_iter()
-        .find(|(_, x, width)| column >= x + width && column < x + width + GAP)
-        .map(|(index, _, _)| index)
+    column_at(result, area, column, Reach::Gap)
 }
 
 /// Returns the column of a header cell at a screen cell.
@@ -875,9 +872,36 @@ pub fn header_column_at(result: &ResultTab, area: Rect, column: u16, row: u16) -
     if row != area.y {
         return None;
     }
-    visible_columns(&result.table, &result.view, grid_body(area, &result.table))
+    column_at(result, area, column, Reach::Text)
+}
+
+/// The cells of a visible column that a pointer reaches.
+#[derive(Clone, Copy)]
+enum Reach {
+    /// The text of the column.
+    Text,
+    /// The gap after the text, where the column edge is.
+    Gap,
+    /// The text and the first cell of the gap, so a click between two cells selects the
+    /// cell on its left.
+    Cell,
+}
+
+/// Returns the visible column whose reach holds a screen column. A cell stops at the
+/// right edge of the grid, so the scroll bar column selects no cell. The edge of a column
+/// wider than the grid stays on the scroll bar column, so a drag there narrows it.
+fn column_at(result: &ResultTab, area: Rect, column: u16, reach: Reach) -> Option<usize> {
+    let body = grid_body(area, &result.table);
+    visible_columns(&result.table, &result.view, body)
         .into_iter()
-        .find(|(_, x, width)| column >= *x && column < x + width)
+        .find(|(_, x, width)| {
+            let end = x + width;
+            match reach {
+                Reach::Text => column >= *x && column < end.min(body.right()),
+                Reach::Gap => column >= end && column < end + GAP,
+                Reach::Cell => column >= *x && column < (end + 1).min(body.right()),
+            }
+        })
         .map(|(index, _, _)| index)
 }
 
@@ -906,10 +930,7 @@ pub fn grid_cell_at(
     row: u16,
 ) -> Option<(usize, usize)> {
     let row_index = grid_row_at(result, area, row)?;
-    visible_columns(&result.table, &result.view, grid_body(area, &result.table))
-        .into_iter()
-        .find(|(_, x, width)| column >= *x && column <= x + width)
-        .map(|(index, _, _)| (row_index, index))
+    column_at(result, area, column, Reach::Cell).map(|index| (row_index, index))
 }
 
 /// The columns that stay free beside a modal that grows.

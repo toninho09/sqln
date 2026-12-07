@@ -1135,6 +1135,31 @@ fn the_copy_option_copies_the_file_and_clears_the_status() {
 }
 
 #[test]
+fn the_size_of_a_url_with_a_user_uses_its_credentials() {
+    // The server tells the size only to a request with the credentials of the URL.
+    let server = HttpServer::start(
+        |request| {
+            if request.contains("Authorization: Basic dXNlcjpwYXNz")
+                || request.contains("authorization: Basic dXNlcjpwYXNz")
+            {
+                (200, b"id,name\n1,a\n".to_vec())
+            } else {
+                (401, Vec::new())
+            }
+        },
+        Duration::ZERO,
+    );
+    let place = server.url.trim_start_matches("http://");
+    let mut app = url_app(
+        &format!("http://user:pass@{place}/a.csv"),
+        Extension::Httpfs,
+    );
+    let shown = screen(&mut app);
+    assert!(shown.contains("Size of the file: 12"), "{shown}");
+    assert!(!shown.contains("pass@"), "{shown}");
+}
+
+#[test]
 fn stop_cancels_the_copy_and_removes_the_part_of_the_file() {
     let server = HttpServer::start(|_| (200, vec![b'x'; 4096]), Duration::from_millis(1500));
     let mut app = url_app(&format!("{}/stopped.csv", server.url), Extension::Httpfs);

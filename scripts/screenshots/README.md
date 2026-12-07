@@ -19,6 +19,15 @@ make screenshots S="table console"
 | `import_file` | `import-*` |
 | `settings` | `settings-*` |
 | `connection_form` | `connection-*` |
+| `prometheus` | `prometheus-explorer`, `prometheus-range`, `prometheus-range-bar`, `prometheus-rest` |
+| `loki` | `loki-explorer`, `loki-logs`, `loki-metric` |
+| `prometheus_form` | `prometheus-form-*` |
+| `loki_form` | `loki-form-*` |
+| `elasticsearch` | `elasticsearch-explorer`, `elasticsearch-search`, `elasticsearch-sql` |
+| `elasticsearch_form` | `elasticsearch-form-*` |
+| `mongodb_form` | `mongodb-form-*` |
+| `cassandra_form` | `cassandra-form-*` |
+| `kafka_form` | `kafka-form-*` |
 
 The command does these steps:
 
@@ -30,7 +39,7 @@ The command does these steps:
 6. It prints the list of the images that changed.
 
 Each start of SQLN uses a new folder in `target/screenshots/work` and an empty home folder. Your configuration does not change.
-Most scenarios use a SQLite project from `seed.sql`. The Loki scenario uses fixed log lines from a local fixture.
+Most scenarios use a SQLite project from `seed.sql`. The Prometheus, Loki, and Elasticsearch scenarios use a local fixture that serves fixed answers, and the form scenarios use no server.
 
 ## Requirements
 

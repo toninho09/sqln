@@ -87,3 +87,20 @@ fn a_jump_far_to_the_right_and_back_keeps_the_cursor_inside_the_window() {
     view.keep_visible(0, table, width);
     assert_eq!(view.left, 0, "a cursor before the window pulls it back");
 }
+
+#[test]
+fn the_range_bar_refusal_gives_the_reason_of_the_question() {
+    use sqln_core::text::{RunRisk, range_needs_question, run_risk};
+    let warning = run_risk(&RunRisk {
+        production: Some("prod"),
+        changes: 1,
+        no_where: 0,
+        total: 1,
+        first: "up",
+    });
+    assert_eq!(
+        range_needs_question(&warning),
+        "prod is a production connection. Statements that can change data: 1 of 1. \
+         The range bar does not ask. Run the statement from the console."
+    );
+}

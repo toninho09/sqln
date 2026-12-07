@@ -60,6 +60,9 @@ const INSTANT_LOOKBACK: f64 = 60.0 * 60.0;
 /// The largest body of a refusal of the tail.
 const REFUSAL_LIMIT: usize = 64 * 1024;
 
+/// The time limit of the close of a live tail after **Stop**.
+const TAIL_CLOSE_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
+
 pub struct LokiConnector {
     pub target: NetworkTarget,
 }
@@ -404,7 +407,17 @@ impl LokiSession {
         body: Option<&Body>,
         sink: &mut ResultSink,
     ) -> Result<Answer, ExecError> {
-        let running = sink.stop_token().child_token();
+        let request = self.api.send(method, path, body, sink.memory_limit());
+        self.cancellable(sink.stop_token().child_token(), request)
+            .await
+    }
+
+    /// Waits for a request, and ends the wait when Stop cancels `running`.
+    async fn cancellable<T>(
+        &self,
+        running: CancellationToken,
+        request: impl Future<Output = Result<T, ExecError>>,
+    ) -> Result<T, ExecError> {
         *self.canceller.running() = Some(running.clone());
         let answer = tokio::select! {
             biased;
@@ -412,21 +425,21 @@ impl LokiSession {
                 ErrorKind::Canceled,
                 text::LOKI_CANCEL_CLOSED,
             )),
-            answer = self.api.send(method, path, body, sink.memory_limit()) => answer,
+            answer = request => answer,
         };
         *self.canceller.running() = None;
         answer
     }
 
     /// Reads the `data` of an internal request, which the command history shows as a
-    /// hidden record.
+    /// hidden record. Stop ends the wait as it does for a statement.
     async fn data(&self, path: &str) -> Result<Value, ExecError> {
-        trace::observe(
+        let request = trace::observe(
             self.trace.clone(),
             format!("GET {path}"),
             self.api.read(path),
-        )
-        .await
+        );
+        self.cancellable(CancellationToken::new(), request).await
     }
 
     /// Runs a LogQL expression with its window and its limit, and writes its lines or
@@ -656,12 +669,13 @@ impl LokiSession {
             tokio::select! {
                 biased;
                 () = stop.cancelled() => {
-                    let _ = socket
-                        .close(Some(CloseFrame {
-                            code: CloseCode::Normal,
-                            reason: "".into(),
-                        }))
-                        .await;
+                    // A server that stops reading cannot hold the stop: the close has
+                    // a short limit, and then the socket drops.
+                    let close = socket.close(Some(CloseFrame {
+                        code: CloseCode::Normal,
+                        reason: "".into(),
+                    }));
+                    let _ = tokio::time::timeout(TAIL_CLOSE_LIMIT, close).await;
                     return Ok(None);
                 }
                 message = socket.next() => match message {
@@ -819,14 +833,26 @@ impl LokiSession {
 
     /// The relations of a list of the ruler. The list stays empty when the server runs
     /// no ruler.
-    async fn list(&mut self, path: &str, list: List) -> Vec<Relation> {
-        match self.data(path).await {
+    async fn list(&mut self, path: &str, list: List) -> Result<Vec<Relation>, ExecError> {
+        Ok(match self.data(path).await {
             Ok(data) => grids::items(&data, list)
                 .map(|(name, _)| grids::relation(name, RelationKind::View))
                 .collect(),
-            Err(_) => Vec::new(),
-        }
+            Err(error) if unreadable(&error) => Vec::new(),
+            Err(error) => return Err(error),
+        })
     }
+}
+
+/// Whether a list of the catalog stays empty after the error, as when the account
+/// cannot read it or the server does not serve it. A stop, a time limit, a broken
+/// connection, or a busy server ends the read of the catalog instead, so it does not
+/// look complete.
+fn unreadable(error: &ExecError) -> bool {
+    !matches!(
+        error.kind,
+        ErrorKind::Canceled | ErrorKind::Timeout | ErrorKind::Connection | ErrorKind::Resource
+    )
 }
 
 #[async_trait]
@@ -878,8 +904,8 @@ impl Session for LokiSession {
             .into_iter()
             .map(|name| grids::relation(name, RelationKind::View))
             .collect();
-        let rules = self.list(RULES_PATH, List::Rules).await;
-        let alerts = self.list(ALERTS_PATH, List::Alerts).await;
+        let rules = self.list(RULES_PATH, List::Rules).await?;
+        let alerts = self.list(ALERTS_PATH, List::Alerts).await?;
         Ok(Catalog {
             schemas: vec![
                 grids::schema(STREAMS, self.streams().await?),

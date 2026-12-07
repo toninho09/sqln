@@ -1086,6 +1086,29 @@ fn a_key_page_reads_each_type() {
 }
 
 #[test]
+fn a_deep_stream_page_reads_past_many_parts() {
+    for uri in uris() {
+        let mut h = open(&uri);
+        h.run_ok(&["DEL page:deep"]);
+        let adds: Vec<String> = (1..=2_500)
+            .map(|index| format!("XADD page:deep {index}-0 f {index}"))
+            .collect();
+        let adds: Vec<&str> = adds.iter().map(String::as_str).collect();
+        h.run_ok(&adds);
+        let run = page(&mut h, "page:deep", 2_498, 5);
+        assert_eq!(
+            run.grid(),
+            [["2499-0", "[f, 2499]"], ["2500-0", "[f, 2500]"]]
+        );
+        let run = page(&mut h, "page:deep", 999, 2);
+        assert_eq!(
+            run.grid(),
+            [["1000-0", "[f, 1000]"], ["1001-0", "[f, 1001]"]]
+        );
+    }
+}
+
+#[test]
 fn a_key_page_reports_a_missing_key() {
     for uri in uris() {
         let mut h = open(&uri);

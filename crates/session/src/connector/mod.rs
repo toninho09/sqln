@@ -22,6 +22,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use self::duckdb::Extension;
+use self::target::Secret;
 use crate::catalog::{Catalog, ColumnNote, ForeignKey};
 use crate::sink::{ReadLimit, ResultSink};
 use crate::sql::Dialect;
@@ -158,6 +159,8 @@ pub struct ExtensionMissing {
     pub extension: Extension,
     /// The URL without its user information.
     pub url: String,
+    /// The URL with its user information, for the request of its size. Debug hides it.
+    pub source: Option<Secret>,
 }
 
 /// Why the server refused the TLS mode of a connection attempt.
@@ -202,8 +205,22 @@ impl ConnectError {
             kind: ErrorKind::Other,
             tls_refused: None,
             fix: None,
-            extension_missing: Some(ExtensionMissing { extension, url }),
+            extension_missing: Some(ExtensionMissing {
+                extension,
+                url,
+                source: None,
+            }),
         }
+    }
+
+    /// Keeps the URL with its user information for the size request of a missing
+    /// extension. The message and `url` stay without it.
+    #[must_use]
+    pub fn extension_source(mut self, source: Secret) -> Self {
+        if let Some(missing) = &mut self.extension_missing {
+            missing.source = Some(source);
+        }
+        self
     }
 
     #[must_use]

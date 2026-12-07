@@ -249,7 +249,7 @@ See [local syntax warnings](UI.md#local-sql-syntax-warnings) for coverage and li
 
 | Part | Responsibility |
 |---|---|
-| `store::file` | `write_atomic` and `write_private_atomic` (an exclusive temporary file with a unique name, which never follows a link; permission `0600` on Unix for the private one), hash, locks, and cleanup of old `.tmp` files |
+| `store::file` | `write_atomic` and `write_private_atomic` (an exclusive temporary file with a unique name, which never follows a link; permission `0600` on Unix for the private one, and a lock while it is written), hash, locks, and cleanup of old `.tmp` files that no process locks, so another instance keeps the file that it writes |
 | `store::config` | Reading with `serde`, validation, precedence, `Definition` of each entry, and `change_connections` (reread under lock, change, and write) |
 | `store::themes` | `themes/<id>.json`: one custom theme per file, load with notes, save and removal under `locks/themes.lock` with the hash of the load, the manifest hash of the folder, and its stamp of names, sizes, and dates |
 | `store::scripts` | `.sql` and `.json` files of a console, list and its cache (`ListCache`), lock per console, copy between scopes, and line ending |
@@ -717,6 +717,7 @@ A session of a previous generation closes on return, such as one of an in-flight
 The `Disconnected` event waits for that session for up to 5 seconds, and the interface reports when it stays in use.
 
 A connection with unconfirmed cleaning is dropped.
+The cleaning has the time limit of the connection. A server that stops answering during it gives a dropped connection and a free slot.
 The replacement happens only when a new need exists.
 
 ## 7. States

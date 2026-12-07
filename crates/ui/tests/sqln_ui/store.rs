@@ -207,6 +207,22 @@ fn old_temporary_files_go_and_recent_ones_stay() {
 }
 
 #[test]
+fn an_old_temporary_file_that_a_writer_holds_stays() {
+    let dir = temp_dir!("held-tmp");
+    let path = dir.join("held.json.tmp");
+    fs::write(&path, "x").unwrap();
+    let held = fs::File::options().write(true).open(&path).unwrap();
+    held.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3_600))
+        .unwrap();
+    held.lock().unwrap();
+    file::remove_old_temporary_files(&dir);
+    assert!(path.exists(), "another instance still writes it");
+    drop(held);
+    file::remove_old_temporary_files(&dir);
+    assert!(!path.exists());
+}
+
+#[test]
 fn a_lock_excludes_a_second_holder_and_frees_on_drop() {
     let dir = temp_dir!("lock");
     let path = dir.join("locks/x.lock");

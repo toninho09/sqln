@@ -68,6 +68,8 @@ struct Inner {
     commit_error: Mutex<Option<String>>,
     /// A catalog read that never answers, as a server that stops answering.
     catalog_hangs: std::sync::atomic::AtomicBool,
+    /// A cleanup that never ends, as a server that stops answering.
+    reset_hangs: std::sync::atomic::AtomicBool,
     /// A state probe that cannot answer, as a server that stops answering after a statement.
     state_unknown: std::sync::atomic::AtomicBool,
 }
@@ -101,6 +103,7 @@ impl MockConnector {
             columns: Mutex::new(Vec::new()),
             commit_error: Mutex::new(None),
             catalog_hangs: std::sync::atomic::AtomicBool::new(false),
+            reset_hangs: std::sync::atomic::AtomicBool::new(false),
             state_unknown: std::sync::atomic::AtomicBool::new(false),
         }))
     }
@@ -127,6 +130,11 @@ impl MockConnector {
     /// Sets the answer of a reset.
     pub fn on_reset(&self, reset: ResetOutcome) {
         *self.0.reset.lock().unwrap() = reset;
+    }
+
+    /// Makes the cleanup of each session wait forever.
+    pub fn hang_reset(&self) {
+        self.0.reset_hangs.store(true, Ordering::SeqCst);
     }
 
     /// Makes each `COMMIT` fail with this message after the end of the transaction.
@@ -191,7 +199,17 @@ impl Connector for MockConnector {
             Connect::Hangs => return std::future::pending().await,
             Connect::Refuses(reason) => return Err(ConnectError::new(reason)),
             Connect::NeedsExtension(extension, url) => {
-                return Err(ConnectError::missing_extension(extension, &url));
+                // As the DuckDB driver: the error shows the URL without its user
+                // information and keeps the full URL for the size request.
+                return Err(
+                    match sqln_session::connector::duckdb::DataUrl::parse(&url) {
+                        Ok(data) => ConnectError::missing_extension(extension, &data.url)
+                            .extension_source(sqln_session::connector::target::Secret::new(
+                                data.text(),
+                            )),
+                        Err(_) => ConnectError::missing_extension(extension, &url),
+                    },
+                );
             }
             Connect::Works => {}
         }
@@ -249,6 +267,9 @@ impl Session for MockSession {
     }
 
     async fn reset(&mut self) -> ResetOutcome {
+        if self.inner.reset_hangs.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
         *self.inner.reset.lock().unwrap()
     }
 

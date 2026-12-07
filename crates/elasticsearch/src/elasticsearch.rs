@@ -434,7 +434,7 @@ impl ElasticSession {
     }
 
     /// Runs an SQL statement and reads its pages until the end or the row cap. A cursor
-    /// that stays open at the cap gets a close request.
+    /// that stays open at the cap or after a failed page gets a close request.
     async fn sql(
         &mut self,
         sql: &str,
@@ -474,7 +474,14 @@ impl ElasticSession {
                 break;
             }
             let next = cursor_body(&cursor);
-            let body = self.send_ok(Method::Post, path, Some(&next), limit).await?;
+            let body = match self.send_ok(Method::Post, path, Some(&next), limit).await {
+                Ok(body) => body,
+                Err(error) => {
+                    // A failed page leaves the cursor open on the server until it expires.
+                    self.close_cursor(&cursor).await;
+                    return Err(error);
+                }
+            };
             page =
                 convert::sql_page(&body).ok_or_else(|| ExecError::new(text::ELASTIC_BAD_ANSWER))?;
         }

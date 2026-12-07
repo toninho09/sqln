@@ -2,7 +2,7 @@
 
 use super::Dialect;
 use super::dialect::Language;
-use super::lexer::{TokenKind, tokenize};
+use super::lexer::{Token, TokenKind, tokenize};
 
 const READ_STARTS: &[&str] = &[
     "SELECT", "WITH", "VALUES", "TABLE", "SHOW", "DESC", "DESCRIBE", "EXPLAIN",
@@ -57,17 +57,53 @@ pub(super) const VERBS: &[&str] = &[
     "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "REPLACE", "VALUES", "TABLE",
 ];
 
-/// These statements control the session, and the question of a run skips them.
-const SESSION_WORDS: &[&str] = &[
-    "BEGIN",
-    "START",
-    "COMMIT",
-    "END",
-    "ROLLBACK",
-    "SAVEPOINT",
-    "RELEASE",
-    "USE",
-];
+/// The words that open a transaction.
+const TRANSACTION_BEGIN: &[&str] = &["BEGIN", "START"];
+
+/// The words that end a transaction. `ROLLBACK TO` returns to a savepoint and keeps it.
+const TRANSACTION_END: &[&str] = &["COMMIT", "END", "ROLLBACK", "ABORT"];
+
+/// The words of a savepoint, inside a transaction that stays open.
+const TRANSACTION_POINT: &[&str] = &["SAVEPOINT", "RELEASE"];
+
+/// The other statements that control the session. The question of a run skips them and
+/// the transaction words.
+const SESSION_WORDS: &[&str] = &["USE"];
+
+/// What a statement does to the transaction of its session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransactionControl {
+    Begin,
+    End,
+}
+
+/// Returns the change that a statement makes to the transaction of its session. A
+/// savepoint, `RELEASE`, and `ROLLBACK TO` keep the transaction, so they give `None`, as
+/// any other statement does.
+pub fn transaction_control(sql: &str, dialect: Dialect) -> Option<TransactionControl> {
+    let words = top_level_words(sql, dialect);
+    let first = words.first()?;
+    if is_any(first, TRANSACTION_BEGIN) {
+        return Some(TransactionControl::Begin);
+    }
+    if !is_any(first, TRANSACTION_END) {
+        return None;
+    }
+    // `ROLLBACK [WORK | TRANSACTION] TO [SAVEPOINT] name`.
+    let to_savepoint = words
+        .iter()
+        .skip(1)
+        .find(|word| !is_any(word, &["WORK", "TRANSACTION", "TRAN"]))
+        .is_some_and(|word| word.eq_ignore_ascii_case("TO"));
+    (!to_savepoint).then_some(TransactionControl::End)
+}
+
+/// Returns true for a word that starts a statement of transaction control.
+fn is_transaction_word(word: &str) -> bool {
+    is_any(word, TRANSACTION_BEGIN)
+        || is_any(word, TRANSACTION_END)
+        || is_any(word, TRANSACTION_POINT)
+}
 
 /// These Redis commands only read, and the question of a run skips them. A name out of
 /// this list asks: the question must answer without the network, and a command of a
@@ -495,14 +531,35 @@ pub fn changes_state(sql: &str, dialect: Dialect) -> bool {
         | Language::Elasticsearch
         | Language::Prometheus
         | Language::Loki => !is_known_read(sql, dialect),
+        // Each statement of a text counts: `BEGIN; DROP TABLE t` changes the data.
+        // The parts cover the whole text, so a comment stays with its statement.
         Language::Sql => {
-            let words = top_level_words(sql, dialect);
-            !is_plain_read(sql, dialect)
-                && !words
-                    .first()
-                    .is_some_and(|word| is_any(word, SESSION_WORDS))
+            let statements = super::statement::split(sql, dialect);
+            // A text of comments has no statement, but a MySQL executable comment runs.
+            if statements.is_empty() {
+                return has_executable_comment(sql, &tokenize(sql, dialect), dialect);
+            }
+            let mut start = 0;
+            statements.iter().enumerate().any(|(index, statement)| {
+                let end = if index + 1 == statements.len() {
+                    sql.len()
+                } else {
+                    statement.end_with_delimiter
+                };
+                let part = &sql[start..end];
+                start = end;
+                sql_changes_state(part, dialect)
+            })
         }
     }
+}
+
+fn sql_changes_state(sql: &str, dialect: Dialect) -> bool {
+    let words = top_level_words(sql, dialect);
+    !is_plain_read(sql, dialect)
+        && !words
+            .first()
+            .is_some_and(|word| is_any(word, SESSION_WORDS) || is_transaction_word(word))
 }
 
 /// Returns true only for a statement that is known to read: a known command of a
@@ -520,20 +577,23 @@ pub fn is_known_read(sql: &str, dialect: Dialect) -> bool {
     }
 }
 
-/// Returns true when the end of the statement at the row cap can use a cancellation.
-/// A cancellation undoes the writes of a statement, so an unknown function call
-/// returns false: the reader then consumes the rows, and this only costs time.
-pub fn is_plain_read(sql: &str, dialect: Dialect) -> bool {
-    let tokens = tokenize(sql, dialect);
-    // MySQL and MariaDB run the text of an executable comment, which can write.
-    if dialect.syntax().executable_comment
+/// MySQL and MariaDB run the text of an executable comment, which can write.
+fn has_executable_comment(sql: &str, tokens: &[Token], dialect: Dialect) -> bool {
+    dialect.syntax().executable_comment
         && tokens.iter().any(|token| {
             token.kind == TokenKind::Comment
                 && ["/*!", "/*M!"]
                     .iter()
                     .any(|start| sql[token.start()..token.end()].starts_with(start))
         })
-    {
+}
+
+/// Returns true when the end of the statement at the row cap can use a cancellation.
+/// A cancellation undoes the writes of a statement, so an unknown function call
+/// returns false: the reader then consumes the rows, and this only costs time.
+pub fn is_plain_read(sql: &str, dialect: Dialect) -> bool {
+    let tokens = tokenize(sql, dialect);
+    if has_executable_comment(sql, &tokens, dialect) {
         return false;
     }
     let code: Vec<_> = tokens
@@ -556,7 +616,14 @@ pub fn is_plain_read(sql: &str, dialect: Dialect) -> bool {
         if token.kind == TokenKind::Word && is_any(text, WRITE_WORDS) {
             return false;
         }
-        if word(index + 1) != "(" {
+        // A row lock, such as `FOR SHARE` or `LOCK IN SHARE MODE`, blocks the writers.
+        let next = word(index + 1);
+        let locks = (text.eq_ignore_ascii_case("FOR") && is_any(next, LOCK_MODES))
+            || (text.eq_ignore_ascii_case("LOCK") && next.eq_ignore_ascii_case("IN"));
+        if token.kind == TokenKind::Word && locks {
+            return false;
+        }
+        if next != "(" {
             continue;
         }
         let qualified = index > 0 && word(index - 1) == ".";
@@ -569,6 +636,9 @@ pub fn is_plain_read(sql: &str, dialect: Dialect) -> bool {
     }
     true
 }
+
+/// The words after `FOR` that lock the rows that a read returns.
+const LOCK_MODES: &[&str] = &["UPDATE", "NO", "SHARE", "KEY"];
 
 /// The statements that accept a `LIMIT` at their end.
 const LIMIT_STARTS: &[&str] = &["SELECT", "WITH", "VALUES", "TABLE"];

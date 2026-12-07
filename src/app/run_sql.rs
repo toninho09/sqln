@@ -109,28 +109,36 @@ impl App {
             ordinals: vec![result.number.saturating_sub(1)],
             ..RunPlan::default()
         };
-        let expression = match self
+        // The refusal names the language of the console, whether the text is not an
+        // expression or it writes.
+        let (expression, refused) = match self
             .dialect_of(connection)
             .map(crate::sql::Dialect::language)
         {
-            Some(crate::sql::dialect::Language::Prometheus) => matches!(
-                crate::sql::prometheus::parse_statement(&plan.statements[0]),
-                Ok(crate::sql::elasticsearch::Statement::Sql(_))
-            )
-            .then_some(text::PROMETHEUS_RANGE_READ_ONLY),
-            Some(crate::sql::dialect::Language::Loki) => matches!(
-                crate::sql::loki::parse_statement(&plan.statements[0]),
-                Ok(crate::sql::elasticsearch::Statement::Sql(_))
-            )
-            .then_some(text::LOKI_RANGE_READ_ONLY),
-            _ => None,
+            Some(crate::sql::dialect::Language::Loki) => (
+                matches!(
+                    crate::sql::loki::parse_statement(&plan.statements[0]),
+                    Ok(crate::sql::elasticsearch::Statement::Sql(_))
+                ),
+                text::LOKI_RANGE_READ_ONLY,
+            ),
+            Some(crate::sql::dialect::Language::Prometheus) => (
+                matches!(
+                    crate::sql::prometheus::parse_statement(&plan.statements[0]),
+                    Ok(crate::sql::elasticsearch::Statement::Sql(_))
+                ),
+                text::PROMETHEUS_RANGE_READ_ONLY,
+            ),
+            _ => (false, text::PROMETHEUS_RANGE_READ_ONLY),
         };
-        let Some(refused) = expression else {
-            self.status = Some(text::PROMETHEUS_RANGE_READ_ONLY.to_owned());
-            return;
-        };
-        if self.run_warning(connection, &plan).is_some() {
+        if !expression {
             self.status = Some(refused.to_owned());
+            return;
+        }
+        // The range bar runs at once, so a statement that needs a question goes back to
+        // the console with the reason.
+        if let Some(warning) = self.run_warning(connection, &plan) {
+            self.status = Some(text::range_needs_question(&warning));
             return;
         }
         if console.run_blocked(&plan, false, &self.budget) {

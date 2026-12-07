@@ -1010,6 +1010,22 @@ fn vim_click_stops_on_the_last_character_and_a_drag_selects() {
 }
 
 #[test]
+fn vim_insert_click_past_the_end_stops_after_the_last_character() {
+    let mut app = app(KeyboardMode::Vim);
+    app.on_event(Event::Paste("abcdef".to_owned()));
+    app.on_event(Event::Key(key(KeyCode::Char('i'))));
+    draw_app(&mut app, 80, 24);
+    app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        LEFT + 40,
+        TOP,
+    ));
+    assert_eq!(app.console_mut().editor.cursor(), Index2::new(0, 6));
+    app.on_event(Event::Key(key(KeyCode::Char('g'))));
+    assert_eq!(app.console_mut().editor.text(), "abcdefg");
+}
+
+#[test]
 fn a_drag_selects_with_the_exclusive_end() {
     let mut app = app(KeyboardMode::Conventional);
     app.on_event(Event::Paste("abcdef".to_owned()));
@@ -1141,4 +1157,31 @@ fn the_hint_bar_shows_the_keys_of_the_key_map() {
     assert!(keys.contains(&"u".to_owned()), "{keys:?}");
     assert!(keys.contains(&"N".to_owned()), "{keys:?}");
     assert!(!keys.contains(&"?".to_owned()), "{keys:?}");
+}
+
+/// A frame cuts each row at the end of its window, so the length of a row during the
+/// frame is the work of that frame. A long line of text that is not ASCII stops near
+/// the width, and the text comes back whole after the frame.
+#[test]
+fn a_frame_of_a_long_line_reads_only_the_window() {
+    let rows = [
+        "ção ".repeat(50_000),
+        "日本語 ".repeat(50_000),
+        "\tx".repeat(50_000),
+        "👩‍💻".repeat(50_000),
+    ];
+    for row in &rows {
+        let mut f = Fixture::conventional(row);
+        f.editor.set_cursor(Index2::new(0, 0));
+        let mut frame = f.editor.prepare_frame(80, 10, &Theme::ansi());
+        let shown = frame.state().lines.len_col(0).unwrap_or_default();
+        // A joiner of an emoji takes no cell, so the bound is not the exact width.
+        assert!(
+            shown <= 2 * 80,
+            "{shown} columns of {:?}",
+            row.chars().take(4).collect::<String>()
+        );
+        drop(frame);
+        assert_eq!(f.editor.text(), *row);
+    }
 }

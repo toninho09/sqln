@@ -888,6 +888,60 @@ async fn a_stop_closes_the_request() {
 }
 
 #[tokio::test]
+async fn a_stop_closes_the_read_of_the_catalog() {
+    let server = HttpServer::start(
+        |_| (200, BUILD_INFO.as_bytes().to_vec()),
+        Duration::from_secs(3),
+    );
+    let mut session = connector(&server, "").connect().await.unwrap();
+    let canceller = session.canceller();
+    let run = tokio::spawn(async move {
+        let result = session.read_catalog().await;
+        (session, result)
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    canceller.cancel().await.unwrap();
+    let (_, result) = run.await.unwrap();
+    let error = result.expect_err("a stopped catalog read fails");
+    assert_eq!(error.kind, ErrorKind::Canceled);
+    assert_eq!(error.message, text::PROMETHEUS_CANCEL_CLOSED);
+}
+
+/// Answers the catalog with `rules` for the rules and empty lists for the rest.
+fn catalog_server(rules: Answer) -> HttpServer {
+    server(move |_, path, _| match path {
+        "/api/v1/label/__name__/values" | "/api/v1/labels" => success("[]"),
+        "/api/v1/targets?state=any" => success(r#"{"activeTargets":[]}"#),
+        "/api/v1/alerts" => success(r#"{"alerts":[]}"#),
+        "/api/v1/rules" => rules.clone(),
+        other => panic!("unexpected path {other}"),
+    })
+}
+
+#[tokio::test]
+async fn a_busy_server_fails_the_read_of_the_catalog() {
+    let busy = br#"{"status":"error","errorType":"unavailable","error":"busy"}"#;
+    let server = catalog_server((503, busy.to_vec()));
+    let mut session = session(&server).await;
+    let error = session
+        .read_catalog()
+        .await
+        .expect_err("a busy server fails");
+    assert_eq!(error.kind, ErrorKind::Resource);
+}
+
+#[tokio::test]
+async fn a_refused_list_stays_empty_in_the_catalog() {
+    let refused = br#"{"status":"error","errorType":"forbidden","error":"no"}"#;
+    let server = catalog_server((403, refused.to_vec()));
+    let mut session = session(&server).await;
+    session
+        .read_catalog()
+        .await
+        .expect("a refused list stays empty");
+}
+
+#[tokio::test]
 async fn a_stop_before_the_start_sends_no_request() {
     let server = server(|_, _, _| panic!("a stopped statement sends no request"));
     let session = session(&server).await;

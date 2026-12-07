@@ -8,7 +8,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::{TAB_WIDTH, buffer};
 
@@ -27,13 +27,15 @@ impl Window {
     }
 }
 
-/// Returns the column after the characters that `width` cells show from `left`. Only a
-/// plain character counts, because the cells of another one depend on its neighbors.
+/// Returns the column after the characters that `width` cells show from `left`. A
+/// visible character takes one cell or more, and the cells of a wide one depend on its
+/// neighbors, so each counts as one cell: the window keeps all the shown characters and
+/// the cursor, and a long line of text that is not ASCII still ends near the width.
 pub(super) fn window_end(line: &[char], left: usize, width: usize) -> usize {
     let mut used = 0;
     let rest = line.get(left..).unwrap_or_default();
     let shown = rest.iter().take_while(|c| {
-        used += usize::from(c.is_ascii_graphic() || **c == ' ');
+        used += usize::from(**c == '\t' || c.width().is_some_and(|cells| cells > 0));
         used <= width
     });
     (left + shown.count()).min(line.len())

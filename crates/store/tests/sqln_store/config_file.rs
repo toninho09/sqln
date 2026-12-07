@@ -297,6 +297,11 @@ fn a_duckdb_entry_keeps_the_storage_keys_and_never_the_secret() {
     assert_eq!(storage.region.as_deref(), Some("us-east-1"));
     assert_eq!(storage.endpoint.as_deref(), Some("https://minio.example"));
     assert!(storage.secret.is_none());
+    // The trust prompt names the endpoint, which receives the secret.
+    assert_eq!(
+        definition.summary(),
+        "DuckDB view of s3://bucket.example/sales.parquet.gz via https://minio.example"
+    );
     assert!(definition.has_credentials());
     definition.set_password(Some(sqln_session::connector::target::Secret::new("SECRET")));
     assert_eq!(

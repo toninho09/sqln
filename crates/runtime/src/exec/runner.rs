@@ -681,8 +681,13 @@ impl ConsoleTask {
                     self.emit(ExecEvent::ConfirmClose { console, execution }).await;
                 }
                 command = commands.recv(), if inbox_open => match command {
-                    Some(Command::ConfirmClose(true)) => return (Waited::Closed, reason),
-                    Some(Command::ConfirmClose(false)) => declined = true,
+                    // An answer counts only after this statement asked: the dialog of
+                    // an earlier statement of the console must not close this one.
+                    Some(Command::ConfirmClose(true)) if asked => {
+                        return (Waited::Closed, reason);
+                    }
+                    Some(Command::ConfirmClose(false)) if asked => declined = true,
+                    Some(Command::ConfirmClose(_)) => {}
                     Some(Command::Stop | Command::Close) | None => {
                         inbox_open = command.is_some();
                         if reason.is_none() {

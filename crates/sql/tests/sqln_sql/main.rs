@@ -9,5 +9,6 @@ mod loki;
 mod mongodb;
 mod prometheus;
 mod properties;
+mod read_only;
 mod sql_statements;
 mod structure;

@@ -23,8 +23,8 @@ use crate::connector::duckdb::*;
 use crate::grid::{RowWriter, Value};
 use crate::sink::{Flow, ResultSink};
 use crate::sql::{
-    Dialect, TokenKind, changes_state, changes_without_result, counts_rows, is_plain_read,
-    quote_identifier, quote_literal, tokenize,
+    Dialect, TransactionControl, changes_state, changes_without_result, counts_rows, is_plain_read,
+    quote_identifier, quote_literal, transaction_control,
 };
 use crate::text;
 use crate::trace::{self, TraceContext};
@@ -105,9 +105,11 @@ fn open_data(target: &DuckdbTarget) -> Result<Connection, ConnectError> {
                 "CREATE SECRET (TYPE http, EXTRA_HTTP_HEADERS MAP {{'Authorization': {header}}}, SCOPE {scope})"
             )).map_err(|_| ConnectError::new("DuckDB cannot set the HTTP credentials. Check the URL."))?;
         }
-        let settings = file
-            .storage
-            .filter(|_| url.scheme.is_bucket())
+        let storage = file.storage.filter(|_| url.scheme.is_bucket());
+        if let Some(reason) = storage.and_then(|storage| url.extension().refusal(storage)) {
+            return Err(ConnectError::new(reason));
+        }
+        let settings = storage
             .map(|storage| url.extension().settings(storage))
             .unwrap_or_default();
         for (name, value) in settings {
@@ -180,7 +182,8 @@ fn load_extension(connection: &Connection, url: &DataUrl) -> Result<(), ConnectE
     let name = extension.name();
     let (installed, loaded) = extension_state(connection, name)?;
     if !installed {
-        return Err(ConnectError::missing_extension(extension, &url.url));
+        return Err(ConnectError::missing_extension(extension, &url.url)
+            .extension_source(crate::connector::target::Secret::new(url.text())));
     }
     if !loaded {
         connection
@@ -640,32 +643,11 @@ fn next_state(
             TransactionState::Open => TransactionState::Failed,
             other => other,
         },
-        Ok(_) => match transaction_word(sql) {
-            Some(Control::Begin) => TransactionState::Open,
-            Some(Control::End) => TransactionState::None,
+        Ok(_) => match transaction_control(sql, Dialect::DuckDb) {
+            Some(TransactionControl::Begin) => TransactionState::Open,
+            Some(TransactionControl::End) => TransactionState::None,
             None => state,
         },
-    }
-}
-
-enum Control {
-    Begin,
-    End,
-}
-
-/// Returns the transaction command that a statement runs.
-fn transaction_word(sql: &str) -> Option<Control> {
-    let tokens = tokenize(sql, Dialect::DuckDb);
-    let word = tokens
-        .iter()
-        .find(|token| token.kind != TokenKind::Comment)
-        .filter(|token| token.kind == TokenKind::Word)
-        .map(|token| &sql[token.start()..token.end()])
-        .unwrap_or("");
-    match word.to_ascii_uppercase().as_str() {
-        "BEGIN" | "START" => Some(Control::Begin),
-        "COMMIT" | "END" | "ROLLBACK" | "ABORT" => Some(Control::End),
-        _ => None,
     }
 }
 
