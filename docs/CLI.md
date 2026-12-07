@@ -14,6 +14,19 @@ For a first session, see [Getting started](GETTING_STARTED.md).
 
 ## Commands and options
 
+Run SQLN without arguments to open the interface. With a command, it prints the answer and ends:
+
+```sh
+sqln store.db --execute "SELECT status, count(*) AS n FROM orders GROUP BY status" --output csv
+```
+
+![Terminal with the command and its CSV result](images/cli-execute.png)
+
+`sqln help <topic>` explains one command, such as `execute`, `describe`, or `connections`.
+
+![Terminal with the help of the execute command](images/cli-help.png)
+
+
 ```text
 sqln [options] [target]
 sqln <target> --execute <SQL> [--output csv|json]
@@ -111,7 +124,7 @@ Set each option in the URI or in its flag, not in both. The options need a targe
 The exception is `--read-only`: `sqln --connection production --read-only` keeps that connection read-only for this start, and saves nothing. The form shows the saved value.
 With `--registry-user`, SQLN asks for the Schema Registry password on the terminal.
 The URI field of the connection form refuses these parameters; use the form fields there.
-To save a connection, start `sqln` and add it through the navigator.
+To save a connection, start `sqln` and add it through the explorer.
 
 ## Saved connections and shell completions
 
@@ -152,6 +165,9 @@ sqln describe app.db users --output json
 sqln describe -c shop --schema public
 sqln describe -c shop users --ddl
 ```
+
+![Terminal with the columns, indexes, and foreign keys of a table](images/cli-describe.png)
+
 
 `sqln describe` without an object writes one row for each relation and object, with the columns `schema`, `name`, `kind`, and `detail`.
 A saved connection with visible schemas gives those schemas and the current schema. `--schema` reads one schema.

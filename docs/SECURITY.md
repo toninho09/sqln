@@ -23,7 +23,7 @@ A Prometheus or Loki bearer token stays in the vault like a password. The value 
 A real Linux desktop unlock dialog still needs manual validation; container tests do not cover that dialog.
 
 Imported destinations and new project paths require trust confirmation before stored-credential access.
-Use `p` in the navigator to remove a saved password. Removing a connection asks about password deletion separately.
+Use `p` in the explorer to remove a saved password. Removing a connection asks about password deletion separately.
 
 ## DuckDB data URLs
 

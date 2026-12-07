@@ -45,13 +45,13 @@ TLS:
 
 ## Configure the connection
 
-In the navigator, press `a` to add a connection, then choose **MongoDB** in **Type**. The form has the sections **General**, **Address**, **Credentials**, **Security**, and **Options**.
+In the explorer, press `a` to add a connection, then choose **MongoDB** in **Type**. The form has the sections **General**, **Address**, **Credentials**, **Security**, and **Options**.
 
 ![General section of a new MongoDB connection with the MongoDB type and a name](images/mongodb-form-general.png)
 
 | Field | Value | Notes |
 |---|---|---|
-| **Type** | MongoDB | The icon in the navigator is `mg`. |
+| **Type** | MongoDB | The icon in the explorer is `mg`. |
 | **Name** | Any name, such as `shop-prod` | Unique in its scope. |
 | **Folder** | Optional | Groups connections in the explorer. |
 | **Scope** | Project or Global | A project connection is saved in `.sqln/config.json`. |
@@ -124,6 +124,8 @@ The password stays in the vault. The form keeps `mongodbOptions` through an edit
 
 The explorer shows the databases that the user can read, and the collections and views of each database. The `system.` collections stay hidden; a command can still read them. The database of the console is always on the list, also when it has no collection yet.
 
+![MongoDB connection in the explorer with the shop database, its collections, and the document type of a collection](images/mongodb-explorer.png)
+
 Choose the database of a console in the database selector. `use <db>` is refused, because a console session goes back to the pool after each run.
 
 ## Write commands
@@ -134,6 +136,18 @@ Write one command in each statement. A command can use more lines: a line that s
 show dbs
 show collections
 db.getCollectionNames()
+```
+
+![A `find` of the orders with the status paid, with two `document` rows under the editor](images/mongodb-find.png)
+
+A `find` returns the documents that pass its filter, as relaxed Extended JSON. The filter takes the operators of MongoDB on each field, and `$and`, `$or`, and `$nor` to join conditions:
+
+```javascript
+db.orders.find({
+  total: {$gt: 100},
+  status: {$in: ["paid", "shipped"]},
+  customer: {$regex: "^alex", $options: "i"}
+}).sort({total: -1}).skip(1).limit(10)
 ```
 
 Collection methods take the collection after `db.`, or with `db.getCollection("name")` for a name with special characters:
@@ -151,6 +165,20 @@ db.getCollection("order-items").findOne({sku: "A-1"})
 |---|---|
 | Read | `find(filter, projection)` with `.sort`, `.skip`, `.limit`, `.projection`, `.hint`; `findOne`; `aggregate([stages], options)`; `countDocuments(filter)`; `estimatedDocumentCount()`; `distinct("field", filter)`; `getIndexes()` |
 | Write | `insertOne`, `insertMany`, `updateOne`, `updateMany`, `replaceOne`, `deleteOne`, `deleteMany`, `createIndex`, `dropIndex`, `drop` |
+![An `aggregate` with a `$group` stage by status, with the number of orders and their total in three rows](images/mongodb-aggregate.png)
+
+An `aggregate` takes a pipeline, which can use more lines:
+
+```javascript
+db.orders.aggregate([
+  {"$group": {
+    "_id": "$status",
+    "orders": {"$sum": 1},
+    "total": {"$sum": "$total"}
+  }}
+])
+```
+
 | Database | `db.runCommand({...})`, `db.adminCommand({...})`, `db.createCollection("name", options)`, `db.dropDatabase()`, `db.getSiblingDB("other").<collection>.<method>(...)` |
 
 `.pretty()` and `.toArray()` are accepted and change nothing.
@@ -221,7 +249,12 @@ The Extended JSON forms also work, such as `{"$oid": "…"}`, `{"$date": "…"}`
 - **Order** takes one sort document, such as `{total: -1}`.
 - The pages use `skip` and `limit`. A late page is slow on a large collection, as `OFFSET` in SQL.
 - The total uses `countDocuments` with the filter.
+- The filter accepts the operators of a `find`, such as `{total: {$gt: 100}, status: {$in: ["paid", "shipped"]}}`.
+
+![The collection tab of the orders with a filter of the total and the status in WHERE, and two `document` rows](images/mongodb-where.png)
 - A click on the column header does not sort, because the tab has one column. Write the sort document in **Order**.
+
+![The collection tab of the orders with a WHERE and an ORDER BY filter, and four `document` rows](images/mongodb-table.png)
 
 ## Read-only connections
 

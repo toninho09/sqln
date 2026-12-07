@@ -58,13 +58,13 @@ Do not set `Authorization` with `header=`. Use `auth=header` and enter the value
 
 ## Configure the connection
 
-In the navigator, press `a` to add a connection, then choose **Loki** in **Type**. A Loki connection has no **Database** field. The form has the sections **General**, **Address**, **Credentials**, **Security**, and **Options**.
+In the explorer, press `a` to add a connection, then choose **Loki** in **Type**. A Loki connection has no **Database** field. The form has the sections **General**, **Address**, **Credentials**, **Security**, and **Options**.
 
 ![General section of a new Loki connection with the Loki type and a name](images/loki-form-general.png)
 
 | Field | Value | Notes |
 |---|---|---|
-| **Type** | Loki | The icon in the navigator is `lk`. |
+| **Type** | Loki | The icon in the explorer is `lk`. |
 | **Name** | Any name, such as `logs-prod` | Unique in its scope. |
 | **Folder** | Optional | Groups connections in the explorer. |
 | **Scope** | Project or Global | A project connection is saved in `.sqln/config.json`. |
@@ -134,9 +134,9 @@ A password or a token never goes into this file. See [Connections](CONNECTIONS.m
 
 ## Explore the lists
 
-In the navigator, a Loki connection shows four lists side by side: `streams`, `labels`, `rules`, and `alerts`.
+In the explorer, a Loki connection shows four lists side by side: `streams`, `labels`, `rules`, and `alerts`.
 
-![Loki connection in the navigator with the streams, labels, rules, and alerts lists](images/loki-explorer.png)
+![Loki connection in the explorer with the streams, labels, rules, and alerts lists](images/loki-explorer.png)
 
 | List | Items | Source |
 |---|---|---|

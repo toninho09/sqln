@@ -13,3 +13,4 @@ test.sql
 ignore
 pi-warden.md
 .junie
+__pycache__/

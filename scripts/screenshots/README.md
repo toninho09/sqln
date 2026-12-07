@@ -16,6 +16,11 @@ make screenshots S="table console"
 | `loki_tail` | `loki-tail` at 80×24 |
 | `editor` | `autocomplete`, `parameters`, `confirm-no-where`, `history`, `help` |
 | `table` | `table-*`, `value-editor`, `pending-edits`, `review-changes`, `er-diagram`, `column-profile`, `bar-chart` |
+| `table_tools` | `explorer-commands`, `explorer-filter`, `generate-sql`, `grid-find`, `follow-key`, `column-filter`, `new-row`, `compare-dialog` |
+| `commands` | `panel-commands`, `editor-commands`, `editor-find`, `rename-console`, `auto-refresh`, `manual-transaction`, `run-error`, `vim-mode`, `value-json` |
+| `ai_completion` | `ai-list`, `ai-consent`, `ai-completion`, with the local fixture `ai_fixture.py` |
+| `command_line` | `cli-help`, `cli-describe`, `cli-execute`, without the interface |
+| `help_pages` | `help-kafka`, `help-prometheus`, `help-ai`, `help-mcp`: the topics of the `F1` guide, with no server |
 | `import_file` | `import-*` |
 | `settings` | `settings-*` |
 | `connection_form` | `connection-*` |
@@ -25,6 +30,7 @@ make screenshots S="table console"
 | `loki_form` | `loki-form-*` |
 | `elasticsearch` | `elasticsearch-explorer`, `elasticsearch-search`, `elasticsearch-sql` |
 | `elasticsearch_form` | `elasticsearch-form-*` |
+| `mongodb` | `mongodb-explorer`, `mongodb-find`, `mongodb-aggregate`, `mongodb-table`, `mongodb-where`: a local server that answers the wire protocol of MongoDB (`mongodb_fixture.py`) |
 | `mongodb_form` | `mongodb-form-*` |
 | `cassandra_form` | `cassandra-form-*` |
 | `kafka_form` | `kafka-form-*` |
@@ -40,6 +46,7 @@ The command does these steps:
 
 Each start of SQLN uses a new folder in `target/screenshots/work` and an empty home folder. Your configuration does not change.
 Most scenarios use a SQLite project from `seed.sql`. The Prometheus, Loki, and Elasticsearch scenarios use a local fixture that serves fixed answers, and the form scenarios use no server.
+The scenarios of the command line run SQLN without the interface in a shell that prints the command line first. The process ends, so their scenarios wait for the end of the output, not for a quiet screen.
 
 ## Requirements
 
@@ -78,4 +85,34 @@ Do not type a full path of your computer in a scenario. It shows in the image.
 
 ## Limits
 
-No image shows server sessions, lock waits, or schema compare. These screens need a database server.
+No image shows a server session, a lock wait, the result of a data compare, or a schema compare. These screens need a database server.
+The compare image shows its dialog on one SQLite project only.
+Kafka and Cassandra have no local fixture: their guides show the connection forms, and Kafka also the topic of the guide. The screens of their results need a server.
+
+## MongoDB server
+
+`mongodb_server()` of `mongodb_fixture.py` answers the wire protocol of MongoDB without a server. Each server starts with a copy of the `shop` database of the file, with the collections `customers` and `orders`. A write changes that copy until the scenario closes the server.
+
+| The server answers | With |
+|---|---|
+| The handshake and the heartbeats | `hello`, `isMaster`, `ping` |
+| The catalog | `listDatabases`, `listCollections`, `listIndexes`, `dbStats` |
+| A read | `find` with `filter`, `sort`, `skip`, `limit`, and `projection`; `aggregate`; `count`; `distinct` |
+| A write | `insert`, `update`, `delete`, `createIndexes`, `dropIndexes`, `create`, `drop`, `dropDatabase` |
+
+A filter takes an equality, the operators `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$regex` with `$options`, `$all`, `$size`, `$elemMatch`, `$mod`, and `$not`, written as `/pattern/flags` or as `{$regex: …}`, and the joins `$and`, `$or`, and `$nor`. A pipeline takes the stages `$match`, `$group` with `$sum`, `$avg`, `$min`, and `$max`, `$sort`, `$skip`, `$limit`, `$count`, and `$project`. An update takes `$set`, `$unset`, `$inc`, `$mul`, and `$rename`, as operators or as a pipeline, and a document that replaces the whole document.
+
+A command, an operator, a stage, or an update without an answer gets `CommandNotFound`, so an image never shows a wrong result. To find the command that the driver sends, set `SQLN_MONGODB_LOG` to a file: the server writes each command there. For example, `db.orders.countDocuments({status: "paid"})` sends an `aggregate` with `$match` and `$group`, not a `count`.
+
+```python
+with mongodb_server() as port:
+    connection = {"name": "shop", "kind": "mongodb", "host": "127.0.0.1", "port": port, "database": "shop"}
+    with sqln(painter, connection=connection) as t:
+        trust_destination(t, "Consoles")
+        t.key("down", "down", "right")
+        t.until("orders")
+        t.shot("mongodb-explorer", "document")
+```
+
+The images of `docs/MONGODB.md` use this server. To change the data of a new image, add it to `COLLECTIONS` of the fixture, then run `make screenshots S=mongodb`.
+After a full run, the command fails when a document does not show an image, and when no scenario writes one.

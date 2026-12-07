@@ -39,13 +39,13 @@ TLS uses the rules of the other HTTP connections: without a TLS choice, a local 
 
 ## Configure the connection
 
-In the navigator, press `a` to add a connection, then choose **Elasticsearch/OpenSearch** in **Type**. The form has the sections **General**, **Address**, **Credentials**, **Security**, and **Options**.
+In the explorer, press `a` to add a connection, then choose **Elasticsearch/OpenSearch** in **Type**. The form has the sections **General**, **Address**, **Credentials**, **Security**, and **Options**.
 
 ![General section of a new Elasticsearch connection with the Elasticsearch type and a name](images/elasticsearch-form-general.png)
 
 | Field | Value | Notes |
 |---|---|---|
-| **Type** | Elasticsearch/OpenSearch | The icon in the navigator is `es`. |
+| **Type** | Elasticsearch/OpenSearch | The icon in the explorer is `es`. |
 | **Name** | Any name, such as `search-prod` | Unique in its scope. |
 | **Folder** | Optional | Groups connections in the explorer. |
 | **Scope** | Project or Global | A project connection is saved in `.sqln/config.json`. |

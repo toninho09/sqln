@@ -54,6 +54,9 @@ Do not replace unrelated client settings. No connection definition belongs in ei
 Open **Settings** with `Ctrl+W ,` and select **MCP**. The fields have the global and the project scope, as the other settings.
 A save applies at once.
 
+![MCP section of Settings](images/settings-mcp.png)
+
+
 | Field | Key | Default | Effect |
 |---|---|---|---|
 | **MCP** | `mcp` | On | Off closes the endpoint: `list_instances` does not find the instance. A save with Off revokes all sessions, cancels their tasks, and forgets the remembered clients. On opens a new endpoint with a new UUID. |
@@ -64,6 +67,10 @@ A save applies at once.
 A remembered client gets its remembered level before the default access. Both stop at **Max access**.
 The run protections stay for each level: read-only connections, the `PROD` question, and the question for a write without `WHERE`.
 SQLN never writes the configuration of an MCP client. Configure the client as the next section shows.
+
+The `F1` guide sums up the access levels and the commands of the agent.
+
+![Help guide on the MCP topic](images/help-mcp.png)
 
 ## Select an instance and allow access
 

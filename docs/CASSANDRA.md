@@ -46,13 +46,13 @@ The command before the connection is refused, because the nodes give their own a
 
 ## Configure the connection
 
-In the navigator, press `a` to add a connection, then choose **Cassandra/ScyllaDB** in **Type**. The form has the sections **General**, **Address**, **Credentials**, **Security**, and **Options**.
+In the explorer, press `a` to add a connection, then choose **Cassandra/ScyllaDB** in **Type**. The form has the sections **General**, **Address**, **Credentials**, **Security**, and **Options**.
 
 ![General section of a new Cassandra connection with the Cassandra/ScyllaDB type and a name](images/cassandra-form-general.png)
 
 | Field | Value | Notes |
 |---|---|---|
-| **Type** | Cassandra/ScyllaDB | The icon in the navigator is `cs`. One type serves both servers. |
+| **Type** | Cassandra/ScyllaDB | The icon in the explorer is `cs`. One type serves both servers. |
 | **Name** | Any name, such as `shop-prod` | Unique in its scope. |
 | **Folder** | Optional | Groups connections in the explorer. |
 | **Scope** | Project or Global | A project connection is saved in `.sqln/config.json`. |

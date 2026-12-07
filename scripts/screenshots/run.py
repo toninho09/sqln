@@ -12,8 +12,10 @@ from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
+from ai_fixture import ai_server
 from elasticsearch_fixture import elasticsearch_server
 from loki_fixture import loki_server
+from mongodb_fixture import mongodb_server
 from prometheus_fixture import prometheus_server
 from sheets import write_sheets
 from terminal import Painter, Terminal
@@ -41,10 +43,10 @@ def write_json(path, value):
     path.write_text(json.dumps({"version": 1, **value}))
 
 
-def sample_project(connection):
+def sample_project(connection, preferences=None):
     """Makes a new project and a new home folder, so one run does not see another one.
 
-    Returns the folder that holds both.
+    `preferences` adds settings of the global file. Returns the folder that holds both.
     """
     work = Path(tempfile.mkdtemp(dir=WORK))
     project = work / "demo"
@@ -61,21 +63,24 @@ def sample_project(connection):
     }]})
     write_json(
         work / "config/sqln/config.json",
-        {"preferences": {"theme": "astrodark", "reopenTabs": False, "mcp": False}, "connections": []},
+        {"preferences": {
+            "theme": "astrodark", "reopenTabs": False, "mcp": False, **(preferences or {}),
+        }, "connections": []},
     )
     return work
 
 
 @contextmanager
-def sqln(painter, rows=30, columns=110, connection=None):
-    work = sample_project(connection)
+def sqln(painter, rows=30, columns=110, connection=None, preferences=None, command=None):
+    work = sample_project(connection, preferences)
     # Only these variables, so no setting of the user reaches an image.
     env = {
         "PATH": "/usr/bin:/bin", "SHELL": "/bin/sh", "LANG": "en_US.UTF-8",
         "TERM": "xterm-256color", "COLORTERM": "truecolor",
         "HOME": str(work / "home"), "XDG_CONFIG_HOME": str(work / "config"),
     }
-    terminal = Terminal(BINARY, work / "demo", env, painter, OUTPUT, rows, columns)
+    terminal = Terminal(
+        BINARY, work / "demo", env, painter, OUTPUT, rows, columns, command=command)
     try:
         yield terminal
     finally:
@@ -377,6 +382,42 @@ def loki(painter):
             t.shot("loki-metric", "24 rows")
 
 
+def mongodb(painter):
+    """The explorer, a grid of a collection, and two consoles of a MongoDB server."""
+    with mongodb_server() as port:
+        connection = {"name": "shop", "kind": "mongodb", "host": "127.0.0.1", "port": port, "database": "shop"}
+        with sqln(painter, connection=connection) as t:
+            trust_destination(t, "Consoles")
+            t.key("down", "down", "right")
+            t.until("orders")
+            t.key("down", "right")
+            t.until("document")
+            t.settle()
+            t.shot("mongodb-explorer", "document")
+            t.key("^w", "l")
+            t.paste('db.orders.find({"status": "paid"})')
+            t.key("f5")
+            t.shot("mongodb-find", "2 rows")
+            t.key("^w", "k", "^a")
+            t.paste('db.orders.aggregate([\n'
+                    '  {"$group": {\n'
+                    '    "_id": "$status",\n'
+                    '    "orders": {"$sum": 1},\n'
+                    '    "total": {"$sum": "$total"}\n'
+                    '  }}\n'
+                    '])')
+            t.key("f5")
+            t.shot("mongodb-aggregate", "3 rows")
+            t.key("^w", "h")
+            t.until("orders")
+            t.key("down", "down", "down", "enter")
+            t.shot("mongodb-table", "4 rows")
+            t.key("f")
+            t.paste('{"total": {"$gt": 100}, "status": {"$in": ["paid", "shipped"]}}')
+            t.key("enter")
+            t.shot("mongodb-where", "2 rows loaded")
+
+
 def prometheus_form(painter):
     """A Prometheus connection with a bearer token and a free header."""
     with sqln(painter) as t:
@@ -552,6 +593,170 @@ def kafka_form(painter):
         t.shot("kafka-form-registry", "Registry URL")
 
 
+AI_SQL = """SELECT o.id, c.name AS customer, o.total
+FROM orders AS o
+JOIN customers AS c ON c.id = o.customer_id
+"""
+
+
+def ai_preferences(port):
+    return {"aiCompletion": {"enabled": True, "provider": {
+        "kind": "compatible", "model": "fixture-model",
+        "baseUrl": f"http://127.0.0.1:{port}", "credential": {"source": "none"},
+    }}}
+
+
+def accept_ai(t):
+    """Accepts the first AI row of the list, then allows the request in its dialog."""
+    t.key("ctrl_space")
+    t.until("Complete with AI")
+    t.key("up", quiet=False)
+    t.read(0.5)
+    t.key("tab", quiet=False)
+    # The dialog starts on Cancel, and the screen of the request changes with the clock.
+    t.until("Send SQL and schema to AI", quiet=False)
+    t.read(0.8)
+    t.key("tab", quiet=False)
+    t.read(0.8)
+    t.key("enter", quiet=False)
+
+
+def ai_completion(painter):
+    with ai_server() as port:
+        with sqln(painter, preferences=ai_preferences(port)) as t:
+            open_editor(t, AI_SQL)
+            t.key("ctrl_space")
+            t.until("Complete with AI")
+            t.key("up", quiet=False)
+            t.read(0.5)
+            t.shot("ai-list", "Complete with AI with a request", quiet=False)
+            t.key("tab", quiet=False)
+            t.until("Send SQL and schema to AI", quiet=False)
+            t.read(0.8)
+            t.shot("ai-consent", "Allow this connection", quiet=False)
+            t.key("tab", quiet=False)
+            t.read(0.8)
+            t.key("enter", quiet=False)
+            t.until("Tab Accept", quiet=False)
+            t.read(1)
+            t.shot("ai-completion", "Tab Accept", quiet=False)
+
+
+def commands(painter):
+    with sqln(painter) as t:
+        open_editor(t, ORDERS)
+        t.key("^w")
+        t.shot("panel-commands", "Toggle the explorer")
+        t.key("esc")
+        t.key("^w", " ")
+        t.shot("editor-commands", "Suggestions")
+        t.key("esc")
+        t.key("^f")
+        t.paste("total")
+        t.shot("editor-find", "Replace:")
+        t.key("esc")
+        t.key("^w", "N")
+        t.shot("rename-console", "Rename console")
+        t.key("esc")
+        t.key("^p")
+        t.paste("autoRefresh")
+        t.key("enter")
+        t.shot("auto-refresh", "Auto-refresh is off")
+        t.key("esc")
+        t.key("^w", "m")
+        t.key("f5")
+        t.until("11 rows")
+        t.shot("manual-transaction", "Manual")
+    with sqln(painter) as t:
+        open_editor(t, "SELECT * FROM orders;\nSELECT * FROM missing;")
+        t.key("f5")
+        t.shot("run-error", "missing")
+    with sqln(painter, preferences={"keyboardMode": "vim"}) as t:
+        open_editor(t, ORDERS)
+        t.key("esc")
+        t.shot("vim-mode", "NORMAL")
+    with sqln(painter, rows=24) as t:
+        open_editor(t, "SELECT '{\"a\": 1, \"b\": [1, 2]}' AS j, 2 AS k;")
+        t.key("f5")
+        t.until("1 row")
+        t.key("^w", "j")
+        t.key("enter")
+        t.shot("value-json", "row 1")
+
+
+def table_tools(painter):
+    with sqln(painter) as t:
+        t.key("^w", "h")
+        t.key("^w", "tab")
+        t.shot("explorer-commands", "ER diagram")
+        t.key("esc")
+        open_schema(t)
+        t.key("/")
+        t.key(*list("cust"))
+        t.shot("explorer-filter", "customers")
+    with sqln(painter) as t:
+        open_orders_table(t)
+        t.key("^w", "h")
+        t.key("g")
+        t.shot("generate-sql", "Generate SQL")
+        t.key("esc")
+    with sqln(painter) as t:
+        open_orders_table(t)
+        t.key("^f")
+        t.paste("paid")
+        t.shot("grid-find", "1 of 8")
+        t.key("esc")
+        t.key("F")
+        t.shot("follow-key", "Follow a key")
+        t.key("esc")
+        t.key("+")
+        t.shot("column-filter", "\"status\" = 'paid'")
+        t.key("n")
+        t.shot("new-row", "Apply changes")
+        t.key("esc")
+    with sqln(painter) as t:
+        open_orders_table(t)
+        t.key("^w", "v")
+        t.shot("compare-dialog", "Removals as statements")
+        t.key("esc")
+
+
+def help_pages(painter):
+    """The topics of the `F1` guide that a screen without a server can show."""
+    # The place of the topic in the guide, its title, and the name of the image.
+    pages = [
+        (7, "8. Read Kafka", "help-kafka"),
+        (8, "9. Query Prometheus", "help-prometheus"),
+        (9, "10. Completion", "help-ai"),
+        (10, "11. MCP", "help-mcp"),
+    ]
+    with sqln(painter, rows=32) as t:
+        # `Tab` opens the next page of the guide.
+        for place, title, name in pages:
+            t.key("f1")
+            t.key(*(["tab"] * place), quiet=False)
+            t.shot(name, title, quiet=False)
+            t.key("esc")
+
+
+def command_line(painter):
+    with sqln(painter, rows=34, columns=96, command=["help", "execute"]) as t:
+        t.read(1)
+        t.shot("cli-help", "run SQL without the terminal interface")
+    with sqln(painter, rows=20, columns=96, command=["describe", "store.db", "orders"]) as t:
+        t.until("customer_id", quiet=False)
+        t.read(1)
+        t.shot("cli-describe", "Foreign keys")
+    with sqln(
+        painter, rows=14, columns=96,
+        command=["store.db", "--execute", "SELECT status, count(*) AS n FROM orders"
+                 " GROUP BY status", "--output", "csv"],
+    ) as t:
+        t.until("status", quiet=False)
+        t.read(1)
+        t.shot("cli-execute", "csv")
+
+
 SCENARIOS = {
     scenario.__name__: scenario
     for scenario in [
@@ -560,11 +765,17 @@ SCENARIOS = {
         loki_tail,
         editor,
         table,
+        table_tools,
+        help_pages,
+        commands,
+        ai_completion,
+        command_line,
         import_file,
         settings,
         connection_form,
         prometheus,
         loki,
+        mongodb,
         prometheus_form,
         loki_form,
         elasticsearch,
@@ -613,6 +824,12 @@ def main(names):
         unused = sorted({p.name for p in IMAGES.glob("*.png")} - {p.name for p in images})
         if unused:
             raise SystemExit(f"No scenario writes these images: {', '.join(unused)}")
+    # A document shows each image, so a reader finds every screen.
+    texts = [ROOT / "README.md", *(ROOT / "docs").glob("*.md")]
+    linked = " ".join(text.read_text() for text in texts)
+    unlinked = sorted(p.name for p in IMAGES.glob("*.png") if p.name not in linked)
+    if unlinked:
+        raise SystemExit(f"No document shows these images: {', '.join(unlinked)}")
 
 
 if __name__ == "__main__":

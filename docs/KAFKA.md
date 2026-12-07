@@ -65,17 +65,17 @@ kafka://localhost:9092?topics=orders.*,billing-*,!*.dlq
 - A pattern that starts with `!` removes its topics. Without another pattern, all other topics stay.
 - The case of the letters must match, as in Kafka.
 
-The filter changes the navigator, the completion, the AI completion, and the MCP catalog. A read of another topic still runs, and `TOPICS` lists all topics. The consumer groups stay.
+The filter changes the explorer, the completion, the AI completion, and the MCP catalog. A read of another topic still runs, and `TOPICS` lists all topics. The consumer groups stay.
 
 ## Configure the connection
 
-In the navigator, press `a` to add a connection, then choose **Kafka** in **Type**. A Kafka connection has no **Database** field. The form has the sections **General**, **Address**, **Credentials**, **Security**, **Schema Registry**, and **Options**.
+In the explorer, press `a` to add a connection, then choose **Kafka** in **Type**. A Kafka connection has no **Database** field. The form has the sections **General**, **Address**, **Credentials**, **Security**, **Schema Registry**, and **Options**.
 
 ![General section of a new Kafka connection with the Kafka type and a name](images/kafka-form-general.png)
 
 | Field | Value | Notes |
 |---|---|---|
-| **Type** | Kafka | The icon in the navigator is `kf`. |
+| **Type** | Kafka | The icon in the explorer is `kf`. |
 | **Name** | Any name, such as `billing` | Unique in its scope. |
 | **Folder** | Optional | Groups connections in the explorer. |
 | **Scope** | Project or Global | A project connection is saved in `.sqln/config.json`. |
@@ -172,6 +172,10 @@ PARTITIONS orders
 ```
 
 Press `Enter` on a topic in the explorer to open its last 500 messages, newest first. Type a filter in the filter field of the tab.
+
+The `F1` guide has the same examples with the keys of each step. `Tab` moves to its next page.
+
+![Help guide on the Kafka topic](images/help-kafka.png)
 
 ## Read a finite number of messages
 
@@ -620,7 +624,7 @@ SELECT value.customer.name FROM orders WHERE value.items[*].sku = 'A1';
    WHERE ANY line IN value.lines SATISFIES line.state = 'DONE' END;
    ```
 
-6. Expand a topic in the navigator to see the same paths.
+6. Expand a topic in the explorer to see the same paths.
 7. Use **Refresh** on the catalog to read a new schema version.
 
 The completion uses only subjects with the topic name. JSON without a schema and map keys get no fields. A Protobuf schema gives the fields of its first message.

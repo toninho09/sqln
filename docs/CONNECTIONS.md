@@ -18,6 +18,8 @@ For the command line, see [Command line](CLI.md#connection-texts).
 
 Removing a connection keeps its scripts on disk. Find them in **Scripts without a connection**.
 
+![Menu of the commands of the explorer on a connection](images/explorer-commands.png)
+
 ## The connection form
 
 The sections are on the left. The fields of the section are on the right.
@@ -108,7 +110,7 @@ Select **DuckDB** and enter the URL in **File**. The supported formats are CSV, 
 
 For a public bucket, leave the storage fields empty. To set storage fields, enter an access key. For bucket credentials, select **System vault** to keep the secret key after the session. The `storage` object holds `accessKey`, `region`, and `endpoint`. The connection's `credential` field selects how to store the secret key. SQLN does not write the secret key to `storage`.
 
-SQLN asks to download the extension only if it is missing. For HTTP and HTTPS, **Copy the file** uses a temporary copy instead. In the navigator, **Stop** cancels the copy of the selected connection. In a console, **Stop** cancels the copy of that connection when the console is idle. Disconnect to remove the copy and return to the URL. SQLN asks again when the size is unknown or above 1 GiB. If you confirm a copy of unknown size, SQLN copies until the server finishes or you stop it.
+SQLN asks to download the extension only if it is missing. For HTTP and HTTPS, **Copy the file** uses a temporary copy instead. In the explorer, **Stop** cancels the copy of the selected connection. In a console, **Stop** cancels the copy of that connection when the console is idle. Disconnect to remove the copy and return to the URL. SQLN asks again when the size is unknown or above 1 GiB. If you confirm a copy of unknown size, SQLN copies until the server finishes or you stop it.
 
 ## Credentials
 

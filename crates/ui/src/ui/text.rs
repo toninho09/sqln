@@ -433,10 +433,13 @@ pub const GUIDE: &[GuideText] = &[
                 "Read the samples of the last 6 hours, one each minute",
                 "rate(http_requests_total[5m]) OVER 6h STEP 1m",
             ),
-            ("Read the value at a time", "up AT 2026-11-10T12:00:00Z"),
+            (
+                "Read the value at a time, in Unix seconds",
+                "up AT 1700000000",
+            ),
             (
                 "Read the samples between two times",
-                "up OVER 2026-11-10T00:00:00Z..2026-11-11T00:00:00Z STEP 10m",
+                "up OVER 1700000000..1700086400 STEP 10m",
             ),
             ("List the targets", "GET /api/v1/targets"),
         ],

@@ -59,13 +59,13 @@ SQLN uses the TLS rules of every network connection. See [TLS](SECURITY.md#tls).
 
 ## Configure the connection
 
-In the navigator, press `a` to add a connection, then choose **Prometheus** in **Type**. A Prometheus connection has no **Database** field. The form has the sections **General**, **Address**, **Credentials**, **Security**, and **Options**.
+In the explorer, press `a` to add a connection, then choose **Prometheus** in **Type**. A Prometheus connection has no **Database** field. The form has the sections **General**, **Address**, **Credentials**, **Security**, and **Options**.
 
 ![General section of a new Prometheus connection with the Prometheus type and a name](images/prometheus-form-general.png)
 
 | Field | Value | Notes |
 |---|---|---|
-| **Type** | Prometheus | The icon in the navigator is `pm`. |
+| **Type** | Prometheus | The icon in the explorer is `pm`. |
 | **Name** | Any name, such as `metrics-prod` | Unique in its scope. |
 | **Folder** | Optional | Groups connections in the explorer. |
 | **Scope** | Project or Global | A project connection is saved in `.sqln/config.json`. |
@@ -139,9 +139,9 @@ A password or a token never goes into this file. See [Connections](CONNECTIONS.m
 
 ## Explore the lists
 
-In the navigator, a Prometheus connection shows four lists side by side: `metrics`, `targets`, `rules`, and `alerts`.
+In the explorer, a Prometheus connection shows four lists side by side: `metrics`, `targets`, `rules`, and `alerts`.
 
-![Prometheus connection in the navigator with the metrics, targets, rules, and alerts lists](images/prometheus-explorer.png)
+![Prometheus connection in the explorer with the metrics, targets, rules, and alerts lists](images/prometheus-explorer.png)
 
 | List | Items | Source |
 |---|---|---|
@@ -200,6 +200,10 @@ Add a clause at the end of the text to read a window instead of the instant. The
 - The clause words count only in the upper case, at the top level, and outside the strings. A metric or a label with the name `over` stays in the expression.
 
 SQLN does not complete label values.
+
+The `F1` guide repeats these keys with an example for each. `Tab` moves to its next page.
+
+![Help guide on the Prometheus topic](images/help-prometheus.png)
 
 ## Query examples
 

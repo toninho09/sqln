@@ -34,8 +34,12 @@ KEYS = dict(
 CLOCK = (
     # The duration of a run, such as 0.005s.
     (re.compile(r"\d+\.\d{3}s"), lambda found: re.sub(r"\d", "0", found[0])[:-2] + "1s"),
+    # The duration of a message, such as 0.124 ms.
+    (re.compile(r"\d+\.\d+ ms"), lambda found: re.sub(r"\d", "0", found[0])),
     # The date and time in the name of an export file.
     (re.compile(r"\d{4}-\d{2}-\d{2}-\d{4}(?=\.)"), lambda found: "2026-01-01-1200"),
+    # The port of a local fixture, such as the AI completion server.
+    (re.compile(r"127\.0\.0\.1:\d+"), lambda found: "127.0.0.1:45583"),
 )
 # A screen is complete when SQLN writes nothing for this time. The time is longer than
 # the 400 ms after which the editor shows a syntax warning.
@@ -167,10 +171,16 @@ def color(value, default):
 
 
 class Terminal:
-    """One run of SQLN in `folder`, with `env` as its whole environment."""
+    """One run of SQLN in `folder`, with `env` as its whole environment.
 
-    def __init__(self, binary, folder, env, painter, output, rows, columns):
+    `command` runs a command without the interface instead: the arguments of SQLN after
+    a shell prompt that shows the command line. The process ends, and `read` returns
+    false after that.
+    """
+
+    def __init__(self, binary, folder, env, painter, output, rows, columns, command=None):
         self.painter, self.output = painter, output
+        self.ended = False
         self.screen = pyte.Screen(columns, rows)
         self.stream = pyte.ByteStream(self.screen)
         self.pid, self.fd = pty.fork()
@@ -178,24 +188,38 @@ class Terminal:
             # The size before the exec, so SQLN reads the final size at its start.
             fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
             os.chdir(folder)
+            if command:
+                line = " ".join(["sqln", *command])
+                os.execve(
+                    "/bin/sh",
+                    ["sh", "-c", 'echo "$ ' + line + '"; exec "$@"', "sh",
+                     str(binary), *command],
+                    env,
+                )
             os.execve(binary, [str(binary)], env)
         self.screen.write_process_input = lambda data: os.write(self.fd, data.encode())
-        self.until("EXPLORER")
+        if not command:
+            self.until("EXPLORER")
 
     def read(self, seconds):
         """Reads the output of SQLN for `seconds` at most. Returns false without output."""
+        if self.ended:
+            return False
         ready, _, _ = select.select([self.fd], [], [], seconds)
         if not ready:
             return False
         try:
             data = os.read(self.fd, 65536)
         except OSError:
-            self.fail("SQLN ended.")
+            data = b""
         # SQLN asks for the device attributes of the terminal.
         if b"\x1b[c" in data:
             os.write(self.fd, b"\x1b[?62;c")
-        self.stream.feed(data)
-        return True
+        if data:
+            self.stream.feed(data)
+            return True
+        self.ended = True
+        return False
 
     def settle(self, quiet=QUIET):
         """Waits until SQLN writes nothing for `quiet` seconds."""
@@ -246,6 +270,7 @@ class Terminal:
         print(name, flush=True)
 
     def close(self):
-        os.kill(self.pid, signal.SIGKILL)
+        if not self.ended:
+            os.kill(self.pid, signal.SIGKILL)
         os.waitpid(self.pid, 0)
         os.close(self.fd)
