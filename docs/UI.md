@@ -788,6 +788,25 @@ A data compare has the label `name (data)`. The grid has a `Change` column and t
 
 CSV and Markdown have a header. The `IN` list needs cells of one column, and it leaves out `NULL`, with a note. A console result writes `INSERT INTO table_name`, with a note. Redis, Kafka, MongoDB, and Elasticsearch offer only the first three formats.
 
+### Chart view
+
+`V` in a console result shows the chart in place of the grid, and `V` again shows the grid. A Prometheus or Loki range result opens as a chart.
+
+```text
+ 1 ┤        ⡠⠊⠉⠢⡀
+   │     ⡠⠊      ⠈⠢⣀⣀⡠⠤⠒
+0.5┤⠤⠤⠒⠉
+   │                 │
+ 0 ┼─────────────────┼─────────────
+   10:00         10:30         11:00
+ ■1 up{job="api"}  ■2 up{job="db"}
+ up{job="api"}  2026-12-07 10:40:00.000Z  0.82
+```
+
+The legend numbers each series, so a terminal without colors still tells them apart. The selected series has the reverse style; a hidden series has `·` in place of `■`. Without a cursor, the footer shows the count of series, the bucket of a log count, and the rows that the chart left out. A bar chart has one row per bar: the label, the bar, and the value. An area smaller than 24×5 shows a message in place of the chart.
+
+`B` opens a list: the chart type, then the X column, then the value columns and the series columns, with a check mark for each chosen column.
+
 ### Export
 
 `e` in the grid, or **Export the result to a file** in the palette, opens the modal. The export covers the active result and generates a file.

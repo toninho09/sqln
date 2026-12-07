@@ -17,6 +17,17 @@ pub fn fit(text: &str, width: usize) -> (String, usize) {
     (fitted, used)
 }
 
+/// Returns a text that fits a width. A longer text ends with `…`, so the cut shows.
+pub fn fit_label(text: &str, width: usize) -> String {
+    let (fitted, used) = fit(text, width);
+    if fitted.len() == text.len() || width == 0 {
+        return fitted;
+    }
+    let (mut short, _) = fit(&fitted, used.min(width - 1));
+    short.push('…');
+    short
+}
+
 /// Returns the columns of a character on the screen.
 pub fn char_columns(c: char) -> usize {
     UnicodeWidthChar::width(c).unwrap_or(0)

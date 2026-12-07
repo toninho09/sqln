@@ -2,6 +2,7 @@
 //! This crate depends on no other SQLN crate.
 
 pub mod catalog;
+pub mod chart;
 pub mod clipboard;
 pub mod failure;
 pub mod filter_list;

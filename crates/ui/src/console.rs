@@ -1,9 +1,11 @@
 //! One console: the editor, its results, and its execution state.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyEvent;
 
+use crate::chart::ChartHint;
 use crate::command_log::{CommandState, History};
 use crate::connector::{Failure, StatementEnd, TransactionCommand, TransactionState};
 use crate::editor::{KeyboardMode, MarkState, RunPlan, SqlEditor};
@@ -220,6 +222,12 @@ pub struct Console {
     pub auto_execution: Option<ExecutionId>,
     /// The plan that the current execution shows, in place of its statement.
     pub explain: Option<Explain>,
+    /// True when a range result of PromQL or LogQL opens as a chart. The application
+    /// gives it from the settings before each event.
+    pub chart_auto_open: bool,
+    /// The number of a result tab that opens as a chart whatever the setting says: the
+    /// count of lines that the chart asked the server for.
+    pub chart_number: Option<usize>,
     first_not_executed: Option<usize>,
     keep_marks: bool,
     statements: Vec<String>,
@@ -281,6 +289,8 @@ impl Console {
             stop_reported: false,
             auto_refresh: None,
             auto_snapshot: None,
+            chart_auto_open: true,
+            chart_number: None,
             auto_ordinals: Vec::new(),
             auto_execution: None,
             explain: None,
@@ -549,10 +559,24 @@ impl Console {
                 types,
                 live,
                 progress,
+                chart,
             } if self.is_current(key.execution) => {
                 self.on_columns(key, columns, live, progress.map(ReadMeter::new), budget);
+                let auto = self.chart_auto_open;
+                let wanted = self.chart_number;
+                let mut forced = false;
                 if let Some(result) = self.filling_mut() {
                     result.column_types = types;
+                    forced = wanted == Some(result.number);
+                    let opens = chart.as_ref().is_some_and(ChartHint::opens_chart);
+                    result.chart_hint = chart;
+                    if (auto || forced) && opens {
+                        result.toggle_chart();
+                    }
+                }
+                // The count of the server opens as a chart once.
+                if forced {
+                    self.chart_number = None;
                 }
             }
             ExecEvent::Rows { key, rows, bytes } => self.on_rows(key, rows, bytes, budget),
@@ -935,6 +959,20 @@ impl Console {
         self.results
             .get(self.active)
             .is_some_and(ResultTab::search_has_work)
+    }
+
+    /// Returns true when the chart of the active result has rows to read.
+    pub fn chart_has_work(&self) -> bool {
+        self.results
+            .get(self.active)
+            .is_some_and(ResultTab::chart_has_work)
+    }
+
+    /// Reads the rows of the chart of the active result until the deadline.
+    pub fn continue_chart(&mut self, budget: &Arc<Budget>, deadline: Instant) {
+        if let Some(result) = self.results.get_mut(self.active) {
+            result.continue_chart(budget, deadline);
+        }
     }
 
     /// Continues the search of the active result until the deadline.

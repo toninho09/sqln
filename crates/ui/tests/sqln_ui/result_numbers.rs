@@ -60,6 +60,7 @@ fn grid(console: &mut Console, budget: &Budget, key: StatementKey, column: &str,
             types: Vec::new(),
             live: None,
             progress: None,
+            chart: None,
         },
         ExecEvent::Rows {
             key,
@@ -254,6 +255,7 @@ fn events_of_an_old_execution_make_no_tab() {
             types: Vec::new(),
             live: None,
             progress: None,
+            chart: None,
         },
         &budget,
     );

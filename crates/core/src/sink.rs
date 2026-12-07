@@ -71,6 +71,8 @@ pub enum SinkEvent {
         live: Option<usize>,
         /// The counts of a read that the connector updates while it runs.
         progress: Option<Arc<ReadProgress>>,
+        /// What the connector knows of the chart of the result.
+        chart: Option<crate::chart::ChartHint>,
     },
     Rows {
         key: StatementKey,
@@ -164,6 +166,8 @@ pub struct ResultSink {
     capture: Option<Capture>,
     /// The counts that the connector updates while it reads.
     progress: Option<Arc<ReadProgress>>,
+    /// The chart hint of the next result. Each result takes it.
+    chart: Option<crate::chart::ChartHint>,
 }
 
 /// The rows of a batch that nobody received leave the budget.
@@ -198,6 +202,7 @@ impl ResultSink {
             live: None,
             capture: None,
             progress: None,
+            chart: None,
         }
     }
 
@@ -216,6 +221,11 @@ impl ResultSink {
 
     /// Sends the counts of the read to the screen with the columns of the next result.
     /// Call it before `set_columns`.
+    /// Gives the chart hint of the next result, before its columns.
+    pub fn set_chart_hint(&mut self, hint: Option<crate::chart::ChartHint>) {
+        self.chart = hint;
+    }
+
     pub fn track(&mut self, progress: Arc<ReadProgress>) {
         self.progress = Some(progress);
     }
@@ -323,6 +333,7 @@ impl ResultSink {
         types: Vec<Option<String>>,
     ) -> Option<SinkEvent> {
         self.open = true;
+        let chart = self.chart.take();
         if let Some(capture) = &self.capture {
             capture
                 .lock()
@@ -340,6 +351,7 @@ impl ResultSink {
             types,
             live: self.live,
             progress: self.progress.clone(),
+            chart,
         })
     }
 

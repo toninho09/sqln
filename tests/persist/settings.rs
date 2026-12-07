@@ -1,6 +1,7 @@
 //! The settings dialog and its values.
 
 use super::*;
+use sqln::settings::Field as Setting;
 
 #[test]
 fn the_settings_write_nothing_before_the_save() {
@@ -22,17 +23,10 @@ fn the_settings_save_the_kafka_max_scan() {
     let project = store.project.clone().unwrap();
     let mut session = Session::start(&store);
     session.open_results_settings();
-    // Row cap, Limit in SQL, and Kafka max scan.
-    for _ in 0..3 {
-        session.code(KeyCode::Tab);
-    }
+    session.tab_to_setting(Setting::MaxScan);
     session.assert_sees("Kafka max scan");
     session.write("250");
-    // Kafka batch messages, Kafka batch (bytes), Data, Format JSON, System commands, and Save.
-    for _ in 0..6 {
-        session.code(KeyCode::Tab);
-    }
-    session.code(KeyCode::Enter);
+    session.save_settings();
     session.assert_sees("settings are saved");
     let text = fs::read_to_string(project.config_file()).unwrap();
     assert!(text.contains("\"maxScan\": 250"), "{text}");
@@ -44,32 +38,20 @@ fn the_settings_save_the_kafka_batch() {
     let project = store.project.as_ref().unwrap();
     let mut session = Session::start(&store);
     session.open_results_settings();
-    // Row cap, Limit in SQL, Kafka max scan, Kafka batch messages.
-    for _ in 0..4 {
-        session.code(KeyCode::Tab);
-    }
+    session.tab_to_setting(Setting::BatchMessages);
     session.assert_sees("Batch messages");
     session.write("64");
     session.code(KeyCode::Tab);
     session.assert_sees("Batch bytes");
     session.write("0");
-    // Data, Format JSON, System commands, and Save.
-    for _ in 0..4 {
-        session.code(KeyCode::Tab);
-    }
-    session.code(KeyCode::Enter);
+    session.save_settings();
     session.assert_sees("needs a number of 1 or more");
     // The note names the field. Back to it, a valid number, and the save goes through.
-    for _ in 0..4 {
-        session.code(KeyCode::BackTab);
-    }
+    session.back_tab_to_setting(Setting::BatchBytes);
     session.assert_sees("Batch bytes");
     session.code(KeyCode::Backspace);
     session.write("4096");
-    for _ in 0..4 {
-        session.code(KeyCode::Tab);
-    }
-    session.code(KeyCode::Enter);
+    session.save_settings();
     session.assert_sees("settings are saved");
     let text = fs::read_to_string(project.config_file()).unwrap();
     assert!(text.contains("\"batchMessages\": 64"), "{text}");
@@ -84,10 +66,7 @@ fn the_settings_write_only_the_scope_of_the_dialog() {
     let mut session = Session::start(&store);
     session.open_results_settings();
     session.write("77");
-    for _ in 0..9 {
-        session.code(KeyCode::Tab);
-    }
-    session.code(KeyCode::Enter);
+    session.save_settings();
     session.assert_sees("settings are saved");
     let text = fs::read_to_string(project.config_file()).unwrap();
     assert!(text.contains("\"pageSize\": 77"), "{text}");
@@ -111,10 +90,7 @@ fn a_settings_save_after_an_outside_change_keeps_the_change_and_says_why() {
     preferences.show_system_commands = Some(true);
     config::change_preferences(&project, Scope::Project, preferences, known).unwrap();
     let outside = fs::read_to_string(project.config_file()).unwrap();
-    for _ in 0..9 {
-        session.code(KeyCode::Tab);
-    }
-    session.code(KeyCode::Enter);
+    session.save_settings();
     session.assert_sees("Another program changed");
     assert_eq!(fs::read_to_string(project.config_file()).unwrap(), outside);
 }
@@ -139,10 +115,7 @@ fn an_empty_field_removes_the_project_value_and_shows_the_global_value() {
     session.code(KeyCode::Backspace);
     session.code(KeyCode::Backspace);
     session.assert_sees("from global: 10");
-    for _ in 0..9 {
-        session.code(KeyCode::Tab);
-    }
-    session.code(KeyCode::Enter);
+    session.save_settings();
     let text = fs::read_to_string(project.config_file()).unwrap();
     assert!(!text.contains("pageSize"), "{text}");
     assert!(text.contains("keymap"), "{text}");
@@ -154,10 +127,7 @@ fn a_settings_value_of_zero_stays_in_the_dialog_with_a_note() {
     let mut session = Session::start(&store);
     session.open_results_settings();
     session.write("0");
-    for _ in 0..9 {
-        session.code(KeyCode::Tab);
-    }
-    session.code(KeyCode::Enter);
+    session.save_settings();
     session.assert_sees("needs a number of 1 or more");
 }
 
@@ -172,11 +142,7 @@ fn a_change_of_keyboard_in_the_settings_keeps_the_text_the_cursor_and_the_histor
     session.code(KeyCode::Tab);
     session.code(KeyCode::Right);
     session.code(KeyCode::Right);
-    // Reopen tabs, Query history, Bell seconds, and Save.
-    for _ in 0..4 {
-        session.code(KeyCode::Tab);
-    }
-    session.code(KeyCode::Enter);
+    session.save_settings();
     let editor = &session.app.console().editor;
     assert_eq!(editor.keyboard(), sqln::editor::KeyboardMode::Vim);
     assert_eq!(editor.text(), "SELECT 1;");
@@ -305,20 +271,15 @@ fn a_save_writes_the_changes_of_all_sections() {
     let mut session = Session::start(&store);
     session.open_results_settings();
     session.write("77");
-    // Back to the sidebar: Row cap, Limit in SQL, Kafka max scan, Batch messages, Batch
-    // bytes, Data, Format JSON, System commands, Save, Cancel, and the sidebar.
-    for _ in 0..11 {
-        session.code(KeyCode::Tab);
-    }
+    // Back to the sidebar, after Cancel.
+    session.tab_to_setting(Setting::Cancel);
+    session.code(KeyCode::Tab);
     session.code(KeyCode::Up);
     // Autocomplete, after the scope.
     session.code(KeyCode::Tab);
     session.code(KeyCode::Tab);
     session.code(KeyCode::Right);
-    // Undo and Save.
-    session.code(KeyCode::Tab);
-    session.code(KeyCode::Tab);
-    session.code(KeyCode::Enter);
+    session.save_settings();
     session.assert_sees("settings are saved");
     let text = fs::read_to_string(project.config_file()).unwrap();
     assert!(text.contains("\"pageSize\": 77"), "{text}");
@@ -331,9 +292,8 @@ fn a_bad_value_of_a_closed_section_shows_the_note() {
     let mut session = Session::start(&store);
     session.open_results_settings();
     session.write("0");
-    for _ in 0..11 {
-        session.code(KeyCode::Tab);
-    }
+    session.tab_to_setting(Setting::Cancel);
+    session.code(KeyCode::Tab);
     // The sidebar opens the first section. Then the focus goes to Save.
     session.code(KeyCode::Down);
     session.assert_not_sees("Page size");
@@ -594,12 +554,7 @@ fn a_saved_row_cap_and_limit_in_sql_reach_a_console_that_already_ran() {
     session.code(KeyCode::Tab);
     session.code(KeyCode::Right);
     session.code(KeyCode::Right);
-    // Kafka max scan, Batch messages, Batch bytes, Data, Format JSON, System commands,
-    // and Save.
-    for _ in 0..7 {
-        session.code(KeyCode::Tab);
-    }
-    session.code(KeyCode::Enter);
+    session.save_settings();
     session.assert_sees("settings are saved");
 
     run_and_wait(&mut session);
@@ -630,12 +585,7 @@ fn a_save_of_the_limit_in_sql_writes_the_file() {
     session.assert_sees("< Default: On >");
     session.code(KeyCode::Right);
     session.code(KeyCode::Right);
-    // Kafka max scan, Batch messages, Batch bytes, Data, Format JSON, System commands,
-    // and Save.
-    for _ in 0..7 {
-        session.code(KeyCode::Tab);
-    }
-    session.code(KeyCode::Enter);
+    session.save_settings();
     session.assert_sees("settings are saved");
     let text = fs::read_to_string(project.config_file()).unwrap();
     assert!(text.contains("\"capInSql\": false"), "{text}");
@@ -718,4 +668,19 @@ fn a_long_endpoint_uses_the_columns_of_a_wide_window() {
     // The window is 100 columns, so the field shows more than the 30 columns
     // of the smallest window.
     session.assert_sees(url);
+}
+
+#[test]
+fn the_settings_save_the_chart_opening() {
+    let (store, _) = two_connections("p-settings-chart");
+    let project = store.project.clone().unwrap();
+    let mut session = Session::start(&store);
+    session.open_results_settings();
+    session.tab_to_setting(Setting::ChartAutoOpen);
+    session.assert_sees("Time charts");
+    session.code(KeyCode::Right);
+    session.save_settings();
+    session.assert_sees("settings are saved");
+    let text = fs::read_to_string(project.config_file()).unwrap();
+    assert!(text.contains("\"chartAutoOpen\""), "{text}");
 }

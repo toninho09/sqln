@@ -15,6 +15,7 @@ There is no import, no parameters, no transactions, and no click sort, and a con
 - [Follow new lines](#follow-new-lines)
 - [Write requests](#write-requests)
 - [Results](#results)
+- [Chart](#chart)
 - [Range bar](#range-bar)
 - [Read-only connections](#read-only-connections)
 - [Stop a query](#stop-a-query)
@@ -334,6 +335,16 @@ GET /loki/api/v1/status/buildinfo
 A log query shows one row per log line. The columns are the labels of the answer in alphabetical order, `time` in UTC, and `line`. A label with no value in a stream shows `NULL`. The keys of a parser, such as `| json` or `| logfmt`, are labels of the line.
 
 A metric query shows one row per sample. The columns are the labels in alphabetical order, `time` in UTC, and `value` as the server sent it. A scalar or a string result shows `time` and `value`. A list of label names shows the column `value`. Any other answer shows one row with the column `response`.
+
+## Chart
+
+`V` switches between the grid and the chart.
+
+- A metric query with `OVER` opens as a chart: one line for each label set over time.
+- A log query shows a count of the loaded lines per time bucket. A `level`, `detected_level`, or `severity` label gives one series for each level. The chart reads the loaded lines only and runs no new query, so `LIMIT` caps the count: raise the limit to count more lines, or run **Count the log lines on the server** from the palette (`chartServerCount`). It runs `sum (count_over_time(...))` of the log expression with the same range and step, by the level label when the chart has one, and opens the answer as a chart in a new tab. The editor text does not change.
+- A followed query (`TAIL`) updates its count while new lines arrive.
+
+Left and right move a cursor over the points, up and down select a series, `Enter` hides it, and `Ctrl+C` copies the point. `B` chooses the chart type and its columns. The setting **Time charts** turns the automatic chart off.
 
 ## Range bar
 

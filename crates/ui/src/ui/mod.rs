@@ -4,6 +4,7 @@ pub mod agent;
 pub mod ai;
 pub mod auth;
 pub mod browser;
+pub mod chart;
 pub mod compare;
 pub mod conflicts;
 pub mod console;

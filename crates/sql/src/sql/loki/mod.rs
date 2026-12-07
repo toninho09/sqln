@@ -149,6 +149,46 @@ pub fn parse_query(text: &str) -> Result<Query, String> {
     Ok(query)
 }
 
+/// The range of a count of lines when the log query has no `OVER` range.
+const VOLUME_RANGE: &str = "1h";
+
+/// Writes the metric query that counts the lines of a log query on the server: the sum
+/// of `count_over_time` per step, grouped by the label `by` when it is a label name. The
+/// range and the step of the log query stay; without a range, the count reads the last
+/// hour. The expression goes on its own line, so a `#` comment in it ends there.
+pub fn volume_statement(text: &str, by: Option<&str>) -> Result<String, String> {
+    let query = parse_query(text)?;
+    let expression = query.expression.trim();
+    if !expression.starts_with('{') {
+        return Err("Only a log query has a count of lines on the server.".to_owned());
+    }
+    let (range, step) = match (query.window, clause::over_text(text, &clause::LOKI_WORDS)) {
+        (Some(Window::Range { step, .. }), Some((range, _))) => (range, step),
+        _ => match clause::over_window(VOLUME_RANGE)? {
+            (Window::Range { step, .. }, _) => (VOLUME_RANGE.to_owned(), step),
+            (Window::At(_), _) => return Err("OVER needs a duration or A..B.".to_owned()),
+        },
+    };
+    // The step is a whole number of seconds: a range of LogQL takes no fraction.
+    let step = format!("{}s", step.round().max(1.0) as u64);
+    let group = by
+        .filter(|label| is_label_name(label))
+        .map(|label| format!(" by ({label})"))
+        .unwrap_or_default();
+    Ok(format!(
+        "sum{group} (count_over_time(\n{expression}\n[{step}])) OVER {range} STEP {step}"
+    ))
+}
+
+/// Returns true for a label name of LogQL: a letter or `_`, then letters, digits, or `_`.
+fn is_label_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// Returns the texts of the range, of the step, and of the limit of the clause of a
 /// statement, such as `6h`, `1m`, and `100`. A text is empty when the clause has no
 /// such part. Returns `None` for `TAIL`, or when there is no `OVER` or `LIMIT` clause.

@@ -493,7 +493,12 @@ pub fn draw_console(
             .set_show_system_commands(bar.show_system_commands);
         draw_messages(frame, results, console, theme);
     } else if let Some(result) = console.results.get_mut(console.active) {
-        draw_grid(frame.buffer_mut(), results, result, focused, theme);
+        match &result.chart {
+            Some(chart) => {
+                super::chart::draw_chart(frame.buffer_mut(), results, chart, focused, theme)
+            }
+            None => draw_grid(frame.buffer_mut(), results, result, focused, theme),
+        }
         if let Some(bar) = &result.range {
             super::searchbar::draw_range_bar(frame, range, bar, focused, theme);
         }

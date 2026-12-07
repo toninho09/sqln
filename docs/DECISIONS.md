@@ -31,6 +31,8 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-12-07 | [Count of Loki lines on the server](decisions/results-and-grid.md#count-of-loki-lines-on-the-server--2026-12-07) | Results and grid |
+| 2026-12-07 | [Charts of results](decisions/results-and-grid.md#charts-of-results--2026-12-07) | Results and grid |
 | 2026-12-06 | [Grafana Loki live grid](decisions/connectors.md#grafana-loki-live-grid--2026-12-06) | Connectors and sessions |
 | 2026-12-06 | [Grafana Loki connector](decisions/connectors.md#grafana-loki-connector--2026-12-06) | Connectors and sessions |
 | 2026-12-06 | [Prometheus connector](decisions/connectors.md#prometheus-connector--2026-12-06) | Connectors and sessions |

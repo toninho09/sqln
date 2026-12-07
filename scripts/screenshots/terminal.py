@@ -44,13 +44,26 @@ QUIET = 0.6
 KEY_QUIET = 0.15
 # The longest wait for a text or for a complete screen.
 LIMIT = 20
-MAIN_FONT = "~/Library/Fonts/JetBrainsMonoNLNerdFontMono-{}.ttf"
-# Fonts of macOS for the symbols that the main font does not have.
+MAIN_FONT = "JetBrainsMonoNLNerdFontMono-{}.ttf"
+# The folders of the main font, in order. SCREENSHOT_FONT_DIR comes first when set.
+MAIN_FONT_DIRS = ("~/Library/Fonts", "~/.local/share/fonts", "~/.fonts", "/usr/share/fonts")
+# Fonts for the symbols that the main font does not have: the fonts of macOS, then the
+# fonts of Linux. A missing one is skipped. SCREENSHOT_OTHER_FONTS replaces the list with
+# paths separated by ":".
 OTHER_FONTS = (
     "/System/Library/Fonts/Menlo.ttc",
     "/System/Library/Fonts/Apple Symbols.ttf",
     "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
     "/System/Library/Fonts/Supplemental/STIXTwoMath.otf",
+    "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+    "/usr/share/fonts/noto/NotoSansSymbols-Regular.ttf",
+    "/usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf",
+    "/usr/share/fonts/noto/NotoSansMath-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansMath-Regular.ttf",
 )
 
 
@@ -61,12 +74,36 @@ def load(path):
     return ImageFont.truetype(path, SIZE), TTFont(path, fontNumber=0, lazy=True).getBestCmap()
 
 
+def main_font(style):
+    """Returns the path of a style of the main font: the first folder that has it, at any
+    depth."""
+    name = MAIN_FONT.format(style)
+    folders = [os.environ.get("SCREENSHOT_FONT_DIR", ""), *MAIN_FONT_DIRS]
+    for folder in filter(None, folders):
+        folder = os.path.expanduser(folder)
+        if os.path.exists(os.path.join(folder, name)):
+            return os.path.join(folder, name)
+        for root, _, files in os.walk(folder):
+            if name in files:
+                return os.path.join(root, name)
+    raise SystemExit(
+        f"The font {name} is in none of {', '.join(filter(None, folders))}. "
+        "See scripts/screenshots/README.md."
+    )
+
+
+def other_fonts():
+    """Returns the paths of the fonts for the other symbols that exist."""
+    chosen = os.environ.get("SCREENSHOT_OTHER_FONTS")
+    paths = chosen.split(":") if chosen else OTHER_FONTS
+    return [path for path in paths if path and (chosen or os.path.exists(path))]
+
+
 class Painter:
     def __init__(self):
-        main = os.path.expanduser(MAIN_FONT)
-        self.regular = load(main.format("Regular"))
-        self.bold = load(main.format("Bold"))
-        self.others = [load(path) for path in OTHER_FONTS]
+        self.regular = load(main_font("Regular"))
+        self.bold = load(main_font("Bold"))
+        self.others = [load(path) for path in other_fonts()]
         self.width = int(round(self.regular[0].getlength("M")))
 
     def font(self, glyph, bold):
@@ -74,7 +111,10 @@ class Painter:
         for font, characters in [first, *self.others]:
             if ord(glyph[0]) in characters:
                 return font
-        raise SystemExit(f"No font has the character U+{ord(glyph[0]):04X}.")
+        raise SystemExit(
+            f"No font has the character U+{ord(glyph[0]):04X}. "
+            "Add a font with SCREENSHOT_OTHER_FONTS. See scripts/screenshots/README.md."
+        )
 
     def draw(self, screen, path):
         size = (screen.columns * self.width + 2 * PAD, screen.lines * LINE + 2 * PAD)

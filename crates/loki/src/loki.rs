@@ -13,6 +13,7 @@ use reqwest::header::{
     UPGRADE,
 };
 use serde_json::{Map, Value};
+use sqln_core::chart::ChartHint;
 use sqln_core::grid::row_cost;
 use sqln_core::message::MessageLevel;
 use tokio_tungstenite::WebSocketStream;
@@ -234,6 +235,7 @@ fn logs(data: &Value, newest_first: bool) -> Result<Grid<'_>, ExecError> {
         .into_iter()
         .collect();
     let mut columns: Vec<String> = labels.iter().map(|label| (*label).to_owned()).collect();
+    let chart = Some(ChartHint::Events { time: labels.len() });
     columns.push("time".to_owned());
     columns.push("line".to_owned());
     let lines: Box<dyn Iterator<Item = (&Value, &Value)> + Send + '_> = if newest_first {
@@ -252,6 +254,7 @@ fn logs(data: &Value, newest_first: bool) -> Result<Grid<'_>, ExecError> {
     Ok(Grid {
         columns,
         rows: Box::new(rows),
+        chart,
     })
 }
 
@@ -601,6 +604,7 @@ impl LokiSession {
         stop: &CancellationToken,
     ) -> Result<Option<u64>, ExecError> {
         let prepared = async {
+            sink.set_chart_hint(Some(ChartHint::Events { time: 0 }));
             sink.set_columns(vec!["time".into(), "line".into(), "labels".into()])
                 .await;
 

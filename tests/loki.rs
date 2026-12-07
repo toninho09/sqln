@@ -121,3 +121,56 @@ fn a_production_loki_connection_runs_read_rest_without_confirmation() {
     assert_eq!(app.console().results[0].table.rows.len(), 1);
     assert!(app.console().results[0].range.is_none());
 }
+
+#[test]
+fn counts_the_log_lines_on_the_server_in_a_new_chart_tab() {
+    let server = HttpServer::start(
+        |request| {
+            let body: &[u8] = match request_line(request).1 {
+            "/loki/api/v1/status/buildinfo" => br#"{"version":"3.5.1"}"#,
+            "/loki/api/v1/query_range" if request.contains("count_over_time") => br#"{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"level":"error"},"values":[[1700000000,"7"],[1700000060,"9"]]}]}}"#,
+            "/loki/api/v1/query_range" => br#"{"status":"success","data":{"resultType":"streams","result":[{"stream":{"job":"api","level":"error"},"values":[["1700000000000000000","boom"]]}]}}"#,
+            _ => br#"{"status":"success","data":[]}"#,
+        };
+            (200, body.to_vec())
+        },
+        Duration::ZERO,
+    );
+    let target = parse_uri(&format!("loki://127.0.0.1:{}", server.port)).unwrap();
+    let mut app = App::new(
+        Options {
+            keyboard: KeyboardMode::Conventional,
+            connections: vec![Definition::new("logs", Source::Network(target))],
+            ..Options::default()
+        },
+        Rc::new(RefCell::new(MemoryClipboard::default())),
+        Theme::plain(),
+    );
+    let original = r#"{job="api"} OVER 1h STEP 1m LIMIT 1"#;
+    app.on_event(Event::Paste(original.into()));
+    app.on_event(Event::Key(key(KeyCode::F(5))));
+    wait(&mut app, |app| {
+        !app.console().is_busy() && app.console().results.len() == 1
+    });
+    app.on_event(Event::Key(ctrl('w')));
+    app.on_event(Event::Key(key(KeyCode::Char('j'))));
+    // The count of the loaded lines comes first, then the count of the server.
+    app.on_event(Event::Key(key(KeyCode::Char('V'))));
+    assert!(app.console().results[0].chart.is_some());
+    app.on_event(Event::Key(ctrl('p')));
+    app.on_event(Event::Paste("count on the server".into()));
+    app.on_event(Event::Key(key(KeyCode::Enter)));
+    wait(&mut app, |app| {
+        !app.console().is_busy() && app.console().results.len() == 2
+    });
+    let count = &app.console().results[1];
+    assert_eq!(
+        count.source.sql,
+        "sum by (level) (count_over_time(\n{job=\"api\"}\n[60s])) OVER 1h STEP 60s"
+    );
+    assert_eq!(count.table.rows.len(), 2);
+    assert!(count.chart.is_some(), "the count opens as a chart");
+    // The log result and the text of the editor stay.
+    assert_eq!(app.console().results[0].table.rows.len(), 1);
+    assert_eq!(app.console().editor.text(), original);
+}

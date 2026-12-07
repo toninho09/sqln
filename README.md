@@ -67,7 +67,7 @@ Start here if SQLN is new to you.
 - **Database objects.** See routines, sequences, triggers, and types in the navigator, and open the DDL of an object in a new console.
 - **Table statistics.** See sizes, row estimates, scan counts, and maintenance dates of a table in its structure tab. PostgreSQL and MySQL only.
 - **Results inspection.** Select cells, search loaded rows, inspect a row vertically, and format JSON values.
-- **Local analysis.** Profile a column, draw text charts, and compare two console executions without another query.
+- **Local analysis.** Profile a column, draw text charts, chart time series of Prometheus and Loki, and compare two console executions without another query.
 - **Export.** Write CSV, TSV, JSON, JSON Lines, or SQL inserts from the export dialog.
 - **Copy as.** Copy cells as CSV, JSON, a Markdown table, SQL inserts, or an `IN` list.
 - **Import.** Load CSV, TSV, JSON, or JSON Lines into a table, with column mapping and a preview.
@@ -552,6 +552,8 @@ Use these commands in an idle console result or table grid:
 | `p` | Profile the current column: NULL count and percentage, distinct values without NULL, numeric min/max, and histogram |
 | `b` | Choose a bar or line chart and two numeric columns |
 | `D` | Compare the current result tab with another result tab of the console |
+| `V` | Switch a console result between the grid and the chart view |
+| `B` | Choose the chart type and its columns |
 
 The palette and `Ctrl+W Space` offer the same commands and show custom shortcuts.
 Profiles and charts use only loaded rows, or the current table page. An incomplete result carries a label.
@@ -559,6 +561,8 @@ Distinct counts use the same value equality as data comparison. Numeric min/max 
 Histograms and chart positions use approximate numbers; non-finite or out-of-range chart pairs stay out with a count.
 Charts preserve row order. Each repeated X has its own position; X spacing does not represent numeric distance.
 Line charts use consecutive sections without sampling. Scroll to see every section and its point values.
+
+The chart view draws lines over time, a count of log lines per time bucket, or bars. A Prometheus or Loki range result opens as a chart; the setting **Time charts** turns it off. On a Loki log count, **Count the log lines on the server** in the palette counts all the lines, not only the loaded ones, in a new tab. For other results, the chart guesses its columns, and `B` chooses them. Left and right move a cursor over the points, up and down select a series, `Enter` hides it, and `Ctrl+C` copies the point. The chart draws at most 12 series, and its points count in the memory limit of the grid.
 
 For result comparison:
 
@@ -903,7 +907,7 @@ rustc-wrapper = "sccache"
 sccache does not cache incremental builds, so it helps clean and release builds more than edit-and-test cycles.
 The `cc` crate follows the Rust wrapper for the bundled DuckDB. Set `CMAKE_C_COMPILER_LAUNCHER=sccache` and `CMAKE_CXX_COMPILER_LAUNCHER=sccache` to cache the librdkafka build too.
 
-`make screenshots` writes the images of the documentation again, and `S=settings` writes only one group. It needs macOS and one font. See [Screenshots of the documentation](scripts/screenshots/README.md).
+`make screenshots` writes the images of the documentation again, and `S=settings` writes only one group. It needs macOS or Linux and one font. See [Screenshots of the documentation](scripts/screenshots/README.md).
 
 ### Database integration
 

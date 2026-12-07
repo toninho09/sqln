@@ -90,23 +90,37 @@ impl App {
     /// range bar. The new result replaces the tab of the same number. The editor and its
     /// marks do not change.
     pub(super) fn run_range(&mut self, index: usize, statement: String) {
-        let Some(connection) = self.tabs.consoles[index].connection else {
+        let console = &self.tabs.consoles[index];
+        let Some(result) = console.results.get(console.active) else {
             return;
         };
+        let ordinal = result.number.saturating_sub(1);
+        self.run_expression(index, statement, ordinal);
+    }
+
+    /// Runs one PromQL or LogQL expression that the interface wrote, outside the editor.
+    /// The result takes the tab of number `ordinal + 1`, and the editor and its marks do
+    /// not change. It returns false when it refuses, with the reason in the status line.
+    pub(super) fn run_expression(
+        &mut self,
+        index: usize,
+        statement: String,
+        ordinal: usize,
+    ) -> bool {
+        let Some(connection) = self.tabs.consoles[index].connection else {
+            return false;
+        };
         if self.config_blocked() {
-            return;
+            return false;
         }
         let console = &self.tabs.consoles[index];
         if console.is_busy() {
             self.status = Some(text::EXECUTION_ACTIVE.to_owned());
-            return;
+            return false;
         }
-        let Some(result) = console.results.get(console.active) else {
-            return;
-        };
         let plan = RunPlan {
             statements: vec![statement],
-            ordinals: vec![result.number.saturating_sub(1)],
+            ordinals: vec![ordinal],
             ..RunPlan::default()
         };
         // The refusal names the language of the console, whether the text is not an
@@ -133,17 +147,17 @@ impl App {
         };
         if !expression {
             self.status = Some(refused.to_owned());
-            return;
+            return false;
         }
         // The range bar runs at once, so a statement that needs a question goes back to
         // the console with the reason.
         if let Some(warning) = self.run_warning(connection, &plan) {
             self.status = Some(text::range_needs_question(&warning));
-            return;
+            return false;
         }
         if console.run_blocked(&plan, false, &self.budget) {
             self.status = Some(text::RUN_BUDGET_FULL.to_owned());
-            return;
+            return false;
         }
         let manual = console.manual && !self.agent.owns(console.id);
         let options = RunOptions {
@@ -172,6 +186,7 @@ impl App {
                 explain: None,
             },
         );
+        true
     }
 
     /// Returns the plan that a target asks for. A plan needs a source with plans and one

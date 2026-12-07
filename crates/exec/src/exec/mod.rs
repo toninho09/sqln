@@ -79,6 +79,8 @@ pub enum ExecEvent {
         live: Option<usize>,
         /// The counts of a read that the connector updates while it runs.
         progress: Option<Arc<ReadProgress>>,
+        /// What the connector knows of the chart of the result.
+        chart: Option<crate::chart::ChartHint>,
     },
     Rows {
         key: StatementKey,
@@ -216,12 +218,14 @@ impl From<SinkEvent> for ExecEvent {
                 types,
                 live,
                 progress,
+                chart,
             } => ExecEvent::Columns {
                 key,
                 columns,
                 types,
                 live,
                 progress,
+                chart,
             },
             SinkEvent::Rows { key, rows, bytes } => ExecEvent::Rows { key, rows, bytes },
             SinkEvent::ResultDone { key, rows, limit } => {

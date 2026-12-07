@@ -1,4 +1,4 @@
-use sqln_sql::sql::loki::{clause_text, parse_query};
+use sqln_sql::sql::loki::{clause_text, parse_query, volume_statement};
 use sqln_sql::sql::window::Window;
 use sqln_sql::sql::{Dialect, changes_state, is_continuous, split};
 
@@ -100,4 +100,28 @@ fn splits_logql_and_rest_and_checks_read_requests() {
     assert!(!changes_state("POST /loki/api/v1/query_range\n{}", dialect));
     assert!(changes_state("POST /loki/api/v1/push\n{}", dialect));
     assert!(changes_state("GET /loki/api/v1/tail", dialect));
+}
+
+#[test]
+fn the_volume_statement_keeps_the_range_and_the_step_of_the_log_query() {
+    let text = r#"{job="api"} |= "error" OVER 6h STEP 5m LIMIT 100"#;
+    assert_eq!(
+        volume_statement(text, Some("level")).unwrap(),
+        "sum by (level) (count_over_time(\n{job=\"api\"} |= \"error\"\n[300s])) OVER 6h STEP 300s"
+    );
+}
+
+#[test]
+fn the_volume_statement_reads_one_hour_without_a_range() {
+    let statement = volume_statement(r#"{job="api"}"#, None).unwrap();
+    assert!(statement.starts_with("sum (count_over_time(\n{job=\"api\"}\n["));
+    assert!(statement.contains("OVER 1h STEP "));
+    assert!(parse_query(&statement).is_ok());
+}
+
+#[test]
+fn the_volume_statement_refuses_a_metric_query_and_drops_a_bad_label() {
+    assert!(volume_statement(r#"rate({job="api"}[5m]) OVER 1h"#, None).is_err());
+    let statement = volume_statement(r#"{job="api"} OVER 1h"#, Some("a-b")).unwrap();
+    assert!(statement.starts_with("sum (count_over_time("));
 }

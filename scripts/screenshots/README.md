@@ -43,14 +43,16 @@ Most scenarios use a SQLite project from `seed.sql`. The Prometheus, Loki, and E
 
 ## Requirements
 
-- macOS. The script uses the system fonts for some symbols.
-- The font **JetBrainsMonoNL Nerd Font Mono** in `~/Library/Fonts`.
+- macOS or Linux.
+- The font **JetBrainsMonoNL Nerd Font Mono**, regular and bold. The script looks for it in `~/Library/Fonts`, `~/.local/share/fonts`, `~/.fonts`, and `/usr/share/fonts`, at any depth. `SCREENSHOT_FONT_DIR` names another folder, which comes first.
+- Fonts for the symbols that the main font does not have. On macOS, the system fonts have them. On Linux, the script uses DejaVu Sans Mono and Noto Sans Mono, Symbols, Symbols 2, and Math when they exist. `SCREENSHOT_OTHER_FONTS` replaces that list with font paths separated by `:`.
 - `python3` with the `venv` module.
 - A network connection for the first run, to install the Python packages.
 
 ## Check the result
 
 The longest scenario sets the time of a run. A file changes only when its screen changes.
+Other symbol fonts draw some symbols with other pixels, so a run on Linux can change images whose screen is the same. Keep the images of one system, or check each changed image.
 For that, `CLOCK` in `terminal.py` replaces the run durations and the dates of export file names with fixed texts.
 A new version changes `home.png`.
 

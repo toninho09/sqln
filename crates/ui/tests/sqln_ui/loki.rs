@@ -172,6 +172,7 @@ fn bar_of(sql: &str) -> Option<RangeBar> {
             types: Vec::new(),
             live: None,
             progress: None,
+            chart: None,
         },
         &budget,
     );

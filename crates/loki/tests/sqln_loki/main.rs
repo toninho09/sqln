@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sqln_core::catalog::RelationKind;
+use sqln_core::chart::ChartHint;
 use sqln_core::grid::{Budget, Row, Value};
 use sqln_core::sink::{ResultSink, SinkEvent, StatementKey};
 use sqln_core::text;
@@ -289,6 +290,46 @@ async fn a_window_sends_a_range_query_with_its_start_end_and_step() {
     .await;
     assert_eq!(columns, ["__name__", "time", "value"]);
     assert!(rows.is_empty());
+}
+
+/// Returns the chart hint that reached the sink with the columns.
+fn chart_hint(inbox: &mut Receiver<SinkEvent>) -> Option<ChartHint> {
+    let mut hint = None;
+    while let Ok(event) = inbox.try_recv() {
+        if let SinkEvent::Columns { chart, .. } = event {
+            hint = chart;
+        }
+    }
+    hint
+}
+
+#[tokio::test]
+async fn log_lines_hint_a_volume_chart_and_a_metric_range_hints_a_line_chart() {
+    let server = fake(|_, path, _| match path {
+        "/loki/api/v1/query" => (400, INSTANT_REFUSAL.as_bytes().to_vec()),
+        _ => lines(),
+    });
+    let mut session = open(&server).await;
+    let (sink, mut inbox) = new_sink(100);
+    session.run(r#"{job="api"}"#, sink).await.unwrap();
+    // The columns are host, job, time, and line.
+    assert_eq!(chart_hint(&mut inbox), Some(ChartHint::Events { time: 2 }));
+
+    let server = fake(|_, _, _| {
+        success(
+            r#"{"resultType":"matrix","result":[
+            {"metric":{"job":"api"},"values":[[1,"1"],[2,"2"]]}
+        ]}"#,
+        )
+    });
+    let mut session = open(&server).await;
+    let (sink, mut inbox) = new_sink(100);
+    session
+        .run(r#"count_over_time({job="api"}[5m]) OVER 1h STEP 1m"#, sink)
+        .await
+        .unwrap();
+    let hint = chart_hint(&mut inbox).unwrap();
+    assert!(hint.opens_chart(), "{hint:?}");
 }
 
 #[tokio::test]

@@ -385,6 +385,9 @@ const OTHER_FIXTURES: &[Action] = &[
     // `tests/ai.rs`.
     Action::AiExplainError,
     Action::AiExplainPlan,
+    // The count chart of a Loki log result: `tests/loki.rs`
+    // `counts_the_log_lines_on_the_server_in_a_new_chart_tab`.
+    Action::ChartServerCount,
     // A network connection with a saved password: `tests/auth.rs`
     // `the_palette_offers_the_command_that_deletes_the_saved_password`.
     Action::NavigatorDeletePassword,

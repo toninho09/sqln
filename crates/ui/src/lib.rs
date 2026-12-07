@@ -2,6 +2,7 @@
 //! This crate never depends on the application coordination in `sqln`.
 
 pub mod browser;
+pub mod chart_view;
 pub mod compare_tab;
 pub mod console;
 pub mod diagram_tab;
@@ -23,7 +24,8 @@ pub mod table;
 pub mod ui;
 
 pub(crate) use sqln_core::{
-    catalog, clipboard, filter_list, find, grid, input, line_input, mark_list, message, text, wrap,
+    catalog, chart, clipboard, filter_list, find, grid, input, line_input, mark_list, message,
+    text, wrap,
 };
 pub(crate) use sqln_exec::{
     agent, ai, arrange, command_log, compare, complete, connection, data_edit, diagram, dialect,

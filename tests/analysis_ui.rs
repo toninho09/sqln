@@ -13,6 +13,7 @@ use sqln::clipboard::MemoryClipboard;
 use sqln::editor::KeyboardMode;
 use sqln::exec::Settings;
 use sqln::input::Keymap;
+use sqln::text;
 use sqln::ui::theme::Theme;
 
 struct Screen {
@@ -441,4 +442,105 @@ fn long_reports_scroll_with_the_mouse_and_keep_the_grid_cursor() {
     assert_ne!(first, next);
     assert_eq!(s.app.console().results[0].view.row, 0);
     s.press(KeyCode::Esc);
+}
+
+#[test]
+fn the_chart_view_replaces_the_grid_in_both_modes_without_running_sql() {
+    for mode in [KeyboardMode::Conventional, KeyboardMode::Vim] {
+        let mut s = Screen::new("chart-view", mode, Settings::default(), &[]);
+        let sql = "SELECT '2026-12-01 10:00:00' AS day, 5 AS sales \
+                   UNION ALL SELECT '2026-12-02 10:00:00', 8 \
+                   UNION ALL SELECT '2026-12-03 10:00:00', 3;";
+        s.run(sql);
+        let generation = s.app.console().results[0].table.generation;
+        s.press(KeyCode::Char('V'));
+        s.wait();
+        let screen = s.draw(80, 24);
+        assert!(screen.contains("■1 sales"), "{screen}");
+        assert!(screen.contains("1 series"), "{screen}");
+        // The cursor shows the point under it in text.
+        s.press(KeyCode::Right);
+        let screen = s.draw(80, 24);
+        assert!(screen.contains("2026-12-01 10:00:00"), "{screen}");
+        s.control('c');
+        assert!(s.clipboard.borrow().text.contains("sales"));
+        s.press(KeyCode::Char('V'));
+        let screen = s.draw(80, 24);
+        assert!(!screen.contains("■1 sales"), "{screen}");
+        assert_eq!(s.app.console().editor.text(), sql);
+        assert_eq!(s.app.console().results[0].table.generation, generation);
+    }
+}
+
+#[test]
+fn the_chart_columns_list_draws_one_bar_per_row() {
+    let mut s = Screen::new(
+        "chart-columns",
+        KeyboardMode::Conventional,
+        Settings::default(),
+        &[],
+    );
+    s.run("SELECT 'north' AS region, 10 AS sales UNION ALL SELECT 'south', 4;");
+    s.press(KeyCode::Char('B'));
+    let screen = s.draw(80, 24);
+    assert!(screen.contains(text::CHART_PICK_KIND), "{screen}");
+    // Bars, with the region on the X axis.
+    s.press(KeyCode::Down);
+    s.press(KeyCode::Down);
+    s.press(KeyCode::Enter);
+    // The list starts on the columns in use: the region names the bars.
+    assert!(s.draw(80, 24).contains(text::CHART_PICK_X));
+    s.press(KeyCode::Enter);
+    // The sales column is checked already; the first row goes on.
+    let screen = s.draw(80, 24);
+    assert!(screen.contains("[x] 2: sales"), "{screen}");
+    s.press(KeyCode::Enter);
+    s.press(KeyCode::Enter);
+    s.wait();
+    let screen = s.draw(80, 24);
+    assert!(screen.contains("north"), "{screen}");
+    assert!(screen.contains("█"), "{screen}");
+    assert!(screen.contains("2 bars"), "{screen}");
+}
+
+#[test]
+fn the_chart_commands_show_their_shortcuts_and_custom_keys() {
+    let mut s = Screen::new(
+        "chart-keys",
+        KeyboardMode::Conventional,
+        Settings::default(),
+        &[("gridView", &["z"])],
+    );
+    s.run("SELECT 1 AS x, 2 AS y;");
+    let commands = s.app.context_menu();
+    assert!(
+        commands
+            .iter()
+            .flat_map(|group| &group.keys)
+            .any(|(key, label)| key == "z" && *label == "Grid or chart")
+    );
+    s.control('p');
+    s.paste("prometheus time series");
+    assert!(s.draw(80, 24).contains("grid and the chart"));
+    s.press(KeyCode::Enter);
+    s.wait();
+    assert!(s.app.console().results[0].chart.is_some());
+}
+
+#[test]
+fn a_result_without_numbers_explains_that_no_chart_fits() {
+    let mut s = Screen::new(
+        "chart-text",
+        KeyboardMode::Conventional,
+        Settings::default(),
+        &[],
+    );
+    s.run("SELECT 'a' AS name;");
+    s.press(KeyCode::Char('V'));
+    s.wait();
+    let screen = s.draw(80, 24);
+    assert!(
+        screen.contains("No chart: the result has no numeric"),
+        "{screen}"
+    );
 }

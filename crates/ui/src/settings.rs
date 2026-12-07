@@ -12,9 +12,10 @@ pub mod themes;
 use crate::line_input::LineInput;
 use crate::store::Scope;
 use crate::store::config::{
-    AgentAccess, AgentDefault, DEFAULT_BELL_AFTER_SECONDS, DEFAULT_CAP_IN_SQL, DEFAULT_FORMAT_JSON,
-    DEFAULT_MCP, DEFAULT_MCP_REMEMBER_CLIENTS, DEFAULT_QUERY_HISTORY, DEFAULT_REOPEN_TABS,
-    DEFAULT_SHOW_SYSTEM_COMMANDS, ExplorerSide, KeyboardName, Keymaps, Preferences, ThemeName,
+    AgentAccess, AgentDefault, DEFAULT_BELL_AFTER_SECONDS, DEFAULT_CAP_IN_SQL,
+    DEFAULT_CHART_AUTO_OPEN, DEFAULT_FORMAT_JSON, DEFAULT_MCP, DEFAULT_MCP_REMEMBER_CLIENTS,
+    DEFAULT_QUERY_HISTORY, DEFAULT_REOPEN_TABS, DEFAULT_SHOW_SYSTEM_COMMANDS, ExplorerSide,
+    KeyboardName, Keymaps, Preferences, ThemeName,
 };
 use crate::ui::text;
 use crate::ui::theme::ThemeCatalog;
@@ -43,6 +44,7 @@ pub enum Field {
     QueryHistory,
     BellAfter,
     FormatJson,
+    ChartAutoOpen,
     ShowSystemCommands,
     SuggestionKeys,
     UndoLimit,
@@ -124,6 +126,7 @@ pub const SECTIONS: [Section; 7] = [
             Field::BatchBytes,
             Field::Budget,
             Field::FormatJson,
+            Field::ChartAutoOpen,
             Field::ShowSystemCommands,
         ],
         help: None,
@@ -319,6 +322,7 @@ struct Draft {
     reopen_tabs: Option<bool>,
     query_history: Option<bool>,
     format_json: Option<bool>,
+    chart_auto_open: Option<bool>,
     show_system_commands: Option<bool>,
     suggestion_keys: Option<SuggestionKeys>,
     theme: Option<ThemeName>,
@@ -362,6 +366,7 @@ impl Draft {
             reopen_tabs: preferences.reopen_tabs,
             query_history: preferences.query_history,
             format_json: preferences.format_json,
+            chart_auto_open: preferences.chart_auto_open,
             show_system_commands: preferences.show_system_commands,
             suggestion_keys: preferences.suggestion_keys,
             theme: preferences.theme.clone(),
@@ -532,6 +537,10 @@ impl SettingsForm {
         self.draft().format_json
     }
 
+    pub fn chart_auto_open(&self) -> Option<bool> {
+        self.draft().chart_auto_open
+    }
+
     pub fn show_system_commands(&self) -> Option<bool> {
         self.draft().show_system_commands
     }
@@ -671,6 +680,9 @@ impl SettingsForm {
             Field::FormatJson => global
                 .format_json
                 .map(|value| text::on_off(value).to_owned()),
+            Field::ChartAutoOpen => global
+                .chart_auto_open
+                .map(|value| text::on_off(value).to_owned()),
             Field::SuggestionKeys => global
                 .suggestion_keys
                 .map(|keys| text::suggestion_keys_name(keys).to_owned()),
@@ -711,6 +723,9 @@ impl SettingsForm {
             }
             _ if field == Field::FormatJson => {
                 text::default_value(text::on_off(DEFAULT_FORMAT_JSON))
+            }
+            _ if field == Field::ChartAutoOpen => {
+                text::default_value(text::on_off(DEFAULT_CHART_AUTO_OPEN))
             }
             _ if field == Field::CapInSql => text::default_value(text::on_off(DEFAULT_CAP_IN_SQL)),
             _ if field == Field::BellAfter => {
@@ -811,6 +826,9 @@ impl SettingsForm {
             }
             Field::FormatJson => {
                 self.draft_mut().format_json = next_bool(self.draft().format_json, forward);
+            }
+            Field::ChartAutoOpen => {
+                self.draft_mut().chart_auto_open = next_bool(self.draft().chart_auto_open, forward);
             }
             Field::CapInSql => {
                 self.draft_mut().cap_in_sql = next_bool(self.draft().cap_in_sql, forward);
@@ -1175,6 +1193,7 @@ impl SettingsForm {
         preferences.reopen_tabs = draft.reopen_tabs;
         preferences.query_history = draft.query_history;
         preferences.format_json = draft.format_json;
+        preferences.chart_auto_open = draft.chart_auto_open;
         preferences.show_system_commands = draft.show_system_commands;
         preferences.cap_in_sql = draft.cap_in_sql;
         preferences.suggestion_keys = draft.suggestion_keys;

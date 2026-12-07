@@ -3,6 +3,7 @@
 // folder is a mod below; scripts/check-test-files.sh enforces it.
 
 mod catalog;
+mod chart;
 mod chords;
 mod clipboard;
 mod grids;

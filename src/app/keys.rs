@@ -450,6 +450,13 @@ impl App {
             self.perform_analysis(action);
             return;
         }
+        if matches!(
+            action,
+            Action::GridView | Action::ChartColumns | Action::ChartServerCount
+        ) {
+            self.perform_chart(action);
+            return;
+        }
         if action == Action::Stop
             && self.navigator_focused
             && let Some(connection) = self.url_copy_at_focus()

@@ -65,6 +65,8 @@ pub enum KeyboardName {
 pub const DEFAULT_REOPEN_TABS: bool = true;
 pub const DEFAULT_QUERY_HISTORY: bool = true;
 pub const DEFAULT_FORMAT_JSON: bool = true;
+/// A range result of PromQL or LogQL opens as a chart.
+pub const DEFAULT_CHART_AUTO_OPEN: bool = true;
 /// A plain read without its own limit receives `LIMIT` with the row cap.
 pub const DEFAULT_CAP_IN_SQL: bool = true;
 pub const DEFAULT_SHOW_SYSTEM_COMMANDS: bool = false;
@@ -318,6 +320,8 @@ pub struct Preferences {
     pub query_history: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format_json: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart_auto_open: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_system_commands: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -630,6 +634,8 @@ pub struct Config {
     pub query_history: bool,
     /// True when the value window opens a JSON value in its formatted form.
     pub format_json: bool,
+    /// True when a range result of PromQL or LogQL opens as a chart.
+    pub chart_auto_open: bool,
     /// True when Messages shows internal and shared commands.
     pub show_system_commands: bool,
     /// A run of this time or more rings the bell at its end. The value 0 stops the bell.
@@ -1468,6 +1474,10 @@ fn combine(
             .and_then(|preferences| preferences.format_json)
             .or(global.format_json)
             .unwrap_or(DEFAULT_FORMAT_JSON),
+        chart_auto_open: project
+            .and_then(|preferences| preferences.chart_auto_open)
+            .or(global.chart_auto_open)
+            .unwrap_or(DEFAULT_CHART_AUTO_OPEN),
         show_system_commands: project
             .and_then(|preferences| preferences.show_system_commands)
             .or(global.show_system_commands)

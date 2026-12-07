@@ -110,6 +110,8 @@ These keys use only the loaded rows. They run no new query.
 | `p` | Profile of the current column |
 | `b` | Bar or line chart of two numeric columns |
 | `D` | Compare with another result tab of the console |
+| `V` | Switch between the grid and the chart view of a console result |
+| `B` | Choose the type and the columns of the chart view |
 
 ![Column profile with counts, minimum, maximum, and a histogram](images/column-profile.png)
 

@@ -118,6 +118,8 @@ Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unw
 | `limited` | Bounded text for events and logs |
 | `plan` | Query plan commands, database output readers, and tree rows |
 | `mark_list` | Searchable list with a mark for each selected name |
+| `chart` | Chart columns, hints of the connectors, and bounded builds of series, buckets, and bars from loaded rows |
+| `chart_view` | Chart view of a console result: build, cursor, selected and hidden series |
 | `result` | Grid of one result with cursor and search, used by consoles and tables |
 | `analysis` | Bounded jobs for column profiles, ordered text charts, and loaded-result differences; shared-budget scratch data and reports |
 | `arrange` | Order of the saved connections and their folders: top-level items, moves, folder names, and the new order of one file |

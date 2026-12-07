@@ -4893,6 +4893,7 @@ version = "0.7.0"
 dependencies = [
  "arboard",
  "base64 0.23.1",
+ "chrono",
  "crossterm",
  "edtui",
  "serde",

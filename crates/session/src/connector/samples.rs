@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 use super::api::Data;
 use super::{ErrorKind, ExecError, check_stop};
 use crate::catalog::{ColumnNote, Relation, RelationKind, Schema};
+use crate::chart::ChartHint;
 use crate::grid::{Row as GridRow, RowWriter, Value as CellValue};
 use crate::message::MessageLevel;
 use crate::sink::{Flow, ResultSink};
@@ -46,6 +47,8 @@ impl Cell {
 pub struct Grid<'a> {
     pub columns: Vec<String>,
     pub rows: Box<dyn Iterator<Item = Vec<Cell>> + Send + 'a>,
+    /// What the answer tells about the chart of the grid.
+    pub chart: Option<ChartHint>,
 }
 
 /// A row of a REST answer before its columns are known: the name and the value of each
@@ -108,6 +111,12 @@ pub fn query(data: &Value) -> Option<Grid<'_>> {
                 rows: Box::new(std::iter::once_with(move || {
                     sample_cells(time, value).into()
                 })),
+                chart: Some(ChartHint::Series {
+                    time: 0,
+                    value: 1,
+                    labels: Vec::new(),
+                    instant: true,
+                }),
             });
         }
         _ => return None,
@@ -126,6 +135,12 @@ pub fn query(data: &Value) -> Option<Grid<'_>> {
         .chain(["time", "value"])
         .map(str::to_owned)
         .collect();
+    let chart = Some(ChartHint::Series {
+        time: keys.len(),
+        value: keys.len() + 1,
+        labels: (0..keys.len()).collect(),
+        instant: !matrix,
+    });
     let keys = std::sync::Arc::new(keys);
     let rows = Box::new(series.iter().flat_map(move |item| {
         let keys = keys.clone();
@@ -158,7 +173,11 @@ pub fn query(data: &Value) -> Option<Grid<'_>> {
             Some(row)
         })
     }));
-    Some(Grid { columns, rows })
+    Some(Grid {
+        columns,
+        rows,
+        chart,
+    })
 }
 
 /// Builds a grid from the rows of fields. A cell with no field is `NULL`. Without
@@ -181,6 +200,7 @@ pub fn grid(columns: Vec<String>, rows: Rows<'_>) -> Grid<'_> {
                 .map(|name| cells.remove(name).map_or(Cell::Null, Cell::of))
                 .collect()
         })),
+        chart: None,
     }
 }
 
@@ -266,6 +286,7 @@ pub fn whole(text: String) -> Grid<'static> {
     Grid {
         columns: vec!["response".to_owned()],
         rows: Box::new(std::iter::once(vec![Cell::Text(text)])),
+        chart: None,
     }
 }
 
@@ -528,6 +549,7 @@ pub async fn report(data: Data, sink: &mut ResultSink) -> Value {
 
 /// Sets the columns of the grid, then writes its rows.
 pub async fn push(sink: &mut ResultSink, grid: Grid<'_>) -> Result<(), ExecError> {
+    sink.set_chart_hint(grid.chart);
     sink.set_columns(grid.columns).await;
     for cells in grid.rows {
         check_stop(sink)?;
@@ -575,7 +597,7 @@ pub fn fields(
     item: (List, &str),
     missing: &'static str,
 ) -> Result<(Vec<String>, Vec<ColumnNote>), ExecError> {
-    let Grid { columns, rows } = rest(data, Some(item), || Ok(()))?;
+    let Grid { columns, rows, .. } = rest(data, Some(item), || Ok(()))?;
     let mut rows = rows.peekable();
     if rows.peek().is_none() {
         return Err(ExecError::with_kind(ErrorKind::Syntax, missing));

@@ -50,7 +50,7 @@ bench:
 check: lint
 	@scripts/test-summary.sh
 
-# Write the images of the documentation into docs/images. Needs macOS, python3, and
+# Write the images of the documentation into docs/images. Needs macOS or Linux, python3, and
 # the font in scripts/screenshots/README.md. S selects scenarios, for example S=settings.
 screenshots:
 	@cargo build $(Q)

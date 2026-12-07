@@ -76,6 +76,8 @@ pub(super) struct Persist {
     pub query_history: bool,
     /// True when the value window opens a JSON value in its formatted form.
     pub format_json: bool,
+    /// True when a range result of PromQL or LogQL opens as a chart.
+    pub chart_auto_open: bool,
     /// A run of this time or more rings the bell at its end. The value 0 stops the bell.
     pub bell_after_seconds: u64,
     pub history: HistoryLog,
@@ -146,12 +148,14 @@ impl Persist {
         let mut reopen_tabs = false;
         let mut query_history = false;
         let mut format_json = config::DEFAULT_FORMAT_JSON;
+        let mut chart_auto_open = config::DEFAULT_CHART_AUTO_OPEN;
         let mut bell_after_seconds = config::DEFAULT_BELL_AFTER_SECONDS;
         match config {
             Ok(config) => {
                 reopen_tabs = config.reopen_tabs;
                 query_history = config.query_history;
                 format_json = config.format_json;
+                chart_auto_open = config.chart_auto_open;
                 bell_after_seconds = config.bell_after_seconds;
                 stored = Self::apply_preferences(options, config);
             }
@@ -180,6 +184,7 @@ impl Persist {
             tabs_known: !session_target,
             query_history,
             format_json,
+            chart_auto_open,
             bell_after_seconds,
             history: HistoryLog::default(),
         };
@@ -376,6 +381,7 @@ impl App {
         if let Some(persist) = &mut self.persist {
             persist.query_history = config.query_history;
             persist.format_json = config.format_json;
+            persist.chart_auto_open = config.chart_auto_open;
             persist.bell_after_seconds = config.bell_after_seconds;
         }
         self.choices.export = config.export;

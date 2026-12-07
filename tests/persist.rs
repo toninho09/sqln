@@ -270,6 +270,34 @@ impl Session {
         self.code(KeyCode::Tab);
     }
 
+    /// Moves the focus of the settings with `Tab` to a field of the open section, or to
+    /// a button. The count of the fields between does not matter.
+    fn tab_to_setting(&mut self, field: sqln::settings::Field) {
+        self.move_to_setting(KeyCode::Tab, field);
+    }
+
+    /// Moves the focus of the settings back with `Shift+Tab` to a field or a button.
+    fn back_tab_to_setting(&mut self, field: sqln::settings::Field) {
+        self.move_to_setting(KeyCode::BackTab, field);
+    }
+
+    fn move_to_setting(&mut self, key: KeyCode, field: sqln::settings::Field) {
+        for _ in 0..40 {
+            let form = self.app.settings_form().expect("the settings are open");
+            if form.focus == field {
+                return;
+            }
+            self.code(key);
+        }
+        panic!("{field:?} takes no focus:\n{}", self.screen());
+    }
+
+    /// Moves the focus of the settings to Save, and presses `Enter`.
+    fn save_settings(&mut self) {
+        self.tab_to_setting(sqln::settings::Field::Save);
+        self.code(KeyCode::Enter);
+    }
+
     fn names(&self) -> Vec<String> {
         self.app
             .consoles()

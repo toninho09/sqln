@@ -16,6 +16,7 @@ Run the same PromQL that you write in Grafana or in the Prometheus web interface
 - [Query examples](#query-examples)
 - [Write requests](#write-requests)
 - [Results](#results)
+- [Chart](#chart)
 - [Range bar](#range-bar)
 - [Read-only connections](#read-only-connections)
 - [Stop a request](#stop-a-request)
@@ -350,6 +351,18 @@ The grid shows one row per sample:
 A REST request shows the JSON answer of the server. When an object list becomes rows, the rows also show the other fields of the object. A list with objects and other values keeps all its items. Nested values that do not become rows stay as JSON. A backslash marks a literal dot or backslash in a column name. Messages shows the warnings and information that the server sends.
 
 The error of the server maps to the message of SQLN: a bad request is a syntax error, an execution error is an internal error, and a timeout or an unavailable server is a timeout error.
+
+## Chart
+
+A range result, with `OVER`, opens as a chart: one line for each label set, with the time on the X axis. The legend under the chart numbers each series, and the series with the largest values come first when more than 12 exist. An instant result opens as the grid; `V` shows its samples as bars.
+
+- `V` switches between the grid and the chart.
+- Left and right move a cursor over the points. The footer shows the series, the time, and the value.
+- Up and down select another series at the same time. `Enter` hides or shows it.
+- `Ctrl+C` copies the point under the cursor.
+- `B` chooses the chart type and its columns.
+
+A value such as `NaN`, `+Inf`, or a native histogram stays out of the chart, and the footer counts these rows. The setting **Time charts** turns the automatic chart off.
 
 ## Range bar
 

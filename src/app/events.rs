@@ -310,7 +310,7 @@ impl App {
         let search = match (self.compare(), self.table()) {
             (Some(tab), _) => tab.result.search_has_work(),
             (None, Some(tab)) => tab.result.search_has_work(),
-            (None, None) => self.console().search_has_work(),
+            (None, None) => self.console().search_has_work() || self.console().chart_has_work(),
         };
         search
             || self
@@ -400,7 +400,10 @@ impl App {
                 }
                 Screen::Table(index) => self.tabs.tables[index].result.continue_search(deadline),
                 Screen::Console | Screen::Diagram(_) => {
-                    self.console_mut().continue_search(deadline)
+                    let budget = self.budget.clone();
+                    let console = self.console_mut();
+                    console.continue_search(deadline);
+                    console.continue_chart(&budget, deadline);
                 }
             }
             self.continue_exports(deadline);
@@ -550,8 +553,10 @@ impl App {
                 self.on_auto_execution_end(&event, id, auto);
             }
         }
+        let chart_auto_open = self.chart_auto_open();
         match self.console_by_id(id) {
             Some(console) => {
+                console.chart_auto_open = chart_auto_open;
                 if let Some(signal) = console.on_event(event, &budget) {
                     self.on_signal(id, signal);
                 }

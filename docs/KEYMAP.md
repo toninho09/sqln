@@ -474,6 +474,10 @@ The analysis actions are `gridProfile`, `gridChart`, and `gridComparePrevious`.
 The palette, panel menu, and hints use the effective shortcuts and the same availability checks.
 Profiles and charts read loaded rows only. Pending edits block them.
 Charts ask for Bar or Line, then X and Y columns. They preserve order and show repeated X occurrences separately.
+
+In a console result, `gridView` (`V`) switches between the grid and the chart view, and `chartColumns` (`B`) chooses the chart type and its columns.
+On the count chart of a Loki log result, `chartServerCount` (no default key) runs a count of all the lines on the server and opens it as a chart in a new tab.
+In the chart view, `gridLeft` and `gridRight` move the cursor over the points, `gridFirstColumn` and `gridLastColumn` go to the ends, `gridUp` and `gridDown` select a series, `gridOpenValue` hides or shows it, `gridClearSelection` removes the cursor, and `gridCopy` copies the point under the cursor.
 Comparison asks for another complete result tab with the same columns, then for key columns: Enter toggles a column, and the first row starts the comparison.
 Esc cancels any choice. Mouse clicks select choices. Retention is optional and keeps one previous complete result in memory.
 Only one complete data result per execution can be compared; duplicate keys cancel the report.

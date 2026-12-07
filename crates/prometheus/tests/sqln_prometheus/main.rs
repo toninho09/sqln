@@ -7,6 +7,7 @@ mod server;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sqln_core::chart::ChartHint;
 use sqln_core::grid::{Budget, Row, Value};
 use sqln_core::message::MessageLevel;
 use sqln_core::sink::{ResultSink, SinkEvent, StatementKey};
@@ -506,6 +507,35 @@ fn histograms_and_labels_named_time_and_value_keep_their_cells() {
     assert_eq!(table.rows[1][2], Cell::Text(r#"{"count":"2"}"#.to_owned()));
     assert_eq!(table.rows[2][2], Cell::Number("3".to_owned()));
     assert_eq!(table.rows[3][2], Cell::Text(r#"{"count":"1"}"#.to_owned()));
+}
+
+#[test]
+fn a_range_result_hints_a_line_chart_and_an_instant_result_hints_bars() {
+    let hint = |data: &str| query(&serde_json::from_str(data).unwrap()).unwrap().chart;
+    let matrix = hint(
+        r#"{"resultType":"matrix","result":[
+        {"metric":{"__name__":"up","job":"api"},"values":[[1,"1"],[2,"0"]]}
+    ]}"#,
+    );
+    assert_eq!(
+        matrix,
+        Some(ChartHint::Series {
+            time: 2,
+            value: 3,
+            labels: vec![0, 1],
+            instant: false,
+        })
+    );
+    assert!(matrix.unwrap().opens_chart());
+    let vector = hint(
+        r#"{"resultType":"vector","result":[
+        {"metric":{"job":"api"},"value":[1,"1"]}
+    ]}"#,
+    )
+    .unwrap();
+    assert!(!vector.opens_chart());
+    let scalar = hint(r#"{"resultType":"scalar","result":[1,"2"]}"#).unwrap();
+    assert!(!scalar.opens_chart());
 }
 
 #[tokio::test]

@@ -6,5 +6,5 @@ pub mod connector;
 pub mod pool;
 pub mod trace;
 
-pub(crate) use sqln_core::{catalog, grid, limited, message, sink, text};
+pub(crate) use sqln_core::{catalog, chart, grid, limited, message, sink, text};
 pub(crate) use sqln_sql::sql;

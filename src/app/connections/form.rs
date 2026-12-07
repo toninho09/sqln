@@ -133,6 +133,7 @@ impl App {
         let cursor = picker.cursor;
         match picker.kind {
             PickerKind::Analysis(choice) => self.choose_analysis(choice, cursor),
+            PickerKind::Chart(choice) => self.choose_chart(choice, cursor),
             PickerKind::Agent(choices) => {
                 if let Some(choice) = choices.get(cursor) {
                     self.accept_agent_choice(choice.clone());

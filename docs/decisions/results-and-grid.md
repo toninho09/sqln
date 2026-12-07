@@ -2,6 +2,37 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Count of Loki lines on the server — 2026-12-07
+
+The count chart of a Loki log result reads the loaded lines only, so `LIMIT` caps it. The owner asks for an optional count of all lines, without a change to the default.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Default | The count chart still reads the loaded lines only | Always ask the server | The default sends no new query |
+| Command | `chartServerCount` (no default key, palette and menus) runs `sum (count_over_time(...))` of the log expression, with its range and step, by the series label of the chart | Change the original query | The user text and the loaded lines stay |
+| Place | The answer opens in a new result tab, as a chart, whatever the setting **Time charts** says | Replace the log tab | The two counts can be compared |
+| Without a range | The count reads the last hour | A refusal | A log query without `OVER` reads the last hour too |
+
+The statement is built by `sqln_sql::sql::loki::volume_statement`. The editor text does not change.
+
+## Charts of results — 2026-12-07
+
+The Prometheus and Loki connectors return time series and logs. A grid of samples hides the shape of a series, so the owner asks for a chart of the result, for these connectors first and for SQL results too.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Place | `V` (`gridView`) switches the console result between the grid and the chart, in the same tab | A new tab or a window | One result keeps one tab; the switch keeps the rows |
+| Auto open | A Prometheus or Loki range result opens as a chart. The setting **Time charts** (`chartAutoOpen`, On) turns it off | Always the grid | A range query asks for a series over time |
+| Hint | The connector sends a chart hint with the columns: time, value, and labels, or the time of log events | Guess from the column names | The connector knows the shape of its answer |
+| Loki logs | A count of the loaded lines per time bucket, by level when a level column exists | A new metric query | No new query: the chart uses the loaded rows, and the limit of the query applies |
+| SQL | The chart guesses the columns: a time column gives a line, a text and a number give bars, two numbers give a line. `B` (`chartColumns`) chooses the type and the columns | Prometheus and Loki only | The same view serves every result |
+| Drawing | Braille lines of ratatui, a legend line with a number for each series, and a footer with the point under the cursor | Colors only | A terminal without colors still tells the series apart |
+| Limits | At most 12 series, the ones with the largest values; the points take memory of the grid budget, and the build reads rows in slices between frames | Unbounded series and points | A large result stays responsive and bounded |
+| Keys | In the chart, left and right move the cursor, up and down select a series, `Enter` hides it, and `Ctrl+C` copies the point | New chart keys | The grid keys keep their meaning |
+| Text chart | `b` (`gridChart`) stays | Replace it | It shows exact values in order and works in a table tab |
+
+The model is in `sqln-core` (`chart`), the view state in `sqln-ui` (`chart_view`), and the drawing in `ui/chart.rs`. The view is for console results only.
+
 ## Copy as, and filter by value — 2026-12-02
 
 The user asks for two actions of daily work on a grid, after a comparison with other clients.

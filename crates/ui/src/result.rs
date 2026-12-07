@@ -73,6 +73,12 @@ pub struct ResultTab {
     /// The fields of a new read of a PromQL or a LogQL expression. Only the result of
     /// such an expression has one.
     pub range: Option<RangeBar>,
+    /// What the connector knows of the chart of the result.
+    pub chart_hint: Option<crate::chart::ChartHint>,
+    /// The chart of the result. The tab shows it in place of the grid while it is set.
+    pub chart: Option<crate::chart_view::ChartView>,
+    /// The chart columns that the user chose. A new chart of the tab uses them.
+    pub chart_spec: Option<crate::chart::ChartSpec>,
 }
 
 /// The fields of the range bar of a Prometheus or a Loki result. `Enter` runs the
@@ -219,6 +225,54 @@ impl ResultTab {
             progress: None,
             read: None,
             range: None,
+            chart_hint: None,
+            chart: None,
+            chart_spec: None,
+        }
+    }
+
+    /// Shows the chart in place of the grid, or the grid in place of the chart.
+    pub fn toggle_chart(&mut self) {
+        self.chart = match self.chart {
+            Some(_) => None,
+            None => Some(self.new_chart()),
+        };
+    }
+
+    /// Shows the chart with chosen columns.
+    pub fn show_chart(&mut self, spec: crate::chart::ChartSpec) {
+        self.chart_spec = Some(spec.clone());
+        self.chart = Some(crate::chart_view::ChartView::with_spec(
+            &self.table,
+            Ok(spec),
+        ));
+    }
+
+    fn new_chart(&self) -> crate::chart_view::ChartView {
+        match &self.chart_spec {
+            Some(spec) => crate::chart_view::ChartView::with_spec(&self.table, Ok(spec.clone())),
+            None => crate::chart_view::ChartView::new(&self.table, self.chart_hint.as_ref()),
+        }
+    }
+
+    /// The chart columns in use: the chosen ones, else the suggested ones.
+    pub fn chart_columns(&self) -> Option<crate::chart::ChartSpec> {
+        self.chart_spec
+            .clone()
+            .or_else(|| crate::chart::ChartSpec::detect(&self.table, self.chart_hint.as_ref()).ok())
+    }
+
+    /// Returns true when the chart has rows to read.
+    pub fn chart_has_work(&self) -> bool {
+        self.chart
+            .as_ref()
+            .is_some_and(|chart| chart.has_work(&self.table))
+    }
+
+    /// Reads the rows of the chart until the deadline.
+    pub fn continue_chart(&mut self, budget: &Arc<crate::grid::Budget>, deadline: Instant) {
+        if let Some(chart) = &mut self.chart {
+            chart.step(&self.table, budget, deadline);
         }
     }
 
@@ -581,6 +635,13 @@ impl ResultTab {
 
     /// Applies an action of the grid region. `extend` moves the end of the selection.
     pub fn on_action(&mut self, action: Action, extend: bool, vim: bool) -> GridAction {
+        if let Some(chart) = &mut self.chart {
+            return match (action, chart.on_action(action)) {
+                (Action::GridCloseResult, _) => GridAction::CloseResult,
+                (_, crate::chart_view::ChartAction::Copy(text)) => GridAction::Copy(text),
+                (_, crate::chart_view::ChartAction::None) => GridAction::None,
+            };
+        }
         let table = &mut self.table;
         let view = &mut self.view;
         let extend = extend || (vim && view.anchor.is_some());

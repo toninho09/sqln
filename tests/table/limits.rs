@@ -140,6 +140,7 @@ fn the_extra_row_of_a_page_leaves_the_budget_with_the_exact_cost() {
             types: Vec::new(),
             live: None,
             progress: None,
+            chart: None,
         },
         &budget,
     );

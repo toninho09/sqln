@@ -6,6 +6,7 @@ mod analysis;
 mod auth;
 mod auto_refresh;
 mod browse;
+mod chart;
 mod close;
 mod commands;
 mod compare;
@@ -334,6 +335,7 @@ impl Overlay {
 /// What a row of a list stands for.
 enum PickerKind {
     Analysis(analysis::Choice),
+    Chart(chart::Choice),
     Agent(Vec<agent::Choice>),
     /// The first row is the default of the connection, and the others are schemas.
     Schema {
