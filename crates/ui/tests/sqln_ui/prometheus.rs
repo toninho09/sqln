@@ -7,7 +7,7 @@ use sqln_core::grid::Budget;
 use sqln_core::text;
 use sqln_exec::connection::{Definition, Source};
 use sqln_session::connector::target::{
-    Address, Engine, NetworkTarget, PromAuth, PromOptions, parse_uri,
+    Address, Engine, HttpAuth, HttpOptions, NetworkTarget, parse_uri,
 };
 use sqln_sql::sql::Dialect;
 use sqln_sql::structure::{Scope, Structure};
@@ -53,8 +53,8 @@ fn the_type_choice_puts_prometheus_after_cassandra() {
 fn the_basic_choice_has_the_user_and_an_optional_header() {
     let mut form = prometheus_form();
     let fields = form.fields();
-    assert_eq!(form.prom_auth, PromAuth::Basic);
-    assert!(fields.contains(&Field::PromAuth) && fields.contains(&Field::User));
+    assert_eq!(form.http_auth, HttpAuth::Basic);
+    assert!(fields.contains(&Field::HttpAuth) && fields.contains(&Field::User));
     assert!(fields.contains(&Field::Password) && fields.contains(&Field::Header));
     assert!(!fields.contains(&Field::Database) && !fields.contains(&Field::Schemas));
     form.focus_on(Field::User);
@@ -65,9 +65,9 @@ fn the_basic_choice_has_the_user_and_an_optional_header() {
     let target = network(&definition);
     assert_eq!(target.engine, Engine::Prometheus);
     assert_eq!(
-        target.prom,
-        PromOptions {
-            auth: PromAuth::Basic,
+        target.http,
+        HttpOptions {
+            auth: HttpAuth::Basic,
             header: None,
         }
     );
@@ -77,9 +77,9 @@ fn the_basic_choice_has_the_user_and_an_optional_header() {
 #[test]
 fn the_bearer_choice_hides_the_user() {
     let mut form = prometheus_form();
-    form.focus_on(Field::PromAuth);
+    form.focus_on(Field::HttpAuth);
     form.press();
-    assert_eq!(form.prom_auth, PromAuth::Bearer);
+    assert_eq!(form.http_auth, HttpAuth::Bearer);
     let fields = form.fields();
     assert!(!fields.contains(&Field::User) && fields.contains(&Field::Header));
     form.focus_on(Field::Password);
@@ -87,7 +87,7 @@ fn the_bearer_choice_hides_the_user() {
     let definition = form.definition().unwrap();
     let target = network(&definition);
     assert!(target.user.is_empty());
-    assert_eq!(target.prom.auth, PromAuth::Bearer);
+    assert_eq!(target.http.auth, HttpAuth::Bearer);
     assert_eq!(
         target.password.as_ref().map(|secret| secret.expose()),
         Some("token")
@@ -97,10 +97,10 @@ fn the_bearer_choice_hides_the_user() {
 #[test]
 fn a_free_header_and_an_authorization_value_can_be_set_together() {
     let mut form = prometheus_form();
-    form.focus_on(Field::PromAuth);
+    form.focus_on(Field::HttpAuth);
     form.press();
     form.press();
-    assert_eq!(form.prom_auth, PromAuth::Header);
+    assert_eq!(form.http_auth, HttpAuth::Header);
     let fields = form.fields();
     assert!(fields.contains(&Field::Header) && !fields.contains(&Field::User));
     form.focus_on(Field::Header);
@@ -109,8 +109,8 @@ fn a_free_header_and_an_authorization_value_can_be_set_together() {
     form.on_paste("Bearer abc");
     let definition = form.definition().unwrap();
     let target = network(&definition);
-    assert_eq!(target.prom.auth, PromAuth::Header);
-    assert_eq!(target.prom.header.as_deref(), Some("X-Scope-OrgID: team"));
+    assert_eq!(target.http.auth, HttpAuth::Header);
+    assert_eq!(target.http.header.as_deref(), Some("X-Scope-OrgID: team"));
     assert!(target.user.is_empty());
 
     let mut bad = prometheus_form();
@@ -131,9 +131,9 @@ fn an_edit_keeps_the_auth_choice_and_the_header_of_the_connection_text() {
     assert_eq!(form.kind, Kind::Prometheus);
     assert!(form.fields().contains(&Field::Header));
     let definition = form.definition().unwrap();
-    assert_eq!(network(&definition).prom.auth, PromAuth::Bearer);
+    assert_eq!(network(&definition).http.auth, HttpAuth::Bearer);
     assert_eq!(
-        network(&definition).prom.header.as_deref(),
+        network(&definition).http.header.as_deref(),
         Some("X-Scope-OrgID: team")
     );
 
@@ -141,17 +141,17 @@ fn an_edit_keeps_the_auth_choice_and_the_header_of_the_connection_text() {
     for _ in 0..form.text(Field::Header).len() {
         form.on_key(key(KeyCode::Backspace), false);
     }
-    assert!(network(&form.definition().unwrap()).prom.header.is_none());
+    assert!(network(&form.definition().unwrap()).http.header.is_none());
 
     let target =
         parse_uri("prometheus://metrics.example.test?auth=header&header=X-Scope-OrgID%3A%20team")
             .unwrap();
     let form = ConnectionForm::editing(1, &Definition::new("m", Source::Network(target)), false);
-    assert_eq!(form.prom_auth, PromAuth::Header);
+    assert_eq!(form.http_auth, HttpAuth::Header);
     assert_eq!(form.text(Field::Header), "X-Scope-OrgID: team");
     let definition = form.definition().unwrap();
     let target = network(&definition);
-    assert_eq!(target.prom.header.as_deref(), Some("X-Scope-OrgID: team"));
+    assert_eq!(target.http.header.as_deref(), Some("X-Scope-OrgID: team"));
 }
 
 #[test]
@@ -182,7 +182,9 @@ fn a_range_bar_rejects_a_rest_source() {
     tab.range = Some(RangeBar {
         range: "1h".to_owned(),
         step: String::new(),
+        limit: None,
         focus: RangeFocus::Range,
+        dialect: Dialect::Prometheus,
     });
     assert_eq!(
         tab.range_statement(),
@@ -197,7 +199,9 @@ fn a_range_bar_composes_the_statement_from_its_texts() {
     tab.range = Some(RangeBar {
         range: "30m".to_owned(),
         step: "15s".to_owned(),
+        limit: None,
         focus: RangeFocus::None,
+        dialect: Dialect::Prometheus,
     });
     assert_eq!(
         tab.range_statement(),

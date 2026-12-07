@@ -535,7 +535,7 @@ impl App {
             let language = connection.dialect.language();
             let place = fit(&printable(&connection.name), PALETTE_CONNECTION).0;
             for schema in &catalog.schemas {
-                if crate::sql::prometheus::is_hidden_schema(language, &schema.name) {
+                if crate::sql::hidden_schema(language, &schema.name) {
                     continue;
                 }
                 for relation in &schema.relations {
@@ -770,5 +770,9 @@ fn relation_word(language: Language, schema: &str, view: bool) -> &'static str {
         Language::Prometheus if schema == crate::sql::prometheus::RULES => text::ROW_RULE,
         Language::Prometheus if schema == crate::sql::prometheus::ALERTS => text::ROW_ALERT,
         Language::Prometheus => text::ROW_METRIC,
+        Language::Loki if schema == crate::sql::loki::RULES => text::ROW_RULE,
+        Language::Loki if schema == crate::sql::loki::ALERTS => text::ROW_ALERT,
+        Language::Loki if schema == crate::sql::loki::LABELS => text::ROW_LABEL,
+        Language::Loki => text::ROW_STREAM,
     }
 }

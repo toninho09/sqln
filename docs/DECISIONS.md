@@ -31,6 +31,8 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-12-06 | [Grafana Loki live grid](decisions/connectors.md#grafana-loki-live-grid--2026-12-06) | Connectors and sessions |
+| 2026-12-06 | [Grafana Loki connector](decisions/connectors.md#grafana-loki-connector--2026-12-06) | Connectors and sessions |
 | 2026-12-06 | [Prometheus connector](decisions/connectors.md#prometheus-connector--2026-12-06) | Connectors and sessions |
 | 2026-12-05 | [Open data files from URLs](decisions/connectors.md#open-data-files-from-urls--2026-12-05) | Connectors and sessions |
 | 2026-12-04 | [An export whose file does not get its name](decisions/files-and-persistence.md#an-export-whose-file-does-not-get-its-name--2026-12-04) | Files and persistence |

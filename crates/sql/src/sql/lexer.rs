@@ -84,7 +84,7 @@ impl<'a> Lexer<'a> {
 
         match self.language {
             Language::Mongodb => return self.read_mongodb_token(start),
-            Language::Elasticsearch | Language::Prometheus => {
+            Language::Elasticsearch | Language::Prometheus | Language::Loki => {
                 return self.read_request_token(start);
             }
             Language::Redis | Language::Kafka => return self.read_command_token(start),
@@ -235,12 +235,16 @@ impl<'a> Lexer<'a> {
             return (TokenKind::Comment, end, closed);
         }
         match bytes[start] {
+            b'`' if self.language == Language::Loki => match self.sql[start + 1..].find('`') {
+                Some(offset) => (TokenKind::String, start + offset + 2, true),
+                None => (TokenKind::String, bytes.len(), false),
+            },
             b'"' => {
                 let (end, closed) = skip_quoted(&bytes[..line_end], start, b'"', true);
                 (TokenKind::String, end, closed)
             }
             b'\'' => {
-                let backslash = self.language == Language::Prometheus;
+                let backslash = matches!(self.language, Language::Prometheus | Language::Loki);
                 let (end, closed) = skip_quoted(bytes, start, b'\'', backslash);
                 let end = if closed {
                     end

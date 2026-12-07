@@ -1,4 +1,4 @@
-//! The window clause at the end of a PromQL statement: `OVER 6h STEP 1m`, `OVER A..B`,
+//! The window clause at the end of a PromQL or a LogQL statement: `OVER 6h STEP 1m`, `OVER A..B`,
 //! or `AT <time>`. The reads and writes of the durations and the times live here, so
 //! the driver and the range bar reuse them.
 
@@ -119,7 +119,7 @@ pub fn parse_time(text: &str) -> Option<f64> {
     is_time(seconds).then_some(seconds)
 }
 
-pub(super) fn is_time(seconds: f64) -> bool {
+pub(crate) fn is_time(seconds: f64) -> bool {
     utc_time(seconds).is_some()
 }
 

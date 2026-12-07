@@ -5,6 +5,7 @@
 mod cql;
 mod elasticsearch;
 mod literals;
+mod loki;
 mod mongodb;
 mod prometheus;
 mod properties;

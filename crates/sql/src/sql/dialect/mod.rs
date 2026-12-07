@@ -8,6 +8,7 @@ mod databricks;
 mod duckdb;
 mod elasticsearch;
 mod kafka;
+mod loki;
 mod mongodb;
 mod mysql;
 mod postgres;
@@ -108,6 +109,8 @@ pub enum Language {
     Cql,
     /// PromQL and the requests of the HTTP API of Prometheus.
     Prometheus,
+    /// LogQL and the requests of the HTTP API of Loki.
+    Loki,
 }
 
 /// The behavior of one dialect. It has no default methods, so a new dialect must decide
@@ -153,6 +156,7 @@ impl Dialect {
             Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
             Dialect::Cassandra => &cassandra::Cassandra,
             Dialect::Prometheus => &prometheus::Prometheus,
+            Dialect::Loki => &loki::Loki,
         }
     }
 

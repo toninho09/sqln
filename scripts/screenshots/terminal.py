@@ -129,14 +129,14 @@ def color(value, default):
 class Terminal:
     """One run of SQLN in `folder`, with `env` as its whole environment."""
 
-    def __init__(self, binary, folder, env, painter, output, rows):
+    def __init__(self, binary, folder, env, painter, output, rows, columns):
         self.painter, self.output = painter, output
-        self.screen = pyte.Screen(110, rows)
+        self.screen = pyte.Screen(columns, rows)
         self.stream = pyte.ByteStream(self.screen)
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             # The size before the exec, so SQLN reads the final size at its start.
-            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 110, 0, 0))
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
             os.chdir(folder)
             os.execve(binary, [str(binary)], env)
         self.screen.write_process_input = lambda data: os.write(self.fd, data.encode())
@@ -164,28 +164,31 @@ class Terminal:
             if time.time() > end:
                 self.fail(f"The screen still changes after {LIMIT} seconds.")
 
-    def until(self, text):
-        """Waits until the screen shows `text` and is complete."""
+    def until(self, text, *, quiet=True):
+        """Waits for `text`. Also waits for a quiet screen by default."""
         end = time.time() + LIMIT
         while text not in self.text():
             if time.time() > end:
                 self.fail(f"The screen does not show {text!r}.")
             self.read(0.05)
-        self.settle()
+        if quiet:
+            self.settle()
 
     def fail(self, reason):
         raise SystemExit(f"{reason}\n{self.text()}")
 
-    def key(self, *keys):
+    def key(self, *keys, quiet=True):
         """Sends each key: a name of `KEYS`, `^x` for Ctrl+X, or one character."""
-        for key in keys:
+        for index, key in enumerate(keys):
             if len(key) == 2 and key.startswith("^"):
                 text = chr(ord(key[1].lower()) - 96)
             else:
                 text = KEYS.get(key, key)
             os.write(self.fd, text.encode())
-            self.settle(KEY_QUIET)
-        self.settle()
+            if quiet or index + 1 < len(keys):
+                self.settle(KEY_QUIET)
+        if quiet:
+            self.settle()
 
     def paste(self, text):
         text = text.replace("\n", "\r")
@@ -195,9 +198,9 @@ class Terminal:
     def text(self):
         return "\n".join(self.screen.display)
 
-    def shot(self, name, expect):
+    def shot(self, name, expect, *, quiet=True):
         """Writes `name`.png when the screen shows `expect`."""
-        self.until(expect)
+        self.until(expect, quiet=quiet)
         fix_clock(self.screen)
         self.painter.draw(self.screen, Path(self.output) / f"{name}.png")
         print(name, flush=True)

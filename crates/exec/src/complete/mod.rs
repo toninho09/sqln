@@ -7,8 +7,10 @@ mod grammar;
 mod items;
 pub(crate) mod kafka;
 pub mod keywords;
+pub(crate) mod loki;
 pub(crate) mod mongodb;
 pub(crate) mod prometheus;
+mod scan;
 #[cfg(test)]
 mod tests;
 pub(crate) mod vocabulary;

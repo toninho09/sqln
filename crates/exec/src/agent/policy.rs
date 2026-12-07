@@ -87,6 +87,27 @@ pub fn validate(statements: &[String], dialect: Dialect) -> Result<(), Error> {
                     Statement::Rest(_) => {}
                 }
             }
+            Language::Loki => {
+                use crate::sql::{elasticsearch::Statement, loki};
+
+                let statement = loki::parse_statement(sql)
+                    .map_err(|error| unparsed("Loki", &error.message, error.offset))?;
+                match statement {
+                    // A live query sends rows until the user stops it, so an agent
+                    // read cannot run it.
+                    Statement::Sql(expression) if loki::is_continuous(&expression) => {
+                        return Err(refused());
+                    }
+                    Statement::Sql(expression) => {
+                        loki::parse_query(&expression)
+                            .map_err(|error| unparsed("Loki", &error, 0))?;
+                    }
+                    Statement::Rest(request) if !loki::is_read_request(&request) => {
+                        return Err(refused());
+                    }
+                    Statement::Rest(_) => {}
+                }
+            }
             Language::Cql => {
                 // The server has no read-only session, so only the known reads run.
                 if !crate::sql::cql::is_known_read(sql) {

@@ -409,9 +409,10 @@ pub(super) fn catalog_value(
     schema: Option<&str>,
 ) -> Result<Value, Error> {
     let visible = || {
-        catalog.schemas.iter().filter(|item| {
-            !crate::sql::prometheus::is_hidden_schema(dialect.language(), &item.name)
-        })
+        catalog
+            .schemas
+            .iter()
+            .filter(|item| !crate::sql::hidden_schema(dialect.language(), &item.name))
     };
     let schemas: Vec<_> = visible()
         .filter(|item| schema.is_none_or(|name| item.name == name))

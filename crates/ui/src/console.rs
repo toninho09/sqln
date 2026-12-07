@@ -585,7 +585,7 @@ impl Console {
                         }
                     };
                     if let Some(bar) = &result.range {
-                        let window = text::prometheus_window(&bar.range, &bar.step);
+                        let window = bar.summary();
                         if !window.is_empty() {
                             result.summary =
                                 format!("{}{}{window}", result.summary, text::SUMMARY_GAP);
@@ -979,23 +979,38 @@ impl Console {
                 .is_some_and(ResultTab::range_focused)
     }
 
-    /// Returns the range bar of a statement that made a result. Only a PromQL expression
-    /// of a Prometheus console has one: the texts come from its clause, and an instant
-    /// query starts with empty fields. A request has no bar.
+    /// Returns the range bar of a statement that made a result. Only a PromQL or a LogQL
+    /// expression has one: the texts come from its clause, and an instant query starts
+    /// with empty fields. A request has no bar, and a live query has none.
     fn range_bar(&self, sql: &str) -> Option<RangeBar> {
-        if self.editor.dialect() != crate::sql::Dialect::Prometheus {
-            return None;
-        }
-        let crate::sql::elasticsearch::Statement::Sql(_) =
-            crate::sql::prometheus::parse_statement(sql).ok()?
-        else {
-            return None;
+        use crate::sql::elasticsearch::Statement;
+        let dialect = self.editor.dialect();
+        let (range, step, limit) = match dialect {
+            crate::sql::Dialect::Prometheus => {
+                let Statement::Sql(_) = crate::sql::prometheus::parse_statement(sql).ok()? else {
+                    return None;
+                };
+                let (range, step) = crate::sql::prometheus::clause_text(sql).unwrap_or_default();
+                (range, step, None)
+            }
+            crate::sql::Dialect::Loki => {
+                let Statement::Sql(_) = crate::sql::loki::parse_statement(sql).ok()? else {
+                    return None;
+                };
+                if crate::sql::loki::is_continuous(sql) {
+                    return None;
+                }
+                let (range, step, limit) = crate::sql::loki::clause_text(sql).unwrap_or_default();
+                (range, step, Some(limit))
+            }
+            _ => return None,
         };
-        let (range, step) = crate::sql::prometheus::clause_text(sql).unwrap_or_default();
         Some(RangeBar {
             range,
             step,
+            limit,
             focus: RangeFocus::None,
+            dialect,
         })
     }
 

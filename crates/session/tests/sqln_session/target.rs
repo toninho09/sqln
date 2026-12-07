@@ -47,6 +47,19 @@ fn prometheus_prompts_only_when_authentication_needs_a_secret() {
 }
 
 #[test]
+fn loki_prompts_for_the_authorization_secret() {
+    let target = parse_uri("loki://host?auth=header&header=X-Scope-OrgID%3A%20team").unwrap();
+    assert!(target.needs_password());
+    assert_eq!(
+        target.secret_prompt().as_deref(),
+        Some("Loki Authorization header value: ")
+    );
+    assert_eq!(target.http.header.as_deref(), Some("X-Scope-OrgID: team"));
+    assert!(parse_uri("loki://host/database").is_err());
+    assert!(parse_uri("loki://host?header=invalid").is_err());
+}
+
+#[test]
 fn each_engine_has_its_scheme_and_port() {
     for (uri, engine, port) in [
         ("postgres://u@h", Engine::Postgres, 5432),
@@ -55,6 +68,7 @@ fn each_engine_has_its_scheme_and_port() {
         ("mariadb://u@h", Engine::MySql, 3306),
         ("redis://u@h", Engine::Redis, 6379),
         ("valkey://u@h", Engine::Redis, 6379),
+        ("loki://h", Engine::Loki, 3100),
     ] {
         let target = parse_uri(uri).unwrap();
         assert_eq!(target.engine, engine);

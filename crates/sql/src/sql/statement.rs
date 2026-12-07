@@ -392,7 +392,7 @@ fn split_source(sql: &str, dialect: Dialect, source: &mut impl TokenSource) -> V
     match dialect.language() {
         Language::Mongodb => return split_mongodb(sql, source),
         Language::Elasticsearch => return split_elasticsearch(sql, source),
-        Language::Prometheus => return split_prometheus(sql, source),
+        Language::Prometheus | Language::Loki => return split_requests(sql, source),
         Language::Kafka => return split_kafka(sql, source),
         Language::Redis => return split_lines(sql, source),
         Language::Sql | Language::Cql => {}
@@ -625,10 +625,11 @@ fn split_elasticsearch(sql: &str, source: &mut impl TokenSource) -> Vec<Statemen
     statements
 }
 
-/// Splits the text of a Prometheus console. A blank line separates statements, except
+/// Splits the text of a console of a metrics or a logs language, such as the
+/// Prometheus console and the Loki console. A blank line separates statements, except
 /// inside the brackets of a REST body. A line with a method and one path starts a
 /// request. A comment at the start of a statement stays with it.
-fn split_prometheus(sql: &str, source: &mut impl TokenSource) -> Vec<Statement> {
+fn split_requests(sql: &str, source: &mut impl TokenSource) -> Vec<Statement> {
     let mut statements = Vec::new();
     let mut current: Option<Statement> = None;
     // True while the current statement holds a token that is not a comment.

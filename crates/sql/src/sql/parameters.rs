@@ -55,6 +55,7 @@ pub fn accepts(dialect: Dialect) -> bool {
     match dialect.language() {
         Language::Sql | Language::Elasticsearch | Language::Cql => true,
         Language::Redis | Language::Kafka | Language::Mongodb | Language::Prometheus => false,
+        Language::Loki => false,
     }
 }
 

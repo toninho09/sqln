@@ -36,6 +36,7 @@ mod interface;
 mod kafka;
 mod keymap;
 mod latency;
+mod loki;
 mod mcp;
 mod modals;
 mod no_answer;

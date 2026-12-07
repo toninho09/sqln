@@ -86,8 +86,8 @@ impl App {
         self.plan_and_run(index, target, false);
     }
 
-    /// Runs the expression of a Prometheus result again with the texts of its range
-    /// bar. The new result replaces the tab of the same number. The editor and its
+    /// Runs the expression of a Prometheus or a Loki result again with the texts of its
+    /// range bar. The new result replaces the tab of the same number. The editor and its
     /// marks do not change.
     pub(super) fn run_range(&mut self, index: usize, statement: String) {
         let Some(connection) = self.tabs.consoles[index].connection else {
@@ -109,17 +109,28 @@ impl App {
             ordinals: vec![result.number.saturating_sub(1)],
             ..RunPlan::default()
         };
-        if self
+        let expression = match self
             .dialect_of(connection)
             .map(crate::sql::Dialect::language)
-            != Some(crate::sql::dialect::Language::Prometheus)
-            || !matches!(
+        {
+            Some(crate::sql::dialect::Language::Prometheus) => matches!(
                 crate::sql::prometheus::parse_statement(&plan.statements[0]),
                 Ok(crate::sql::elasticsearch::Statement::Sql(_))
             )
-            || self.run_warning(connection, &plan).is_some()
-        {
+            .then_some(text::PROMETHEUS_RANGE_READ_ONLY),
+            Some(crate::sql::dialect::Language::Loki) => matches!(
+                crate::sql::loki::parse_statement(&plan.statements[0]),
+                Ok(crate::sql::elasticsearch::Statement::Sql(_))
+            )
+            .then_some(text::LOKI_RANGE_READ_ONLY),
+            _ => None,
+        };
+        let Some(refused) = expression else {
             self.status = Some(text::PROMETHEUS_RANGE_READ_ONLY.to_owned());
+            return;
+        };
+        if self.run_warning(connection, &plan).is_some() {
+            self.status = Some(refused.to_owned());
             return;
         }
         if console.run_blocked(&plan, false, &self.budget) {
@@ -138,7 +149,7 @@ impl App {
             hold_transaction: false,
             untimed: false,
             parameters: Vec::new(),
-            live: true,
+            live: false,
         };
         let revision = console.editor.revision();
         let console = console.id;

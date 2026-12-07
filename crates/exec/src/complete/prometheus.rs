@@ -2,6 +2,7 @@
 //! label names. A request of the REST API gets nothing in this version.
 
 use super::keywords;
+use super::scan::{Token, scan};
 use super::vocabulary;
 use super::{Builder, Completion, SuggestionKind};
 use crate::catalog::{Catalog, Relation};
@@ -27,6 +28,10 @@ pub(crate) fn suggest(
     }
     let head = &sql[statement.start..cursor];
     let scanned = scan(head)?;
+    // A string that is open at the cursor gets no suggestions.
+    if scanned.unterminated {
+        return None;
+    }
     // The word at the cursor, when the cursor ends one.
     let typed = scanned
         .tokens
@@ -146,7 +151,7 @@ fn string_literal(name: &str) -> String {
 /// operator.
 fn end_of_expression(
     head: &str,
-    scanned: &Scan,
+    scanned: &super::scan::Scan,
     cursor: usize,
     tail: &str,
     catalog: Option<&Catalog>,
@@ -174,7 +179,7 @@ fn end_of_expression(
 }
 
 /// The token before the word at the cursor, or the last token.
-fn previous(scanned: &Scan, word: bool) -> Option<&Token> {
+fn previous(scanned: &super::scan::Scan, word: bool) -> Option<&Token> {
     if word {
         scanned
             .tokens
@@ -210,109 +215,4 @@ fn relations<'a>(catalog: Option<&'a Catalog>, schema: &str) -> impl Iterator<It
         .and_then(|catalog| catalog.schema(schema))
         .into_iter()
         .flat_map(|schema| schema.relations.iter())
-}
-
-/// One word or one punctuation mark of the text before the cursor.
-struct Token {
-    text: String,
-    /// The byte where the token starts.
-    start: usize,
-    word: bool,
-}
-
-/// The tokens of the text before the cursor, the bracket open at it, and whether
-/// whitespace ends right before it.
-struct Scan {
-    tokens: Vec<Token>,
-    open: Option<char>,
-    after_space: bool,
-}
-
-/// A word holds letters, digits, `_`, and `:`.
-fn word_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b':'
-}
-
-/// Reads the tokens before the cursor. A cursor in a comment or a string gets no tokens.
-fn scan(head: &str) -> Option<Scan> {
-    let bytes = head.as_bytes();
-    let mut tokens = Vec::new();
-    let mut stack: Vec<char> = Vec::new();
-    let mut after_space = false;
-    let mut at = 0;
-    while at < bytes.len() {
-        let byte = bytes[at];
-        match byte {
-            b' ' | b'\t' | b'\r' | b'\n' => {
-                at += 1;
-                after_space = true;
-            }
-            b'#' => {
-                // A comment runs to the end of the line.
-                at += bytes[at..].iter().position(|byte| *byte == b'\n')?;
-            }
-            b'"' | b'\'' | b'`' => {
-                // A string runs to its quote. A `\` hides the next byte.
-                let quote = byte;
-                let start = at;
-                at += 1;
-                loop {
-                    let byte = *bytes.get(at)?;
-                    at += 1;
-                    if byte == b'\\' && quote != b'`' {
-                        at += 1;
-                    } else if byte == quote {
-                        break;
-                    }
-                }
-                tokens.push(Token {
-                    text: String::from("string"),
-                    start,
-                    word: false,
-                });
-                after_space = false;
-            }
-            b'(' | b'{' | b'[' | b')' | b'}' | b']' => {
-                if matches!(byte, b'(' | b'{' | b'[') {
-                    stack.push(byte as char);
-                } else {
-                    stack.pop();
-                }
-                tokens.push(Token {
-                    text: (byte as char).to_string(),
-                    start: at,
-                    word: false,
-                });
-                at += 1;
-                after_space = false;
-            }
-            _ if word_byte(byte) => {
-                let start = at;
-                while at < bytes.len() && word_byte(bytes[at]) {
-                    at += 1;
-                }
-                tokens.push(Token {
-                    text: head[start..at].to_owned(),
-                    start,
-                    word: true,
-                });
-                after_space = false;
-            }
-            _ => {
-                let ch = head[at..].chars().next().unwrap_or('\u{fffd}');
-                tokens.push(Token {
-                    text: ch.to_string(),
-                    start: at,
-                    word: false,
-                });
-                at += ch.len_utf8();
-                after_space = false;
-            }
-        }
-    }
-    Some(Scan {
-        tokens,
-        open: stack.last().copied(),
-        after_space,
-    })
 }

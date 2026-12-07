@@ -173,7 +173,7 @@ mod tests {
             databricks: DatabricksOptions::default(),
             mongodb: Default::default(),
             elastic: Default::default(),
-            prom: Default::default(),
+            http: Default::default(),
             local_port: None,
         }
     }

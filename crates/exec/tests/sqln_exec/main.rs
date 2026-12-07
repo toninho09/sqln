@@ -14,5 +14,6 @@ mod dialect;
 mod elasticsearch;
 mod import;
 mod join_suggestions;
+mod loki;
 mod mongodb;
 mod prometheus;

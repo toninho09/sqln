@@ -660,7 +660,8 @@ impl SqlEditor {
             | Language::Kafka
             | Language::Mongodb
             | Language::Elasticsearch
-            | Language::Prometheus => "#",
+            | Language::Prometheus
+            | Language::Loki => "#",
         };
         let lines = &self.state.lines;
         let Some(comment) = toggle_comment(lines, first, last, marker) else {

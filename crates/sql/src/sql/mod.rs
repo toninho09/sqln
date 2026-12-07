@@ -1,13 +1,15 @@
 //! SQL text analysis. This module accepts incomplete text and never fails.
 
 mod classify;
+mod clause;
 pub mod cql;
 pub mod diagnostics;
 pub mod dialect;
 pub mod elasticsearch;
-mod format;
+pub mod format;
 mod lexer;
 pub mod literal;
+pub mod loki;
 pub mod mongodb;
 mod no_where;
 pub mod parameters;
@@ -15,6 +17,7 @@ pub mod prometheus;
 mod risk;
 mod statement;
 mod subquery;
+pub mod window;
 
 pub use classify::{
     changes_state, changes_without_result, counts_rows, first_keyword, is_continuous,
@@ -57,10 +60,12 @@ pub enum Dialect {
     Cassandra,
     /// Prometheus: PromQL and the requests of its HTTP API.
     Prometheus,
+    /// Grafana Loki: LogQL and the requests of its HTTP API. This text is not SQL.
+    Loki,
 }
 
 impl Dialect {
-    pub const ALL: [Dialect; 12] = [
+    pub const ALL: [Dialect; 13] = [
         Dialect::Postgres,
         Dialect::MySql,
         Dialect::Sqlite,
@@ -73,6 +78,7 @@ impl Dialect {
         Dialect::Elasticsearch,
         Dialect::Cassandra,
         Dialect::Prometheus,
+        Dialect::Loki,
     ];
 
     /// Returns the name of the dialect on the command line.
@@ -93,6 +99,7 @@ impl Dialect {
             Dialect::Elasticsearch => "elasticsearch",
             Dialect::Cassandra => "cassandra",
             Dialect::Prometheus => "prometheus",
+            Dialect::Loki => "loki",
         }
     }
 
@@ -133,6 +140,15 @@ impl Dialect {
 }
 
 /// Shares parser dialect selection between assistant policy and local syntax checks.
+/// Returns true when the explorer of a source hides a schema, such as the labels that
+/// only the completion of Prometheus reads.
+pub fn hidden_schema(language: dialect::Language, schema: &str) -> bool {
+    match language {
+        dialect::Language::Prometheus => prometheus::is_hidden_schema(language, schema),
+        _ => false,
+    }
+}
+
 pub fn parser_dialect(dialect: Dialect) -> Option<&'static dyn sqlparser::dialect::Dialect> {
     dialect.sql().parser()
 }

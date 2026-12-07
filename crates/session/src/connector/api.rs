@@ -1,20 +1,37 @@
-//! The HTTP API of Prometheus. Do not write a request or an answer in a log: a request
-//! holds the credentials, and an answer can hold data.
+//! The HTTP API of a server with a JSON envelope, such as Prometheus and Loki: the
+//! client with the credentials of the connection, the bodies, and the answers with a
+//! memory limit. Do not write a request or an answer in a log: a request holds the
+//! credentials, and an answer can hold data.
 
 use base64::Engine as _;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderName, HeaderValue};
 use serde_json::Value;
 
-use super::decode;
+mod decode;
 
 use crate::connector::http::{self, network_error};
-use crate::connector::target::{NetworkTarget, PromAuth, prom_header};
+use crate::connector::target::{HttpAuth, NetworkTarget, http_header};
 use crate::connector::{ConnectError, ErrorKind, ExecError};
 use crate::sql::elasticsearch::{Method, encode};
-use crate::text;
 
 /// The limit of the answers of the internal reads, such as the lists of the explorer.
-const INTERNAL_LIMIT: usize = 16 * 1024 * 1024;
+pub const INTERNAL_LIMIT: usize = 16 * 1024 * 1024;
+
+/// Decodes one JSON message within the result memory budget.
+pub fn decode_json(bytes: &[u8], limit: usize, messages: Messages) -> Result<Value, ExecError> {
+    decode::value(bytes, limit, messages)
+}
+
+/// The messages of the errors of a server. Each connector gives the text of its source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Messages {
+    /// The answer is larger than the memory limit.
+    pub too_large: &'static str,
+    /// The answer is not in the form that the connector reads.
+    pub bad_answer: &'static str,
+    /// The server stopped the query after a timeout, and its body gives no reason.
+    pub timed_out: &'static str,
+}
 
 /// The status and the body of an answer.
 #[derive(Debug)]
@@ -22,8 +39,10 @@ pub struct Answer {
     pub status: u16,
     body: Vec<u8>,
     limit: usize,
+    messages: Messages,
 }
 
+/// The `data` of a successful envelope, with its notices.
 pub struct Data {
     pub value: Value,
     pub warnings: Vec<String>,
@@ -31,16 +50,22 @@ pub struct Data {
 }
 
 impl Answer {
+    /// Parses the body as one JSON value, such as the build information of a server
+    /// without the envelope.
+    pub fn value(&self) -> Result<Value, ExecError> {
+        decode::value(&self.body, self.limit, self.messages)
+    }
+
     pub fn is_success(&self) -> bool {
         (200..=299).contains(&self.status)
     }
 
     pub fn data(&self) -> Result<Data, ExecError> {
         self.envelope()?
-            .ok_or_else(|| ExecError::new(text::PROMETHEUS_BAD_ANSWER))
+            .ok_or_else(|| ExecError::new(self.messages.bad_answer))
     }
 
-    /// Returns `None` for a successful response outside the Prometheus envelope.
+    /// Returns `None` for a successful response outside the JSON envelope.
     pub fn envelope(&self) -> Result<Option<Data>, ExecError> {
         if !self.is_success() {
             return Err(self.error());
@@ -48,7 +73,7 @@ impl Answer {
         if self.body.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
             return Ok(None);
         }
-        let mut value = match decode::value(&self.body, self.limit) {
+        let mut value = match decode::value(&self.body, self.limit, self.messages) {
             Ok(value) => value,
             Err(error) if error.kind == ErrorKind::Resource => return Err(error),
             Err(_) => return Ok(None),
@@ -60,21 +85,26 @@ impl Answer {
                 infos: notices(&mut value, "infos"),
             })),
             Some("error") if value.get("error").is_some() || value.get("errorType").is_some() => {
-                Err(server_error(self.status, value))
+                Err(server_error(self.status, value, self.messages))
             }
             _ => Ok(None),
         }
     }
 
+    /// Returns a plain-text response body without copying it.
+    pub fn text(&self) -> Option<&str> {
+        std::str::from_utf8(&self.body).ok()
+    }
+
     pub fn error(&self) -> ExecError {
-        match decode::value(&self.body, self.limit) {
-            Ok(value) => server_error(self.status, value),
+        match decode::value(&self.body, self.limit, self.messages) {
+            Ok(value) => server_error(self.status, value, self.messages),
             Err(error) if error.kind == ErrorKind::Resource => error,
-            Err(_) => server_error(self.status, Value::Null),
+            Err(_) => server_error(self.status, Value::Null, self.messages),
         }
     }
 
-    /// Returns a REST answer that does not use the Prometheus JSON envelope.
+    /// Returns a REST answer that does not use the JSON envelope.
     pub fn into_text(self) -> Result<String, ExecError> {
         let mut text = match String::from_utf8(self.body) {
             Ok(text) => text,
@@ -85,7 +115,7 @@ impl Answer {
                         .saturating_add(3 * usize::from(!chunk.invalid().is_empty()))
                 });
                 if bytes.capacity().saturating_add(len) > self.limit {
-                    return Err(decode::too_large());
+                    return Err(decode::too_large(self.messages));
                 }
                 let mut text = String::with_capacity(len);
                 for chunk in bytes.utf8_chunks() {
@@ -190,6 +220,7 @@ pub struct Api {
     http: reqwest::Client,
     authorization: Option<HeaderValue>,
     header: Option<(HeaderName, HeaderValue)>,
+    messages: Messages,
 }
 
 fn bad_header_char() -> ConnectError {
@@ -204,8 +235,8 @@ fn authorization(target: &NetworkTarget) -> Result<Option<HeaderValue>, ConnectE
         .password
         .as_ref()
         .map_or("", |password| password.expose());
-    let value = match target.prom.auth {
-        PromAuth::Basic => {
+    let value = match target.http.auth {
+        HttpAuth::Basic => {
             if target.user.is_empty() {
                 return Ok(None);
             }
@@ -215,13 +246,13 @@ fn authorization(target: &NetworkTarget) -> Result<Option<HeaderValue>, ConnectE
                 base64::engine::general_purpose::STANDARD.encode(pair)
             )
         }
-        PromAuth::Bearer => {
+        HttpAuth::Bearer => {
             if password.is_empty() {
                 return Ok(None);
             }
             format!("Bearer {password}")
         }
-        PromAuth::Header => {
+        HttpAuth::Header => {
             if password.is_empty() {
                 return Ok(None);
             }
@@ -237,10 +268,10 @@ fn authorization(target: &NetworkTarget) -> Result<Option<HeaderValue>, ConnectE
 /// form, so a header that HTTP refuses is a character that the header name or value
 /// cannot hold.
 fn free_header(target: &NetworkTarget) -> Result<Option<(HeaderName, HeaderValue)>, ConnectError> {
-    let Some(header) = &target.prom.header else {
+    let Some(header) = &target.http.header else {
         return Ok(None);
     };
-    let (name, value) = prom_header(header).map_err(ConnectError::new)?;
+    let (name, value) = http_header(header).map_err(ConnectError::new)?;
     let name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| bad_header_char())?;
     let mut value = HeaderValue::from_str(&value).map_err(|_| bad_header_char())?;
     value.set_sensitive(true);
@@ -248,14 +279,42 @@ fn free_header(target: &NetworkTarget) -> Result<Option<(HeaderName, HeaderValue
 }
 
 impl Api {
-    pub fn new(target: &NetworkTarget) -> Result<Self, ConnectError> {
-        let (base, http) = http::endpoint(target, text::VALUE_PROMETHEUS, None)?;
+    /// Builds the client of a connection. `source` names the server in the error of a
+    /// socket address. `messages` gives the texts of the errors of the server.
+    pub fn new(
+        target: &NetworkTarget,
+        source: &'static str,
+        messages: Messages,
+    ) -> Result<Self, ConnectError> {
+        let (base, http) = http::endpoint(target, source, None)?;
         Ok(Self {
             base,
             http,
             authorization: authorization(target)?,
             header: free_header(target)?,
+            messages,
         })
+    }
+
+    /// The address of the server, such as `http://localhost:3100`, and the client of the
+    /// connection, with its TLS rules and its credentials.
+    pub fn endpoint(&self) -> (&str, &reqwest::Client) {
+        (&self.base, &self.http)
+    }
+
+    /// The `Authorization` header of the connection, when the sign-in choice sets one.
+    pub fn authorization(&self) -> Option<&HeaderValue> {
+        self.authorization.as_ref()
+    }
+
+    /// The free header of the connection, as `Name: value`, when the text sets one.
+    pub fn header(&self) -> Option<&(HeaderName, HeaderValue)> {
+        self.header.as_ref()
+    }
+
+    /// The texts of the errors of the server.
+    pub fn messages(&self) -> Messages {
+        self.messages
     }
 
     /// Sends a request and reads its answer, at most `limit` bytes. A status of an
@@ -299,7 +358,7 @@ impl Api {
         while let Some(chunk) = response.chunk().await.map_err(network_error)? {
             let len = bytes.len().saturating_add(chunk.len());
             if len > limit {
-                return Err(decode::too_large());
+                return Err(decode::too_large(self.messages));
             }
             if len > bytes.capacity() {
                 let capacity = bytes.capacity().saturating_mul(2).max(len).min(limit);
@@ -311,6 +370,7 @@ impl Api {
             status,
             body: bytes,
             limit,
+            messages: self.messages,
         })
     }
 
@@ -323,7 +383,7 @@ impl Api {
 
 /// The kind of an error of the server by its HTTP status, when the body gives no
 /// error type.
-fn status_kind(status: u16) -> ErrorKind {
+pub fn status_kind(status: u16) -> ErrorKind {
     match status {
         400 | 404 | 405 | 422 => ErrorKind::Syntax,
         401 => ErrorKind::Auth,
@@ -337,7 +397,8 @@ fn status_kind(status: u16) -> ErrorKind {
 
 /// The error of an answer of the API: `status` is `error`, and `errorType` and `error`
 /// give its kind and its reason. An answer without that form gives the HTTP status.
-fn server_error(status: u16, mut value: Value) -> ExecError {
+/// The `errorType` of Prometheus sets the kind; the status of Loki sets it.
+pub fn server_error(status: u16, mut value: Value, messages: Messages) -> ExecError {
     let kind = match value.get("errorType").and_then(Value::as_str) {
         Some("bad_data") => ErrorKind::Syntax,
         Some("timeout") => ErrorKind::Timeout,
@@ -347,8 +408,13 @@ fn server_error(status: u16, mut value: Value) -> ExecError {
     };
     let message = match value.get_mut("error").map(Value::take) {
         Some(Value::String(reason)) => reason,
-        _ if kind == ErrorKind::Timeout => text::PROMETHEUS_TIMED_OUT.to_owned(),
-        _ => format!("The server answered with HTTP status {status}."),
+        _ if kind == ErrorKind::Timeout => messages.timed_out.to_owned(),
+        _ => status_text(status),
     };
     ExecError::with_kind(kind, message)
+}
+
+/// The text of an error of a server that gives no reason with its HTTP status.
+pub fn status_text(status: u16) -> String {
+    format!("The server answered with HTTP status {status}.")
 }

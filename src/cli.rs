@@ -20,6 +20,7 @@ pub fn guide(language: Language) -> Option<&'static str> {
         Language::Elasticsearch => Some(crate::sql::elasticsearch::GUIDE),
         Language::Cql => Some(crate::sql::cql::GUIDE),
         Language::Prometheus => Some(crate::sql::prometheus::GUIDE),
+        Language::Loki => Some(crate::sql::loki::GUIDE),
     }
 }
 
@@ -36,6 +37,7 @@ pub fn help(topic: &str) -> Option<&'static str> {
         "elasticsearch" => guide(Language::Elasticsearch),
         "cassandra" => guide(Language::Cql),
         "prometheus" => guide(Language::Prometheus),
+        "loki" => guide(Language::Loki),
         _ => None,
     }
 }

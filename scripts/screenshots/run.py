@@ -12,6 +12,7 @@ from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
+from loki_fixture import loki_server
 from sheets import write_sheets
 from terminal import Painter, Terminal
 
@@ -38,7 +39,7 @@ def write_json(path, value):
     path.write_text(json.dumps({"version": 1, **value}))
 
 
-def sample_project():
+def sample_project(connection):
     """Makes a new project and a new home folder, so one run does not see another one.
 
     Returns the folder that holds both.
@@ -47,17 +48,15 @@ def sample_project():
     project = work / "demo"
     project.mkdir()
     (work / "home").mkdir()
-    database = sqlite3.connect(project / "store.db")
-    database.executescript((SOURCE / "seed.sql").read_text())
-    database.close()
-    shutil.copy(SOURCE / "new-products.csv", project)
-    write_json(
-        project / ".sqln/config.json",
-        {"connections": [{
-            "id": "7b0f3c3e-0000-4000-8000-000000000001",
-            "name": "store", "kind": "sqlite", "file": "store.db",
-        }]},
-    )
+    if connection is None:
+        database = sqlite3.connect(project / "store.db")
+        database.executescript((SOURCE / "seed.sql").read_text())
+        database.close()
+        shutil.copy(SOURCE / "new-products.csv", project)
+        connection = {"name": "store", "kind": "sqlite", "file": "store.db"}
+    write_json(project / ".sqln/config.json", {"connections": [{
+        "id": "7b0f3c3e-0000-4000-8000-000000000001", **connection,
+    }]})
     write_json(
         work / "config/sqln/config.json",
         {"preferences": {"theme": "astrodark", "reopenTabs": False, "mcp": False}, "connections": []},
@@ -66,15 +65,15 @@ def sample_project():
 
 
 @contextmanager
-def sqln(painter, rows=30):
-    work = sample_project()
+def sqln(painter, rows=30, columns=110, connection=None):
+    work = sample_project(connection)
     # Only these variables, so no setting of the user reaches an image.
     env = {
         "PATH": "/usr/bin:/bin", "SHELL": "/bin/sh", "LANG": "en_US.UTF-8",
         "TERM": "xterm-256color", "COLORTERM": "truecolor",
         "HOME": str(work / "home"), "XDG_CONFIG_HOME": str(work / "config"),
     }
-    terminal = Terminal(BINARY, work / "demo", env, painter, OUTPUT, rows)
+    terminal = Terminal(BINARY, work / "demo", env, painter, OUTPUT, rows, columns)
     try:
         yield terminal
     finally:
@@ -135,6 +134,33 @@ def console(painter):
         t.key("esc")
         t.key("C")
         t.shot("copy-as", "Markdown table")
+
+
+def loki_tail(painter):
+    with loki_server() as port:
+        connection = {"name": "logs", "kind": "loki", "host": "127.0.0.1", "port": port}
+        with sqln(painter, rows=24, columns=80, connection=connection) as t:
+            t.key("^w", "h", "right")
+            t.until("Confirm destination")
+            t.key("tab", "enter")
+            t.until("streams")
+            t.key("^w", "l")
+            t.paste('{job="api"} | logfmt TAIL')
+            t.key("^w", "b")
+            t.key("f5", quiet=False)
+            live = "2 rows received. Live."
+            t.until(live, quiet=False)
+            try:
+                headers = [row.split("│")[1:4] for row in t.screen.display]
+                if not any([cell.strip() for cell in row] == ["time", "line", "labels"] for row in headers):
+                    t.fail("The live grid does not show all three headers.")
+                if 'job="api", level="warn"' not in t.text() or "Stop" not in t.text():
+                    t.fail("The live grid does not show the full labels or the Stop control.")
+                t.shot("loki-tail", live, quiet=False)
+            finally:
+                t.key("^w", quiet=False)
+                t.until("Toggle the explorer", quiet=False)
+                t.key("x")
 
 
 def editor(painter):
@@ -291,7 +317,7 @@ def connection_form(painter):
 
 SCENARIOS = {
     scenario.__name__: scenario
-    for scenario in [home, console, editor, table, import_file, settings, connection_form]
+    for scenario in [home, console, loki_tail, editor, table, import_file, settings, connection_form]
 }
 
 

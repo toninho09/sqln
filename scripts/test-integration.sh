@@ -3,7 +3,7 @@
 # Usage: scripts/test-integration.sh [--tls] [group ...]
 #        scripts/test-integration.sh --running
 #
-# Groups: sql, redis, kafka, http, mongodb, search, metrics, cql. Without a group, all groups run.
+# Groups: sql, redis, kafka, http, mongodb, search, metrics, logs, cql. Without a group, all groups run.
 # The script builds the tests before it starts a database. Each group starts
 # only its services, runs only the tests that use them, and removes the services
 # with their volumes.
@@ -20,7 +20,7 @@
 # service goes in tls_services().
 
 compose="docker compose -f compose.test.yaml"
-all_groups="sql redis kafka http mongodb search metrics cql"
+all_groups="sql redis kafka http mongodb search metrics logs cql"
 
 services() {
   case "$1" in
@@ -31,6 +31,7 @@ services() {
     mongodb) echo "mongodb" ;;
     search) echo "elasticsearch opensearch" ;;
     metrics) echo "prometheus" ;;
+    logs) echo "loki" ;;
     cql) echo "cassandra scylla" ;;
   esac
 }
@@ -43,6 +44,7 @@ tls_services() {
     mongodb) echo "mongodb-tls" ;;
     search) echo "elasticsearch-tls" ;;
     metrics) echo "prometheus-tls" ;;
+    logs) echo "loki-tls" ;;
     cql) echo "scylla-tls" ;;
   esac
 }
@@ -57,6 +59,7 @@ vars() {
     mongodb) echo "SQLN_TEST_MONGODB" ;;
     search) echo "SQLN_TEST_ELASTICSEARCH SQLN_TEST_OPENSEARCH" ;;
     metrics) echo "SQLN_TEST_PROMETHEUS SQLN_PROMETHEUS_TLS_PORT" ;;
+    logs) echo "SQLN_TEST_LOKI SQLN_LOKI_TLS_PORT" ;;
     cql) echo "SQLN_TEST_CASSANDRA SQLN_TEST_SCYLLA" ;;
   esac
 }
@@ -77,6 +80,8 @@ plan() {
     search) printf '%s\n' "sqln_elasticsearch" ;;
     metrics) printf '%s\n' "sqln_prometheus" "sqln_sql prometheus::" \
       "sqln_exec prometheus::" "sqln_ui prometheus::" "sqln prometheus::" ;;
+    logs) printf '%s\n' "sqln_loki" "sqln_sql loki::" \
+      "sqln_exec loki::" "sqln_ui loki::" "sqln loki::" ;;
     cql) printf '%s\n' "sqln_cassandra" "sqln batch::cassandra_describe" \
       "sqln_runtime ai_schema::cassandra" ;;
   esac

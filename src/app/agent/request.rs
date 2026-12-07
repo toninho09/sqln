@@ -294,6 +294,7 @@ impl App {
                 Language::Elasticsearch => crate::ui::text::AGENT_ELASTIC_GUIDE_SENT,
                 Language::Cql => crate::ui::text::AGENT_CASSANDRA_GUIDE_SENT,
                 Language::Prometheus => crate::ui::text::AGENT_PROMETHEUS_GUIDE_SENT,
+                Language::Loki => crate::ui::text::AGENT_LOKI_GUIDE_SENT,
             };
             Some((dialect, crate::cli::guide(dialect.language())?, sent))
         });

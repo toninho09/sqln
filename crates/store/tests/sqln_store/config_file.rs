@@ -188,7 +188,7 @@ fn an_elasticsearch_entry_keeps_its_cloud_id_and_api_key_choice() {
 #[cfg(unix)]
 #[test]
 fn a_prometheus_entry_keeps_its_auth_and_its_header() {
-    use sqln_session::connector::target::{Address, PromAuth, PromOptions};
+    use sqln_session::connector::target::{Address, HttpAuth, HttpOptions};
     use sqln_store::store::connection::Source;
 
     let dir = temp_dir!("config-prometheus");
@@ -206,8 +206,8 @@ fn a_prometheus_entry_keeps_its_auth_and_its_header() {
     let Source::Network(target) = &config.connections[0].definition.source else {
         panic!("network")
     };
-    assert_eq!(target.prom.auth, PromAuth::Bearer);
-    assert_eq!(target.prom.header.as_deref(), Some("X-Scope-OrgID: team"));
+    assert_eq!(target.http.auth, HttpAuth::Bearer);
+    assert_eq!(target.http.header.as_deref(), Some("X-Scope-OrgID: team"));
     assert!(matches!(target.address, Address::Tcp { port: 9090, .. }));
     let entry = config::to_entry("m", &config.connections[0].definition);
     let saved = serde_json::to_string(&entry).unwrap();
@@ -228,7 +228,7 @@ fn a_prometheus_entry_keeps_its_auth_and_its_header() {
     let Source::Network(target) = &config.connections[0].definition.source else {
         panic!("network")
     };
-    assert_eq!(target.prom, PromOptions::default());
+    assert_eq!(target.http, HttpOptions::default());
 
     // The fields are valid only for prometheus, and the header must be well formed.
     fs::write(
@@ -487,4 +487,30 @@ fn a_cassandra_entry_keeps_its_keyspace_and_refuses_a_socket() {
     ] {
         assert!(load(connection).is_err(), "{connection}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_loki_entry_uses_its_own_http_keys() {
+    use sqln_session::connector::target::{Address, HttpAuth};
+    use sqln_store::store::connection::Source;
+
+    let dir = temp_dir!("config-loki");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    fs::write(store.global.config_file(), r#"{"version":1,"connections":[{"id":"l","name":"logs","kind":"loki","host":"h","lokiAuth":"header","lokiHeader":"X-Scope-OrgID: team"}]}"#).unwrap();
+    let config = config::load(&store).config.unwrap();
+    let definition = &config.connections[0].definition;
+    let Source::Network(target) = &definition.source else {
+        panic!("network")
+    };
+    assert_eq!(target.http.auth, HttpAuth::Header);
+    assert!(matches!(target.address, Address::Tcp { port: 3100, .. }));
+    let saved = serde_json::to_value(config::to_entry("l", definition)).unwrap();
+    assert_eq!(saved["lokiAuth"], "header");
+    assert_eq!(saved["lokiHeader"], "X-Scope-OrgID: team");
+    assert!(saved.get("promAuth").is_none());
 }

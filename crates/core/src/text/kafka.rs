@@ -24,6 +24,8 @@ pub const AGENT_ELASTIC_GUIDE_SENT: &str = "The Elasticsearch guide was in an ea
 pub const AGENT_CASSANDRA_GUIDE_SENT: &str = "The Cassandra guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
 /// The reply of `get_context` when the guide of Prometheus was in an earlier reply.
 pub const AGENT_PROMETHEUS_GUIDE_SENT: &str = "The Prometheus guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
+
+pub const AGENT_LOKI_GUIDE_SENT: &str = "The Loki guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
 pub const AGENT_KAFKA_GUIDE_SENT: &str = "The Kafka guide was in an earlier get_context reply of this session. Call get_context with include_syntax to read it again.";
 pub const KAFKA_BAD_TOPICS: &str = "Separate the topic patterns with commas, such as orders.*, !*.dlq. A pattern cannot hold a space or a control character, and ! needs a pattern.";
 pub const FORM_REGISTRY_URL: &str =

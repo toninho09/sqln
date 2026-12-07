@@ -76,7 +76,7 @@ impl Manager {
                 let read=async {
                     lease.session().apply_context(&SessionContext {read_only:true,..Default::default()}).await.map_err(|_| "Cannot prepare the metadata session.")?;
                     let mut catalog=lease.session().read_catalog_of(&schemas).await.map_err(|_| "Cannot read the catalog. Check access and refresh.")?;
-                    catalog.schemas.retain(|schema| !crate::sql::prometheus::is_hidden_schema(dialect.language(), &schema.name));
+                    catalog.schemas.retain(|schema| !crate::sql::hidden_schema(dialect.language(), &schema.name));
                     if dialect.language()==Language::Kafka {
                         let mut fields=Vec::new();
                         for topic in topics.iter().filter(|topic| catalog.relation(Some(TOPICS),topic).is_some()) {

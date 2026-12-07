@@ -23,6 +23,9 @@ export SQLN_ELASTIC_TLS_PORT=19202
 # crates/prometheus/tests uses these connection texts.
 export SQLN_TEST_PROMETHEUS='prometheus://127.0.0.1:19090'
 export SQLN_PROMETHEUS_TLS_PORT=19443
+# crates/loki/tests and tests/loki.rs use these connection texts.
+export SQLN_TEST_LOKI='loki://127.0.0.1:13100'
+export SQLN_LOKI_TLS_PORT=13443
 # crates/cassandra/tests uses these connection texts.
 export SQLN_TEST_CASSANDRA='cassandra://127.0.0.1:19042'
 export SQLN_TEST_SCYLLA='scylladb://cassandra:cassandra@127.0.0.1:19043'

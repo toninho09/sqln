@@ -3,14 +3,14 @@
 use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 
+use super::Messages;
 use crate::connector::{ErrorKind, ExecError};
-use crate::text;
 
-pub(super) fn too_large() -> ExecError {
-    ExecError::with_kind(ErrorKind::Resource, text::PROMETHEUS_TOO_LARGE)
+pub(super) fn too_large(messages: Messages) -> ExecError {
+    ExecError::with_kind(ErrorKind::Resource, messages.too_large)
 }
 
-pub(super) fn value(body: &Vec<u8>, limit: usize) -> Result<Value, ExecError> {
+pub(super) fn value(body: &[u8], limit: usize, messages: Messages) -> Result<Value, ExecError> {
     // Serde JSON reuses a buffer for escaped strings. It can grow to twice the
     // length of the longest string. Unescaped strings borrow from the body.
     let scratch = if body.contains(&b'\\') {
@@ -19,18 +19,22 @@ pub(super) fn value(body: &Vec<u8>, limit: usize) -> Result<Value, ExecError> {
         0
     };
     let bytes = limit
-        .checked_sub(body.capacity().saturating_add(scratch))
-        .ok_or_else(too_large)?;
-    let mut budget = Budget { bytes, full: false };
+        .checked_sub(body.len().saturating_add(scratch))
+        .ok_or_else(|| too_large(messages))?;
+    let mut budget = Budget {
+        bytes,
+        full: false,
+        messages,
+    };
     let mut input = serde_json::Deserializer::from_slice(body);
     let value = Decode(&mut budget)
         .deserialize(&mut input)
         .and_then(|value| input.end().map(|()| value));
     value.map_err(|_| {
         if budget.full {
-            too_large()
+            too_large(messages)
         } else {
-            ExecError::new(text::PROMETHEUS_BAD_ANSWER)
+            ExecError::new(messages.bad_answer)
         }
     })
 }
@@ -38,6 +42,7 @@ pub(super) fn value(body: &Vec<u8>, limit: usize) -> Result<Value, ExecError> {
 struct Budget {
     bytes: usize,
     full: bool,
+    messages: Messages,
 }
 
 impl Budget {
@@ -47,7 +52,7 @@ impl Budget {
             Ok(())
         } else {
             self.full = true;
-            Err(E::custom(text::PROMETHEUS_TOO_LARGE))
+            Err(E::custom(self.messages.too_large))
         }
     }
 }

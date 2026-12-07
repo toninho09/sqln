@@ -45,7 +45,7 @@ Select **Disconnect** to change the other fields.
 
 | Field | Default | Rules |
 |---|---|---|
-| **Type** | PostgreSQL | PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, DuckDB, Kafka, or Prometheus. |
+| **Type** | PostgreSQL | PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, DuckDB, Kafka, Prometheus, or Grafana Loki. |
 | **Name** | Empty | Required. Unique in its scope. Letter case does not make names different. |
 | **Folder** | Empty | Optional. Groups connections in the explorer. No space at the start or end. No control characters. |
 | **Scope** | Project, when a project is open | **Project** saves in `.sqln/config.json`. **Global** saves in your user folder. The field shows only for a new connection with a project. |
@@ -75,7 +75,7 @@ Other rules:
 
 - A MongoDB database name has 1 to 63 characters, without spaces and without `/ \ . " $ * < > : | ?`.
 - A MongoDB connection has one host. For a replica set, add `replicaSet=<name>`, or use **SRV record**.
-- Kafka, libSQL, Elasticsearch, and Prometheus have no **Database** field.
+- Kafka, libSQL, Elasticsearch, Prometheus, and Loki have no **Database** field.
 - If a SQLite file does not exist, **Save** asks before it creates the file.
 
 ### Default ports
@@ -91,6 +91,7 @@ Other rules:
 | Elasticsearch/OpenSearch | 9200 | No |
 | Cassandra/ScyllaDB | 9042 | No |
 | Prometheus | 9090 | No |
+| Grafana Loki | 3100 | No |
 | Databricks | 443 | No. It uses a token. |
 | libSQL/Turso | 443 | No. It uses a token. |
 
@@ -116,7 +117,7 @@ SQLN asks to download the extension only if it is missing. For HTTP and HTTPS, *
 | Field | Applies to | Rules |
 |---|---|---|
 | **Sign in with** | Elasticsearch/OpenSearch | **User and password** (default) or **API key**. With an API key, **User** hides. |
-| **Sign in with** | Prometheus | **User and password** (default), **Bearer token**, or **Authorization header**. With a token or a header value, **User** hides, and **Password** holds the secret. The separate **Header** field accepts an optional `Name: value` in all three modes. |
+| **Sign in with** | Prometheus and Loki | **User and password** (default), **Bearer token**, or **Authorization header**. With a token or a header value, **User** hides, and **Password** holds the secret. The separate **Header** field accepts an optional `Name: value` in all three modes. |
 | **User** | All types except Databricks and libSQL | Required for PostgreSQL, MySQL, and ClickHouse. |
 | **Password** | Network types | Named **Token** for Databricks and libSQL, and **API key** with that sign-in. |
 | **SASL** | Kafka | `PLAIN`, `SCRAM-SHA-256`, or `SCRAM-SHA-512` (default). Applies with a user. |
@@ -206,7 +207,7 @@ See [Settings](SETTINGS.md#files-and-folders) for the file location.
 
 | Key | Meaning |
 |---|---|
-| `id`, `name`, `kind` | Identity. `kind` is `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `elasticsearch`, `cassandra`, or `prometheus`. |
+| `id`, `name`, `kind` | Identity. `kind` is `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, or `loki`. |
 | `host`, `port`, `database`, `username` | Network address and user. |
 | `file` | SQLite or DuckDB file, or a DuckDB data URL. |
 | `storage` | Optional bucket settings for a DuckDB data URL. |
@@ -222,6 +223,7 @@ See [Settings](SETTINGS.md#files-and-folders) for the file location.
 | `srv`, `mongodbOptions` | MongoDB only. Options: `authSource`, `authMechanism`, `replicaSet`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, `directConnection`. |
 | `elasticAuth` (`basic`, `apiKey`), `cloudId` | Elasticsearch only. |
 | `promAuth` (`basic`, `bearer`, `header`), `promHeader` | Prometheus only. |
+| `lokiAuth` (`basic`, `bearer`, `header`), `lokiHeader` | Loki only. |
 | `preConnect` | Command before the connection. |
 
 A password never goes into this file.

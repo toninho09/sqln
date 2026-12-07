@@ -20,6 +20,7 @@ mod format;
 mod grid;
 mod gutter_preview;
 mod kit;
+mod loki;
 mod messages;
 mod mongodb;
 mod palette;

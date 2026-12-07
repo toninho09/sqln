@@ -21,6 +21,7 @@ docs/KAFKA.md
 docs/MONGODB.md
 docs/ELASTICSEARCH.md
 docs/PROMETHEUS.md
+docs/LOKI.md
 docs/CASSANDRA.md
 docs/KEYMAP.md
 docs/MCP.md

@@ -5,18 +5,18 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use serde_json::Value;
-use sqln_core::message::MessageLevel;
 use tokio_util::sync::CancellationToken;
 
-use crate::catalog::{Catalog, ColumnNote, Columns, Relation, RelationKind, Schema};
+use crate::catalog::{Catalog, ColumnNote, RelationKind};
+use crate::connector::api::{Answer, Api, Body, Messages};
 use crate::connector::check_stop;
+use crate::connector::samples::{self as grids};
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
     Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
 };
-use crate::grid::{RowWriter, Value as CellValue};
-use crate::sink::{Flow, ResultSink};
+use crate::sink::ResultSink;
 use crate::sql::Dialect;
 use crate::sql::elasticsearch::{Method, Request, Statement, encode};
 use crate::sql::parameters::Parameter;
@@ -26,13 +26,17 @@ use crate::sql::prometheus::{
 use crate::text;
 use crate::trace::{self, TraceContext};
 
-mod api;
 pub mod convert;
-mod decode;
 
-use api::{Answer, Api, Body, Data};
-use convert::{Cell, Grid, List};
+use convert::List;
 use window::Window;
+
+/// The texts of the errors of the server.
+const MESSAGES: Messages = Messages {
+    too_large: text::PROMETHEUS_TOO_LARGE,
+    bad_answer: text::PROMETHEUS_BAD_ANSWER,
+    timed_out: text::PROMETHEUS_TIMED_OUT,
+};
 
 pub struct PrometheusConnector {
     pub target: NetworkTarget,
@@ -62,7 +66,7 @@ impl Connector for PrometheusConnector {
     }
 
     async fn connect(&self) -> Result<Box<dyn Session>, ConnectError> {
-        let api = Api::new(&self.target)?;
+        let api = Api::new(&self.target, text::VALUE_PROMETHEUS, MESSAGES)?;
         let answer = api
             .send(Method::Get, "/api/v1/status/buildinfo", None, 64 * 1024)
             .await
@@ -141,65 +145,6 @@ struct PrometheusSession {
     trace: Option<TraceContext>,
 }
 
-async fn push_grid(sink: &mut ResultSink, grid: Grid<'_>) -> Result<(), ExecError> {
-    sink.set_columns(grid.columns).await;
-    let mut writer = RowWriter::default();
-    for row in grid.rows {
-        check_stop(sink)?;
-        for cell in &row {
-            writer.push(match cell {
-                Cell::Null => CellValue::Null,
-                Cell::Text(text) => CellValue::Text(text),
-                Cell::Number(text) => CellValue::Number(text),
-            });
-        }
-        if sink.push(writer.finish()).await != Flow::Continue {
-            break;
-        }
-    }
-    Ok(())
-}
-
-async fn report(data: Data, sink: &mut ResultSink) -> Value {
-    for text in data.warnings {
-        sink.notice(MessageLevel::Warning, text).await;
-    }
-    for text in data.infos {
-        sink.notice(MessageLevel::Info, text).await;
-    }
-    data.value
-}
-
-/// The strings of a list answer, such as the names of the metrics.
-fn strings(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(ToOwned::to_owned)
-        .collect()
-}
-
-fn relation(name: String, kind: RelationKind) -> Relation {
-    Relation {
-        name,
-        kind,
-        columns: Columns::NotLoaded,
-        foreign_keys: Vec::new(),
-        referencing: Vec::new(),
-        notes: Vec::new(),
-    }
-}
-
-fn schema(name: &str, relations: Vec<Relation>) -> Schema {
-    Schema {
-        name: name.to_owned(),
-        relations,
-        ..Schema::default()
-    }
-}
-
 impl PrometheusSession {
     /// Sends a request of a statement. Stop ends the wait and closes the connection.
     async fn send(
@@ -269,8 +214,8 @@ impl PrometheusSession {
             .await?;
         let data = answer.data()?;
         drop(answer);
-        let data = report(data, sink).await;
-        push_grid(sink, convert::query(&data)?).await?;
+        let data = grids::report(data, sink).await;
+        grids::push(sink, convert::query(&data)?).await?;
         Ok(None)
     }
 
@@ -292,7 +237,7 @@ impl PrometheusSession {
         match answer.envelope()? {
             Some(data) => {
                 drop(answer);
-                let data = report(data, sink).await;
+                let data = grids::report(data, sink).await;
                 let item = convert::item_of(&request.path);
                 let grid = if convert::is_query(&request.path) && data.get("resultType").is_some() {
                     convert::query(&data)?
@@ -303,10 +248,10 @@ impl PrometheusSession {
                         || check_stop(sink),
                     )?
                 };
-                push_grid(sink, grid).await?;
+                grids::push(sink, grid).await?;
             }
             None => {
-                push_grid(sink, convert::whole(answer.into_text()?)).await?;
+                grids::push(sink, convert::whole(answer.into_text()?)).await?;
             }
         }
         Ok(None)
@@ -374,39 +319,14 @@ impl PrometheusSession {
 
     /// Reads the fields of one item of a list: the columns of its rows, with the first
     /// value of each column as the note of the column.
-    async fn fields(
+    async fn item_columns(
         &self,
         path: &str,
         list: List,
         item: &str,
     ) -> Result<(Vec<String>, Vec<ColumnNote>), ExecError> {
         let data = self.data(path).await?;
-        let Grid { columns, rows } = convert::rest(&data, Some((list, item)), || Ok(()))?;
-        let mut rows = rows.peekable();
-        if rows.peek().is_none() {
-            return Err(ExecError::with_kind(
-                ErrorKind::Syntax,
-                text::PROMETHEUS_ITEM_NOT_FOUND,
-            ));
-        }
-        let mut notes = vec![
-            ColumnNote {
-                detail: String::new(),
-                values: Vec::new()
-            };
-            columns.len()
-        ];
-        for row in rows {
-            for (note, cell) in notes.iter_mut().zip(row) {
-                if note.detail.is_empty() {
-                    note.detail.push_str(cell.as_str());
-                }
-            }
-            if notes.iter().all(|note| !note.detail.is_empty()) {
-                break;
-            }
-        }
-        Ok((columns, notes))
+        grids::fields(&data, (list, item), text::PROMETHEUS_ITEM_NOT_FOUND)
     }
 }
 
@@ -455,9 +375,9 @@ impl Session for PrometheusSession {
     }
 
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
-        let metrics = strings(&self.data("/api/v1/label/__name__/values").await?)
+        let metrics = grids::strings(&self.data("/api/v1/label/__name__/values").await?)
             .into_iter()
-            .map(|name| relation(name, RelationKind::Table))
+            .map(|name| grids::relation(name, RelationKind::Table))
             .collect();
         // The other lists stay empty when the account cannot read them.
         let mut lists = Vec::new();
@@ -476,25 +396,25 @@ impl Session for PrometheusSession {
                         } else {
                             RelationKind::View
                         };
-                        relation(name, kind)
+                        grids::relation(name, kind)
                     })
                     .collect(),
                 Err(_) => Vec::new(),
             };
-            lists.push(schema(schema_name, relations));
+            lists.push(grids::schema(schema_name, relations));
         }
         // The hidden list of the label names feeds the completion of the console.
         let labels = match self.data("/api/v1/labels").await {
-            Ok(data) => strings(&data)
+            Ok(data) => grids::strings(&data)
                 .into_iter()
-                .map(|name| relation(name, RelationKind::View))
+                .map(|name| grids::relation(name, RelationKind::View))
                 .collect(),
             Err(_) => Vec::new(),
         };
         Ok(Catalog {
-            schemas: std::iter::once(schema(METRICS, metrics))
+            schemas: std::iter::once(grids::schema(METRICS, metrics))
                 .chain(lists)
-                .chain(std::iter::once(schema(LABELS, labels)))
+                .chain(std::iter::once(grids::schema(LABELS, labels)))
                 .collect(),
             current_schema: Some(METRICS.to_owned()),
         })
@@ -528,7 +448,7 @@ impl Session for PrometheusSession {
                     .data(&format!("/api/v1/labels?match[]={}", encode(&selector)))
                     .await?;
                 // The server sorts the names.
-                let mut columns = strings(&data);
+                let mut columns = grids::strings(&data);
                 drop(data);
                 let mut notes = vec![
                     ColumnNote {
@@ -561,11 +481,17 @@ impl Session for PrometheusSession {
                 Ok((columns, notes))
             }
             TARGETS => {
-                self.fields("/api/v1/targets?state=any", List::Targets, relation)
+                self.item_columns("/api/v1/targets?state=any", List::Targets, relation)
                     .await
             }
-            RULES => self.fields("/api/v1/rules", List::Rules, relation).await,
-            ALERTS => self.fields("/api/v1/alerts", List::Alerts, relation).await,
+            RULES => {
+                self.item_columns("/api/v1/rules", List::Rules, relation)
+                    .await
+            }
+            ALERTS => {
+                self.item_columns("/api/v1/alerts", List::Alerts, relation)
+                    .await
+            }
             _ => Ok((Vec::new(), Vec::new())),
         }
     }

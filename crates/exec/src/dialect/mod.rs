@@ -9,6 +9,7 @@ mod databricks;
 mod duckdb;
 mod elasticsearch;
 mod kafka;
+mod loki;
 mod mongodb;
 mod mysql;
 mod postgres;
@@ -122,6 +123,8 @@ pub enum Engine {
     Cassandra,
     /// Prometheus, over its HTTP API.
     Prometheus,
+    /// Grafana Loki, over its HTTP API.
+    Loki,
 }
 
 /// How a dialect loads the rows of a file into a table.
@@ -236,5 +239,6 @@ pub fn features(dialect: Dialect) -> &'static dyn Features {
         Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
         Dialect::Cassandra => &cassandra::Cassandra,
         Dialect::Prometheus => &prometheus::Prometheus,
+        Dialect::Loki => &loki::Loki,
     }
 }

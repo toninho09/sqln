@@ -35,6 +35,7 @@ sqln-libsql = { path = "crates/libsql" }
 sqln-mongodb = { path = "crates/mongodb" }
 sqln-elasticsearch = { path = "crates/elasticsearch" }
 sqln-cassandra = { path = "crates/cassandra" }
+sqln-loki = { path = "crates/loki" }
 sqln-prometheus = { path = "crates/prometheus" }
 sqln-connector = { path = "crates/connector" }
 sqln-store = { path = "crates/store" }
@@ -87,6 +88,7 @@ tokio = { version = "1.54", features = ["rt-multi-thread", "sync", "time", "macr
 tokio-postgres = "0.7.18"
 tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["ring"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-tungstenite = { version = "0.30", default-features = false }
 tokio-util = { version = "0.7", features = ["rt", "codec"] }
 unicode-segmentation = "1.13.3"
 unicode-width = "0.2.3"
@@ -159,6 +161,7 @@ default = [
     "elasticsearch",
     "cassandra",
     "prometheus",
+    "loki",
 ]
 postgres = ["sqln-connector/postgres"]
 mysql = ["sqln-connector/mysql"]
@@ -173,6 +176,7 @@ mongodb = ["sqln-connector/mongodb"]
 elasticsearch = ["sqln-connector/elasticsearch"]
 cassandra = ["sqln-connector/cassandra"]
 prometheus = ["sqln-connector/prometheus"]
+loki = ["sqln-connector/loki"]
 
 [target.'cfg(unix)'.dependencies]
 signal-hook.workspace = true

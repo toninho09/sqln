@@ -20,6 +20,7 @@ fn agent_dialect_names_stay_fixed() {
             "DuckDb",
             "Elasticsearch",
             "Kafka",
+            "Loki",
             "MongoDB",
             "MySql",
             "Postgres",

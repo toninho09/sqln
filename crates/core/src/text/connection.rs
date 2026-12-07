@@ -253,6 +253,7 @@ pub const VALUE_LIBSQL: &str = "libSQL/Turso";
 pub const VALUE_MONGODB: &str = "MongoDB";
 pub const VALUE_ELASTICSEARCH: &str = "Elasticsearch/OpenSearch";
 pub const VALUE_PROMETHEUS: &str = "Prometheus";
+pub const VALUE_LOKI: &str = "Loki";
 pub const VALUE_CASSANDRA: &str = "Cassandra/ScyllaDB";
 pub const CONNECTION_NOT_FOUND: &str = "Connection not found. Check --connection and --scope.";
 pub const CONNECTION_AMBIGUOUS: &str =

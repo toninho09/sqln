@@ -18,7 +18,7 @@ use super::kit::modal::{Modal, SidebarSpec, sidebar_content_width};
 use super::kit::style::{self, ListRow, NoteLevel};
 use super::text;
 use super::theme::Theme;
-use crate::connector::target::{PromAuth, hide_uri_password};
+use crate::connector::target::{HttpAuth, hide_uri_password};
 use crate::filter_list::FilterList;
 use crate::form::{
     ConnectionForm, Field, FieldStyle, FormNote, Group, Kind, SchemaList, TlsChoice,
@@ -92,7 +92,7 @@ fn label(kind: Kind, field: Field) -> &'static str {
         Field::Warehouse => text::FIELD_WAREHOUSE,
         Field::CloudId => text::FIELD_CLOUD_ID,
         Field::ElasticAuth => text::FIELD_AUTH,
-        Field::PromAuth => text::FIELD_AUTH,
+        Field::HttpAuth => text::FIELD_AUTH,
         Field::Header => text::FIELD_HEADER,
         Field::File => text::FIELD_FILE,
         Field::StorageKey => text::FIELD_STORAGE_KEY,
@@ -134,13 +134,14 @@ fn choice(form: &ConnectionForm, field: Field) -> &'static str {
             Kind::Elasticsearch => text::VALUE_ELASTICSEARCH,
             Kind::Cassandra => text::VALUE_CASSANDRA,
             Kind::Prometheus => text::VALUE_PROMETHEUS,
+            Kind::Loki => text::VALUE_LOKI,
         },
         Field::ElasticAuth if form.api_key => text::VALUE_AUTH_API_KEY,
         Field::ElasticAuth => text::VALUE_AUTH_PASSWORD,
-        Field::PromAuth => match form.prom_auth {
-            PromAuth::Basic => text::VALUE_AUTH_PASSWORD,
-            PromAuth::Bearer => text::VALUE_AUTH_BEARER,
-            PromAuth::Header => text::VALUE_AUTH_HEADER,
+        Field::HttpAuth => match form.http_auth {
+            HttpAuth::Basic => text::VALUE_AUTH_PASSWORD,
+            HttpAuth::Bearer => text::VALUE_AUTH_BEARER,
+            HttpAuth::Header => text::VALUE_AUTH_HEADER,
         },
         Field::Scope if form.scope == Scope::Project => text::VALUE_SCOPE_PROJECT,
         Field::Scope => text::VALUE_SCOPE_GLOBAL,

@@ -13,6 +13,7 @@ make screenshots S="table console"
 |---|---|
 | `home` | `home` |
 | `console` | `query-console`, `command-palette`, `query-plan`, `export-dialog`, `row-view`, `copy-as` |
+| `loki_tail` | `loki-tail` at 80×24 |
 | `editor` | `autocomplete`, `parameters`, `confirm-no-where`, `history`, `help` |
 | `table` | `table-*`, `value-editor`, `pending-edits`, `review-changes`, `er-diagram`, `column-profile`, `bar-chart` |
 | `import_file` | `import-*` |
@@ -28,7 +29,8 @@ The command does these steps:
 5. It writes sheets with the images side by side into `target/screenshots/sheets`.
 6. It prints the list of the images that changed.
 
-Each start of SQLN uses a new folder in `target/screenshots/work`, with a SQLite project from `seed.sql` and an empty home folder. Your configuration does not change.
+Each start of SQLN uses a new folder in `target/screenshots/work` and an empty home folder. Your configuration does not change.
+Most scenarios use a SQLite project from `seed.sql`. The Loki scenario uses fixed log lines from a local fixture.
 
 ## Requirements
 
@@ -56,7 +58,7 @@ If a scenario fails, the command prints the text that it waits for and the scree
 2. Call `t.shot(name, expect)`. The command waits for the text `expect`, then for a screen that does not change.
    Make `expect` a text that shows only after the keys have their effect.
    When a later key needs the result of a slow action, such as a run or a connection, call `t.until(text)` first.
-   Do not add a fixed pause.
+   Do not add a fixed pause. For a live screen with a clock, use `quiet=False` and wait for the live result text.
 3. Add a new function to `SCENARIOS`, and its row to the table of scenarios.
 4. If the screen shows another text that changes with the clock, add it to `CLOCK`.
 5. Link the image in a document. Remove an image from `docs/images` when no scenario writes it.

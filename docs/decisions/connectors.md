@@ -2,6 +2,26 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Grafana Loki live grid — 2026-12-06
+
+Show fixed columns `time` (UTC), `line`, and `labels` for `TAIL`.
+Each row keeps all labels Loki sends for that line, in name order, with quoted values.
+The grid can shorten the display. The value view shows the full text.
+Non-live results keep one column per label.
+
+## Grafana Loki connector — 2026-12-06
+
+| Area | Decision |
+| --- | --- |
+| Console | LogQL and REST. **Range**, **Step**, and **Limit** run the query again with Enter. |
+| Log query grid | One column per label, then `time` and `line`. A missing label is `NULL`. |
+| Query window | Loki refuses instant log queries. For logs without `OVER`, read the last hour or the hour before `AT`. Metrics retain instant queries. |
+| Explorer | Show streams, labels, rules, and alerts. Use the Prometheus-compatible ruler endpoints for the lists. No rows tab. |
+| Completion | Read names from labels and values from streams. Send no request for a completion. |
+| Tail | End the query with `TAIL`. Optional `LIMIT` sets the backlog. **Stop** closes the WebSocket. |
+| Default limit | Use the server default when there is no `LIMIT`. |
+| Shared code | Loki and Prometheus share the HTTP API client, budgeted decoder, sample grids, window parser, and statement splitter. |
+
 ## Prometheus connector — 2026-12-06
 
 **Defined:** the user asked for a Prometheus connector. The plan of 2026-12-06 defined the behavior, and the owner approved it.

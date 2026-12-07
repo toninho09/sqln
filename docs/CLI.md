@@ -54,7 +54,7 @@ Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `red
 
 `sqln help` prints the command-line help, and `sqln <command> --help` prints the topic of a command.
 `sqln help [topic]` prints the topic `describe`, `execute`, `connections`, `completions`, or `mcp`.
-`sqln help kafka`, `sqln help mongodb`, `sqln help elasticsearch`, `sqln help cassandra`, and `sqln help prometheus` print the syntax guide of that query language, so a script or an agent can read it.
+`sqln help kafka`, `sqln help mongodb`, `sqln help elasticsearch`, `sqln help cassandra`, `sqln help prometheus`, and `sqln help loki` print the syntax guide of that query language, so a script or an agent can read it.
 An invalid command line prints the reason and the line `Run sqln --help for the usage.`
 A start of the interface without a terminal fails and names the commands that need none.
 
@@ -70,6 +70,9 @@ For Turso, type the database token in the **Token** field of the form. A connect
 MongoDB uses port 27017. The path is the start database of the consoles, `test` without a path, and also the authentication database without `authSource`. Write one host: for a replica set, add `replicaSet=<name>`, or use `mongodb+srv://`, which uses TLS unless the text has `tls=false`. The connection text also accepts `authSource`, `authMechanism`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, `directConnection`, and `tls=true|false`. The **SRV record** field of the form is the `+srv` form.
 Elasticsearch and OpenSearch use port 9200, with `elasticsearch://` or `opensearch://`. A user is optional. `auth=apikey` reads the password as an API key, and `cloud_id=<id>` gives the host of an Elastic Cloud deployment, always with TLS.
 Prometheus uses port 9090, with `prometheus://`. A user is optional. `auth=bearer` sends the password as a bearer token, `auth=header` sends it as the full `Authorization` value, and `header=<Name>: <value>` adds one more header. Prometheus has no database, no transactions, and no parameters.
+
+Grafana Loki uses `loki://` and port 3100. It uses the same HTTP authentication options as Prometheus.
+Loki has no database, no transactions, and no parameters. `TAIL` needs an interactive console.
 Cassandra and ScyllaDB use port 9042, with `cassandra://` or `scylladb://`. A user is optional. The path is the keyspace of the consoles, and it keeps the case that you write. SQLN uses each node of the cluster.
 
 Open a data URL with `sqln 'duckdb:https://example.com/sales.parquet'`. The `duckdb:` prefix is required. See [Data URLs](CONNECTIONS.md#data-urls) for the supported schemes and formats.

@@ -1,12 +1,16 @@
 //! The contract of the database connectors, the connection targets, and the parts of
 //! the drivers that need no driver library. The drivers live in their own crates.
 
+/// The HTTP API client of the servers with a JSON envelope, such as Prometheus and Loki.
+pub mod api;
 pub mod auto_tls;
 pub mod duckdb;
 pub mod fix;
 pub mod http;
 pub mod kafka;
 pub mod redis;
+/// The grids of the JSON answers of samples and of REST requests.
+pub mod samples;
 pub mod sqlite;
 pub mod target;
 pub mod tls;

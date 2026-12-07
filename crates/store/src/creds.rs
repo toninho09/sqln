@@ -137,6 +137,7 @@ impl Identity {
                     Engine::Elasticsearch => "elasticsearch",
                     Engine::Cassandra => "cassandra",
                     Engine::Prometheus => "prometheus",
+                    Engine::Loki => "loki",
                 };
                 let address =
                     serde_json::to_string(&destination.address).map_err(|_| VaultError::Failed)?;
@@ -496,7 +497,7 @@ mod tests {
                 databricks: Default::default(),
                 mongodb: Default::default(),
                 elastic: Default::default(),
-                prom: Default::default(),
+                http: Default::default(),
                 local_port: None,
             }),
         );

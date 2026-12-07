@@ -95,6 +95,11 @@ pub mod prometheus {
     pub use sqln_prometheus::*;
 }
 
+#[cfg(feature = "loki")]
+pub mod loki {
+    pub use sqln_loki::*;
+}
+
 /// The connector of a source whose driver is not in this build. It keeps the dialect of
 /// the source, so the connection stays visible and editable, and each connection
 /// attempt explains the missing feature.
@@ -204,6 +209,10 @@ pub fn network_connector(target: NetworkTarget) -> Arc<dyn Connector> {
             "Prometheus",
             "prometheus",
         )),
+        #[cfg(feature = "loki")]
+        Engine::Loki => Arc::new(loki::LokiConnector::new(target)),
+        #[cfg(not(feature = "loki"))]
+        Engine::Loki => Arc::new(Unavailable::new(Dialect::Loki, "Loki", "loki")),
     }
 }
 

@@ -70,20 +70,25 @@ pub struct ResultTab {
     /// The last counts of a finished read with a meter, such as a Kafka read: the
     /// messages scanned and matched, and the reason that ended the read.
     pub read: Option<ProgressSnapshot>,
-    /// The range and the step of a new read of a PromQL expression. Only the result of
-    /// a PromQL expression of a Prometheus console has one.
+    /// The fields of a new read of a PromQL or a LogQL expression. Only the result of
+    /// such an expression has one.
     pub range: Option<RangeBar>,
 }
 
-/// The fields of the range bar of a Prometheus result. `Enter` runs the expression
-/// again with `OVER <range> STEP <step>`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// The fields of the range bar of a Prometheus or a Loki result. `Enter` runs the
+/// expression again with the selected range, step, and limit.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RangeBar {
-    /// The range, such as `6h` or `A..B`. Empty reads an instant at the current time.
+    /// The range, such as `6h` or `A..B`. Empty uses the default window or Loki's `AT`.
     pub range: String,
     /// The step, such as `1m`. Empty lets the connector pick the step.
     pub step: String,
+    /// The limit of the lines of a log query, such as `1000`. Empty lets the server pick
+    /// the limit. `None` hides the field.
+    pub limit: Option<String>,
     pub focus: RangeFocus,
+    /// The dialect of the statement, which gives the grammar of the clause.
+    pub dialect: crate::sql::Dialect,
 }
 
 /// The field of the range bar that has the focus.
@@ -93,6 +98,7 @@ pub enum RangeFocus {
     None,
     Range,
     Step,
+    Limit,
 }
 
 /// The action of a key in the results panel.
@@ -149,11 +155,46 @@ pub struct RowWindow {
 
 /// Returns the text of the field of the range bar that has the focus.
 fn range_field(bar: &mut RangeBar) -> &mut String {
-    if bar.focus == RangeFocus::Step {
-        &mut bar.step
-    } else {
-        &mut bar.range
+    match bar.focus {
+        RangeFocus::Step => &mut bar.step,
+        RangeFocus::Limit => bar.limit.get_or_insert_with(String::new),
+        RangeFocus::None | RangeFocus::Range => &mut bar.range,
     }
+}
+
+impl RangeBar {
+    /// Returns the fields of the bar in the order of `Tab`. A bar without a limit field
+    /// skips `Limit`.
+    fn fields(&self) -> Vec<RangeFocus> {
+        let mut fields = vec![RangeFocus::Range, RangeFocus::Step];
+        if self.limit.is_some() {
+            fields.push(RangeFocus::Limit);
+        }
+        fields
+    }
+
+    /// The clause of a read in the summary of its result, such as `over 1h · step 1m`
+    /// or `over 1h · limit 100`. An empty text leaves its part out.
+    pub fn summary(&self) -> String {
+        match &self.limit {
+            Some(limit) => text::loki_window(&self.range, &self.step, limit),
+            None => text::prometheus_window(&self.range, &self.step),
+        }
+    }
+}
+
+type ParsedWindow = (String, Option<crate::sql::window::Window>);
+
+/// The parsers of the clause of one language, for the statement of the range bar.
+struct Clause {
+    /// Reads the expression and its window, or gives the error.
+    expression: fn(&str) -> Result<ParsedWindow, String>,
+    /// Reads a statement, to know whether it is an expression.
+    is_sql:
+        fn(
+            &str,
+        )
+            -> Result<crate::sql::elasticsearch::Statement, crate::sql::elasticsearch::ParseError>,
 }
 
 impl ResultTab {
@@ -382,47 +423,84 @@ impl ResultTab {
         true
     }
 
-    /// Returns the statement of a new read of the expression with the texts of the
-    /// range bar: `<expression> OVER <range> STEP <step>`. The clause of the first read
-    /// leaves, so the bar always shows the texts that the user wrote. An error names the
-    /// bad value.
+    /// Builds a new statement from the range bar. An empty Loki range keeps the original
+    /// `AT` time. An error names the bad value.
     pub fn range_statement(&self) -> Result<String, String> {
         let bar = self
             .range
             .as_ref()
             .ok_or_else(|| "This result has no range bar.".to_owned())?;
         use crate::sql::elasticsearch::Statement;
-        use crate::sql::prometheus::{parse_statement, parse_window};
 
-        let Ok(Statement::Sql(source)) = parse_statement(&self.source.sql) else {
-            return Err(text::PROMETHEUS_RANGE_READ_ONLY.to_owned());
+        let (clause, refused) = match bar.dialect {
+            crate::sql::Dialect::Prometheus => (
+                Clause {
+                    expression: crate::sql::prometheus::parse_window,
+                    is_sql: crate::sql::prometheus::parse_statement,
+                },
+                text::PROMETHEUS_RANGE_READ_ONLY,
+            ),
+            crate::sql::Dialect::Loki => (
+                Clause {
+                    expression: |text| {
+                        crate::sql::loki::parse_query(text)
+                            .map(|parsed| (parsed.expression, parsed.window))
+                    },
+                    is_sql: crate::sql::loki::parse_statement,
+                },
+                text::LOKI_RANGE_READ_ONLY,
+            ),
+            _ => return Err("This result has no range bar.".to_owned()),
         };
-        let (expression, _) = parse_window(&source)?;
-        // Parentheses keep the expression in PromQL when it looks like a request line.
-        let mut statement = if matches!(parse_statement(&expression), Ok(Statement::Sql(_))) {
+        let (expression, window) = match (clause.is_sql)(&self.source.sql) {
+            Ok(Statement::Sql(_)) => (clause.expression)(&self.source.sql)?,
+            _ => return Err(refused.to_owned()),
+        };
+        // Parentheses keep the expression in its language when it looks like a request
+        // line.
+        let mut statement = if matches!((clause.is_sql)(&expression), Ok(Statement::Sql(_))) {
             expression
         } else {
             format!("({expression}\n)")
         };
-        if !bar.range.trim().is_empty() {
-            if crate::sql::tokenize(&statement, crate::sql::Dialect::Prometheus)
-                .last()
-                .is_some_and(|token| token.kind == crate::sql::TokenKind::Comment)
+        let range = bar.range.trim();
+        let at = match window {
+            Some(crate::sql::window::Window::At(time))
+                if bar.dialect == crate::sql::Dialect::Loki && range.is_empty() =>
             {
-                statement.push('\n');
-                statement.push_str("OVER ");
-            } else {
-                statement.push_str(" OVER ");
+                crate::sql::window::rfc3339(time)
             }
-            statement.push_str(bar.range.trim());
+            _ => String::new(),
+        };
+        let clauses = [
+            ("OVER", range),
+            ("AT", at.as_str()),
+            ("STEP", bar.step.trim()),
+            ("LIMIT", bar.limit.as_deref().unwrap_or_default().trim()),
+        ];
+        let mut separator = if crate::sql::tokenize(&statement, bar.dialect)
+            .last()
+            .is_some_and(|token| token.kind == crate::sql::TokenKind::Comment)
+        {
+            '\n'
+        } else {
+            ' '
+        };
+        for (clause, value) in clauses.into_iter().filter(|(_, value)| !value.is_empty()) {
+            if value.contains(|c: char| c.is_whitespace() || c == '#') {
+                return Err(format!(
+                    "Enter one value for {clause}, without spaces or comments."
+                ));
+            }
+            statement.push(separator);
+            statement.push_str(clause);
+            statement.push(' ');
+            statement.push_str(value);
+            separator = ' ';
         }
-        if !bar.step.trim().is_empty() {
-            statement.push_str(" STEP ");
-            statement.push_str(bar.step.trim());
-        }
-        parse_window(&statement)?;
-        if !matches!(parse_statement(&statement), Ok(Statement::Sql(_))) {
-            return Err(text::PROMETHEUS_RANGE_READ_ONLY.to_owned());
+        (clause.expression)(&statement)?;
+        if !matches!((clause.is_sql)(&statement), Ok(Statement::Sql(_))) {
+            return Err(refused.to_owned());
         }
         Ok(statement)
     }
@@ -452,10 +530,17 @@ impl ResultTab {
             KeyCode::Enter => return Some(self.range_statement()),
             KeyCode::Tab | KeyCode::BackTab => {
                 let forward = key.code == KeyCode::Tab;
-                bar.focus = match (bar.focus, forward) {
-                    (RangeFocus::Step, true) | (RangeFocus::Range, false) => RangeFocus::Range,
-                    _ => RangeFocus::Step,
+                let fields = bar.fields();
+                let at = fields
+                    .iter()
+                    .position(|field| *field == bar.focus)
+                    .unwrap_or(0);
+                let next = if forward {
+                    (at + 1) % fields.len()
+                } else {
+                    (at + fields.len() - 1) % fields.len()
                 };
+                bar.focus = fields[next];
             }
             KeyCode::Esc => bar.focus = RangeFocus::None,
             KeyCode::Backspace => {

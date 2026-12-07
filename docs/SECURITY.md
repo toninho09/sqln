@@ -19,7 +19,7 @@ Passwords stay in the session by default. Saving requires an explicit choice.
 - **No supported vault:** SQLN can offer a global plain-text fallback after explicit confirmation.
 
 A vault error does not silently enable plain-text storage. SQLN offers retry, session use, or cancellation.
-A Prometheus bearer token stays in the vault like a password. The value of an `Authorization` header stays in the vault too. Neither value goes into `config.json`.
+A Prometheus or Loki bearer token stays in the vault like a password. The value of an `Authorization` header stays in the vault too. Neither value goes into `config.json`.
 A real Linux desktop unlock dialog still needs manual validation; container tests do not cover that dialog.
 
 Imported destinations and new project paths require trust confirmation before stored-credential access.

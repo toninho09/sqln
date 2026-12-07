@@ -335,7 +335,7 @@ pub fn run(options: Options) -> Result<(), Error> {
     let statements = split(&options.sql, dialect)?;
     if options.single_transaction && dialect.is_command_line() {
         return Err(Error::usage(
-            "--single-transaction does not support Redis, Kafka, MongoDB, Elasticsearch, Cassandra, or Prometheus.",
+            "--single-transaction does not support Redis, Kafka, MongoDB, Elasticsearch, Cassandra, Prometheus, or Loki.",
         ));
     }
     let risk = confirm_risk(&statements, dialect, &definition, options.yes)?;

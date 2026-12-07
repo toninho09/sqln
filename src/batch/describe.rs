@@ -67,9 +67,9 @@ fn read(
             _ => None,
         })?
         .map_err(Error::failed)?;
-    catalog.schemas.retain(|schema| {
-        !crate::sql::prometheus::is_hidden_schema(dialect.language(), &schema.name)
-    });
+    catalog
+        .schemas
+        .retain(|schema| !crate::sql::hidden_schema(dialect.language(), &schema.name));
     if let Some(schema) = &request.schema
         && catalog.schema(schema).is_none()
     {

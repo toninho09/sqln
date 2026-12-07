@@ -15,9 +15,9 @@ use crate::connector::Failure;
 use crate::connector::duckdb::{DataUrl, DuckdbSource, DuckdbTarget, Storage};
 use crate::connector::sqlite::{SqliteTarget, validate_path};
 use crate::connector::target::{
-    Address, ClientCertificate, DatabricksOptions, ElasticOptions, Engine, KafkaOptions,
-    MongoOptions, NetworkTarget, PromAuth, PromOptions, Registry, Sasl, Secret, Tls, TlsFiles,
-    cloud_id_address, consumer_group, parse_uri, prom_header, topic_filter, warehouse_id,
+    Address, ClientCertificate, DatabricksOptions, ElasticOptions, Engine, HttpAuth, HttpOptions,
+    KafkaOptions, MongoOptions, NetworkTarget, Registry, Sasl, Secret, Tls, TlsFiles,
+    cloud_id_address, consumer_group, http_header, parse_uri, topic_filter, warehouse_id,
 };
 use crate::exec::ConnectionId;
 use crate::mark_list::{MarkList, MarkRequest};
@@ -72,7 +72,7 @@ pub enum Field {
     ElasticAuth,
     /// How a Prometheus connection sends its secret: a user and a password, a bearer
     /// token, or the full value of the `Authorization` header.
-    PromAuth,
+    HttpAuth,
     /// A free header of a Prometheus connection, as `Name: value`.
     Header,
     File,
@@ -123,7 +123,7 @@ impl Field {
             | Field::Credential
             | Field::Sasl
             | Field::ElasticAuth
-            | Field::PromAuth
+            | Field::HttpAuth
             | Field::Tls
             | Field::ForeignKeys
             | Field::Theme
@@ -155,7 +155,7 @@ impl Field {
             | Field::Password
             | Field::Sasl
             | Field::ElasticAuth
-            | Field::PromAuth
+            | Field::HttpAuth
             | Field::Header
             | Field::Credential
             | Field::StorageKey
@@ -223,6 +223,7 @@ pub enum Kind {
     Elasticsearch,
     Cassandra,
     Prometheus,
+    Loki,
 }
 
 impl Kind {
@@ -240,6 +241,7 @@ impl Kind {
             Kind::Elasticsearch => Some(Engine::Elasticsearch),
             Kind::Cassandra => Some(Engine::Cassandra),
             Kind::Prometheus => Some(Engine::Prometheus),
+            Kind::Loki => Some(Engine::Loki),
             Kind::Sqlite | Kind::Duckdb => None,
         }
     }
@@ -303,7 +305,7 @@ pub struct ConnectionForm {
     /// The password field of an Elasticsearch connection holds an API key.
     pub api_key: bool,
     /// How a Prometheus connection sends its secret.
-    pub prom_auth: PromAuth,
+    pub http_auth: HttpAuth,
     /// The MongoDB parameters of the saved connection, such as `authSource`. The form
     /// has no field for them, so they stay as the connection text or the file set them.
     mongodb_params: Vec<(String, String)>,
@@ -392,7 +394,7 @@ impl ConnectionForm {
             production: false,
             srv: false,
             api_key: false,
-            prom_auth: PromAuth::Basic,
+            http_auth: HttpAuth::Basic,
             mongodb_params: Vec::new(),
             kafka_batch: (None, None),
             theme: None,
@@ -497,13 +499,14 @@ impl ConnectionForm {
             Engine::Elasticsearch => Kind::Elasticsearch,
             Engine::Cassandra => Kind::Cassandra,
             Engine::Prometheus => Kind::Prometheus,
+            Engine::Loki => Kind::Loki,
         };
         self.srv = target.mongodb.srv;
         self.api_key = target.elastic.api_key;
-        self.prom_auth = target.prom.auth;
+        self.http_auth = target.http.auth;
         self.set_optional(
             Field::Header,
-            &target.prom.header.as_deref().map(str::to_owned),
+            &target.http.header.as_deref().map(str::to_owned),
         );
         if let Some(cloud_id) = &target.elastic.cloud_id {
             self.set(Field::CloudId, cloud_id.clone());
@@ -644,7 +647,11 @@ impl ConnectionForm {
                 }
                 if !matches!(
                     self.kind,
-                    Kind::Kafka | Kind::Libsql | Kind::Elasticsearch | Kind::Prometheus
+                    Kind::Kafka
+                        | Kind::Libsql
+                        | Kind::Elasticsearch
+                        | Kind::Prometheus
+                        | Kind::Loki
                 ) {
                     fields.push(Field::Database);
                 }
@@ -659,16 +666,16 @@ impl ConnectionForm {
                             fields.push(Field::User);
                         }
                     }
-                    Kind::Prometheus => {
-                        fields.push(Field::PromAuth);
-                        if self.prom_auth == PromAuth::Basic {
+                    Kind::Prometheus | Kind::Loki => {
+                        fields.push(Field::HttpAuth);
+                        if self.http_auth == HttpAuth::Basic {
                             fields.push(Field::User);
                         }
                     }
                     _ => fields.push(Field::User),
                 }
                 fields.push(Field::Password);
-                if self.kind == Kind::Prometheus {
+                if matches!(self.kind, Kind::Prometheus | Kind::Loki) {
                     fields.push(Field::Header);
                 }
                 if self.kind == Kind::Kafka {
@@ -730,7 +737,12 @@ impl ConnectionForm {
     fn has_schemas(&self) -> bool {
         !matches!(
             self.kind,
-            Kind::Sqlite | Kind::Libsql | Kind::Kafka | Kind::Elasticsearch | Kind::Prometheus
+            Kind::Sqlite
+                | Kind::Libsql
+                | Kind::Kafka
+                | Kind::Elasticsearch
+                | Kind::Prometheus
+                | Kind::Loki
         )
     }
 
@@ -830,6 +842,7 @@ impl ConnectionForm {
                     Kind::Elasticsearch,
                     Kind::Cassandra,
                     Kind::Prometheus,
+                    Kind::Loki,
                     Kind::Duckdb,
                     Kind::Kafka,
                 ];
@@ -870,10 +883,10 @@ impl ConnectionForm {
             Field::Production => self.production = !self.production,
             Field::Srv => self.srv = !self.srv,
             Field::ElasticAuth => self.api_key = !self.api_key,
-            Field::PromAuth => {
-                self.prom_auth = next_optional(
-                    &[PromAuth::Basic, PromAuth::Bearer, PromAuth::Header],
-                    Some(self.prom_auth),
+            Field::HttpAuth => {
+                self.http_auth = next_optional(
+                    &[HttpAuth::Basic, HttpAuth::Bearer, HttpAuth::Header],
+                    Some(self.http_auth),
                     forward,
                 )
                 .unwrap_or_default();
@@ -1167,7 +1180,7 @@ impl ConnectionForm {
 
     fn network_target(&self, engine: Engine) -> Result<NetworkTarget, Invalid> {
         let (elastic, cloud) = self.elastic_options(engine)?;
-        let prom = self.prom_options(engine)?;
+        let http = self.http_options(engine)?;
         let host = match &cloud {
             Some((host, _)) => host.as_str(),
             None => self.trimmed(Field::Host),
@@ -1176,7 +1189,8 @@ impl ConnectionForm {
             return Err(invalid(Field::Host, text::FORM_NEEDS_HOST));
         }
         let user = if (engine == Engine::Elasticsearch && self.api_key)
-            || (engine == Engine::Prometheus && self.prom_auth != PromAuth::Basic)
+            || (matches!(engine, Engine::Prometheus | Engine::Loki)
+                && self.http_auth != HttpAuth::Basic)
         {
             ""
         } else {
@@ -1237,28 +1251,29 @@ impl ConnectionForm {
                 MongoOptions::default()
             },
             elastic,
-            prom,
+            http,
             local_port: None,
         })
     }
 
-    /// Reads the Prometheus options. Other engines get the default.
-    fn prom_options(&self, engine: Engine) -> Result<PromOptions, Invalid> {
-        if engine != Engine::Prometheus {
-            return Ok(PromOptions::default());
+    /// Reads the options of the HTTP API of Prometheus or Loki. Other engines get the
+    /// default.
+    fn http_options(&self, engine: Engine) -> Result<HttpOptions, Invalid> {
+        if !matches!(engine, Engine::Prometheus | Engine::Loki) {
+            return Ok(HttpOptions::default());
         }
         let text = self.trimmed(Field::Header);
         let header = if text.is_empty() {
             None
         } else {
             Some(
-                prom_header(text)
+                http_header(text)
                     .map(|_| text.to_owned().into_boxed_str())
                     .map_err(|message| invalid(Field::Header, message))?,
             )
         };
-        Ok(PromOptions {
-            auth: self.prom_auth,
+        Ok(HttpOptions {
+            auth: self.http_auth,
             header,
         })
     }
