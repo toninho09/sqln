@@ -38,8 +38,14 @@ CLOCK = (
     (re.compile(r"\d+\.\d+ ms"), lambda found: re.sub(r"\d", "0", found[0])),
     # The date and time in the name of an export file.
     (re.compile(r"\d{4}-\d{2}-\d{2}-\d{4}(?=\.)"), lambda found: "2026-01-01-1200"),
+    # The timestamp of a Kafka message, which the broker sets at the arrival.
+    (re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z"),
+     lambda found: "2026-01-01T00:00:00.000Z"),
     # The port of a local fixture, such as the AI completion server.
     (re.compile(r"127\.0\.0\.1:\d+"), lambda found: "127.0.0.1:45583"),
+    # The working folder of a scenario, so no image shows a home path.
+    (re.compile(r"/[\w.@~-]+(?:/[\w.@~-]+)*/target/screenshots/work/[^/\s]+/demo"),
+     lambda found: "/path/to/project"),
 )
 # A screen is complete when SQLN writes nothing for this time. The time is longer than
 # the 400 ms after which the editor shows a syntax warning.
@@ -152,12 +158,17 @@ class Painter:
 def fix_clock(screen):
     for row in range(screen.lines):
         cells = screen.buffer[row]
-        # One character for each cell, so a position of the text is a column.
-        line = "".join(cells[column].data[:1] or " " for column in range(screen.columns))
         for pattern, fixed in CLOCK:
+            # One character for each cell, so a position of the text is a column.
+            # The line reads the cells again, because a fix can change their length.
+            line = "".join(cells[column].data[:1] or " " for column in range(screen.columns))
             for found in pattern.finditer(line):
-                for column, character in enumerate(fixed(found), found.start()):
+                text = fixed(found)
+                for column, character in enumerate(text, found.start()):
                     cells[column] = cells[column]._replace(data=character)
+                # A fix that is shorter than the match leaves the old cells behind.
+                for column in range(found.start() + len(text), found.end()):
+                    cells[column] = cells[column]._replace(data=" ")
 
 
 def color(value, default):

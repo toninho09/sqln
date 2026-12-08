@@ -16,29 +16,48 @@ STREAMS = [
     {"job": "web", "level": "info", "env": "prod"},
 ]
 
-# The nanosecond time and text of each log line. The order is the Loki order.
+# The base time of the log lines, in seconds.
+BASE = 1796515500
+
+# The text of the log lines, in order.
+TEXTS = [
+    "Request finished in 12ms",
+    "Payment service refused the request",
+    "Retrying the payment",
+    "Database connection lost",
+    "Cache miss on the product page",
+    "Request finished in 48ms",
+    "Token refreshed",
+    "Slow query on the orders table",
+    "Request finished in 31ms",
+    "Connection pool exhausted",
+    "Health check passed",
+    "Request finished in 9ms",
+]
+
+# The count of lines of each pair of buckets, as a repeating pattern.
+COUNTS = [2, 3, 1, 2, 3, 1]
+
+# The buckets of the volume chart: every bucket of the range carries lines, the
+# even ones the error lines and the odd ones the info lines, so the bars fill the
+# range in two colors with varied heights.
 LINES = [
-    (1796515500000000000, "Request finished in 12ms"),
-    (1796515501000000000, "Payment service refused the request"),
-    (1796515502000000000, "Retrying the payment"),
-    (1796515503000000000, "Request finished in 48ms"),
-    (1796515504000000000, "Database connection lost"),
-    (1796515505000000000, "Request finished in 31ms"),
+    (
+        (BASE + bucket * 30 + line * 7) * 1_000_000_000,
+        "error" if bucket % 2 == 0 else "info",
+        TEXTS[(bucket + line) % len(TEXTS)],
+    )
+    for bucket in range(111)
+    for line in range(
+        COUNTS[(bucket // 2) % len(COUNTS)] + (1 if bucket % 3 == 0 else 0)
+    )
 ]
 
 
 def log_answer():
     """A stream result with the error and the info lines."""
-    errors = [
-        [str(time), text]
-        for time, text in LINES
-        if time in (1796515501000000000, 1796515504000000000)
-    ]
-    infos = [
-        [str(time), text]
-        for time, text in LINES
-        if time in (1796515500000000000, 1796515503000000000, 1796515505000000000)
-    ]
+    errors = [[str(time), text] for time, level, text in LINES if level == "error"]
+    infos = [[str(time), text] for time, level, text in LINES if level == "info"]
     return {
         "status": "success",
         "data": {

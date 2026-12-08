@@ -13,6 +13,7 @@ make screenshots S="table console"
 |---|---|
 | `home` | `home` |
 | `console` | `query-console`, `command-palette`, `query-plan`, `export-dialog`, `row-view`, `copy-as` |
+| `chart_view` | `chart-view` |
 | `loki_tail` | `loki-tail` at 80×24 |
 | `editor` | `autocomplete`, `parameters`, `confirm-no-where`, `history`, `help` |
 | `table` | `table-*`, `value-editor`, `pending-edits`, `review-changes`, `er-diagram`, `column-profile`, `bar-chart` |
@@ -24,8 +25,9 @@ make screenshots S="table console"
 | `import_file` | `import-*` |
 | `settings` | `settings-*` |
 | `connection_form` | `connection-*` |
-| `prometheus` | `prometheus-explorer`, `prometheus-range`, `prometheus-range-bar`, `prometheus-rest` |
-| `loki` | `loki-explorer`, `loki-logs`, `loki-metric` |
+| `prometheus` | `prometheus-explorer`, `prometheus-range`, `prometheus-range-bar`, `prometheus-bar`, `prometheus-rest` |
+| `loki` | `loki-explorer`, `loki-logs`, `loki-volume`, `loki-metric`, `trust-dialog` |
+| `loki_server_count` | `loki-server-count` |
 | `prometheus_form` | `prometheus-form-*` |
 | `loki_form` | `loki-form-*` |
 | `elasticsearch` | `elasticsearch-explorer`, `elasticsearch-search`, `elasticsearch-sql` |
@@ -34,6 +36,10 @@ make screenshots S="table console"
 | `mongodb_form` | `mongodb-form-*` |
 | `cassandra_form` | `cassandra-form-*` |
 | `kafka_form` | `kafka-form-*` |
+| `redis` | `redis-explorer`, `redis-grid`, `redis-live`: a local server that answers the RESP protocol (`redis_fixture.py`) |
+| `cassandra` | `cassandra-grid`: the CQL grid of the `demo` keyspace of the Cassandra service |
+| `kafka` | `kafka-grid`: a finite read of the `orders` topic of the Kafka service |
+| `mcp` | `mcp-access`: the access card of an MCP request, with a local MCP client |
 
 The command does these steps:
 
@@ -45,7 +51,7 @@ The command does these steps:
 6. It prints the list of the images that changed.
 
 Each start of SQLN uses a new folder in `target/screenshots/work` and an empty home folder. Your configuration does not change.
-Most scenarios use a SQLite project from `seed.sql`. The Prometheus, Loki, and Elasticsearch scenarios use a local fixture that serves fixed answers, and the form scenarios use no server.
+Most scenarios use a SQLite project from `seed.sql`. The Prometheus, Loki, Elasticsearch, Redis, and MongoDB scenarios use a local fixture that serves fixed answers, and the form scenarios use no server. The Cassandra and Kafka scenarios use the Docker services of `compose.test.yaml`; start them with `docker compose -f compose.test.yaml up -d cassandra kafka` before the run.
 The scenarios of the command line run SQLN without the interface in a shell that prints the command line first. The process ends, so their scenarios wait for the end of the output, not for a quiet screen.
 
 ## Requirements

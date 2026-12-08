@@ -4,19 +4,24 @@ The arguments are the scenarios to run. Without arguments, each scenario runs.
 """
 
 import json
+import os
 import shutil
 import sqlite3
+import subprocess
 import sys
+import time
 import tempfile
+import threading
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
 from ai_fixture import ai_server
 from elasticsearch_fixture import elasticsearch_server
-from loki_fixture import loki_server
+from loki_fixture import LINES, loki_server
 from mongodb_fixture import mongodb_server
 from prometheus_fixture import prometheus_server
+from redis_fixture import redis_server
 from sheets import write_sheets
 from terminal import Painter, Terminal
 
@@ -36,6 +41,12 @@ JOIN customers AS c ON c.id = o.customer_id
 JOIN products AS p ON p.id = o.product_id
 WHERE o.status IN ('paid', 'shipped')
 ORDER BY o.total DESC;"""
+
+
+CHART_SQL = """-- Orders over time
+SELECT created_at, status, total
+FROM orders
+ORDER BY created_at"""
 
 
 def write_json(path, value):
@@ -141,6 +152,16 @@ def console(painter):
         t.key("esc")
         t.key("C")
         t.shot("copy-as", "Markdown table")
+
+
+def chart_view(painter):
+    with sqln(painter) as t:
+        open_editor(t, CHART_SQL)
+        t.key("f5")
+        t.until("14 rows")
+        t.key("^w", "j")
+        t.key("V")
+        t.shot("chart-view", "4 series")
 
 
 def loki_tail(painter):
@@ -300,10 +321,12 @@ def select_kind(t, name):
     t.fail(f"The type {name} does not appear.")
 
 
-def trust_destination(t, first):
+def trust_destination(t, first, shot=None):
     """Opens the navigator, confirms the trust of the server, and waits for its first list."""
     t.key("^w", "h", "right")
     t.until("Confirm destination")
+    if shot is not None:
+        t.shot(shot, "Confirm destination")
     t.key("tab", "enter")
     t.until(first)
 
@@ -341,7 +364,7 @@ def connection_form(painter):
 
 
 def prometheus(painter):
-    """The explorer, the PromQL grid, the range bar, and a REST request."""
+    """The explorer, the PromQL chart, the range bar, and a REST request."""
     with prometheus_server() as port:
         connection = {"name": "metrics", "kind": "prometheus", "host": "127.0.0.1", "port": port}
         with sqln(painter, connection=connection) as t:
@@ -355,7 +378,14 @@ def prometheus(painter):
             t.key("f5")
             t.shot("prometheus-range", "36 rows")
             t.key("^w", "j")
-            t.shot("prometheus-range-bar", "f range")
+            t.key("f")
+            t.shot("prometheus-range-bar", "Tab field")
+            t.key("^w", "k", "^a")
+            t.paste("up")
+            t.key("f5")
+            t.key("^w", "j")
+            t.key("V")
+            t.shot("prometheus-bar", "2 bars")
             t.key("^w", "k", "^a")
             t.paste("GET /api/v1/targets?state=any")
             t.key("f5")
@@ -363,23 +393,48 @@ def prometheus(painter):
 
 
 def loki(painter):
-    """A LogQL log grid, a metric grid, and the streams of the explorer."""
+    """A LogQL log grid, a metric chart, and the streams of the explorer."""
+    with loki_server() as port:
+        connection = {"name": "logs", "kind": "loki", "host": "127.0.0.1", "port": port}
+        with sqln(painter, connection=connection) as t:
+            trust_destination(t, "streams", shot="trust-dialog")
+            t.key("down", "down", "right")
+            t.until('{env="prod"')
+            t.settle()
+            t.shot("loki-explorer", '{env="prod"')
+            t.key("^w", "l")
+            t.paste('{job="api"} |= "error" OVER 1h LIMIT 500')
+            t.key("f5")
+            t.shot("loki-logs", f"{len(LINES)} rows")
+            t.key("^w", "j")
+            t.key("V")
+            t.shot("loki-volume", "counts per")
+            t.key("^w", "k", "^a")
+            t.paste('count_over_time({job="api"} |= "error" [5m]) OVER 1h STEP 5m')
+            t.key("f5")
+            t.shot("loki-metric", "24 rows")
+
+
+def loki_server_count(painter):
+    """The count of the log lines on the server, in a chart of its own tab."""
     with loki_server() as port:
         connection = {"name": "logs", "kind": "loki", "host": "127.0.0.1", "port": port}
         with sqln(painter, connection=connection) as t:
             trust_destination(t, "streams")
             t.key("down", "down", "right")
             t.until('{env="prod"')
-            t.settle()
-            t.shot("loki-explorer", '{env="prod"')
             t.key("^w", "l")
-            t.paste('{job="api"} |= "error" OVER 1h LIMIT 100')
+            t.paste('{job="api"} |= "error" OVER 1h LIMIT 500')
             t.key("f5")
-            t.shot("loki-logs", "5 rows")
-            t.key("^w", "k", "^a")
-            t.paste('count_over_time({job="api"} |= "error" [5m]) OVER 1h STEP 5m')
-            t.key("f5")
-            t.shot("loki-metric", "24 rows")
+            t.until(f"{len(LINES)} rows")
+            # The count chart of the log result; the command needs it on screen.
+            t.key("^w", "j")
+            t.key("V")
+            t.until("2 series")
+            t.key("^p")
+            t.paste("Count the log lines on the server")
+            t.key("enter")
+            t.shot("loki-server-count", 'job="api", level="error"')
 
 
 def mongodb(painter):
@@ -593,6 +648,202 @@ def kafka_form(painter):
         t.shot("kafka-form-registry", "Registry URL")
 
 
+COMPOSE = ["docker", "compose", "-f", str(ROOT / "compose.test.yaml")]
+
+
+def seed_cassandra():
+    """Makes the `demo` keyspace and its orders table in the Cassandra service."""
+    script = (
+        "CREATE KEYSPACE IF NOT EXISTS demo WITH replication = "
+        "{'class': 'SimpleStrategy', 'replication_factor': 1}; "
+        "CREATE TABLE IF NOT EXISTS demo.orders (id int PRIMARY KEY, "
+        "customer text, total int, status text); "
+    )
+    # CQL takes one VALUES tuple per INSERT, and a trailing `; ` makes cqlsh fail.
+    inserts = [
+        f"INSERT INTO demo.orders (id, customer, total, status) VALUES "
+        f"({index}, '{name}', {total}, '{status}')"
+        for index, (name, total, status) in enumerate(
+            [("ana", 120, "paid"), ("bob", 80, "shipped"), ("cleo", 45, "paid"),
+             ("dino", 210, "pending"), ("ela", 65, "shipped")], start=1)
+    ]
+    script += "; ".join(inserts)
+    subprocess.run(COMPOSE + ["exec", "-T", "cassandra", "cqlsh", "-e", script],
+                   check=True, capture_output=True)
+
+
+def seed_kafka():
+    """Makes the `orders` topic and writes six messages in the Kafka service."""
+    topics = COMPOSE + [
+        "exec", "-T", "kafka", "/opt/kafka/bin/kafka-topics.sh",
+        "--bootstrap-server", "kafka:29092",
+    ]
+    # A run before this one left its messages in the topic, and the read would
+    # count them too. The topic goes away before the seed.
+    subprocess.run(topics + ["--delete", "--topic", "orders"],
+                   check=False, capture_output=True)
+    for _ in range(30):
+        listed = subprocess.run(topics + ["--list"], check=False, capture_output=True,
+                                text=True)
+        if "orders" not in listed.stdout:
+            break
+        time.sleep(1)
+    subprocess.run(topics + ["--create", "--topic", "orders", "--partitions", "1",
+                             "--if-not-exists"], check=True, capture_output=True)
+    messages = "\n".join(json.dumps({
+        "id": index, "customer": name, "total": total, "status": status,
+    }) for index, (name, total, status) in enumerate([
+        ("ana", 120, "paid"), ("bob", 80, "shipped"), ("cleo", 45, "paid"),
+        ("dino", 210, "pending"), ("ela", 65, "shipped"), ("ana", 30, "paid"),
+    ], start=1))
+    subprocess.run(COMPOSE + [
+        "exec", "-T", "kafka", "/opt/kafka/bin/kafka-console-producer.sh",
+        "--bootstrap-server", "kafka:29092", "--topic", "orders",
+    ], input=messages, text=True, check=True, capture_output=True)
+
+
+class McpClient:
+    """Speaks the stdio MCP of `sqln mcp` with newline-delimited JSON."""
+
+    def __init__(self):
+        # The terminal of a run has no `XDG_RUNTIME_DIR`, so SQLN and the bridge
+        # must look for the instances in the same temporary directory.
+        self.proc = subprocess.Popen(
+            [str(BINARY), "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, text=True, bufsize=1,
+            env={**os.environ, "XDG_RUNTIME_DIR": "/tmp"})
+        self.id = 0
+        self.lock = threading.Lock()
+        self.waiters = {1: []}
+        reader = threading.Thread(target=self.read_replies, daemon=True)
+        reader.start()
+        self.proc.stdin.write(json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2024-11-05", "capabilities": {},
+                "clientInfo": {"name": "screenshot", "version": "1"},
+            },
+        }) + "\n")
+        self.proc.stdin.flush()
+        self.reply(1)
+        self.id = 1
+        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+        self.proc.stdin.flush()
+
+    def send(self, wanted, method, params):
+        self.proc.stdin.write(
+            json.dumps({"jsonrpc": "2.0", "id": wanted, "method": method, "params": params}) + "\n")
+        self.proc.stdin.flush()
+
+    def read_replies(self):
+        """One reader thread hands each reply to the request that waits for it."""
+        for line in self.proc.stdout:
+            message = json.loads(line)
+            waiter = self.waiters.pop(message.get("id"), None)
+            if waiter is not None:
+                waiter.append(message)
+
+    def reply(self, wanted):
+        """Waits for the reply of the request `wanted`."""
+        waiter = self.waiters[wanted]
+        end = time.monotonic() + 10
+        while not waiter:
+            if not self.proc.poll() and time.monotonic() < end:
+                time.sleep(0.01)
+                continue
+            raise SystemExit("The MCP bridge ended or is silent.")
+        return waiter[0]
+
+    def call(self, name, arguments):
+        with self.lock:
+            self.id += 1
+            wanted = self.id
+            self.waiters[wanted] = []
+        self.send(wanted, "tools/call", {"name": name, "arguments": arguments})
+        return self.reply(wanted)
+
+    def instance_of(self, pid):
+        """The instance id of the SQLN process `pid`, waiting for its registration."""
+        end = time.monotonic() + 20
+        while True:
+            message = self.call("list_instances", {})
+            for instance in json.loads(message["result"]["content"][0]["text"])["instances"]:
+                if instance["pid"] == pid:
+                    return instance["instance_id"]
+            if time.monotonic() > end:
+                raise SystemExit(f"The MCP bridge does not list the instance of pid {pid}.")
+            time.sleep(0.5)
+
+    def close(self):
+        self.proc.terminate()
+        self.proc.wait(timeout=5)
+
+
+def redis(painter):
+    """The keys of the explorer, a grid of commands, and a live MONITOR."""
+    with redis_server() as port:
+        connection = {"name": "cache", "kind": "redis", "host": "127.0.0.1", "port": port}
+        with sqln(painter, connection=connection) as t:
+            trust_destination(t, "Consoles")
+            t.key("down", "right", "down", "down", "right")
+            t.until("user:1")
+            t.settle()
+            t.shot("redis-explorer", "user:1")
+            t.key("^w", "l")
+            t.paste("HGETALL user:1")
+            t.key("f5")
+            t.until("4 rows")
+            t.shot("redis-grid", "4 rows")
+            t.key("^w", "k", "^a")
+            t.paste("MONITOR")
+            t.key("f5", quiet=False)
+            t.read(2)
+            t.shot("redis-live", "cache:hit", quiet=False)
+
+
+def cassandra(painter):
+    """A CQL grid in the `demo` keyspace of the Cassandra service."""
+    seed_cassandra()
+    connection = {"name": "shop", "kind": "cassandra", "host": "127.0.0.1", "port": 19042,
+                  "database": "demo"}
+    with sqln(painter, connection=connection) as t:
+        trust_destination(t, "Consoles")
+        t.key("^w", "l")
+        # CQL refuses ORDER BY without an EQ on the partition key.
+        t.paste("SELECT id, customer, total, status FROM demo.orders;")
+        t.key("f5")
+        t.until("5 rows")
+        t.settle()
+        t.shot("cassandra-grid", "5 rows")
+
+
+def kafka(painter):
+    """A finite read of the `orders` topic of the Kafka service."""
+    seed_kafka()
+    connection = {"name": "billing", "kind": "kafka", "host": "127.0.0.1", "port": 19092}
+    with sqln(painter, connection=connection) as t:
+        trust_destination(t, "Consoles")
+        t.key("^w", "l")
+        t.paste("CONSUME orders FROM earliest")
+        t.key("f5")
+        t.until("6 rows")
+        t.settle()
+        t.shot("kafka-grid", "6 rows")
+
+
+def mcp(painter):
+    """An MCP client asks access, and the instance shows the request."""
+    # The global file of a run turns MCP off; this scenario turns it back on.
+    with sqln(painter, preferences={"mcp": True}) as t:
+        client = McpClient()
+        instance = client.instance_of(t.pid)
+        thread = threading.Thread(
+            target=client.call, args=("request_access", {"instance_id": instance}), daemon=True)
+        thread.start()
+        # The card of a request keeps changing while the client waits.
+        t.shot("mcp-access", "MCP access request", quiet=False)
+        client.close()
+
+
 AI_SQL = """SELECT o.id, c.name AS customer, o.total
 FROM orders AS o
 JOIN customers AS c ON c.id = o.customer_id
@@ -762,6 +1013,7 @@ SCENARIOS = {
     for scenario in [
         home,
         console,
+        chart_view,
         loki_tail,
         editor,
         table,
@@ -775,6 +1027,7 @@ SCENARIOS = {
         connection_form,
         prometheus,
         loki,
+        loki_server_count,
         mongodb,
         prometheus_form,
         loki_form,
@@ -783,6 +1036,10 @@ SCENARIOS = {
         mongodb_form,
         cassandra_form,
         kafka_form,
+        redis,
+        cassandra,
+        kafka,
+        mcp,
     ]
 }
 
