@@ -13,7 +13,7 @@ The file paths are relative to the `src/` folder of the crate that holds the mod
 | 1 | Application shell and main loop | `app.rs`, `app/main_loop.rs`, `app/events.rs`, `app/draw.rs`, `app/modal.rs`, `app/keys.rs`, `app/mouse.rs`, `app/hints.rs`, `app/close.rs`, `terminal.rs` |
 | 2 | Key map and discovery | `input.rs`, `input/*.rs`, `app/commands.rs`, `ui/which_key.rs`, `palette.rs`, `filter_list.rs`, `settings/shortcuts.rs`, `app/menus.rs`, `app/key_help.rs`, `text/`, `ui/text.rs` |
 | 3 | Navigator and tree filter | `navigator.rs`, `ui/navigator.rs`, `catalog.rs`, `generate.rs`, `arrange.rs`, `app/folders.rs` |
-| 4 | Connections and connection form | `connection.rs`, `form.rs`, `ui/form.rs`, `app/connections.rs`, `app/connections/*.rs`, `connector/target.rs` |
+| 4 | Connections and connection form | `connection.rs`, `form.rs`, `form/*.rs`, `ui/form.rs`, `app/connections.rs`, `app/connections/*.rs`, `connector/target.rs`, `connector/target/*.rs` |
 | 5 | Database connectors | `connector/mod.rs`, `connector/*.rs`, `connector/tunnel.rs`, `connector/kafka/*.rs` (sqln-session), `postgres.rs`, `postgres/*.rs`, `mysql.rs`, `sqlite.rs`, `duckdb.rs`, `redis.rs`, `redis/live.rs`, `kafka.rs`, `kafka/*.rs`, `databricks.rs`, `databricks/*.rs`, `clickhouse.rs`, `clickhouse/*.rs`, `libsql.rs`, `libsql/*.rs` (driver crates), `connector.rs` (sqln-connector), `mongodb.rs`, `mongodb/*.rs`, `elasticsearch.rs`, `elasticsearch/*.rs`, `cassandra.rs`, `cassandra/*.rs`, `prometheus.rs`, `prometheus/*.rs`, `loki.rs` (sqln-loki) |
 | 6 | Connection pool | `pool.rs` |
 | 7 | Script execution | `exec/mod.rs`, `exec/runner.rs`, `sink.rs`, `progress.rs`, `console.rs` |
@@ -27,15 +27,15 @@ The file paths are relative to the `src/` folder of the crate that holds the mod
 | 12 | Autocomplete | `complete/mod.rs`, `complete/context.rs`, `complete/grammar.rs`, `complete/vocabulary.rs`, `complete/keywords.rs`, `complete/items.rs`, `complete/kafka.rs`, `complete/mongodb.rs`, `complete/elasticsearch.rs`, `complete/prometheus.rs`, `complete/loki.rs`, `catalog.rs` |
 | 13 | Catalog and structure tab | `catalog.rs`, `structure.rs` |
 | 13d | DDL of an object | `definition.rs`, `app/definition.rs`, `compare/ddl.rs`, `compare/sql.rs` |
-| 13a | Server sessions | `structure.rs`, `table.rs`, `app/tables.rs` |
+| 13a | Server sessions | `structure.rs`, `table.rs`, `app/tables.rs`, `app/tables/structure.rs` |
 | 13b | ER diagram | `diagram/mod.rs`, `diagram/sql.rs`, `diagram/layout.rs`, `diagram/mermaid.rs`, `diagram_tab.rs`, `ui/diagram.rs`, `app/diagram.rs` |
 | 13c | Structure and data compare | `compare/mod.rs`, `compare/sql.rs`, `compare/schema.rs`, `compare/ddl.rs`, `compare/data.rs`, `compare/form.rs`, `compare_tab.rs`, `ui/compare.rs`, `app/compare.rs` |
 | 14 | Results grid | `result.rs`, `grid/mod.rs`, `grid/row.rs`, `grid/budget.rs`, `grid/search.rs`, `grid/tsv.rs`, `grid/json.rs`, `clipboard.rs` |
-| 15 | Table view and key navigation | `table.rs`, `app/tables.rs`, `ui/table.rs` |
+| 15 | Table view and key navigation | `table.rs`, `app/tables.rs`, `app/tables/*.rs`, `ui/table.rs` |
 | 16 | Export and file explorer | `export/mod.rs`, `export/copy.rs`, `export_form.rs`, `ui/export.rs`, `app/export/mod.rs`, `app/export/runs.rs`, `browser.rs`, `ui/browser.rs`, `app/browse.rs` |
 | 16a | Import | `import/mod.rs`, `import/delimited.rs`, `import/json.rs`, `import/statement.rs`, `import/feed.rs`, `import_form.rs`, `exec/runner/import.rs`, `app/import.rs`, `ui/import.rs` |
 | 17 | Query history | `history.rs`, `store/history.rs`, `app/history.rs`, `ui/history.rs` |
-| 18 | Folders and configuration | `store/mod.rs`, `store/config.rs`, `store/file.rs`, `app/persist.rs`, `app/persist/saves.rs`, `settings.rs`, `ui/settings.rs` |
+| 18 | Folders and configuration | `store/mod.rs`, `store/config.rs`, `store/config/*.rs`, `store/file.rs`, `app/persist.rs`, `app/persist/saves.rs`, `settings.rs`, `ui/settings.rs` |
 | 19 | Console saving and saved consoles | `script_file.rs`, `script_file/external.rs`, `store/scripts.rs`, `store/workspace.rs`, `app/scripts.rs`, `app/sql_file.rs`, `app/conflicts.rs`, `ui/conflicts.rs`, `ui/name.rs`, `app/session.rs` |
 | 20 | Credentials and trust | `creds.rs`, `lib.rs` (sqln-vault), `trust.rs`, `app/auth.rs`, `app/auth/*.rs`, `ui/auth.rs` |
 | 21 | Appearance and themes | `ui/theme.rs`, `ui/schemes.rs`, `ui/icons.rs`, `ui/statusline.rs`, `wrap.rs` |
@@ -68,7 +68,7 @@ The navigator shows the tree of connections, consoles, schemas, relations, colum
 
 ## 4. Connections and connection form
 
-Files: `connection.rs`, `form.rs`, `ui/form.rs`, `app/connections.rs`, `app/connections/*.rs`, `connector/target.rs`.
+Files: `connection.rs`, `form.rs`, `form/*.rs`, `ui/form.rs`, `app/connections.rs`, `app/connections/*.rs`, `connector/target.rs`, `connector/target/*.rs`.
 
 `Definition` holds the connection settings, and `Source` selects a SQLite file, a DuckDB file, or a network target. A network connection can hold a command that runs before it (**Run before connecting**, `preConnect`); `connector/tunnel::check` gives the rules of the form and of `config.json`.
 `ConnectionKey` holds the saved connection ID and its global or project scope. The form holds text only and builds a definition on request. `app/connections` owns the catalogs and the actions of the navigator and the form. A file or a URI from the command line enters `connector/target`; that connection lives for the session only and writes no file. `sqln -c <name>` opens or selects a console of a saved connection after the tabs come back. `p` in the navigator erases the saved password, and the removal of a connection offers that deletion separately.
@@ -193,7 +193,7 @@ Files: `definition.rs`, `app/definition.rs`, `compare/ddl.rs`, `compare/sql.rs`.
 
 ## 13a. Server sessions
 
-Files: `structure.rs`, `table.rs`, `app/tables.rs`.
+Files: `structure.rs`, `table.rs`, `app/tables.rs`, `app/tables/structure.rs`.
 
 `S` in the navigator opens a structure tab with `Scope::Sessions`, so the tab reuses the pages, stop, budget, search, copy, and export. PostgreSQL reads `pg_stat_activity`, and MySQL reads `information_schema.PROCESSLIST`. The query leaves out the session that reads the list. The first column is the number of a session, the second is its user, and the last is its query.
 
@@ -233,7 +233,7 @@ A console result and a table page share `result::ResultTab`: one grid with curso
 
 ## 15. Table view
 
-Files: `table.rs`, `app/tables.rs`, `ui/table.rs`.
+Files: `table.rs`, `app/tables.rs`, `app/tables/*.rs`, `ui/table.rs`.
 
 `table::page_sql` builds `SELECT *` with `WHERE`, `ORDER BY`, and `LIMIT n+1 OFFSET k`, each clause on one line. The extra row proves that a next page exists, and **Load more** uses the loaded rows as the offset. `c` counts the rows with `COUNT(*)` on the same path. The header sorts, and the filter bar accepts SQL with autocomplete. A source without `Capabilities::table_filters` hides `WHERE`, `ORDER BY`, **Clear filters**, and sorting, and turns **Apply filters** into **Reload**.
 
@@ -290,7 +290,7 @@ Plans, imports, internal reads, oversized statements, and immediate repeats stay
 
 ## 18. Folders and configuration
 
-Files: `store/mod.rs`, `store/config.rs`, `store/file.rs`, `app/persist.rs`, `app/persist/saves.rs`, `settings.rs`, `ui/settings.rs`.
+Files: `store/mod.rs`, `store/config.rs`, `store/config/*.rs`, `store/file.rs`, `app/persist.rs`, `app/persist/saves.rs`, `settings.rs`, `ui/settings.rs`.
 
 The store has the global folder and, when it exists, the project `.sqln/` folder; `--project` chooses another project. The load reads both files, and one error blocks the start with the file and the position in the message. Each write of `config.json` takes `locks/config.lock`, rereads the file, applies the change, and writes atomically: exclusive temporary, permission `0600` on Unix, sync, and rename. `app/persist` checks each second for external changes and offers **Reload**. The settings dialog edits the preferences of one scope, shows the inherited values, and removes a project definition.
 

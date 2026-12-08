@@ -1,39 +1,24 @@
 //! The connector of Loki: LogQL over the HTTP API, the live tail of a log selector, and
 //! the requests of the API as statements. Do not write a request or its answer in a log.
 
-use std::cmp::Reverse;
-use std::collections::{BTreeSet, BinaryHeap};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use base64::Engine as _;
-use futures_util::StreamExt;
-use reqwest::header::{
-    AUTHORIZATION, CONNECTION, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_KEY, SEC_WEBSOCKET_VERSION,
-    UPGRADE,
-};
-use serde_json::{Map, Value};
-use sqln_core::chart::ChartHint;
-use sqln_core::grid::row_cost;
-use sqln_core::message::MessageLevel;
-use tokio_tungstenite::WebSocketStream;
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::error::Error as SocketError;
-use tokio_tungstenite::tungstenite::protocol::frame::{CloseFrame, coding::CloseCode};
-use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
+use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::catalog::{Catalog, ColumnNote, Relation, RelationKind};
-use crate::connector::api::{self, Answer, Api, Body, Messages};
+use crate::connector::api::{Answer, Api, Body, Messages};
 use crate::connector::check_stop;
-use crate::connector::http;
-use crate::connector::samples::{self as grids, Cell, Grid, List};
+use crate::connector::samples::{self as grids, List};
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
     Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
 };
-use crate::sink::{Flow, ResultSink};
+use crate::sink::ResultSink;
 use crate::sql::Dialect;
 use crate::sql::elasticsearch::{Method, Request, Statement, encode};
 use crate::sql::loki::{self, ALERTS, LABELS, RULES, STREAMS, is_read_request, parse_statement};
@@ -41,6 +26,11 @@ use crate::sql::parameters::Parameter;
 use crate::sql::window::{self, Window};
 use crate::text;
 use crate::trace::{self, TraceContext};
+
+mod answer;
+mod tail;
+
+use answer::*;
 
 /// The texts of the errors of the server.
 const MESSAGES: Messages = Messages {
@@ -169,236 +159,6 @@ struct LokiSession {
     note: Option<String>,
     read_only: bool,
     trace: Option<TraceContext>,
-}
-
-/// The path of a request of a list with the item of its filter.
-fn item_of(path: &str) -> Option<(List, String)> {
-    let Ok(url) = reqwest::Url::parse("http://server").and_then(|url| url.join(path)) else {
-        return None;
-    };
-    let list = match url.path().trim_end_matches('/') {
-        RULES_PATH => List::Rules,
-        "/prometheus/api/v1/alerts" => List::Alerts,
-        _ => return None,
-    };
-    let item = url
-        .query_pairs()
-        .find(|(name, _)| name == "name")
-        .map(|(_, item)| item.into_owned())
-        .filter(|item| !item.is_empty())?;
-    Some((list, item))
-}
-
-/// Checks if the server requires a range query for logs.
-fn refused_log_query(answer: &Answer) -> bool {
-    const REFUSAL: &str = "log queries are not supported as an instant query type";
-    answer.status == 400
-        && (answer.text().is_some_and(|text| text.starts_with(REFUSAL))
-            || answer.error().message.starts_with(REFUSAL))
-}
-
-/// Keeps the reason that Loki sends for an invalid LogQL query.
-fn logql_data(answer: &Answer) -> Result<api::Data, ExecError> {
-    if answer.status == 400
-        && let Some(reason) = answer.text().and_then(plain_reason)
-    {
-        return Err(ExecError::with_kind(ErrorKind::Syntax, reason));
-    }
-    answer.data()
-}
-
-fn plain_reason(body: &str) -> Option<&str> {
-    let reason = body.trim();
-    (!reason.is_empty() && !reason.starts_with(['{', '<'])).then_some(reason)
-}
-
-fn is_query(path: &str) -> bool {
-    matches!(
-        path.trim_start_matches('/').split('?').next().unwrap_or(""),
-        "loki/api/v1/query" | "loki/api/v1/query_range"
-    )
-}
-
-/// Builds the grid of a log answer: one column for each label of its streams, then
-/// `time` and `line`. A stream without one of the labels shows NULL in that column.
-fn logs(data: &Value, newest_first: bool) -> Result<Grid<'_>, ExecError> {
-    let streams = data
-        .get("result")
-        .and_then(Value::as_array)
-        .ok_or_else(|| ExecError::new(text::LOKI_BAD_ANSWER))?;
-    let labels: Arc<[&str]> = streams
-        .iter()
-        .filter_map(|stream| stream.get("stream"))
-        .filter_map(Value::as_object)
-        .flat_map(|stream| stream.keys().map(String::as_str))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let mut columns: Vec<String> = labels.iter().map(|label| (*label).to_owned()).collect();
-    let chart = Some(ChartHint::Events { time: labels.len() });
-    columns.push("time".to_owned());
-    columns.push("line".to_owned());
-    let lines: Box<dyn Iterator<Item = (&Value, &Value)> + Send + '_> = if newest_first {
-        Box::new(merge_logs(streams))
-    } else {
-        Box::new(
-            streams
-                .iter()
-                .flat_map(|stream| stream_lines(stream).iter().map(move |line| (stream, line))),
-        )
-    };
-    let rows = lines.map(move |(stream, line)| {
-        let labels_of = stream.get("stream").and_then(Value::as_object);
-        log_row(labels.iter().copied(), labels_of, line)
-    });
-    Ok(Grid {
-        columns,
-        rows: Box::new(rows),
-        chart,
-    })
-}
-
-fn stream_lines(stream: &Value) -> &[Value] {
-    stream
-        .get("values")
-        .and_then(Value::as_array)
-        .map_or(&[], Vec::as_slice)
-}
-
-/// Merges streams in the default Loki order. Each stream already has this order.
-fn merge_logs(streams: &[Value]) -> impl Iterator<Item = (&Value, &Value)> {
-    let time = |line: &Value| line.get(0)?.as_str()?.parse::<i64>().ok();
-    let mut next: BinaryHeap<_> = streams
-        .iter()
-        .enumerate()
-        .filter_map(|(index, stream)| {
-            Some((time(stream_lines(stream).first()?), Reverse(index), 0))
-        })
-        .collect();
-    std::iter::from_fn(move || {
-        let (_, Reverse(index), position) = next.pop()?;
-        let stream = &streams[index];
-        let lines = stream_lines(stream);
-        if let Some(line) = lines.get(position + 1) {
-            next.push((time(line), Reverse(index), position + 1));
-        }
-        Some((stream, &lines[position]))
-    })
-}
-
-/// The cell of a time in nanoseconds, as the server writes it. A text that is not a
-/// number stays as it came.
-fn time_cell(time: Option<&Value>) -> Cell {
-    match time.and_then(Value::as_str) {
-        Some(text) => match text.parse::<i64>() {
-            Ok(nanoseconds) => Cell::Text(
-                chrono::DateTime::from_timestamp_nanos(nanoseconds)
-                    .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true),
-            ),
-            Err(_) => Cell::Text(text.to_owned()),
-        },
-        None => Cell::Null,
-    }
-}
-
-/// Builds the grid of a query: its logs, or its samples.
-fn query(data: &Value, newest_first: bool) -> Result<Grid<'_>, ExecError> {
-    if data.get("resultType").and_then(Value::as_str) == Some("streams") {
-        logs(data, newest_first)
-    } else {
-        grids::query(data).ok_or_else(|| ExecError::new(text::LOKI_BAD_ANSWER))
-    }
-}
-
-/// Formats the labels in name order, with a quoted value for each label.
-fn label_pairs(stream: &Map<String, Value>) -> String {
-    let mut labels: Vec<_> = stream.iter().collect();
-    labels.sort_unstable_by_key(|(label, _)| *label);
-    labels
-        .into_iter()
-        .map(|(label, value)| {
-            format!(
-                "{label}={}",
-                Value::String(value.as_str().unwrap_or_default().to_owned())
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-/// The canonical selector of a stream.
-fn selector(stream: &Map<String, Value>) -> String {
-    format!("{{{}}}", label_pairs(stream))
-}
-
-/// The row of one log line, with the labels of its stream.
-fn log_row<'a>(
-    labels: impl Iterator<Item = &'a str>,
-    stream: Option<&Map<String, Value>>,
-    line: &Value,
-) -> Vec<Cell> {
-    let mut cells: Vec<Cell> = labels
-        .map(|label| {
-            stream
-                .and_then(|stream| stream.get(label))
-                .map_or(Cell::Null, Cell::of)
-        })
-        .collect();
-    cells.extend(log_cells(line));
-    cells
-}
-
-/// Returns the time and text of a log line.
-fn log_cells(line: &Value) -> [Cell; 2] {
-    let mut parts = line.as_array().into_iter().flatten();
-    [
-        time_cell(parts.next()),
-        parts.next().map_or(Cell::Null, Cell::of),
-    ]
-}
-
-/// The error of a socket of the tail.
-fn socket_error(error: SocketError) -> ExecError {
-    match error {
-        SocketError::Capacity(_) => ExecError::with_kind(ErrorKind::Resource, text::LOKI_TOO_LARGE),
-        SocketError::Io(error) => ExecError::with_kind(ErrorKind::Connection, error.to_string()),
-        other => ExecError::with_kind(ErrorKind::Other, other.to_string()),
-    }
-}
-
-/// Reads the refusal of the tail within a small limit. An answer of the server gives its
-/// reason; another body gives the HTTP status.
-async fn refusal(mut response: reqwest::Response) -> ExecError {
-    let status = response.status().as_u16();
-    let mut body = Vec::new();
-    loop {
-        match response.chunk().await {
-            Ok(Some(chunk)) if chunk.len() <= REFUSAL_LIMIT - body.len() => {
-                body.extend_from_slice(&chunk);
-            }
-            Ok(None) => break,
-            _ => return ExecError::with_kind(api::status_kind(status), api::status_text(status)),
-        }
-    }
-    let reason = serde_json::from_slice::<Value>(&body)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("error")
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned)
-        })
-        .filter(|reason| !reason.is_empty())
-        .or_else(|| {
-            (status == 400)
-                .then(|| std::str::from_utf8(&body).ok().and_then(plain_reason))
-                .flatten()
-                .map(str::to_owned)
-        });
-    ExecError::with_kind(
-        api::status_kind(status),
-        reason.unwrap_or_else(|| api::status_text(status)),
-    )
 }
 
 impl LokiSession {
@@ -578,168 +338,6 @@ impl LokiSession {
                 grids::push(sink, grids::whole(answer.into_text()?)).await?;
             }
         }
-        Ok(None)
-    }
-
-    /// Follows the live tail of a log selector until the user stops it or the server
-    /// ends it. The backlog of the limit arrives first.
-    async fn tail(
-        &self,
-        expression: &str,
-        limit: Option<u32>,
-        sink: &mut ResultSink,
-    ) -> Result<Option<u64>, ExecError> {
-        let stop = sink.stop_token().child_token();
-        *self.canceller.running() = Some(stop.clone());
-        let result = self.follow_tail(expression, limit, sink, &stop).await;
-        *self.canceller.running() = None;
-        result
-    }
-
-    async fn follow_tail(
-        &self,
-        expression: &str,
-        limit: Option<u32>,
-        sink: &mut ResultSink,
-        stop: &CancellationToken,
-    ) -> Result<Option<u64>, ExecError> {
-        let prepared = async {
-            sink.set_chart_hint(Some(ChartHint::Events { time: 0 }));
-            sink.set_columns(vec!["time".into(), "line".into(), "labels".into()])
-                .await;
-
-            // The live query holds its own connection.
-            let (_, client) = http::endpoint(&self.target, crate::text::VALUE_LOKI, None)
-                .map_err(|error| ExecError::with_kind(ErrorKind::Connection, error.message))?;
-            let (base, _) = self.api.endpoint();
-            let mut path = format!("/loki/api/v1/tail?query={}", encode(expression));
-            if let Some(limit) = limit {
-                path.push_str(&format!("&limit={limit}"));
-            }
-            let key =
-                base64::engine::general_purpose::STANDARD.encode(uuid::Uuid::new_v4().as_bytes());
-            let mut request = client
-                .get(format!("{base}{path}"))
-                .header(CONNECTION, "Upgrade")
-                .header(UPGRADE, "websocket")
-                .header(SEC_WEBSOCKET_VERSION, "13")
-                .header(SEC_WEBSOCKET_KEY, &key);
-            if let Some(value) = self.api.authorization() {
-                request = request.header(AUTHORIZATION, value.clone());
-            }
-            if let Some((name, value)) = self.api.header() {
-                request = request.header(name.clone(), value.clone());
-            }
-            let response = request.send().await.map_err(http::network_error)?;
-            // A success of the upgrade is 101, which is not in the range of a success.
-            if response.status() != reqwest::StatusCode::SWITCHING_PROTOCOLS {
-                return Err(refusal(response).await);
-            }
-            let expected =
-                tokio_tungstenite::tungstenite::handshake::derive_accept_key(key.as_bytes());
-            if response
-                .headers()
-                .get(SEC_WEBSOCKET_ACCEPT)
-                .and_then(|value| value.to_str().ok())
-                != Some(expected.as_str())
-            {
-                return Err(ExecError::with_kind(
-                    ErrorKind::Connection,
-                    text::LOKI_BAD_ANSWER,
-                ));
-            }
-            let upgraded = response
-                .upgrade()
-                .await
-                .map_err(|error| http::network_error(error.without_url()))?;
-            let mut config = WebSocketConfig::default();
-            config.max_message_size = Some(sink.memory_limit());
-            config.max_frame_size = Some(
-                config
-                    .max_frame_size
-                    .unwrap_or(usize::MAX)
-                    .min(sink.memory_limit()),
-            );
-            let socket =
-                WebSocketStream::from_raw_socket(upgraded, Role::Client, Some(config)).await;
-            Ok::<_, ExecError>(socket)
-        };
-        let mut socket = tokio::select! {
-            biased;
-            () = stop.cancelled() => return Ok(None),
-            result = prepared => result?,
-        };
-        loop {
-            tokio::select! {
-                biased;
-                () = stop.cancelled() => {
-                    // A server that stops reading cannot hold the stop: the close has
-                    // a short limit, and then the socket drops.
-                    let close = socket.close(Some(CloseFrame {
-                        code: CloseCode::Normal,
-                        reason: "".into(),
-                    }));
-                    let _ = tokio::time::timeout(TAIL_CLOSE_LIMIT, close).await;
-                    return Ok(None);
-                }
-                message = socket.next() => match message {
-                    Some(Ok(Message::Text(text))) => {
-                        let limit = sink.memory_limit();
-                        let frame = api::decode_json(text.as_bytes(), limit, MESSAGES)?;
-                        // Each row copies the labels of its stream. Limit the expanded rows too.
-                        let mut remaining = limit;
-                        if frame.get("dropped_entries").and_then(Value::as_array).is_some_and(|entries| !entries.is_empty()) {
-                            sink.notice(MessageLevel::Warning, crate::text::LOKI_TAIL_DROPPED.to_owned()).await;
-                        }
-                        for stream in frame
-                            .get("streams")
-                            .and_then(Value::as_array)
-                            .into_iter()
-                            .flatten()
-                        {
-                            let labels = stream
-                                .get("stream")
-                                .and_then(Value::as_object)
-                                .map_or_else(String::new, label_pairs);
-                            for line in stream.get("values").and_then(Value::as_array).into_iter().flatten() {
-                                if stop.is_cancelled() {
-                                    break;
-                                }
-                                let [time, line] = log_cells(line);
-                                let row = grids::row(&[time, line, Cell::Text(labels.clone())]);
-                                remaining = remaining.checked_sub(row_cost(&row)).ok_or_else(|| {
-                                    ExecError::with_kind(ErrorKind::Resource, text::LOKI_TOO_LARGE)
-                                })?;
-                                if sink.push(row).await != Flow::Continue {
-                                    return Ok(None);
-                                }
-                            }
-                        }
-                        // A live result shows each frame. The rows do not wait for a batch.
-                        sink.flush().await;
-                    }
-                    Some(Ok(Message::Close(frame))) => {
-                        // Answer the close frame, so the close handshake of the two sides ends.
-                        let _ = socket.close(None).await;
-                        if let Some(frame) = frame
-                            && !matches!(frame.code, CloseCode::Normal | CloseCode::Away)
-                        {
-                            return Err(ExecError::with_kind(
-                                ErrorKind::Other,
-                                text::loki_tail_closed(frame.code.into(), frame.reason.as_str()),
-                            ));
-                        }
-                        break;
-                    }
-                    None => break,
-                    Some(Ok(_)) => {}
-                    Some(Err(SocketError::ConnectionClosed)) => break,
-                    Some(Err(error)) => return Err(socket_error(error)),
-                }
-            }
-        }
-        sink.notice(MessageLevel::Info, text::LOKI_TAIL_ENDED.to_owned())
-            .await;
         Ok(None)
     }
 

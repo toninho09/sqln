@@ -231,15 +231,13 @@ pub fn decode_with(parsed: &Parsed, bytes: &[u8]) -> Result<Json, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
-
-    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-    use tokio::net::{TcpListener, TcpStream};
-
     use super::super::registry::{VaultRead, parse};
     use super::*;
     use crate::connector::target::{Registry, Secret};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::{TcpListener, TcpStream};
 
     #[test]
     fn zigzag_reads_negative_and_positive_numbers() {

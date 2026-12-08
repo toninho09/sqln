@@ -44,7 +44,7 @@ Read the row of the change, not the whole document. `docs/FEATURE-MAP.md` lists 
 Each file read enters the context. Read the part that answers the question.
 
 - The long documents are `docs/INITIAL_PLAN.md`, `docs/UI.md`, `docs/ARCHITECTURE.md` and `README.md`. To read one, 1. find the heading with grep, 2. read only that range.
-- The files of `tests/` form one test target and are long. To find a test, grep its name in `tests/`, then read around the match. `persist`, `servers`, and `table` have one file per area in their folders.
+- The files of `tests/` form one test target and are long. To find a test, grep its name in `tests/`, then read around the match. `agent`, `app`, `interface`, `persist`, `servers`, `table`, and `workspace` have one file per area in their folders.
 - Read `README.md` only in the section that you edit. It is the user guide.
 - Read `docs/RESULTS.md`, `docs/TOOLS.md` and `docs/PAGINATION-VALIDATION.md` only when the task is about them. They are historical records.
 - Do not search inside `target/`. It holds build artifacts.

@@ -16,6 +16,7 @@ pub mod target;
 pub mod tls;
 pub mod tunnel;
 pub mod words;
+pub mod worker;
 
 use std::sync::Arc;
 

@@ -44,7 +44,7 @@ sqln-vault                           │  sqln-duckdb, sqln-redis, sqln-kafka,
 |---|---|---|
 | `sqln-core` | `crates/core` | `catalog`, `chart`, `clipboard`, `failure`, `filter_list`, `find`, `grid`, `input`, `limited`, `line_input`, `log`, `mark_list`, `message`, `progress`, `sink`, `text`, `wake`, `wrap` |
 | `sqln-sql` | `crates/sql` | `sql`, `structure` |
-| `sqln-session` | `crates/session` | `connector` (the contract, connection targets, `tls`, `tunnel` (the command before a connection), `http` (the `reqwest` client of the HTTP connectors), `words`, the SQLite catalog queries that both SQLite drivers use, and the parts of the Kafka and Redis drivers that need no driver library), `pool`, `trace` |
+| `sqln-session` | `crates/session` | `connector` (the contract, connection targets, `tls`, `tunnel` (the command before a connection), `http` (the `reqwest` client of the HTTP connectors), `words`, `worker` (the thread that owns a blocking connection, which the SQLite and DuckDB drivers use), the SQLite catalog queries that both SQLite drivers use, and the parts of the Kafka and Redis drivers that need no driver library), `pool`, `trace` |
 | `sqln-vault` | `crates/vault` | The system vault. `sqln-store` and `sqln-kafka` use it |
 | `sqln-postgres`, `sqln-mysql`, `sqln-sqlite`, `sqln-duckdb`, `sqln-redis`, `sqln-kafka`, `sqln-databricks`, `sqln-clickhouse`, `sqln-libsql`, `sqln-mongodb`, `sqln-elasticsearch`, `sqln-cassandra`, `sqln-prometheus`, `sqln-loki` | `crates/<driver>` | One connector each, with its driver library. `sqln-databricks` uses `reqwest` and the Arrow crates. `sqln-clickhouse` uses the HTTP interface of ClickHouse, and `sqln-libsql` uses the Hrana protocol over HTTP; both use `reqwest` only. `sqln-mongodb` uses the official `mongodb` driver, and `sqln_sql::sql::mongodb` reads its shell subset. `sqln-elasticsearch` uses the REST API with `reqwest` only, and `sqln_sql::sql::elasticsearch` reads the REST requests and the SQL statements of its console. `sqln-cassandra` uses the `scylla` driver for Cassandra and ScyllaDB, and `sqln_sql::sql::cql` holds the read rules and the page text of CQL. `sqln-prometheus` uses the HTTP API with `reqwest` only, and `sqln_sql::sql::prometheus` reads the PromQL expressions, the range clause, and the REST requests of its console. `sqln-loki` uses the HTTP API and the WebSocket of the live queries with `reqwest` and `tokio-tungstenite`, and `sqln_sql::sql::loki` reads the LogQL clauses and the REST requests of its console |
 | `sqln-connector` | `crates/connector` | Facade: `connector` joins the contract and the drivers at the old paths. `connector::open` opens the connector of a saved definition. Each driver is an optional feature; without one, `open` returns `connector::Unavailable`, which keeps the dialect and explains the missing feature on connect |
@@ -213,7 +213,7 @@ No assistant authorization, remembered access, or direct-edit setting enters sav
 
 ### Inline review
 
-AI responses and agent proposals use the review in the editor. `editor/review` holds the model: one diff review of line changes (hunks), and a list of ghosts, each an insertion at its anchor. It builds the rows of the view, applies an accepted change through the revision-checked edit path, and moves the later changes. A ghost stays until the user decides: an edit on another line moves the anchor, an edit of the anchor line closes only that ghost, and an undo takes them all. Several answers wait at once, bounded by a setting; their requests run in parallel and each shows an animated mark at its anchor. `ui/review` draws the rows, the gutter marks, the buttons of each ghost and of each pending change, and the bar of a diff. `app/review` routes the `Review` key region, the mouse, and paste, and reports each decision to its origin; the decide keys act on the line of the cursor. The editor is read only during a diff review, which ends the AI requests of its console. Diffs are built off the interface thread.
+AI responses and agent proposals use the review in the editor. `editor/review` holds the model: one diff review of line changes (hunks), and a list of ghosts, each an insertion at its anchor. `editor/review/diff.rs` builds the hunks, and `editor/review/ghost.rs` holds the ghosts. It builds the rows of the view, applies an accepted change through the revision-checked edit path, and moves the later changes. A ghost stays until the user decides: an edit on another line moves the anchor, an edit of the anchor line closes only that ghost, and an undo takes them all. Several answers wait at once, bounded by a setting; their requests run in parallel and each shows an animated mark at its anchor. `ui/review` draws the rows, the gutter marks, the buttons of each ghost and of each pending change, and the bar of a diff. `app/review` routes the `Review` key region, the mouse, and paste, and reports each decision to its origin; the decide keys act on the line of the cursor. The editor is read only during a diff review, which ends the AI requests of its console. Diffs are built off the interface thread.
 
 ### AI SQL completion
 
@@ -478,7 +478,7 @@ Difference reports convert cell values and column names in bounded chunks. Each 
 2. Database input and output stays off the interface thread. Some local file operations still run there; see "File explorer" in `docs/decisions/files-and-persistence.md`.
 3. Each console has an actor with a command channel, and that actor keeps the reserved session.
 4. Cancellation uses an object separate from the connection, because the actor may be busy.
-5. `rusqlite` runs on its own thread, because it is synchronous.
+5. `rusqlite` and `duckdb` run on their own thread, because they are synchronous. `connector::worker` owns that thread and serves the requests of the session in order.
 6. Each row batch goes to the interface through a bounded channel.
 
 ### Main loop
@@ -623,12 +623,13 @@ Loki and Prometheus share the JSON HTTP API client in `connector/api.rs` and the
 #### Add a database
 
 1. Create the driver crate `crates/<driver>/` and implement `Connector` and `Session`. Set its `Capabilities`.
+   Keep the connector and its tests in `src/<driver>.rs`, and split the rest by role in `src/<driver>/`: `connect.rs` opens the connection, `error.rs` maps the errors of the server to `ErrorKind` and `Fix`, `cells.rs` turns the values into grid cells, and `session.rs` holds the session. PostgreSQL, MySQL, and DuckDB follow this layout. A driver without SQL sessions, such as Redis, Loki, or Kafka, splits by its own roles.
 2. Add the `Engine` variant (network) or a `Source` variant (file), and connect it in `sqln_connector::connector`. For a network source, decide `Engine::accepts_socket` and `Engine::accepts_pre_connect`: the URI, `config.json`, and the form read them.
 3. Add the `Dialect` variant. The compiler then shows the two dispatch matches and the `Engine` sites.
 4. Add `crates/sql/src/sql/dialect/<name>.rs` with its `Syntax` and `SqlDialect`.
 5. Add `crates/exec/src/dialect/<name>.rs` with its `Vocabulary` and `Features`. Choose an existing `Family`, or `None`.
 6. Add the Cargo feature in `crates/connector/Cargo.toml` and the root `Cargo.toml`, and in the feature loop of the CI.
-7. Add the `kind` of `config.json` (`store::config::KindName`), the engine name of the vault account (`store::creds`), the form type (`ui::form::Kind` and its order), and the icon marks of each icon set.
+7. Add the `kind` of `config.json` (`store::config::KindName`, with `KindName::engine` and `KindName::of`), the fields of the engine in `ConnectionEntry` and their checks in `validate_engine_fields` or `validate_options`, the conversions `network_target` and `network_entry`, the engine name of the vault account (`store::creds`), the form type (`ui::form::Kind` and its order), and the icon marks of each icon set.
 8. Add the database service to `compose.test.yaml`, its variables to `scripts/test-env.sh`, the integration tests of the driver crate, and their group in `scripts/test-integration.sh`. A TLS service also goes in `tls_services()` of that script. The CI runs the plan of all groups. Add a test with `sqln_testkit::stop::refuse_stopped`.
 
 ## 5. Script execution

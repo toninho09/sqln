@@ -148,37 +148,7 @@ impl App {
             && self.console_on_screen()
             && self.console().focus == Focus::Parameters
         {
-            let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
-            if key.code == KeyCode::Esc {
-                self.console_mut().focus = Focus::Editor;
-                return;
-            }
-            // Field navigation and plain text must not trigger global navigation bindings.
-            if plain
-                && matches!(
-                    key.code,
-                    KeyCode::Char(_)
-                        | KeyCode::Tab
-                        | KeyCode::Enter
-                        | KeyCode::Left
-                        | KeyCode::Right
-                        | KeyCode::Up
-                        | KeyCode::Down
-                        | KeyCode::Home
-                        | KeyCode::End
-                        | KeyCode::PageUp
-                        | KeyCode::PageDown
-                        | KeyCode::Backspace
-                        | KeyCode::Delete
-                )
-                || key.code == KeyCode::BackTab
-            {
-                self.console_mut().parameters.on_key(key);
-                return;
-            }
-            if !self.on_chord(Region::Global, chord) {
-                self.console_mut().parameters.on_key(key);
-            }
+            self.on_parameters_key(key, chord);
             return;
         }
         // A field of the range bar of a Prometheus result takes the text keys. Other
@@ -188,20 +158,7 @@ impl App {
             && !self.home()
             && self.console().range_focused()
         {
-            let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
-            let field_key = plain
-                && matches!(
-                    key.code,
-                    KeyCode::Char(_)
-                        | KeyCode::Enter
-                        | KeyCode::Tab
-                        | KeyCode::Esc
-                        | KeyCode::Backspace
-                )
-                || key.code == KeyCode::BackTab;
-            if field_key || !self.on_chord(Region::Global, chord) {
-                self.on_range_key(key);
-            }
+            self.on_range_bar_key(key, chord);
             return;
         }
         let panel = self.panel();
@@ -240,6 +197,65 @@ impl App {
         {
             return;
         }
+        self.on_unbound_key(key, chord, panel);
+    }
+
+    /// Applies a key to the parameter fields. Field navigation and plain text stay in
+    /// the fields; other keys keep their global bindings.
+    fn on_parameters_key(&mut self, key: KeyEvent, chord: Chord) {
+        let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
+        if key.code == KeyCode::Esc {
+            self.console_mut().focus = Focus::Editor;
+            return;
+        }
+        // Field navigation and plain text must not trigger global navigation bindings.
+        if plain
+            && matches!(
+                key.code,
+                KeyCode::Char(_)
+                    | KeyCode::Tab
+                    | KeyCode::Enter
+                    | KeyCode::Left
+                    | KeyCode::Right
+                    | KeyCode::Up
+                    | KeyCode::Down
+                    | KeyCode::Home
+                    | KeyCode::End
+                    | KeyCode::PageUp
+                    | KeyCode::PageDown
+                    | KeyCode::Backspace
+                    | KeyCode::Delete
+            )
+            || key.code == KeyCode::BackTab
+        {
+            self.console_mut().parameters.on_key(key);
+            return;
+        }
+        if !self.on_chord(Region::Global, chord) {
+            self.console_mut().parameters.on_key(key);
+        }
+    }
+
+    /// Applies a key to a field of the range bar. Other keys keep their global bindings.
+    fn on_range_bar_key(&mut self, key: KeyEvent, chord: Chord) {
+        let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
+        let field_key = plain
+            && matches!(
+                key.code,
+                KeyCode::Char(_)
+                    | KeyCode::Enter
+                    | KeyCode::Tab
+                    | KeyCode::Esc
+                    | KeyCode::Backspace
+            )
+            || key.code == KeyCode::BackTab;
+        if field_key || !self.on_chord(Region::Global, chord) {
+            self.on_range_key(key);
+        }
+    }
+
+    /// Sends a key without a binding to the text field of the focus.
+    fn on_unbound_key(&mut self, key: KeyEvent, chord: Chord, panel: Option<Region>) {
         match panel {
             Some(Region::Grid) => self.on_shifted_grid_key(chord),
             Some(_) => {}
@@ -428,40 +444,7 @@ impl App {
             self.perform_review(action);
             return;
         }
-        if self.review_blocks(action) {
-            self.refuse_review_edit();
-            return;
-        }
-        if self
-            .table()
-            .is_some_and(|tab| !tab.result.edits.is_empty() || tab.edit_uncertain)
-            && waits_for_edits(action)
-            && self.pending_edit_guard()
-        {
-            return;
-        }
-        if self.home() && !self.home_allows(action) {
-            return;
-        }
-        if matches!(
-            action,
-            Action::GridProfile | Action::GridChart | Action::GridComparePrevious
-        ) {
-            self.perform_analysis(action);
-            return;
-        }
-        if matches!(
-            action,
-            Action::GridView | Action::ChartColumns | Action::ChartServerCount
-        ) {
-            self.perform_chart(action);
-            return;
-        }
-        if action == Action::Stop
-            && self.navigator_focused
-            && let Some(connection) = self.url_copy_at_focus()
-        {
-            self.stop_url_copy(connection);
+        if self.perform_before_screen(action) {
             return;
         }
         let done = match self.tabs.screen {
@@ -473,6 +456,53 @@ impl App {
         if done {
             return;
         }
+        self.perform_on_console(action, extend);
+    }
+
+    /// Applies the refusals and the commands that act before the screen. Returns true
+    /// when the action needs nothing more.
+    fn perform_before_screen(&mut self, action: Action) -> bool {
+        if self.review_blocks(action) {
+            self.refuse_review_edit();
+            return true;
+        }
+        if self
+            .table()
+            .is_some_and(|tab| !tab.result.edits.is_empty() || tab.edit_uncertain)
+            && waits_for_edits(action)
+            && self.pending_edit_guard()
+        {
+            return true;
+        }
+        if self.home() && !self.home_allows(action) {
+            return true;
+        }
+        if matches!(
+            action,
+            Action::GridProfile | Action::GridChart | Action::GridComparePrevious
+        ) {
+            self.perform_analysis(action);
+            return true;
+        }
+        if matches!(
+            action,
+            Action::GridView | Action::ChartColumns | Action::ChartServerCount
+        ) {
+            self.perform_chart(action);
+            return true;
+        }
+        if action == Action::Stop
+            && self.navigator_focused
+            && let Some(connection) = self.url_copy_at_focus()
+        {
+            self.stop_url_copy(connection);
+            return true;
+        }
+        false
+    }
+
+    /// Runs an action of the console screen, or of the regions that every screen shares.
+    fn perform_on_console(&mut self, action: Action, extend: bool) {
         match action {
             Action::EditorAiComplete => self.start_ai_with(None),
             Action::EditorAiCompleteRequest => self.open_ai_request(),
@@ -503,20 +533,8 @@ impl App {
             Action::ExplainAnalyze => self.run(RunTarget::Plan { analyze: true }),
             Action::FormatSql => self.format_console(),
             Action::SqlDiagnostics => self.show_sql_diagnostics(),
-            Action::FocusParameters => {
-                self.navigator_focused = false;
-                let console = self.console_mut();
-                console.parameters.collapsed = false;
-                console.editor.close_suggestions();
-                console.focus = Focus::Parameters;
-            }
-            Action::ToggleParameters => {
-                let console = self.console_mut();
-                console.parameters.collapsed = !console.parameters.collapsed;
-                if console.parameters.collapsed && console.focus == Focus::Parameters {
-                    console.focus = Focus::Editor;
-                }
-            }
+            Action::FocusParameters => self.focus_parameters(),
+            Action::ToggleParameters => self.toggle_parameters(),
             Action::ToggleComment => self.comment_console(),
             Action::OpenHistory => self.open_history(),
             Action::OpenSessions => self.open_sessions(),
@@ -592,6 +610,22 @@ impl App {
             | Action::NavigatorFilter
             | Action::NavigatorClearFilter => self.on_navigator_action(action),
             _ => self.on_grid_action(action, extend),
+        }
+    }
+
+    fn focus_parameters(&mut self) {
+        self.navigator_focused = false;
+        let console = self.console_mut();
+        console.parameters.collapsed = false;
+        console.editor.close_suggestions();
+        console.focus = Focus::Parameters;
+    }
+
+    fn toggle_parameters(&mut self) {
+        let console = self.console_mut();
+        console.parameters.collapsed = !console.parameters.collapsed;
+        if console.parameters.collapsed && console.focus == Focus::Parameters {
+            console.focus = Focus::Editor;
         }
     }
 

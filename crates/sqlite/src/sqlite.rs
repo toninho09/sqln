@@ -1,7 +1,6 @@
 //! SQLite connector. `rusqlite` is synchronous, so each session owns one thread.
 
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
 use async_trait::async_trait;
@@ -17,6 +16,7 @@ use crate::catalog::{
     Catalog, ForeignKey, KeyColumn, RelationRef, Schema, add_objects, group_foreign_keys,
 };
 use crate::connector::sqlite::*;
+use crate::connector::worker::{Blocking, Worker, control_sql, worker};
 use crate::grid::{RowWriter, Value};
 use crate::sink::{Flow, ResultSink};
 use crate::sql::Dialect;
@@ -84,14 +84,14 @@ impl Connector for SqliteConnector {
         let memory = self.target.is_memory();
         let target = self.target.clone();
         let (opened, wait_opened) = oneshot::channel();
-        let (requests, inbox) = channel();
+        let (worker, inbox) = worker(THREAD_STOPPED);
         let opening_trace = trace.clone();
         thread::Builder::new()
             .name("sqlite-session".to_owned())
             .spawn(move || match open(&target, &opening_trace) {
                 Ok(conn) => {
                     let _ = opened.send(Ok(conn.get_interrupt_handle()));
-                    serve(&conn, &inbox, opening_trace);
+                    inbox.serve(&mut SqliteThread(&conn), opening_trace);
                 }
                 Err(error) => {
                     let _ = opened.send(Err(error));
@@ -100,9 +100,9 @@ impl Connector for SqliteConnector {
             .map_err(|error| ConnectError::new(error.to_string()))?;
         let interrupt = wait_opened
             .await
-            .map_err(|_| ConnectError::new("The SQLite thread stopped.".to_owned()))??;
+            .map_err(|_| ConnectError::new(THREAD_STOPPED.to_owned()))??;
         Ok(Box::new(SqliteSession {
-            requests,
+            worker,
             interrupt: Arc::new(Interrupt(interrupt)),
             memory,
             trace,
@@ -110,24 +110,7 @@ impl Connector for SqliteConnector {
     }
 }
 
-type Reply<T> = oneshot::Sender<Result<T, ExecError>>;
-
-enum Request {
-    Trace(Option<TraceContext>),
-    Context(SessionContext, Reply<()>),
-    Run(
-        String,
-        Vec<crate::sql::parameters::Parameter>,
-        ResultSink,
-        Reply<StatementEnd>,
-    ),
-    TransactionOpen(oneshot::Sender<bool>),
-    Control(TransactionCommand, Reply<()>),
-    Catalog(Reply<Catalog>),
-    Columns(String, String, Reply<Vec<String>>),
-    ForeignKeys(String, String, Reply<Vec<ForeignKey>>),
-    ReferencingKeys(String, String, Reply<Vec<ForeignKey>>),
-}
+const THREAD_STOPPED: &str = "The SQLite thread stopped.";
 
 fn exec_error(error: rusqlite::Error) -> ExecError {
     let offset = match &error {
@@ -175,57 +158,77 @@ fn error_kind(error: &rusqlite::Error) -> ErrorKind {
     }
 }
 
-/// Runs in the session thread. It ends when the session drops its sender.
-fn serve(conn: &Connection, inbox: &Receiver<Request>, mut trace: Option<TraceContext>) {
-    while let Ok(request) = inbox.recv() {
-        match request {
-            Request::Trace(context) => trace = context,
-            Request::Context(context, reply) => {
-                let sql = format!(
-                    "PRAGMA query_only = {}",
-                    if context.read_only { "ON" } else { "OFF" }
-                );
-                let _ = reply.send(
-                    trace::observe_blocking(&trace, &sql, || conn.execute_batch(&sql))
-                        .map_err(exec_error),
-                );
-            }
-            Request::Run(sql, parameters, sink, reply) => {
-                let command = crate::sql::parameters::command(&sql, &parameters);
-                let _ = reply.send(trace::observe_blocking(&trace, command, || {
-                    run(conn, &sql, &parameters, sink)
-                }));
-            }
-            Request::TransactionOpen(reply) => {
-                let _ = reply.send(!conn.is_autocommit());
-            }
-            Request::Control(command, reply) => {
-                let sql = match command {
-                    TransactionCommand::Begin => "BEGIN",
-                    TransactionCommand::Commit => "COMMIT",
-                    TransactionCommand::Rollback => "ROLLBACK",
-                };
-                let _ = reply.send(
-                    trace::observe_blocking(&trace, sql, || conn.execute_batch(sql))
-                        .map_err(exec_error),
-                );
-            }
-            Request::Catalog(reply) => {
-                let _ = reply.send(read_catalog(conn, &trace).map_err(exec_error));
-            }
-            Request::Columns(schema, relation, reply) => {
-                let _ =
-                    reply.send(read_columns(conn, &schema, &relation, &trace).map_err(exec_error));
-            }
-            Request::ForeignKeys(schema, relation, reply) => {
-                let keys = read_keys(conn, FOREIGN_KEYS_SQL, &schema, &relation, &trace);
-                let _ = reply.send(keys.map_err(exec_error));
-            }
-            Request::ReferencingKeys(schema, relation, reply) => {
-                let keys = read_keys(conn, REFERENCING_KEYS_SQL, &schema, &relation, &trace);
-                let _ = reply.send(keys.map_err(exec_error));
-            }
+/// The connection in the session thread.
+struct SqliteThread<'a>(&'a Connection);
+
+impl Blocking for SqliteThread<'_> {
+    fn apply_context(
+        &mut self,
+        context: &SessionContext,
+        trace: &Option<TraceContext>,
+    ) -> Result<(), ExecError> {
+        let sql = format!(
+            "PRAGMA query_only = {}",
+            if context.read_only { "ON" } else { "OFF" }
+        );
+        trace::observe_blocking(trace, &sql, || self.0.execute_batch(&sql)).map_err(exec_error)
+    }
+
+    fn run(
+        &mut self,
+        sql: &str,
+        parameters: &[crate::sql::parameters::Parameter],
+        sink: ResultSink,
+    ) -> Result<StatementEnd, ExecError> {
+        run(self.0, sql, parameters, sink)
+    }
+
+    fn transaction_state(&mut self) -> TransactionState {
+        if self.0.is_autocommit() {
+            TransactionState::None
+        } else {
+            TransactionState::Open
         }
+    }
+
+    fn control(
+        &mut self,
+        command: TransactionCommand,
+        trace: &Option<TraceContext>,
+    ) -> Result<(), ExecError> {
+        let sql = control_sql(command);
+        trace::observe_blocking(trace, sql, || self.0.execute_batch(sql)).map_err(exec_error)
+    }
+
+    fn read_catalog(&mut self, trace: &Option<TraceContext>) -> Result<Catalog, ExecError> {
+        read_catalog(self.0, trace).map_err(exec_error)
+    }
+
+    fn read_columns(
+        &mut self,
+        schema: &str,
+        relation: &str,
+        trace: &Option<TraceContext>,
+    ) -> Result<Vec<String>, ExecError> {
+        read_columns(self.0, schema, relation, trace).map_err(exec_error)
+    }
+
+    fn read_foreign_keys(
+        &mut self,
+        schema: &str,
+        relation: &str,
+        trace: &Option<TraceContext>,
+    ) -> Result<Vec<ForeignKey>, ExecError> {
+        read_keys(self.0, FOREIGN_KEYS_SQL, schema, relation, trace).map_err(exec_error)
+    }
+
+    fn read_referencing_keys(
+        &mut self,
+        schema: &str,
+        relation: &str,
+        trace: &Option<TraceContext>,
+    ) -> Result<Vec<ForeignKey>, ExecError> {
+        read_keys(self.0, REFERENCING_KEYS_SQL, schema, relation, trace).map_err(exec_error)
     }
 }
 
@@ -428,32 +431,17 @@ impl Canceller for Interrupt {
 
 struct SqliteSession {
     trace: Option<TraceContext>,
-    requests: Sender<Request>,
+    worker: Worker,
     interrupt: Arc<Interrupt>,
     /// True when the database of the session lives in memory, so the session stays.
     memory: bool,
-}
-
-impl SqliteSession {
-    async fn ask<T>(
-        &self,
-        request: Request,
-        answer: oneshot::Receiver<Result<T, ExecError>>,
-    ) -> Result<T, ExecError> {
-        self.requests
-            .send(request)
-            .map_err(|_| ExecError::new("The SQLite thread stopped."))?;
-        answer
-            .await
-            .map_err(|_| ExecError::new("The SQLite thread stopped."))?
-    }
 }
 
 #[async_trait]
 impl Session for SqliteSession {
     fn set_trace_context(&mut self, trace: Option<TraceContext>) {
         self.trace = trace.clone();
-        let _ = self.requests.send(Request::Trace(trace));
+        self.worker.set_trace_context(trace);
     }
 
     fn canceller(&self) -> Arc<dyn Canceller> {
@@ -461,18 +449,11 @@ impl Session for SqliteSession {
     }
 
     async fn apply_context(&mut self, context: &SessionContext) -> Result<(), ExecError> {
-        let (reply, answer) = oneshot::channel();
-        self.ask(Request::Context(context.clone(), reply), answer)
-            .await
+        self.worker.apply_context(context).await
     }
 
     async fn run(&mut self, sql: &str, sink: ResultSink) -> Result<StatementEnd, ExecError> {
-        let (reply, answer) = oneshot::channel();
-        self.ask(
-            Request::Run(sql.to_owned(), Vec::new(), sink, reply),
-            answer,
-        )
-        .await
+        self.worker.run(sql, &[], sink).await
     }
 
     async fn run_parameters(
@@ -481,29 +462,15 @@ impl Session for SqliteSession {
         parameters: &[crate::sql::parameters::Parameter],
         sink: ResultSink,
     ) -> Result<StatementEnd, ExecError> {
-        let (reply, answer) = oneshot::channel();
-        self.ask(
-            Request::Run(sql.to_owned(), parameters.to_vec(), sink, reply),
-            answer,
-        )
-        .await
+        self.worker.run(sql, parameters, sink).await
     }
 
     async fn transaction_state(&mut self) -> TransactionState {
-        let (reply, answer) = oneshot::channel();
-        if self.requests.send(Request::TransactionOpen(reply)).is_err() {
-            return TransactionState::Unknown;
-        }
-        match answer.await {
-            Ok(true) => TransactionState::Open,
-            Ok(false) => TransactionState::None,
-            Err(_) => TransactionState::Unknown,
-        }
+        self.worker.transaction_state().await
     }
 
     async fn control(&mut self, command: TransactionCommand) -> Result<(), ExecError> {
-        let (reply, answer) = oneshot::channel();
-        self.ask(Request::Control(command, reply), answer).await
+        self.worker.control(command).await
     }
 
     /// A new connection is the only cleanup that removes temporary tables. A database
@@ -517,8 +484,7 @@ impl Session for SqliteSession {
     }
 
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
-        let (reply, answer) = oneshot::channel();
-        self.ask(Request::Catalog(reply), answer).await
+        self.worker.read_catalog().await
     }
 
     async fn read_columns(
@@ -526,9 +492,7 @@ impl Session for SqliteSession {
         schema: &str,
         relation: &str,
     ) -> Result<Vec<String>, ExecError> {
-        let (reply, answer) = oneshot::channel();
-        let request = Request::Columns(schema.to_owned(), relation.to_owned(), reply);
-        self.ask(request, answer).await
+        self.worker.read_columns(schema, relation).await
     }
 
     async fn read_foreign_keys(
@@ -536,9 +500,7 @@ impl Session for SqliteSession {
         schema: &str,
         relation: &str,
     ) -> Result<Vec<ForeignKey>, ExecError> {
-        let (reply, answer) = oneshot::channel();
-        let request = Request::ForeignKeys(schema.to_owned(), relation.to_owned(), reply);
-        self.ask(request, answer).await
+        self.worker.read_foreign_keys(schema, relation).await
     }
 
     async fn read_referencing_keys(
@@ -546,9 +508,7 @@ impl Session for SqliteSession {
         schema: &str,
         relation: &str,
     ) -> Result<Vec<ForeignKey>, ExecError> {
-        let (reply, answer) = oneshot::channel();
-        let request = Request::ReferencingKeys(schema.to_owned(), relation.to_owned(), reply);
-        self.ask(request, answer).await
+        self.worker.read_referencing_keys(schema, relation).await
     }
 }
 
