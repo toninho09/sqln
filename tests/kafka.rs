@@ -40,7 +40,7 @@ use sqln::connector::target::{Engine, Sasl, Secret, parse_uri};
 use sqln::connector::{Connector, network_connector};
 use sqln::editor::KeyboardMode;
 use sqln::exec::{
-    ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, StatementStatus,
+    ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, SinkEvent, StatementStatus,
 };
 use sqln::form::{ConnectionForm, Field, Kind};
 use sqln::grid::{Budget, Row, Value};
@@ -705,7 +705,7 @@ impl Harness {
 
     fn wait_columns(&mut self) -> Vec<String> {
         self.wait_event(|event| match event {
-            ExecEvent::Columns { columns, .. } => Some(columns),
+            ExecEvent::Sink(SinkEvent::Columns { columns, .. }) => Some(columns),
             ExecEvent::ExecutionFinished { end, message, .. } => {
                 panic!("the run ended: {end:?} {message:?}")
             }
@@ -715,7 +715,9 @@ impl Harness {
 
     fn wait_row(&mut self, found: impl Fn(&[String]) -> bool) -> Vec<String> {
         self.wait_event(|event| match event {
-            ExecEvent::Rows { rows, .. } => rows.iter().map(texts).find(|row| found(row)),
+            ExecEvent::Sink(SinkEvent::Rows { rows, .. }) => {
+                rows.iter().map(texts).find(|row| found(row))
+            }
             ExecEvent::ExecutionFinished { end, message, .. } => {
                 panic!("the run ended: {end:?} {message:?}")
             }

@@ -15,7 +15,7 @@ use crate::connector::redis::value_page;
 use crate::console::{Message, Phase, RunClock};
 use crate::editor::SuggestionList;
 use crate::exec::{
-    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, ReadMeter,
+    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, ReadMeter, SinkEvent,
     StatementStatus,
 };
 use crate::grid::{Budget, Row, Value, row_cost};
@@ -649,23 +649,25 @@ impl TableTab {
             {
                 self.phase = Phase::Running;
             }
-            ExecEvent::Columns {
+            ExecEvent::Sink(SinkEvent::Columns {
                 key,
                 columns,
                 types,
                 progress,
                 ..
-            } if self.is_current(key.execution)
+            }) if self.is_current(key.execution)
                 && self.load.as_ref().is_some_and(|load| load.first) =>
             {
                 self.result = ResultTab::new(0, columns);
                 self.result.column_types = types;
                 self.result.progress = progress.map(ReadMeter::new);
             }
-            ExecEvent::Rows { key, rows, bytes } => {
+            ExecEvent::Sink(SinkEvent::Rows { key, rows, bytes }) => {
                 self.on_rows(key.execution, rows, bytes, budget)
             }
-            ExecEvent::ResultDone { key, limit, .. } if self.is_current(key.execution) => {
+            ExecEvent::Sink(SinkEvent::ResultDone { key, limit, .. })
+                if self.is_current(key.execution) =>
+            {
                 self.on_page_done(limit, budget);
             }
             ExecEvent::StatementFinished {

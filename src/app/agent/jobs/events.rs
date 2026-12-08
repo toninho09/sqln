@@ -119,7 +119,9 @@ impl App {
             .filter(|job| job.executions.contains(&(console, execution)))
         {
             match event {
-                ExecEvent::Notice { text, .. } if matches!(job.output, Output::Query) => {
+                ExecEvent::Sink(SinkEvent::Notice { text, .. })
+                    if matches!(job.output, Output::Query) =>
+                {
                     keep_notice(&mut job.notices, text);
                 }
                 ExecEvent::StatementFinished {

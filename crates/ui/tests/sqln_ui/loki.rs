@@ -8,7 +8,7 @@ use sqln_core::clipboard::MemoryClipboard;
 use sqln_core::grid::Budget;
 use sqln_core::text;
 use sqln_exec::connection::{Definition, Source};
-use sqln_exec::exec::{ExecEvent, StatementKey};
+use sqln_exec::exec::{ExecEvent, SinkEvent, StatementKey};
 use sqln_session::connector::target::{Address, Engine, HttpAuth, NetworkTarget, parse_uri};
 use sqln_sql::sql::Dialect;
 use sqln_sql::structure::{Scope, Structure};
@@ -163,7 +163,7 @@ fn bar_of(sql: &str) -> Option<RangeBar> {
     };
     console.begin_execution(1, &plan, &budget);
     console.on_event(
-        ExecEvent::Columns {
+        ExecEvent::Sink(SinkEvent::Columns {
             key: StatementKey {
                 console: 1,
                 execution: 1,
@@ -174,7 +174,7 @@ fn bar_of(sql: &str) -> Option<RangeBar> {
             live: None,
             progress: None,
             chart: None,
-        },
+        }),
         &budget,
     );
     console.results[0].range.clone()

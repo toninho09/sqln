@@ -24,7 +24,7 @@ The file paths are relative to the `src/` folder of the crate that holds the mod
 | 10 | SQL editor | `editor/mod.rs`, `editor/suggestions.rs`, `editor/marks.rs`, `editor/pointer.rs`, `editor/replace.rs`, `editor/conventional.rs`, `editor/undo.rs`, `editor/buffer.rs`, `editor/search.rs`, `find.rs` |
 | 10a | Query parameters | `parameters.rs`, `sql/parameters.rs`, `ui/parameters.rs`, `postgres/text_io.rs`, `postgres/parameters.rs`, `exec/runner.rs` |
 | 11 | SQL analysis and formatter | `sql/lexer.rs`, `sql/statement.rs`, `sql/classify.rs`, `sql/no_where.rs`, `sql/format.rs`, `sql/request.rs`, `sql/cql.rs`, `crates/lang/src/mongodb/*.rs`, `crates/lang/src/{elasticsearch,loki,prometheus}/*.rs` (registered by `sqln_lang::install`) |
-| 12 | Autocomplete | `complete/mod.rs`, `complete/context.rs`, `complete/grammar.rs`, `complete/vocabulary.rs`, `complete/keywords.rs`, `complete/items.rs`, `complete/kafka.rs`, `complete/mongodb.rs`, `complete/elasticsearch.rs`, `complete/prometheus.rs`, `complete/loki.rs`, `catalog.rs` |
+| 12 | Autocomplete | `complete/mod.rs`, `complete/context.rs`, `complete/grammar.rs`, `complete/vocabulary.rs`, `complete/keywords.rs`, `complete/items.rs`, `complete/kafka.rs`, `complete/mongodb.rs`, `complete/elasticsearch.rs`, `complete/prometheus.rs`, `complete/loki.rs`, `complete/selector.rs`, `catalog.rs` |
 | 13 | Catalog and structure tab | `catalog.rs`, `structure.rs` |
 | 13d | DDL of an object | `definition.rs`, `app/definition.rs`, `compare/ddl.rs`, `compare/sql.rs` |
 | 13a | Server sessions | `structure.rs`, `table.rs` (with `table/sql.rs`), `app/tables.rs`, `app/tables/structure.rs` |
@@ -164,6 +164,8 @@ Files: `complete/mod.rs`, `complete/context.rs`, `complete/grammar.rs`, `complet
 For Loki, `complete/loki` reads label names and stream selectors from the catalog.
 
 For Prometheus, `complete/prometheus` inserts metric names and label names from the catalog. It keeps colons in recording rule names. It uses an exact `__name__` matcher for metric names that need quotes.
+
+`complete/selector` holds what the completions of LogQL and PromQL share: the label names of a selector, the quoting of a name, and the tokens around the cursor.
 
 ## 12a. AI completion
 

@@ -10,7 +10,7 @@ use sqln_core::clipboard::MemoryClipboard;
 use sqln_core::grid::{Budget, Value};
 use sqln_core::input::Action;
 use sqln_core::text;
-use sqln_exec::exec::{ExecEvent, StatementKey};
+use sqln_exec::exec::{ExecEvent, SinkEvent, StatementKey};
 use sqln_sql::sql::Dialect;
 use sqln_ui::console::Console;
 use sqln_ui::editor::{KeyboardMode, RunPlan, SqlEditor};
@@ -64,14 +64,14 @@ fn console_with(
     console.begin_execution(1, &plan, budget);
     let columns = ["__name__", "job", "time", "value"];
     console.on_event(
-        ExecEvent::Columns {
+        ExecEvent::Sink(SinkEvent::Columns {
             key: KEY,
             columns: columns.iter().map(|name| (*name).to_owned()).collect(),
             types: Vec::new(),
             live: None,
             progress: None,
             chart: Some(hint),
-        },
+        }),
         budget,
     );
     let rows = [
@@ -88,11 +88,11 @@ fn console_with(
     })
     .collect();
     console.on_event(
-        ExecEvent::Rows {
+        ExecEvent::Sink(SinkEvent::Rows {
             key: KEY,
             rows,
             bytes: 0,
-        },
+        }),
         budget,
     );
     for _ in 0..1000 {

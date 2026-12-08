@@ -98,6 +98,26 @@ impl Engine {
         }
     }
 
+    /// Returns the stable name of the source: the `kind` of `config.json`, the engine of
+    /// the vault account, and the Cargo feature of its driver. A saved vault account holds
+    /// it, so a value must not change.
+    pub fn id(self) -> &'static str {
+        match self {
+            Engine::Postgres => "postgres",
+            Engine::MySql => "mysql",
+            Engine::Redis => "redis",
+            Engine::Kafka => "kafka",
+            Engine::Databricks => "databricks",
+            Engine::ClickHouse => "clickhouse",
+            Engine::Libsql => "libsql",
+            Engine::Mongodb => "mongodb",
+            Engine::Elasticsearch => "elasticsearch",
+            Engine::Cassandra => "cassandra",
+            Engine::Prometheus => "prometheus",
+            Engine::Loki => "loki",
+        }
+    }
+
     pub fn default_port(self) -> u16 {
         match self {
             Engine::Postgres => 5432,

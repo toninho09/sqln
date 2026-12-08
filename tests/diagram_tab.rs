@@ -14,7 +14,7 @@ use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::console::Phase;
 use sqln::diagram::Focus;
-use sqln::exec::{ExecEvent, ExecutionEnd, ReadLimit, StatementKey};
+use sqln::exec::{ExecEvent, ExecutionEnd, ReadLimit, SinkEvent, StatementKey};
 use sqln::grid::{Budget, Row, Value, row_cost};
 use sqln::navigator::RowKind;
 use sqln::ui::theme::Theme;
@@ -418,7 +418,7 @@ fn a_read_returns_its_rows_to_the_budget_at_the_end_and_at_the_close() {
             budget.reserve(row);
         }
         let bytes: usize = rows.iter().map(row_cost).sum();
-        ExecEvent::Rows {
+        ExecEvent::Sink(SinkEvent::Rows {
             key: StatementKey {
                 console: 7,
                 execution,
@@ -426,7 +426,7 @@ fn a_read_returns_its_rows_to_the_budget_at_the_end_and_at_the_close() {
             },
             rows,
             bytes,
-        }
+        })
     };
     let columns: &[&[&str]] = &[&["main", "t", "id", "INTEGER", "no", "1"]];
 
@@ -436,7 +436,7 @@ fn a_read_returns_its_rows_to_the_budget_at_the_end_and_at_the_close() {
     // The rows of an old read leave at once.
     tab.on_event(event(0, 0, columns), &budget);
     tab.on_event(
-        ExecEvent::ResultDone {
+        ExecEvent::Sink(SinkEvent::ResultDone {
             key: StatementKey {
                 console: 7,
                 execution: 1,
@@ -444,7 +444,7 @@ fn a_read_returns_its_rows_to_the_budget_at_the_end_and_at_the_close() {
             },
             rows: 1,
             limit: ReadLimit::Budget,
-        },
+        }),
         &budget,
     );
     tab.on_event(

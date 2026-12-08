@@ -41,7 +41,7 @@ fn the_count_key_shows_the_total_and_keeps_the_pages() {
 
 #[test]
 fn the_count_returns_its_bytes_to_the_budget_and_keeps_a_limit_of_the_page() {
-    use sqln::exec::{ExecEvent, ExecutionEnd, StatementKey};
+    use sqln::exec::{ExecEvent, ExecutionEnd, SinkEvent, StatementKey};
     use sqln::grid::Budget;
     use sqln::table::TableTab;
 
@@ -61,20 +61,20 @@ fn the_count_returns_its_bytes_to_the_budget_and_keeps_a_limit_of_the_page() {
         panic!("the budget refused the row");
     };
     tab.on_event(
-        ExecEvent::Rows {
+        ExecEvent::Sink(SinkEvent::Rows {
             key,
             rows: vec![row],
             bytes,
-        },
+        }),
         &budget,
     );
     assert_eq!(budget.used(), 0, "the number left the budget");
     tab.on_event(
-        ExecEvent::ResultDone {
+        ExecEvent::Sink(SinkEvent::ResultDone {
             key,
             rows: 1,
             limit: ReadLimit::None,
-        },
+        }),
         &budget,
     );
     tab.on_event(

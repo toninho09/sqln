@@ -2,7 +2,7 @@
 //! before the save.
 
 use crossterm::event::{KeyCode, KeyEvent};
-use sqln_core::cycle::{next_choice, next_optional};
+use sqln_core::cycle::{dialog_stops, next_choice, next_optional};
 
 use crate::ai::{Credential, Provider, Reasoning};
 use crate::editor::DEFAULT_UNDO_LIMIT;
@@ -572,10 +572,8 @@ impl SettingsForm {
         if self.themes.is_editing() {
             return self.theme_stops().to_vec();
         }
-        let mut stops = vec![Field::Sections];
-        if self.has_project() {
-            stops.push(Field::Scope);
-        }
+        let lead =
+            std::iter::once(Field::Sections).chain(self.has_project().then_some(Field::Scope));
         let fields = SECTIONS[self.section].fields;
         let fields = if fields.contains(&Field::ShortcutCommands) {
             self.shortcut_stops()
@@ -584,9 +582,7 @@ impl SettingsForm {
         } else {
             fields
         };
-        stops.extend_from_slice(fields);
-        stops.extend([Field::Save, Field::Cancel]);
-        stops
+        dialog_stops(lead, fields.iter().copied(), [Field::Save, Field::Cancel])
     }
 
     fn move_focus(&mut self, forward: bool) {

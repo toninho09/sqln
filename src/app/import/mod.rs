@@ -10,7 +10,8 @@ use super::auth::Use;
 use super::{App, DialogAction};
 use crate::console::Phase;
 use crate::exec::{
-    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, RunOptions, StatementStatus,
+    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, RunOptions, SinkEvent,
+    StatementStatus,
 };
 use crate::export::time_stamp;
 use crate::grid::Row as GridRow;
@@ -221,7 +222,7 @@ impl App {
                     *phase = Phase::Running;
                 }
             }
-            ExecEvent::Rows { rows, bytes, .. } => {
+            ExecEvent::Sink(SinkEvent::Rows { rows, bytes, .. }) => {
                 self.budget.release(*bytes);
                 if let Work::Columns { rows: kept, .. } = &mut self.background.imports[index].work {
                     kept.append(rows);

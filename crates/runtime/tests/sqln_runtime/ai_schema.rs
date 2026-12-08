@@ -6,7 +6,7 @@ use sqln_connector::connector::{
 };
 use sqln_core::grid::Budget;
 use sqln_exec::ai::{Snapshot, schema::Event};
-use sqln_runtime::exec::{ExecEvent, ExecutionEnd, Manager, RunOptions, Settings};
+use sqln_runtime::exec::{ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, SinkEvent};
 use sqln_testkit::http::{HttpServer, request_line};
 use sqln_testkit::next_event;
 use std::sync::{Arc, mpsc};
@@ -32,7 +32,7 @@ fn run(
                 assert_eq!(end, ExecutionEnd::Completed);
                 return;
             }
-            ExecEvent::Rows { bytes, .. } => {
+            ExecEvent::Sink(SinkEvent::Rows { bytes, .. }) => {
                 assert_eq!(bytes, 0);
             }
             _ => {}

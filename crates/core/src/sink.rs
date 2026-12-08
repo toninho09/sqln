@@ -93,6 +93,18 @@ pub enum SinkEvent {
     },
 }
 
+impl SinkEvent {
+    /// Returns the statement of the event.
+    pub fn key(&self) -> StatementKey {
+        match self {
+            SinkEvent::Columns { key, .. }
+            | SinkEvent::Rows { key, .. }
+            | SinkEvent::ResultDone { key, .. }
+            | SinkEvent::Notice { key, .. } => *key,
+        }
+    }
+}
+
 /// The message of a channel that receives the events of a sink.
 pub trait SinkMessage: From<SinkEvent> + Send + 'static {
     /// Returns the reserved bytes of rows that the channel did not deliver.

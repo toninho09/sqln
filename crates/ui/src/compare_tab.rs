@@ -15,7 +15,9 @@ use crate::compare::schema::{
 use crate::compare::sql::{compare_sql, rows_sql, table_columns_sql};
 use crate::compare::{Kind, Side};
 use crate::console::{Message, MessageLevel, Phase, RunClock};
-use crate::exec::{ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, StatementStatus};
+use crate::exec::{
+    ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, SinkEvent, StatementStatus,
+};
 use crate::grid::{Budget, Reservation, Row, Value};
 use crate::result::ResultTab;
 use crate::sql::Dialect;
@@ -243,10 +245,12 @@ impl CompareTab {
             {
                 self.phase = Phase::Running;
             }
-            ExecEvent::Columns { key, columns, .. } if self.side_of(key.execution).is_some() => {
+            ExecEvent::Sink(SinkEvent::Columns { key, columns, .. })
+                if self.side_of(key.execution).is_some() =>
+            {
                 self.on_columns(columns);
             }
-            ExecEvent::Rows { key, rows, bytes } => {
+            ExecEvent::Sink(SinkEvent::Rows { key, rows, bytes }) => {
                 // An old execution has no place, so its data leaves the budget.
                 let Some(side) = self.side_of(key.execution) else {
                     budget.release(bytes);
@@ -254,7 +258,7 @@ impl CompareTab {
                 };
                 self.on_rows(side, key.index, rows, bytes, budget);
             }
-            ExecEvent::ResultDone { key, limit, .. }
+            ExecEvent::Sink(SinkEvent::ResultDone { key, limit, .. })
                 if self.side_of(key.execution).is_some() && limit != ReadLimit::None =>
             {
                 self.limit = limit;

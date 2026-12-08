@@ -16,7 +16,9 @@ use sqln::connector::{
     SessionContext, StatementEnd, TransactionCommand, TransactionState, network_connector,
 };
 use sqln::data_edit::{Change, Failure, Job, Metadata, Outcome, Patch, SavedRow};
-use sqln::exec::{ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, StatementStatus};
+use sqln::exec::{
+    ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, SinkEvent, StatementStatus,
+};
 use sqln::grid::{Budget, Row, Value};
 use sqln::sql::Dialect;
 use sqln::ui::text;
@@ -61,9 +63,9 @@ impl Harness {
         let mut rows = Vec::new();
         loop {
             match self.next() {
-                ExecEvent::Rows {
+                ExecEvent::Sink(SinkEvent::Rows {
                     rows: found, bytes, ..
-                } => {
+                }) => {
                     self.budget.release(bytes);
                     rows.extend(found);
                 }
@@ -95,7 +97,7 @@ impl Harness {
                 ExecEvent::ExecutionFinished {
                     execution: done, ..
                 } if done == execution => return result.expect("an edit outcome"),
-                ExecEvent::Rows { bytes, .. } => {
+                ExecEvent::Sink(SinkEvent::Rows { bytes, .. }) => {
                     self.budget.release(bytes);
                     panic!("private rows reach the interface");
                 }

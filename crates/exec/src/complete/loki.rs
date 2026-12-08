@@ -4,9 +4,11 @@
 
 use super::keywords;
 use super::scan::{Scan, Token, scan};
+use super::selector;
+use super::selector::{completes, previous, relations, string_literal};
 use super::vocabulary;
 use super::{Builder, Completion, SuggestionKind};
-use crate::catalog::{Catalog, Relation};
+use crate::catalog::Catalog;
 use crate::sql::{Dialect, Statement};
 use sqln_lang::loki::{LABELS, STREAMS, last_clause_word};
 
@@ -78,7 +80,13 @@ fn inside_selector(
     if previous(scanned, typed.is_some())
         .is_some_and(|token| matches!(token.text.as_str(), "{" | ","))
     {
-        return Some(labels(typed.unwrap_or_default(), cursor, catalog));
+        return Some(selector::labels(
+            typed.unwrap_or_default(),
+            cursor,
+            catalog,
+            Dialect::Loki,
+            LABELS,
+        ));
     }
     None
 }
@@ -115,21 +123,6 @@ fn words(word: &str) -> Builder {
         builder.add_keyword(keyword);
     }
     builder
-}
-
-/// The label names of the catalog, between `{` and its `}`.
-fn labels(typed: &str, cursor: usize, catalog: Option<&Catalog>) -> Completion {
-    let mut builder = Builder::new(typed, None, Dialect::Loki);
-    for relation in relations(catalog, LABELS) {
-        builder.add_name_with(&relation.name, SuggestionKind::Column, None, |name| {
-            if bare_name(name) {
-                name.to_owned()
-            } else {
-                string_literal(name)
-            }
-        });
-    }
-    builder.finish(cursor - typed.len()..cursor, typed)
 }
 
 /// The values of one label in the streams of the catalog, as string literals. A string
@@ -175,17 +168,6 @@ fn with_streams(
         builder.add_name_with(&relation.name, SuggestionKind::Table, None, str::to_owned);
     }
     builder.finish(cursor - word.len()..cursor, word)
-}
-
-fn bare_name(name: &str) -> bool {
-    let letter = |c: char| c.is_ascii_alphabetic() || c == '_';
-    let mut chars = name.chars();
-    chars.next().is_some_and(letter) && chars.all(|c| letter(c) || c.is_ascii_digit())
-}
-
-fn string_literal(name: &str) -> String {
-    // A JSON string uses escapes that LogQL accepts.
-    serde_json::Value::String(name.to_owned()).to_string()
 }
 
 /// The value of one label in the name of a stream, such as `{job="api"}`.
@@ -267,19 +249,6 @@ fn end_of_expression(
     None
 }
 
-/// The token before the word at the cursor, or the last token.
-fn previous(scanned: &Scan, word: bool) -> Option<&Token> {
-    if word {
-        scanned
-            .tokens
-            .len()
-            .checked_sub(2)
-            .map(|at| &scanned.tokens[at])
-    } else {
-        scanned.tokens.last()
-    }
-}
-
 /// A stream selector goes where the previous token is not a name, a `)`, a `]`, a `}`,
 /// or a value.
 fn stream_position(previous: Option<&Token>) -> bool {
@@ -288,21 +257,4 @@ fn stream_position(previous: Option<&Token>) -> bool {
         Some(token) if token.word => keywords::is_keyword(&token.text, Dialect::Loki),
         Some(token) => !matches!(token.text.as_str(), ")" | "]" | "}"),
     }
-}
-
-/// True when the token can end an expression: a word, or a closing bracket.
-fn completes(previous: Option<&Token>) -> bool {
-    match previous {
-        None => false,
-        Some(token) if token.word => true,
-        Some(token) => matches!(token.text.as_str(), ")" | "]" | "}"),
-    }
-}
-
-/// The relations of one schema of the catalog.
-fn relations<'a>(catalog: Option<&'a Catalog>, schema: &str) -> impl Iterator<Item = &'a Relation> {
-    catalog
-        .and_then(|catalog| catalog.schema(schema))
-        .into_iter()
-        .flat_map(|schema| schema.relations.iter())
 }

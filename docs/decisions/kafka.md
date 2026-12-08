@@ -151,7 +151,7 @@ The user asks for the count of consumed messages while a Kafka command runs, and
 | Speed | `msg/s` of the scanned messages in the last second. The screen measures it at each frame; the first speed comes after one second | An average of the whole read | An average hides a pause of `TAIL` |
 | Lag | Only for `TAIL`: the sum of the high offset minus the next offset of each partition. A check of the high offsets runs each 2 seconds on a task, and the read never waits for it. A failed check removes the lag | Statistics of librdkafka; a check that stops the read | The statistics give the lag only for committed offsets, and SQLN never commits |
 | End | The console summary adds the counts and the reason: the end of each partition, `LIMIT`, the `SCAN` limit, or a stop. `TAIL` gives no reason, because it always ends with **Stop**. The topic tab shows the counts only while it loads | Keep `N rows read.` | The user choice |
-| Delivery | The connector writes atomic counters, and `ExecEvent::Columns` carries them once | One event for each change | Same reason as the export progress: the event queue has 256 places |
+| Delivery | The connector writes atomic counters, and `SinkEvent::Columns` carries them once | One event for each change | Same reason as the export progress: the event queue has 256 places |
 
 These choices follow the rules above on the points the rules left open.
 

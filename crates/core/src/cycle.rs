@@ -27,3 +27,23 @@ pub fn next_optional<T: Clone + PartialEq>(
     order.extend(values.iter().cloned().map(Some));
     next_choice(&order, value, forward)
 }
+
+/// Returns the index after `index` (or before it, when not `forward`) in a list of
+/// `count` items. It stops at the ends. An empty list gives 0.
+pub fn clamp_step(index: usize, count: usize, forward: bool) -> usize {
+    if forward {
+        (index + 1).min(count.saturating_sub(1))
+    } else {
+        index.saturating_sub(1)
+    }
+}
+
+/// Returns the focus stops of a dialog: the `lead` stops, such as the sidebar, then the
+/// fields, then the two buttons.
+pub fn dialog_stops<F>(
+    lead: impl IntoIterator<Item = F>,
+    fields: impl IntoIterator<Item = F>,
+    buttons: [F; 2],
+) -> Vec<F> {
+    lead.into_iter().chain(fields).chain(buttons).collect()
+}

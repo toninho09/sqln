@@ -26,14 +26,14 @@ impl Console {
                 self.transaction_before = self.transaction;
                 self.set_mark_state(key.index, MarkState::Running);
             }
-            ExecEvent::Columns {
+            ExecEvent::Sink(SinkEvent::Columns {
                 key,
                 columns,
                 types,
                 live,
                 progress,
                 chart,
-            } if self.is_current(key.execution) => {
+            }) if self.is_current(key.execution) => {
                 self.on_columns(key, columns, live, progress.map(ReadMeter::new), budget);
                 let auto = self.chart_auto_open;
                 let wanted = self.chart_number;
@@ -52,8 +52,12 @@ impl Console {
                     self.chart_number = None;
                 }
             }
-            ExecEvent::Rows { key, rows, bytes } => self.on_rows(key, rows, bytes, budget),
-            ExecEvent::ResultDone { key, rows, limit } if self.is_current(key.execution) => {
+            ExecEvent::Sink(SinkEvent::Rows { key, rows, bytes }) => {
+                self.on_rows(key, rows, bytes, budget)
+            }
+            ExecEvent::Sink(SinkEvent::ResultDone { key, rows, limit })
+                if self.is_current(key.execution) =>
+            {
                 self.reading = false;
                 if let Some(result) = self.filling_mut() {
                     let progress = result.progress.take().map(|meter| meter.snapshot());
@@ -94,7 +98,9 @@ impl Console {
                 }
                 self.show_plan(limit, budget);
             }
-            ExecEvent::Notice { key, level, text } if self.is_current(key.execution) => {
+            ExecEvent::Sink(SinkEvent::Notice { key, level, text })
+                if self.is_current(key.execution) =>
+            {
                 self.message_key = Some(key);
                 let message = text::statement_error(key.index, &text);
                 self.push_message(level, message);

@@ -11,7 +11,7 @@ use crate::connector::{Failure, StatementEnd, TransactionCommand, TransactionSta
 use crate::editor::{KeyboardMode, MarkState, RunPlan, SqlEditor};
 use crate::exec::{
     ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ProgressSnapshot, ReadEnd,
-    ReadLimit, ReadMeter, StatementKey, StatementStatus,
+    ReadLimit, ReadMeter, SinkEvent, StatementKey, StatementStatus,
 };
 use crate::grid::{Budget, Row};
 use crate::input::Action;

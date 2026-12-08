@@ -692,3 +692,40 @@ fn describe(error: &serde_json::Error) -> String {
     };
     format!("{what} ({place})")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The `kind` of `config.json` and the engine of the vault account use the same name.
+    #[test]
+    fn each_network_kind_is_named_as_its_engine() {
+        let kinds = [
+            KindName::Postgres,
+            KindName::Mysql,
+            KindName::Sqlite,
+            KindName::Duckdb,
+            KindName::Redis,
+            KindName::Kafka,
+            KindName::Databricks,
+            KindName::Clickhouse,
+            KindName::Libsql,
+            KindName::Mongodb,
+            KindName::Elasticsearch,
+            KindName::Cassandra,
+            KindName::Prometheus,
+            KindName::Loki,
+        ];
+        let mut engines = 0;
+        for kind in kinds {
+            let Some(engine) = kind.engine() else {
+                continue;
+            };
+            engines += 1;
+            assert_eq!(KindName::of(engine), kind);
+            let name = serde_json::to_string(&kind).unwrap();
+            assert_eq!(name, format!("\"{}\"", engine.id()));
+        }
+        assert_eq!(engines, 12);
+    }
+}

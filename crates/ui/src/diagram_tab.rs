@@ -7,7 +7,8 @@ use crate::diagram::layout::{Direction, Layout};
 use crate::diagram::sql::{diagram_sql, parse_column, parse_key};
 use crate::diagram::{Focus, Model, mermaid};
 use crate::exec::{
-    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, StatementStatus,
+    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, SinkEvent,
+    StatementStatus,
 };
 use crate::grid::{Budget, Row};
 use crate::sql::Dialect;
@@ -120,7 +121,7 @@ impl DiagramTab {
             {
                 self.phase = Phase::Running;
             }
-            ExecEvent::Rows { key, rows, bytes } => {
+            ExecEvent::Sink(SinkEvent::Rows { key, rows, bytes }) => {
                 // An old execution has no place, so its data leaves the budget.
                 if !self.is_current(key.execution) || key.index > 1 {
                     budget.release(bytes);
@@ -133,7 +134,9 @@ impl DiagramTab {
                     self.keys.extend(rows);
                 }
             }
-            ExecEvent::ResultDone { key, limit, .. } if self.is_current(key.execution) => {
+            ExecEvent::Sink(SinkEvent::ResultDone { key, limit, .. })
+                if self.is_current(key.execution) =>
+            {
                 self.partial |= limit != ReadLimit::None;
             }
             ExecEvent::StatementFinished {

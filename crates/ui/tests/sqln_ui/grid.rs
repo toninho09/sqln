@@ -6,7 +6,7 @@ use sqln_core::grid::json::{FORMAT_LIMIT, pretty};
 use sqln_core::grid::{
     Budget, GridView, Reservation, ResultTable, Row, RowSearch, RowWriter, Value,
 };
-use sqln_exec::exec::{ExecEvent, Flow, ResultSink, StatementKey};
+use sqln_exec::exec::{ExecEvent, Flow, ResultSink, SinkEvent, StatementKey};
 use sqln_ui::result::ResultTab;
 use sqln_ui::ui::wrap::{Content, WrappedText};
 
@@ -1026,7 +1026,7 @@ fn a_sink_sends_the_column_types_only_when_the_connector_gives_them() {
     };
     let mut sink = ResultSink::new(key, events, budget, 1000);
     let types = |inbox: &mut tokio::sync::mpsc::Receiver<ExecEvent>| match inbox.try_recv() {
-        Ok(ExecEvent::Columns { types, .. }) => types,
+        Ok(ExecEvent::Sink(SinkEvent::Columns { types, .. })) => types,
         other => panic!("{other:?}"),
     };
     sink.set_typed_columns_blocking(vec!["a".to_owned()], Vec::new());

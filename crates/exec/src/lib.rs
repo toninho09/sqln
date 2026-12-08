@@ -19,8 +19,7 @@ pub mod plan;
 
 pub(crate) use sqln_agent as agent;
 pub(crate) use sqln_core::{
-    catalog, chart, clipboard, filter_list, grid, limited, line_input, message, progress, sink,
-    text, wrap,
+    catalog, clipboard, filter_list, grid, limited, line_input, message, progress, sink, text, wrap,
 };
 pub(crate) use sqln_export as export;
 pub(crate) use sqln_session::{connector, trace};

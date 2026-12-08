@@ -25,7 +25,7 @@ use crate::connector::duckdb::{DuckdbTarget, file_source as duckdb_source};
 use crate::connector::sqlite::{SqliteTarget, file_source as sqlite_source};
 use crate::connector::target::{ConnectionOptions, OpenTarget, open_target};
 use crate::exec::{
-    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings,
+    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, SinkEvent,
     StatementStatus, StreamControl,
 };
 use crate::export::{Encoder, ExportFormat, ExportOptions};
@@ -612,12 +612,12 @@ fn drain(
             continue;
         }
         let written = match event {
-            ExecEvent::Columns { columns, .. } => sinks.start_set(&columns),
-            ExecEvent::Rows { key, rows, .. } => sinks.rows(key.index, &rows),
-            ExecEvent::ResultDone { key, rows, .. } => {
+            ExecEvent::Sink(SinkEvent::Columns { columns, .. }) => sinks.start_set(&columns),
+            ExecEvent::Sink(SinkEvent::Rows { key, rows, .. }) => sinks.rows(key.index, &rows),
+            ExecEvent::Sink(SinkEvent::ResultDone { key, rows, .. }) => {
                 sinks.returned(usize::from(numbered) * (key.index + 1), rows)
             }
-            ExecEvent::Notice { text, .. } => sinks.notice(&text),
+            ExecEvent::Sink(SinkEvent::Notice { text, .. }) => sinks.notice(&text),
             ExecEvent::StatementFinished {
                 key,
                 status,

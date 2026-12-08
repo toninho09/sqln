@@ -15,7 +15,9 @@ use sqln::connector::target::parse_uri;
 use sqln::connector::{Connector, network_connector};
 use sqln::console::Focus;
 use sqln::editor::KeyboardMode;
-use sqln::exec::{ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, StatementStatus};
+use sqln::exec::{
+    ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, SinkEvent, StatementStatus,
+};
 use sqln::grid::{Budget, Row, Value};
 use sqln::parameters::Panel;
 use sqln::sql::Dialect;
@@ -416,7 +418,7 @@ impl Harness {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             match next_event(&mut self.events, deadline) {
-                ExecEvent::Rows { rows, bytes, .. } => {
+                ExecEvent::Sink(SinkEvent::Rows { rows, bytes, .. }) => {
                     self.budget.release(bytes);
                     result.rows.extend(rows);
                 }

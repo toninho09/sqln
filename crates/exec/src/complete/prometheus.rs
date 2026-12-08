@@ -3,9 +3,11 @@
 
 use super::keywords;
 use super::scan::{Token, scan};
+use super::selector;
+use super::selector::{bare_name, completes, previous, relations, string_literal};
 use super::vocabulary;
 use super::{Builder, Completion, SuggestionKind};
-use crate::catalog::{Catalog, Relation};
+use crate::catalog::Catalog;
 use crate::sql::{Dialect, Statement};
 use sqln_lang::prometheus::{LABELS, METRICS, last_clause_word};
 
@@ -42,7 +44,15 @@ pub(crate) fn suggest(
     if scanned.open == Some('{') {
         return previous(&scanned, typed.is_some())
             .filter(|token| matches!(token.text.as_str(), "{" | ","))
-            .map(|_| labels(typed.unwrap_or(""), cursor, catalog));
+            .map(|_| {
+                selector::labels(
+                    typed.unwrap_or(""),
+                    cursor,
+                    catalog,
+                    Dialect::Prometheus,
+                    LABELS,
+                )
+            });
     }
     let tail = &sql[cursor..];
     let Some(word) = typed else {
@@ -69,21 +79,6 @@ fn words(word: &str, dialect: Dialect) -> Builder {
         builder.add_keyword(keyword);
     }
     builder
-}
-
-/// The label names of the catalog, between `{` and its `}`.
-fn labels(typed: &str, cursor: usize, catalog: Option<&Catalog>) -> Completion {
-    let mut builder = Builder::new(typed, None, Dialect::Prometheus);
-    for relation in relations(catalog, LABELS) {
-        builder.add_name_with(&relation.name, SuggestionKind::Column, None, |name| {
-            if bare_name(name, false) {
-                name.to_owned()
-            } else {
-                string_literal(name)
-            }
-        });
-    }
-    builder.finish(cursor - typed.len()..cursor, typed)
 }
 
 /// Adds metrics and joins a quoted metric with an existing label selector.
@@ -135,17 +130,6 @@ fn with_metrics(
     completion
 }
 
-fn bare_name(name: &str, metric: bool) -> bool {
-    let letter = |c: char| c.is_ascii_alphabetic() || c == '_' || (metric && c == ':');
-    let mut chars = name.chars();
-    chars.next().is_some_and(letter) && chars.all(|c| letter(c) || c.is_ascii_digit())
-}
-
-fn string_literal(name: &str) -> String {
-    // A JSON string uses escapes that PromQL accepts.
-    serde_json::Value::String(name.to_owned()).to_string()
-}
-
 /// The words at the end of an expression, where no word ends at the cursor: `STEP`
 /// after `OVER`, `OVER` and `AT` after a complete expression, and the metrics after an
 /// operator.
@@ -178,19 +162,6 @@ fn end_of_expression(
     None
 }
 
-/// The token before the word at the cursor, or the last token.
-fn previous(scanned: &super::scan::Scan, word: bool) -> Option<&Token> {
-    if word {
-        scanned
-            .tokens
-            .len()
-            .checked_sub(2)
-            .map(|at| &scanned.tokens[at])
-    } else {
-        scanned.tokens.last()
-    }
-}
-
 /// A metric goes where the previous token is not a name, a `)`, a `]`, or a value.
 fn metric_position(previous: Option<&Token>) -> bool {
     match previous {
@@ -198,21 +169,4 @@ fn metric_position(previous: Option<&Token>) -> bool {
         Some(token) if token.word => keywords::is_keyword(&token.text, Dialect::Prometheus),
         Some(token) => !matches!(token.text.as_str(), ")" | "]"),
     }
-}
-
-/// True when the token can end an expression: a word, or a closing bracket.
-fn completes(previous: Option<&Token>) -> bool {
-    match previous {
-        None => false,
-        Some(token) if token.word => true,
-        Some(token) => matches!(token.text.as_str(), ")" | "]" | "}"),
-    }
-}
-
-/// The relations of one schema of the catalog.
-fn relations<'a>(catalog: Option<&'a Catalog>, schema: &str) -> impl Iterator<Item = &'a Relation> {
-    catalog
-        .and_then(|catalog| catalog.schema(schema))
-        .into_iter()
-        .flat_map(|schema| schema.relations.iter())
 }

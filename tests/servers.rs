@@ -51,7 +51,7 @@ use sqln::diagram::{Focus, Model};
 use sqln::editor::KeyboardMode;
 use sqln::exec::{
     ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, Manager, ReadLimit, ResultSink, RunOptions,
-    Settings, StatementStatus,
+    Settings, SinkEvent, StatementStatus,
 };
 use sqln::export::{ExportOptions, ExportWriter};
 use sqln::form::Field;

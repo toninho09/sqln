@@ -73,7 +73,7 @@ Only the crates in the table know their dependencies. A lower crate cannot name 
 - Only `sqln-connector` and `sqln` know the drivers. The other crates use the contract of `sqln-session`.
 - Only `sqln` knows `Manager`. `sqln-ui` uses the event and request types of `sqln-exec`.
 
-- A connector writes rows to `sink::ResultSink`, which sends `sink::SinkEvent`. `ExecEvent` implements `From<SinkEvent>`, so the channel and the event order do not change.
+- A connector writes rows to `sink::ResultSink`, which sends `sink::SinkEvent`. `ExecEvent::Sink` wraps it, and `ExecEvent` implements `From<SinkEvent>`, so the channel and the event order do not change.
 - `trace::TraceContext` sends `trace::TraceEvent` in the same way.
 - `store` owns the saved types: connection definitions and execution limits (`store::connection`), AI settings (`store::ai`), and the export and import choices (`store::choices`). The modules that use them re-export them.
 - `text` holds the interface text. `ui::text` re-exports it and adds the text that needs interface types.
@@ -592,7 +592,7 @@ One statement may deliver several results, such as `CALL` in MySQL, and the cap 
 Dropping `ResultSink` returns the rows still in the batch to the budget.
 `ResultSink` applies the cap and the budget, and gathers the rows in batches of 200.
 `ResultSink::track` gives the screen a `ReadProgress` with the columns of the next result. The connector writes its atomic counts, and the screen reads them at each frame, so the counts never use the event queue. Kafka uses it for its reads.
-`ResultSink::notices` sends `ExecEvent::Notice` before the end of the statement. PostgreSQL keeps the notices in the connection task, with `poll_message`. MySQL reads `SHOW WARNINGS` when the count goes above 0. `MAX_NOTICES` limits both to 100 per statement.
+`ResultSink::notices` sends `SinkEvent::Notice` before the end of the statement. PostgreSQL keeps the notices in the connection task, with `poll_message`. MySQL reads `SHOW WARNINGS` when the count goes above 0. `MAX_NOTICES` limits both to 100 per statement.
 `Value` keeps `Null`, `Text`, `Number`, or `Binary`, always with the database text.
 `Conn::reset` keeps the current database, so a `USE` would stay in the session without the next step.
 The cleaning reads `DATABASE()` and goes back to the database of the connection. Without a database in the connection, the session closes, because MySQL does not leave a database.
@@ -635,12 +635,12 @@ Loki and Prometheus share the JSON HTTP API client in `connector/api.rs`, the sa
 
 1. Create the driver crate `crates/<driver>/`, or a module and a feature of `crates/http` for a driver that needs only `reqwest`, and implement `Connector`, `Session`, and `CatalogRead`. Set its `Capabilities`.
    Keep the connector and its tests in `src/<driver>.rs`, and split the rest by role in `src/<driver>/`: `connect.rs` opens the connection, `error.rs` maps the errors of the server to `ErrorKind` and `Fix`, `cells.rs` turns the values into grid cells, and `session.rs` holds the session. PostgreSQL, MySQL, and DuckDB follow this layout. A driver without SQL sessions, such as Redis, Loki, or Kafka, splits by its own roles.
-2. Add the `Engine` variant (network) or a `Source` variant (file), and connect it in `sqln_connector::connector`. For a network source, decide `Engine::accepts_socket` and `Engine::accepts_pre_connect`: the URI, `config.json`, and the form read them.
+2. Add the `Engine` variant (network) or a `Source` variant (file), with its `Engine::id` (the `kind` of `config.json`, the engine of the vault account, and the Cargo feature), and connect it in `sqln_connector::connector`: a build without the feature opens `Unavailable::network`. For a network source, decide `Engine::accepts_socket` and `Engine::accepts_pre_connect`: the URI, `config.json`, and the form read them.
 3. Add the `Dialect` variant. The compiler then shows the two dispatch matches and the `Engine` sites.
 4. Add `crates/sql/src/sql/dialect/<name>.rs` with its `Syntax` and `SqlDialect`. A language that is not SQL can live in `crates/lang`: add its module, register its `SqlDialect` in `sqln_lang::install`, and add a slot for it in `register`.
 5. Add `crates/exec/src/dialect/<name>.rs` with its `Vocabulary` and `Features`. Implement `CatalogSql` with an existing `Family`, or give `None` from `catalog_sql`.
 6. Add the Cargo feature in `crates/connector/Cargo.toml` and the root `Cargo.toml`, and in the feature loop of the CI.
-7. Add the `kind` of `config.json` (`store::config::KindName`, with `KindName::engine` and `KindName::of`), the fields of the engine in `ConnectionEntry` and their checks in `validate_engine_fields` or `validate_options`, the conversions `network_target` and `network_entry`, the engine name of the vault account (`store::creds`), the form type (`ui::form::Kind` and its order), and the icon marks of each icon set.
+7. Add the `kind` of `config.json` (`store::config::KindName`, with `KindName::engine` and `KindName::of`), the fields of the engine in `ConnectionEntry` and their checks in `validate_engine_fields` or `validate_options`, the conversions `network_target` and `network_entry`, the form type (`ui::form::Kind` and its order), and the icon marks of each icon set.
 8. Add the database service to `compose.test.yaml`, its variables to `scripts/test-env.sh`, the integration tests of the driver crate, and their group in `scripts/test-integration.sh`. A TLS service also goes in `tls_services()` of that script. The CI runs the plan of all groups. Add a test with `sqln_testkit::stop::refuse_stopped`.
 
 ## 5. Script execution
@@ -683,7 +683,7 @@ The consoles of a connection share its settings through `Binding`. A save in Set
 `sql::is_continuous` names the statements that send rows until the user stops them. A new source adds its rule there.
 
 1. Only a console run sets `RunOptions::live`. The runner refuses a run with a continuous statement that is not the last statement, or a run without `live`.
-2. The runner removes the time limit and puts `ResultSink` in live mode. The sink keeps no cap and reserves no budget. `ExecEvent::Columns` carries the row cap in `live`.
+2. The runner removes the time limit and puts `ResultSink` in live mode. The sink keeps no cap and reserves no budget. `SinkEvent::Columns` carries the row cap in `live`.
 3. The connector loops until `ResultSink::stopped` returns. It calls `ResultSink::flush` before a read that can wait.
 4. **Stop** cancels only the stop token. The connector ends by itself; the 5-second deadline still closes a session that does not answer.
 5. `ResultTab::append_live` reserves each row in the budget. At the cap or at a full budget, the oldest rows leave the grid, and the cursor, the selection, and the search stay on their rows.

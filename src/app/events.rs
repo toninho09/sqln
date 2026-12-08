@@ -9,7 +9,7 @@ use super::{App, IDLE_LIMIT, KEY_WAIT, RUN_FRAME, STATUS_TIME, WORK_SLICE};
 use crate::compare_tab::CompareTab;
 use crate::console::{Console, Focus};
 use crate::diagram_tab::DiagramTab;
-use crate::exec::{ConsoleId, ExecEvent};
+use crate::exec::{ConsoleId, ExecEvent, SinkEvent};
 use crate::table::{TableFocus, TableTab};
 use crate::ui::text;
 
@@ -458,7 +458,7 @@ impl App {
             }
             // A closed console has no grid, so its data leaves the budget.
             None => {
-                if let ExecEvent::Rows { bytes, .. } = event {
+                if let ExecEvent::Sink(SinkEvent::Rows { bytes, .. }) = event {
                     budget.release(bytes);
                 }
             }

@@ -11,6 +11,7 @@ pub(crate) mod loki;
 pub(crate) mod mongodb;
 pub(crate) mod prometheus;
 mod scan;
+mod selector;
 #[cfg(test)]
 mod tests;
 pub(crate) mod vocabulary;

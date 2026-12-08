@@ -111,7 +111,7 @@ fn a_load_in_progress_blocks_disconnect_and_removal() {
 
 #[test]
 fn the_extra_row_of_a_page_leaves_the_budget_with_the_exact_cost() {
-    use sqln::exec::{ExecEvent, ExecutionEnd, StatementKey};
+    use sqln::exec::{ExecEvent, ExecutionEnd, SinkEvent, StatementKey};
     use sqln::grid::Budget;
     use sqln::table::TableTab;
 
@@ -134,30 +134,30 @@ fn the_extra_row_of_a_page_leaves_the_budget_with_the_exact_cost() {
         })
         .sum();
     tab.on_event(
-        ExecEvent::Columns {
+        ExecEvent::Sink(SinkEvent::Columns {
             key,
             columns: vec!["v".to_owned()],
             types: Vec::new(),
             live: None,
             progress: None,
             chart: None,
-        },
+        }),
         &budget,
     );
     tab.on_event(
-        ExecEvent::Rows {
+        ExecEvent::Sink(SinkEvent::Rows {
             key,
             rows,
             bytes: cost,
-        },
+        }),
         &budget,
     );
     tab.on_event(
-        ExecEvent::ResultDone {
+        ExecEvent::Sink(SinkEvent::ResultDone {
             key,
             rows: 3,
             limit: ReadLimit::None,
-        },
+        }),
         &budget,
     );
     assert_eq!(tab.loaded(), 2, "the page keeps two rows");
@@ -189,11 +189,11 @@ fn the_extra_row_of_a_page_leaves_the_budget_with_the_exact_cost() {
         other => panic!("{other:?}"),
     };
     tab.on_event(
-        ExecEvent::Rows {
+        ExecEvent::Sink(SinkEvent::Rows {
             key: stale,
             rows: vec![row("z")],
             bytes: reserved,
-        },
+        }),
         &budget,
     );
     assert_eq!(tab.loaded(), 2);
