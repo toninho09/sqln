@@ -21,6 +21,8 @@ use crate::ui::text;
 
 pub const DEFAULT_WIDTH: u16 = 24;
 pub const MIN_WIDTH: u16 = 12;
+/// The console keeps this width when the navigator grows.
+pub const MIN_MAIN_WIDTH: u16 = 40;
 const PAGE_ROWS: isize = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

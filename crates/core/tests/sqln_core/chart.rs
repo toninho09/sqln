@@ -198,6 +198,31 @@ fn sql_columns_choose_a_line_over_time_bars_by_name_or_a_numeric_line() {
 }
 
 #[test]
+fn a_line_without_a_metric_names_its_series_by_its_labels_alone() {
+    use Value::{Number, Text};
+    let table = table(
+        &["day", "status", "total"],
+        &[
+            vec![Text("2026-12-01"), Text("paid"), Number("10")],
+            vec![Text("2026-12-02"), Text("paid"), Number("12")],
+            vec![Text("2026-12-01"), Text("due"), Number("4")],
+        ],
+    );
+    let spec = ChartSpec::detect(&table, None).unwrap();
+    let budget = Arc::new(Budget::new(1024 * 1024));
+    let mut chart = ChartBuild::new(spec, &table);
+    let data = build(&mut chart, &table, &budget);
+    let mut names: Vec<&str> = data
+        .series
+        .iter()
+        .map(|series| series.name.as_str())
+        .collect();
+    names.sort();
+    // Empty braces would show a metric name the result does not have.
+    assert_eq!(names, ["status=\"due\"", "status=\"paid\""]);
+}
+
+#[test]
 fn a_result_without_numbers_explains_why_no_chart_fits() {
     use Value::Text;
     let names = table(&["name"], &[vec![Text("a")]]);

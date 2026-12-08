@@ -7,7 +7,7 @@ use super::guard::short;
 use super::{App, DialogAction, FRAMES_PER_PICTURE, Picker, PickerKind};
 use crate::catalog::{Columns, Relation, RelationRef};
 use crate::compare_tab::CompareTab;
-use crate::console::{Console, Phase, RunClock};
+use crate::console::Console;
 use crate::diagram_tab::DiagramTab;
 use crate::exec::{ConnectionId, ConsoleId};
 use crate::input::Action;
@@ -16,10 +16,9 @@ use crate::sql::Dialect;
 use crate::structure::{
     Scope, Section, SessionSignal, Structure, has_locks, has_sessions, structure_sql,
 };
-use crate::tab_item::TabItem;
+use crate::tab_item::{TabItem, item_view};
 use crate::table::{Follow, PageRequest, TableFocus, TableTab, follow_choices};
 use crate::ui::text;
-use crate::ui::theme::Theme;
 use crate::ui::{TabView, main_tab_label, run_badge};
 
 /// One tab of the tab row, with its index in the list of its kind.
@@ -1285,9 +1284,4 @@ fn opened<T: TabItem>(items: &[T], tab: fn(usize) -> Tab) -> impl Iterator<Item 
         .iter()
         .enumerate()
         .map(move |(index, item)| (item.opened(), tab(index)))
-}
-
-/// Returns the label, the phase, and the run of a tab that is not a console.
-fn item_view<'a>(item: &'a dyn TabItem, theme: &Theme) -> (String, Phase, &'a RunClock) {
-    (item.label(theme), item.phase(), item.run())
 }

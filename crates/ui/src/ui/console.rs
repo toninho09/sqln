@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Alignment, Constraint, Layout, Rect};
+use ratatui::layout::{Alignment, Constraint, Layout, Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Clear, Paragraph, Wrap};
@@ -256,6 +256,13 @@ pub struct MainTab {
     /// The first column that closes the tab. A tab that the row cuts has no close mark.
     pub close: Option<u16>,
     pub index: usize,
+}
+
+/// Returns the tab at a position in the tab row, for mouse hit testing.
+pub fn main_tab_at(tabs: &[MainTab], position: Position) -> Option<MainTab> {
+    tabs.iter()
+        .copied()
+        .find(|tab| position.y == 0 && position.x >= tab.start && position.x < tab.end)
 }
 
 /// Draws the main tabs and the **Quit** button at the right end. It returns the columns

@@ -514,7 +514,8 @@ fn command_group(action: Action) -> &'static str {
 }
 
 /// True when a command of the grid region works while the result shows its chart. The
-/// others act on cells that the chart hides.
+/// others act on cells that the chart hides. The range bar stays above the chart, so the
+/// commands that focus its fields work too.
 fn works_on_chart(action: Action) -> bool {
     use Action::*;
     matches!(
@@ -531,6 +532,8 @@ fn works_on_chart(action: Action) -> bool {
             | GridToggleSelection
             | GridClearSelection
             | GridCopy
+            | GridFocusFilter
+            | GridFocusOrder
             | GridCloseResult
             | GridPreviousResult
             | GridNextResult

@@ -186,6 +186,21 @@ fn a_promql_result_has_a_range_bar_that_runs_the_expression_again() {
 }
 
 #[test]
+fn the_chart_view_offers_the_range_focus_in_its_hints() {
+    let server = server();
+    let mut app = app(&server);
+    run(&mut app, "up OVER 1h STEP 1m", 1);
+    assert!(
+        app.console().results[0].chart.is_some(),
+        "a range result opens as a chart"
+    );
+    focus_results(&mut app);
+    let screen = screen(&mut app);
+    assert!(screen.contains("f range"), "{screen}");
+    assert!(screen.contains("o step"), "{screen}");
+}
+
+#[test]
 fn a_long_range_leaves_step_visible_and_clickable_in_a_narrow_terminal() {
     let server = server();
     let mut app = app(&server);

@@ -13,7 +13,7 @@ use crate::export_form::Field;
 use crate::filter_list::ListRequest;
 use crate::form::FormRequest;
 use crate::input::Action;
-use crate::navigator::{MIN_WIDTH, Navigator, RowKind};
+use crate::navigator::{MIN_MAIN_WIDTH, MIN_WIDTH, Navigator, RowKind};
 use crate::result::ResultTab;
 use crate::settings::{Field as SettingsField, SettingsRequest};
 use crate::store::Scope;
@@ -23,12 +23,10 @@ use crate::ui::console::Control;
 use crate::ui::navigator::TREE_PAD;
 use crate::ui::text;
 use crate::ui::{
-    MainTab, TableControl, column_edge_at, grid_cell_at, grid_row_number_at, header_column_at,
+    TableControl, column_edge_at, grid_cell_at, grid_row_number_at, header_column_at, main_tab_at,
     section_at, tab_at,
 };
 
-/// The console keeps this width when the user drags the divider of the navigator.
-pub(super) const MIN_MAIN_WIDTH: u16 = 40;
 const WHEEL_ROWS: isize = 3;
 /// One gesture of a touchpad sends many events, so one event moves one column.
 const WHEEL_COLUMNS: isize = 1;
@@ -1049,10 +1047,4 @@ impl App {
         }
         self.request_probe();
     }
-}
-
-fn main_tab_at(tabs: &[MainTab], position: Position) -> Option<MainTab> {
-    tabs.iter()
-        .copied()
-        .find(|tab| position.y == 0 && position.x >= tab.start && position.x < tab.end)
 }

@@ -14,6 +14,7 @@ use crate::connector::Namespace;
 use crate::console::{Focus, Phase};
 use crate::grid::printable;
 use crate::input::Region;
+use crate::navigator::MIN_MAIN_WIDTH;
 use crate::store::config::ExplorerSide;
 use crate::table::TableFocus;
 use crate::ui::browser::draw_browser;
@@ -108,7 +109,7 @@ impl App {
         let width = self
             .navigator
             .width
-            .min(body.width.saturating_sub(super::mouse::MIN_MAIN_WIDTH));
+            .min(body.width.saturating_sub(MIN_MAIN_WIDTH));
         let [side, divider, main] = match self.explorer_side {
             ExplorerSide::Left => {
                 let [side, divider, main] = Layout::horizontal([

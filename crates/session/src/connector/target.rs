@@ -1145,7 +1145,7 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
             return Err(
                 "The scheme must be postgres, mysql, redis, kafka, databricks, \
                  clickhouse, libsql, mongodb, mongodb+srv, elasticsearch, opensearch, \
-                 cassandra, or scylladb. Prefix a data file address with duckdb:."
+                 cassandra, scylladb, prometheus, or loki. Prefix a data file address with duckdb:."
                     .to_owned(),
             );
         }

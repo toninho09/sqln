@@ -370,7 +370,8 @@ impl ChartBuild {
         }
     }
 
-    /// The name of the series of a row: the metric name, then the other labels.
+    /// The name of the series of a row: the metric name with its labels, or the labels
+    /// alone when the result has no metric column.
     fn series_key<'a>(&self, cell: &impl Fn(usize) -> Value<'a>) -> String {
         if self.spec.series.is_empty() {
             return String::new();
@@ -394,9 +395,11 @@ impl ChartBuild {
                 parts.push(format!("{}=\"{text}\"", self.label_name(column)));
             }
         }
+        // A result without a metric names a series by its labels alone: empty braces
+        // would show a metric name the result does not have.
         match (name.is_empty(), parts.is_empty()) {
             (_, true) => name,
-            (true, false) if self.spec.kind == ChartKind::Volume => parts.join(", "),
+            (true, false) => parts.join(", "),
             (_, false) => format!("{name}{{{}}}", parts.join(", ")),
         }
     }

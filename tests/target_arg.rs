@@ -153,7 +153,11 @@ fn a_text_with_a_scheme_is_a_uri() {
 fn a_uri_with_an_unknown_scheme_stops_the_start() {
     let output = sqln(&["oracle://host/name"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(stderr_of(&output).contains("The scheme must be"));
+    let stderr = stderr_of(&output);
+    assert!(stderr.contains("The scheme must be"));
+    // Every scheme the target parser accepts must appear in the error, or the
+    // user cannot learn that `prometheus://` and `loki://` are valid.
+    assert!(stderr.contains("cassandra, scylladb, prometheus, or loki"));
 }
 
 #[test]
