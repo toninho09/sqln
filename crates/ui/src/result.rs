@@ -196,11 +196,12 @@ struct Clause {
     /// Reads the expression and its window, or gives the error.
     expression: fn(&str) -> Result<ParsedWindow, String>,
     /// Reads a statement, to know whether it is an expression.
-    is_sql:
-        fn(
-            &str,
-        )
-            -> Result<crate::sql::elasticsearch::Statement, crate::sql::elasticsearch::ParseError>,
+    is_sql: fn(
+        &str,
+    ) -> Result<
+        sqln_rest_lang::elasticsearch::Statement,
+        sqln_rest_lang::elasticsearch::ParseError,
+    >,
 }
 
 impl ResultTab {
@@ -484,23 +485,23 @@ impl ResultTab {
             .range
             .as_ref()
             .ok_or_else(|| "This result has no range bar.".to_owned())?;
-        use crate::sql::elasticsearch::Statement;
+        use sqln_rest_lang::elasticsearch::Statement;
 
         let (clause, refused) = match bar.dialect {
             crate::sql::Dialect::Prometheus => (
                 Clause {
-                    expression: crate::sql::prometheus::parse_window,
-                    is_sql: crate::sql::prometheus::parse_statement,
+                    expression: sqln_rest_lang::prometheus::parse_window,
+                    is_sql: sqln_rest_lang::prometheus::parse_statement,
                 },
                 text::PROMETHEUS_RANGE_READ_ONLY,
             ),
             crate::sql::Dialect::Loki => (
                 Clause {
                     expression: |text| {
-                        crate::sql::loki::parse_query(text)
+                        sqln_rest_lang::loki::parse_query(text)
                             .map(|parsed| (parsed.expression, parsed.window))
                     },
-                    is_sql: crate::sql::loki::parse_statement,
+                    is_sql: sqln_rest_lang::loki::parse_statement,
                 },
                 text::LOKI_RANGE_READ_ONLY,
             ),

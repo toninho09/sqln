@@ -596,6 +596,7 @@ struct InputState {
 
 impl App {
     pub fn new(options: Options, clipboard: SharedClipboard, theme: Theme) -> Self {
+        sqln_connector::connector::install_languages();
         let mut options = options;
         let (persist, stored) = match persist::Persist::start(&mut options) {
             Some((persist, stored)) => (Some(persist), stored),

@@ -6,8 +6,8 @@ use super::scan::{Token, scan};
 use super::vocabulary;
 use super::{Builder, Completion, SuggestionKind};
 use crate::catalog::{Catalog, Relation};
-use crate::sql::prometheus::{LABELS, METRICS, last_clause_word};
 use crate::sql::{Dialect, Statement};
+use sqln_rest_lang::prometheus::{LABELS, METRICS, last_clause_word};
 
 /// Returns the completion of a Prometheus statement at the cursor, or `None`.
 pub(crate) fn suggest(
@@ -22,7 +22,7 @@ pub(crate) fn suggest(
         .lines()
         .map(str::trim_start)
         .find(|line| !line.is_empty() && !line.starts_with('#'))
-        .is_some_and(crate::sql::prometheus::is_request_line)
+        .is_some_and(sqln_rest_lang::prometheus::is_request_line)
     {
         return None;
     }

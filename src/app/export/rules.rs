@@ -3,11 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
+use super::super::effects::Effect;
 use super::super::tables::Tabs;
 use crate::console::Console;
 use crate::exec::{ConsoleId, ExecutionEnd};
-use crate::export::resolve_path;
-use crate::export_form::AllRows;
+use crate::export::{CopyFormat, copy_text, resolve_path};
+use crate::export_form::{AllRows, ExportSource};
 use crate::grid::printable;
 use crate::result::ResultTab;
 use crate::sql::{Dialect, is_plain_read};
@@ -24,6 +25,40 @@ pub(super) fn destination_of(path: &str) -> Result<PathBuf, String> {
         return Err(text::EXPORT_IS_FOLDER.to_owned());
     }
     Ok(path)
+}
+
+/// Returns the effects of "Copy as": the text, then a note on what the text does not
+/// hold. A refusal gives its reason.
+pub(super) fn copy_effects(
+    result: &ResultTab,
+    source: &ExportSource,
+    format: CopyFormat,
+) -> Vec<Effect> {
+    // Only a table tab has a target for `INSERT`.
+    let placeholder = source.table.is_empty();
+    let table = if placeholder {
+        text::COPY_PLACEHOLDER_TABLE
+    } else {
+        &source.table
+    };
+    let copied = match copy_text(
+        &result.table,
+        result.view.target(),
+        format,
+        table,
+        source.dialect,
+    ) {
+        Ok(copied) => copied,
+        Err(reason) => return vec![Effect::refused(&reason)],
+    };
+    let note = if format == CopyFormat::SqlInsert && placeholder {
+        Some(text::COPY_PLACEHOLDER_NOTICE.to_owned())
+    } else {
+        (copied.skipped_nulls > 0).then(|| text::copy_skipped_nulls(copied.skipped_nulls))
+    };
+    let mut effects = vec![Effect::Copy(copied.text)];
+    effects.extend(note.map(Effect::Note));
+    effects
 }
 
 pub(super) fn shown_path(path: &Path) -> String {
@@ -91,6 +126,40 @@ pub(super) fn ending(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::grid::{RowWriter, Value};
+
+    fn one_row() -> ResultTab {
+        let mut result = ResultTab::new(0, vec!["id".to_owned()]);
+        let mut writer = RowWriter::with_capacity(8);
+        writer.push(Value::Number("1"));
+        result.table.rows.push(writer.finish());
+        result
+    }
+
+    fn source(table: &str) -> ExportSource {
+        ExportSource {
+            name: "orders".to_owned(),
+            table: table.to_owned(),
+            dialect: Dialect::Postgres,
+            loaded: 1,
+            selection: None,
+            all_rows: AllRows::Complete,
+        }
+    }
+
+    #[test]
+    fn copy_as_insert_without_a_table_notes_the_placeholder() {
+        let effects = copy_effects(&one_row(), &source(""), CopyFormat::SqlInsert);
+        assert!(
+            matches!(&effects[0], Effect::Copy(text) if text.contains(text::COPY_PLACEHOLDER_TABLE))
+        );
+        assert_eq!(
+            effects.get(1),
+            Some(&Effect::Note(text::COPY_PLACEHOLDER_NOTICE.to_owned()))
+        );
+        let effects = copy_effects(&one_row(), &source("orders"), CopyFormat::SqlInsert);
+        assert_eq!(effects.len(), 1);
+    }
 
     #[test]
     fn an_empty_path_and_a_folder_are_refused() {

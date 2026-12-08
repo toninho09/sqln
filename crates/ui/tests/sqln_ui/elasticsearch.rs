@@ -144,6 +144,7 @@ fn a_click_on_the_header_explains_the_order() {
 
 #[test]
 fn the_structure_of_an_index_is_one_request_without_a_limit() {
+    sqln_testkit::install_languages();
     let budget = Budget::new(1 << 20);
     let mut tab = TableTab::new(7, 1, index(), false, Dialect::Elasticsearch, 50);
     tab.structure = Some(Structure::new(Scope::Relation, "orders".to_owned()));

@@ -9,8 +9,8 @@ use rusqlite::{Connection, InterruptHandle, OpenFlags};
 use tokio::sync::oneshot;
 
 use super::{
-    Canceller, ConnectError, Connector, ErrorKind, ExecError, Fix, ResetOutcome, Session,
-    SessionContext, StatementEnd, TransactionCommand, TransactionState, check_stop,
+    Canceller, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Fix, ResetOutcome,
+    Session, SessionContext, StatementEnd, TransactionCommand, TransactionState, check_stop,
 };
 use crate::catalog::{
     Catalog, ForeignKey, KeyColumn, RelationRef, Schema, add_objects, group_foreign_keys,
@@ -482,7 +482,10 @@ impl Session for SqliteSession {
             ResetOutcome::Discard
         }
     }
+}
 
+#[async_trait]
+impl CatalogRead for SqliteSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         self.worker.read_catalog().await
     }

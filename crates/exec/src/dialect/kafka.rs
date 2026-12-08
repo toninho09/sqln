@@ -34,7 +34,7 @@ impl Features for Kafka {
     }
 
     fn command_argument(&self, command: &str, catalog: Option<&Catalog>) -> Option<Vec<String>> {
-        let schema = crate::connector::kafka::argument_schema(command)?;
+        let schema = sqln_kafka_lang::argument_schema(command)?;
         let names =
             catalog
                 .and_then(|catalog| catalog.schema(schema))
@@ -80,7 +80,7 @@ impl Features for Kafka {
     }
 
     fn ai_language(&self) -> &'static str {
-        crate::connector::kafka::GUIDE
+        sqln_kafka_lang::GUIDE
     }
 
     fn ai_comments_sql(&self, _: &str) -> Option<String> {
@@ -96,7 +96,7 @@ impl Features for Kafka {
     }
 
     fn default_bound(&self, sql: &str, scan: u64) -> Option<String> {
-        crate::connector::kafka::command::bounded_read(sql, scan)
+        sqln_kafka_lang::command::bounded_read(sql, scan)
     }
 
     fn agent_name(&self) -> &'static str {

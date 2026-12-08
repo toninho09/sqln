@@ -156,6 +156,7 @@ fn an_edit_keeps_the_auth_choice_and_the_header_of_the_connection_text() {
 
 #[test]
 fn an_item_tab_has_no_rows_and_one_structure_request() {
+    sqln_testkit::install_languages();
     let budget = Budget::new(1 << 20);
     let mut tab = TableTab::new(7, 1, target_item(), false, Dialect::Prometheus, 50);
     assert!(tab.count_request(Dialect::Prometheus).is_none());
@@ -228,7 +229,7 @@ fn a_range_bar_composes_the_statement_from_its_texts() {
     let text = tab.range_statement().unwrap();
     assert_eq!(text, "up # keep this comment\nOVER 1h STEP auto");
     assert!(
-        sqln_sql::sql::prometheus::parse_window(&text)
+        sqln_rest_lang::prometheus::parse_window(&text)
             .unwrap()
             .1
             .is_some()

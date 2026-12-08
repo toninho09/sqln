@@ -17,8 +17,8 @@ use sqln::app::{App, Options};
 use sqln::catalog::Catalog;
 use sqln::clipboard::MemoryClipboard;
 use sqln::connector::{
-    Canceller, ConnectError, Connector, ExecError, ResetOutcome, Session, SessionContext,
-    StatementEnd, TransactionCommand, TransactionState,
+    Canceller, CatalogRead, ConnectError, Connector, ExecError, ResetOutcome, Session,
+    SessionContext, StatementEnd, TransactionCommand, TransactionState,
 };
 use sqln::exec::{
     ExecEvent, ExecutionEnd, Flow, Manager, ResultSink, RunOptions, Settings, StatementStatus,
@@ -153,7 +153,10 @@ impl Session for FakeSession {
     async fn is_alive(&mut self) -> bool {
         !self.0.dead.load(Ordering::SeqCst)
     }
+}
 
+#[async_trait]
+impl CatalogRead for FakeSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         Ok(Catalog::default())
     }

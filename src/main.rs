@@ -657,6 +657,7 @@ fn without_interface(cli: Cli) -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    sqln_connector::connector::install_languages();
     match parse(std::env::args().skip(1)) {
         Ok(Command::Mcp) => {
             if let Err(error) = sqln::mcp::run() {

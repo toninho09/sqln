@@ -10,6 +10,9 @@ publish = false
 [dependencies]
 async-trait.workspace = true
 sqln-session.workspace = true
+sqln-kafka-lang.workspace = true
+sqln-mongodb-lang.workspace = true
+sqln-rest-lang.workspace = true
 sqln-sql.workspace = true
 sqln-store.workspace = true
 sqln-vault.workspace = true

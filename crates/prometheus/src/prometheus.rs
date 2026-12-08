@@ -13,18 +13,18 @@ use crate::connector::check_stop;
 use crate::connector::samples::{self as grids};
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
-    Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Namespace,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
 };
 use crate::sink::ResultSink;
 use crate::sql::Dialect;
-use crate::sql::elasticsearch::{Method, Request, Statement, encode};
 use crate::sql::parameters::Parameter;
-use crate::sql::prometheus::{
-    ALERTS, LABELS, METRICS, RULES, TARGETS, is_read_request, parse_statement, parse_window, window,
-};
 use crate::text;
 use crate::trace::{self, TraceContext};
+use sqln_rest_lang::elasticsearch::{Method, Request, Statement, encode};
+use sqln_rest_lang::prometheus::{
+    ALERTS, LABELS, METRICS, RULES, TARGETS, is_read_request, parse_statement, parse_window, window,
+};
 
 pub mod convert;
 
@@ -382,7 +382,10 @@ impl Session for PrometheusSession {
         self.read_only = false;
         ResetOutcome::Clean
     }
+}
 
+#[async_trait]
+impl CatalogRead for PrometheusSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         let metrics = grids::strings(&self.data("/api/v1/label/__name__/values").await?)
             .into_iter()

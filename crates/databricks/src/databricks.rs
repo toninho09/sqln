@@ -15,7 +15,7 @@ use self::api::{Answer, Api, ExternalLink, State};
 use crate::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
-    Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Namespace,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
     check_stop,
 };
@@ -401,7 +401,10 @@ impl Session for DatabricksSession {
         self.read_only = false;
         ResetOutcome::Clean
     }
+}
 
+#[async_trait]
+impl CatalogRead for DatabricksSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         self.read_catalog_of(&[]).await
     }

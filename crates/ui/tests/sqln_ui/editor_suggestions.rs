@@ -68,9 +68,9 @@ fn an_agent_edit_that_shortens_the_text_keeps_the_list_anchor_in_bounds() {
     assert!(f.editor.suggestions().is_some());
     // The list starts at byte 14. The new text has 1 byte, so the old places of the
     // list are past its end. The next frame must not panic.
-    let edit = sqln_exec::agent::Edit {
-        start: sqln_exec::agent::Position { line: 0, column: 0 },
-        end: sqln_exec::agent::Position {
+    let edit = sqln_agent::Edit {
+        start: sqln_agent::Position { line: 0, column: 0 },
+        end: sqln_agent::Position {
             line: 0,
             column: 16,
         },

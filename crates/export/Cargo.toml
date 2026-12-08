@@ -1,0 +1,24 @@
+[package]
+name = "sqln-export"
+description = "Export writers and copy formats of SQLN"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sqln-core.workspace = true
+sqln-sql.workspace = true
+sqln-store.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+sqln-testkit.workspace = true
+
+[lints]
+workspace = true

@@ -265,7 +265,7 @@ impl<'a> Lexer<'a> {
         let mut end = self.line_end(start);
         while end < bytes.len() {
             let next = skip_line(bytes, end + 1);
-            if super::elasticsearch::request_line(&self.sql[end + 1..next]).is_some() {
+            if super::request::request_line(&self.sql[end + 1..next]).is_some() {
                 break;
             }
             end = next;
@@ -285,7 +285,7 @@ impl<'a> Lexer<'a> {
             return None;
         }
         let line_end = self.line_end(start);
-        super::elasticsearch::request_line(&self.sql[previous.start()..line_end])?;
+        super::request::request_line(&self.sql[previous.start()..line_end])?;
         let end = self.sql[start..line_end]
             .find(|c: char| c.is_ascii_whitespace())
             .map_or(line_end, |offset| start + offset);

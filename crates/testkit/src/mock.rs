@@ -10,8 +10,8 @@ use futures_util::future::BoxFuture;
 use sqln_core::catalog::{Catalog, ColumnNote};
 use sqln_core::sink::ResultSink;
 use sqln_session::connector::{
-    Canceller, Capabilities, ConnectError, Connector, ExecError, ResetOutcome, Session,
-    SessionContext, StatementEnd, TransactionCommand, TransactionState,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ExecError, ResetOutcome,
+    Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
 };
 use sqln_sql::sql::Dialect;
 
@@ -272,7 +272,10 @@ impl Session for MockSession {
         }
         *self.inner.reset.lock().unwrap()
     }
+}
 
+#[async_trait]
+impl CatalogRead for MockSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         if self.inner.catalog_hangs.load(Ordering::SeqCst) {
             std::future::pending::<()>().await;

@@ -1,19 +1,16 @@
 //! SQL text analysis. This module accepts incomplete text and never fails.
 
 mod classify;
-mod clause;
+pub mod clause;
 pub mod cql;
 pub mod diagnostics;
 pub mod dialect;
-pub mod elasticsearch;
 pub mod format;
 mod lexer;
 pub mod literal;
-pub mod loki;
-pub mod mongodb;
 mod no_where;
 pub mod parameters;
-pub mod prometheus;
+pub mod request;
 mod risk;
 mod statement;
 mod subquery;
@@ -133,19 +130,21 @@ impl Dialect {
     /// Returns true for a source with native commands instead of SQL. Redis and Kafka
     /// use `#` line comments, and Kafka also accepts SELECT, without the relational SQL
     /// features. MongoDB uses its shell subset. Elasticsearch takes REST requests, and its
-    /// SQL statements have their own rules in `sql::elasticsearch`. CQL looks like SQL,
+    /// SQL statements have their own rules in `sqln-rest-lang`. CQL looks like SQL,
     /// but it has no joins, subqueries, or `OFFSET`.
     pub fn is_command_line(self) -> bool {
         self.language() != dialect::Language::Sql
     }
 }
 
-/// Shares parser dialect selection between assistant policy and local syntax checks.
+/// The schema of the Prometheus explorer that holds the labels.
+pub const PROMETHEUS_LABELS: &str = "labels";
+
 /// Returns true when the explorer of a source hides a schema, such as the labels that
 /// only the completion of Prometheus reads.
 pub fn hidden_schema(language: dialect::Language, schema: &str) -> bool {
     match language {
-        dialect::Language::Prometheus => prometheus::is_hidden_schema(language, schema),
+        dialect::Language::Prometheus => schema == PROMETHEUS_LABELS,
         _ => false,
     }
 }

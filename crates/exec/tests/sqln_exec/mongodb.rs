@@ -1,7 +1,7 @@
 //! The MongoDB completion and the read rule of the agents.
 
+use sqln_agent::policy::validate;
 use sqln_core::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
-use sqln_exec::agent::policy::validate;
 use sqln_exec::complete::suggest;
 use sqln_sql::sql::Dialect;
 

@@ -14,6 +14,8 @@ sqlparser.workspace = true
 chrono.workspace = true
 
 [dev-dependencies]
+sqln-rest-lang.workspace = true
+sqln-mongodb-lang.workspace = true
 proptest.workspace = true
 rusqlite.workspace = true
 

@@ -2,7 +2,8 @@
 //! temporary paths, a temporary folder that removes itself (`TempDir`), a fixed catalog, a fake connector (`mock`), an editor fixture
 //! (`editor`), a fake HTTP server (`http`), the waits for an event (`events`), the
 //! result of an execution (`run`), the contract of a stop before the start (`stop`),
-//! and a stand-in for the command before a connection.
+//! `install_languages` for a test that reads the rules of MongoDB, Elasticsearch, Loki, or
+//! Prometheus without an `App`, and a stand-in for the command before a connection.
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Test code: a panic is a failure.
 
 #[cfg(feature = "events")]
@@ -33,6 +34,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use sqln_core::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
+
+/// Gives `sqln-sql` the rules of the languages that live in their own crates. It calls the
+/// same `install` as `sqln_connector::connector::install_languages`, which an `App` or a
+/// connector calls. A test that reads those rules without them calls this; until then no
+/// text is a known read. A second call does nothing.
+pub fn install_languages() {
+    sqln_mongodb_lang::install();
+    sqln_rest_lang::install();
+}
 
 /// A fixed catalog for a test without a database.
 pub fn sample_catalog() -> Catalog {

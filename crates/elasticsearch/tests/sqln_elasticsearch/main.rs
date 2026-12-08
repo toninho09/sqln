@@ -13,9 +13,9 @@ use sqln_core::sink::{ResultSink, SinkEvent, StatementKey};
 use sqln_core::text;
 use sqln_elasticsearch::convert::{Cell, response};
 use sqln_elasticsearch::{Distribution, ElasticConnector, server_info};
+use sqln_rest_lang::elasticsearch::{Statement, parse};
 use sqln_session::connector::target::{Address, parse_uri};
 use sqln_session::connector::{Connector, ErrorKind, Session, SessionContext};
-use sqln_sql::sql::elasticsearch::{Statement, parse};
 use sqln_sql::sql::parameters::{Kind, Parameter};
 use sqln_testkit::http::{Answer, HttpServer, body, request_line};
 use tokio::sync::mpsc::{Receiver, channel};
@@ -87,7 +87,7 @@ fn texts(row: &Row) -> Vec<Option<String>> {
         .collect()
 }
 
-fn rest(text: &str) -> sqln_sql::sql::elasticsearch::Request {
+fn rest(text: &str) -> sqln_rest_lang::elasticsearch::Request {
     match parse(text).unwrap() {
         Statement::Rest(request) => request,
         Statement::Sql(_) => panic!("not a request"),

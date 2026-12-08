@@ -15,17 +15,19 @@ use crate::connector::check_stop;
 use crate::connector::samples::{self as grids, List};
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
-    Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Namespace,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
 };
 use crate::sink::ResultSink;
 use crate::sql::Dialect;
-use crate::sql::elasticsearch::{Method, Request, Statement, encode};
-use crate::sql::loki::{self, ALERTS, LABELS, RULES, STREAMS, is_read_request, parse_statement};
 use crate::sql::parameters::Parameter;
 use crate::sql::window::{self, Window};
 use crate::text;
 use crate::trace::{self, TraceContext};
+use sqln_rest_lang::elasticsearch::{Method, Request, Statement, encode};
+use sqln_rest_lang::loki::{
+    self, ALERTS, LABELS, RULES, STREAMS, is_read_request, parse_statement,
+};
 
 mod answer;
 mod tail;
@@ -500,7 +502,10 @@ impl Session for LokiSession {
         self.read_only = false;
         ResetOutcome::Clean
     }
+}
 
+#[async_trait]
+impl CatalogRead for LokiSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         let labels = grids::strings(&self.data("/loki/api/v1/labels").await?)
             .into_iter()

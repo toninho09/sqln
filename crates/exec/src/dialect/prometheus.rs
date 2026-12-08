@@ -6,7 +6,7 @@ use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::plan::PlanSyntax;
 use crate::sql::Statement;
-use crate::sql::prometheus::GUIDE;
+use sqln_rest_lang::prometheus::GUIDE;
 
 pub struct Prometheus;
 

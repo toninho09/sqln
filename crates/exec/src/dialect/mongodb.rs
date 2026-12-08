@@ -7,7 +7,7 @@ use crate::complete::Completion;
 use crate::complete::keywords::{MONGODB_STARTERS, MONGODB_WORDS};
 use crate::plan::PlanSyntax;
 use crate::sql::Statement;
-use crate::sql::mongodb::{COLLECTION_METHODS, CURSOR_METHODS, DATABASE_METHODS, GUIDE};
+use sqln_mongodb_lang::{COLLECTION_METHODS, CURSOR_METHODS, DATABASE_METHODS, GUIDE};
 
 pub struct Mongodb;
 

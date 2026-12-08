@@ -12,6 +12,9 @@ pub(super) enum Effect {
     Status(String),
     /// Copies a text and reports the result on the status line.
     Copy(String),
+    /// Adds a note after the message of the status line. Without a message, it does
+    /// nothing.
+    Note(String),
     /// Opens a new console of a connection with a text. Nothing runs.
     OpenTextConsole {
         connection: ConnectionId,
@@ -33,6 +36,12 @@ impl App {
             match effect {
                 Effect::Status(message) => self.status = Some(message),
                 Effect::Copy(text) => self.copy(&text),
+                Effect::Note(note) => {
+                    if let Some(status) = &mut self.status {
+                        status.push(' ');
+                        status.push_str(&note);
+                    }
+                }
                 Effect::OpenTextConsole {
                     connection,
                     schema,

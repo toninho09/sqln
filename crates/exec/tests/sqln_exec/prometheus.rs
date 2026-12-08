@@ -1,11 +1,11 @@
 //! The Prometheus completion and the read rule of the agents.
 
+use sqln_agent::policy::validate;
 use sqln_core::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
-use sqln_exec::agent::policy::validate;
 use sqln_exec::complete::suggest;
 use sqln_exec::dialect::{Engine, features};
+use sqln_rest_lang::prometheus::{GUIDE, LABELS, METRICS};
 use sqln_sql::sql::Dialect;
-use sqln_sql::sql::prometheus::{GUIDE, LABELS, METRICS};
 
 fn catalog() -> Catalog {
     let relation = |name: &str| Relation {

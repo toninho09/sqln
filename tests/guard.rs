@@ -255,6 +255,7 @@ fn a_mysql_executable_comment_is_checked_as_the_server_runs_it() {
 
 #[test]
 fn a_mongodb_write_of_each_document_needs_the_question() {
+    sqln_testkit::install_languages();
     for text in [
         "db.a.deleteMany({})",
         "db.a.updateMany({}, {$set: {b: 1}})",

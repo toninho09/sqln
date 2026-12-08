@@ -2,12 +2,12 @@
 use super::{Manager, ResultSink, StatementKey};
 use crate::ai::schema::{Builder, Event, kafka_snapshot};
 use crate::catalog::RelationRef;
-use crate::connector::kafka::TOPICS;
 use crate::connector::{Session, SessionContext};
 use crate::grid::Budget;
 use crate::sink::Captured;
 use crate::sql::dialect::Language;
 use crate::structure::{Scope, Section, structure_sql};
+use sqln_kafka_lang::TOPICS;
 use std::sync::{Arc, Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 

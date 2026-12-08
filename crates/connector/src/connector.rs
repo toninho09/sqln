@@ -57,7 +57,7 @@ pub mod redis {
 pub mod kafka {
     #[cfg(feature = "kafka")]
     pub use sqln_kafka::*;
-    pub use sqln_session::connector::kafka::*;
+    pub use sqln_kafka_lang::*;
 }
 
 #[cfg(feature = "databricks")]
@@ -140,6 +140,7 @@ impl Connector for Unavailable {
 
 /// Opens the connector of a network address.
 pub fn network_connector(target: NetworkTarget) -> Arc<dyn Connector> {
+    install_languages();
     match target.engine {
         #[cfg(feature = "postgres")]
         Engine::Postgres => Arc::new(postgres::PostgresConnector::new(target)),
@@ -217,7 +218,15 @@ pub fn network_connector(target: NetworkTarget) -> Arc<dyn Connector> {
 }
 
 /// Opens the connector of a saved definition.
+/// Gives the rules of the languages that live in their own crates to `sqln-sql`. Each
+/// entry point that reads a console calls it; a second call does nothing.
+pub fn install_languages() {
+    sqln_mongodb_lang::install();
+    sqln_rest_lang::install();
+}
+
 pub fn open(definition: &Definition) -> Arc<dyn Connector> {
+    install_languages();
     match definition.resolved_source() {
         #[cfg(feature = "sqlite")]
         Source::Sqlite(target) => Arc::new(sqlite::SqliteConnector::new(target)),

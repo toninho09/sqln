@@ -1,8 +1,8 @@
 //! The Elasticsearch completion, the read rule of the agents, and the `_bulk` text of an
 //! import.
 
+use sqln_agent::policy::validate;
 use sqln_core::catalog::{Catalog, Columns, Relation, RelationKind, RelationRef, Schema};
-use sqln_exec::agent::policy::validate;
 use sqln_exec::complete::suggest;
 use sqln_exec::dialect::{ImportStyle, features};
 use sqln_exec::import::statement::{Target, TargetColumn};

@@ -20,9 +20,9 @@ use crate::connector::sqlite::{
 };
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
-    Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, ResetOutcome, Session,
-    SessionContext, StatementEnd, TransactionCommand, TransactionState, check_stop,
-    relation_command,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError,
+    ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
+    check_stop, relation_command,
 };
 use crate::grid::{RowWriter, Value};
 use crate::sink::{Flow, ResultSink};
@@ -437,7 +437,10 @@ impl Session for LibsqlSession {
         self.stream.base.clone_from(&self.api.base);
         ResetOutcome::Clean
     }
+}
 
+#[async_trait]
+impl CatalogRead for LibsqlSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         let names = first_cells(self.query(DATABASES_SQL, Vec::new()).await?);
         let mut schemas = Vec::with_capacity(names.len());

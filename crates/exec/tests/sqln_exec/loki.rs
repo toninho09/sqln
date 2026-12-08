@@ -1,7 +1,8 @@
+use sqln_agent::policy::validate;
 use sqln_core::catalog::{Catalog, Relation, Schema};
-use sqln_exec::{agent::policy::validate, complete::suggest};
+use sqln_exec::complete::suggest;
+use sqln_rest_lang::loki::{LABELS, STREAMS};
 use sqln_sql::sql::Dialect;
-use sqln_sql::sql::loki::{LABELS, STREAMS};
 
 #[test]
 fn completes_names_and_values_from_the_catalog() {

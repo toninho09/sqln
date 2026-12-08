@@ -4,15 +4,17 @@ pub mod cli;
 pub mod mcp;
 pub mod terminal;
 
+pub use sqln_agent as agent;
 pub use sqln_connector::{connector, pool, trace, vault};
 pub use sqln_core::{
     catalog, chart, clipboard, filter_list, find, grid, input, limited, line_input, log, mark_list,
     message, progress, sink, text, wake, wrap,
 };
 pub use sqln_exec::{
-    agent, ai, analysis, arrange, command_log, compare, complete, connection, data_edit,
-    definition, diagram, dialect, export, import, plan,
+    ai, analysis, arrange, command_log, compare, complete, connection, data_edit, definition,
+    diagram, dialect, import, plan,
 };
+pub use sqln_export as export;
 pub use sqln_runtime::exec;
 pub use sqln_sql::{sql, structure};
 pub use sqln_store::{creds, script_file, store, trust};

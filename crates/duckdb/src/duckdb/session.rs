@@ -16,7 +16,7 @@ use crate::sql::{
 use crate::text;
 use crate::trace::{self, TraceContext};
 use crate::{
-    Canceller, ExecError, Fix, ResetOutcome, Session, SessionContext, StatementEnd,
+    Canceller, CatalogRead, ExecError, Fix, ResetOutcome, Session, SessionContext, StatementEnd,
     TransactionCommand, TransactionState, check_stop,
 };
 
@@ -371,7 +371,10 @@ impl Session for DuckdbSession {
             ResetOutcome::Discard
         }
     }
+}
 
+#[async_trait]
+impl CatalogRead for DuckdbSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         self.worker.read_catalog().await
     }

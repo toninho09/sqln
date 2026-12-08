@@ -10,7 +10,7 @@ use mongodb::bson::{Bson, doc};
 use sqln_core::grid::{Budget, Row};
 use sqln_core::sink::{ResultSink, SinkEvent, StatementKey};
 use sqln_mongodb::{bson_document, json};
-use sqln_sql::sql::mongodb::{Value, parse_value};
+use sqln_mongodb_lang::{Value, parse_value};
 use tokio::sync::mpsc::{Receiver, channel};
 
 pub(crate) fn new_sink(cap: usize) -> (ResultSink, Receiver<SinkEvent>) {

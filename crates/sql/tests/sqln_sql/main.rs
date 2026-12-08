@@ -3,11 +3,7 @@
 // in this folder is a mod below; scripts/check-test-files.sh enforces it.
 
 mod cql;
-mod elasticsearch;
 mod literals;
-mod loki;
-mod mongodb;
-mod prometheus;
 mod properties;
 mod read_only;
 mod sql_statements;

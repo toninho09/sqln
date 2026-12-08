@@ -312,7 +312,7 @@ async fn elasticsearch_tls_verifies_the_server_with_the_ca_file() {
 
 #[tokio::test]
 async fn an_import_does_not_replace_a_document() {
-    use sqln_sql::sql::elasticsearch::{bulk_head, bulk_item};
+    use sqln_rest_lang::elasticsearch::{bulk_head, bulk_item};
     for (name, uri) in servers() {
         let mut session = connector(&uri).connect().await.unwrap();
         let index = "sqln_create";
@@ -434,8 +434,8 @@ async fn make_reads_index(session: &mut Box<dyn Session>) {
 /// that a read-only session accepts, with bodies that write, and looks for a change.
 #[tokio::test]
 async fn no_path_of_the_read_list_writes() {
+    use sqln_rest_lang::elasticsearch::is_known_read;
     use sqln_session::connector::SessionContext;
-    use sqln_sql::sql::elasticsearch::is_known_read;
     let bodies = write_bodies();
     let mut paths: Vec<String> = Vec::new();
     for first in PATH_PARTS {

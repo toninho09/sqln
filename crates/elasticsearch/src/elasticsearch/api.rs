@@ -8,8 +8,8 @@ use super::convert::reason;
 use crate::connector::http::{self, network_error};
 use crate::connector::target::NetworkTarget;
 use crate::connector::{ConnectError, ErrorKind, ExecError};
-use crate::sql::elasticsearch::{Body, Method, encode};
 use crate::text;
+use sqln_rest_lang::elasticsearch::{Body, Method, encode};
 
 /// The header that marks each request of SQLN, so that a cancel finds its task.
 pub const OPAQUE_HEADER: &str = "X-Opaque-Id";

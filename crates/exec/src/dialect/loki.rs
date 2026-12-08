@@ -6,7 +6,7 @@ use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::plan::PlanSyntax;
 use crate::sql::Statement;
-use crate::sql::loki::GUIDE;
+use sqln_rest_lang::loki::GUIDE;
 
 pub struct Loki;
 

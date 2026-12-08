@@ -7,10 +7,10 @@ use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, Visitor};
 use serde_json::value::RawValue;
 
-use crate::sql::elasticsearch::{
+use crate::text;
+use sqln_rest_lang::elasticsearch::{
     AGGREGATIONS_ROW, COUNT_COLUMN, HIT_COLUMNS, Method, RESPONSE_COLUMN, Request, compact_json,
 };
-use crate::text;
 
 /// One cell of a grid.
 #[derive(Clone, Debug, PartialEq, Eq)]

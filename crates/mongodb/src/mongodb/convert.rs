@@ -9,7 +9,7 @@ use mongodb::bson::spec::BinarySubtype;
 use mongodb::bson::{self, Binary, Bson, DateTime, Decimal128, Document, Regex, Timestamp};
 
 use crate::grid::{RowWriter, Value as Cell};
-use crate::sql::mongodb::{DateValue, Value, push_json_string};
+use sqln_mongodb_lang::{DateValue, Value, push_json_string};
 
 /// The largest whole number that a double holds without a doubt, 2^53 - 1.
 const MAX_PLAIN_INT64: u64 = (1 << 53) - 1;

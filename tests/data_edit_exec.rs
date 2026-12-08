@@ -12,8 +12,8 @@ use sqln::catalog::{Catalog, RelationRef};
 use sqln::connector::sqlite::{SqliteConnector, SqliteTarget};
 use sqln::connector::target::parse_uri;
 use sqln::connector::{
-    Canceller, ConnectError, Connector, ExecError, ResetOutcome, Session, SessionContext,
-    StatementEnd, TransactionCommand, TransactionState, network_connector,
+    Canceller, CatalogRead, ConnectError, Connector, ExecError, ResetOutcome, Session,
+    SessionContext, StatementEnd, TransactionCommand, TransactionState, network_connector,
 };
 use sqln::data_edit::{Change, Failure, Job, Metadata, Outcome, Patch, SavedRow};
 use sqln::exec::{ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, StatementStatus};
@@ -413,9 +413,14 @@ impl Session for FaultSession {
     async fn reset(&mut self) -> ResetOutcome {
         self.inner.reset().await
     }
+}
+
+#[async_trait]
+impl CatalogRead for FaultSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         self.inner.read_catalog().await
     }
+
     async fn read_columns(
         &mut self,
         schema: &str,

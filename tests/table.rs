@@ -40,8 +40,8 @@ use sqln::clipboard::MemoryClipboard;
 use sqln::connection::Definition;
 use sqln::connector::sqlite::SqliteTarget;
 use sqln::connector::{
-    Canceller, Capabilities, ConnectError, Connector, ExecError, Namespace, ResetOutcome, Session,
-    SessionContext, StatementEnd, TransactionCommand, TransactionState,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ExecError, Namespace,
+    ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
 };
 use sqln::console::Phase;
 use sqln::editor::KeyboardMode;
@@ -265,7 +265,10 @@ impl Session for RecordingSession {
     async fn reset(&mut self) -> ResetOutcome {
         ResetOutcome::Clean
     }
+}
 
+#[async_trait]
+impl CatalogRead for RecordingSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         let mut catalog = sample_catalog();
         if self.0.lazy_columns {

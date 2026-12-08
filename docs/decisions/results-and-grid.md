@@ -13,7 +13,7 @@ The count chart of a Loki log result reads the loaded lines only, so `LIMIT` cap
 | Place | The answer opens in a new result tab, as a chart, whatever the setting **Time charts** says | Replace the log tab | The two counts can be compared |
 | Without a range | The count reads the last hour | A refusal | A log query without `OVER` reads the last hour too |
 
-The statement is built by `sqln_sql::sql::loki::volume_statement`. The editor text does not change.
+The statement is built by `sqln_rest_lang::loki::volume_statement`. The editor text does not change.
 
 ## Charts of results — 2026-12-07
 

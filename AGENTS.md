@@ -32,7 +32,7 @@ Read the row of the change, not the whole document. `docs/FEATURE-MAP.md` lists 
 | Execution, the pool, a transaction, or a stop | `crates/runtime/src/exec/`, `crates/session/src/pool.rs` | "3. Concurrency", "5. Script execution" and "6. Own pool" in `docs/ARCHITECTURE.md`, then `docs/decisions/execution.md` |
 | The results grid or a result tab | `crates/ui/src/result.rs`, `crates/core/src/grid/` | `docs/decisions/results-and-grid.md` |
 | The editor, find, or the Vim mode | `crates/ui/src/editor/` | `docs/decisions/editor.md`, then "Editor" in `docs/KEYMAP.md` |
-| Autocomplete, AI completion, MCP, or the agent | `crates/exec/src/complete/`, `crates/exec/src/ai/`, `crates/exec/src/agent/`, `src/mcp.rs` | `docs/decisions/ai-mcp-agent.md`, then `docs/AI_COMPLETION.md` or `docs/MCP.md` |
+| Autocomplete, AI completion, MCP, or the agent | `crates/exec/src/complete/`, `crates/exec/src/ai/`, `crates/agent/src/`, `src/mcp.rs` | `docs/decisions/ai-mcp-agent.md`, then `docs/AI_COMPLETION.md` or `docs/MCP.md` |
 | A saved file, a setting, or a console file | `crates/store/src/store/config.rs`, `crates/store/src/store/file.rs`, `crates/store/src/script_file.rs` | "8. Files" in `docs/ARCHITECTURE.md`, then `docs/decisions/files-and-persistence.md` |
 | A password, the vault, or trust | `crates/vault/src/lib.rs`, `crates/store/src/creds.rs`, `crates/store/src/trust.rs`, `src/app/auth/` | "9. Credential reference" in `docs/ARCHITECTURE.md`, then `docs/decisions/credentials.md` and `docs/SECURITY.md` |
 | The command line or the commands without the interface | `src/main.rs`, `src/batch.rs`, `src/batch/` | "Commands without the interface" in `docs/ARCHITECTURE.md`, then `docs/CLI.md` |
@@ -70,15 +70,20 @@ The project is a Cargo workspace. The crates form a graph without cycles. The te
 crates/core/       sqln-core: data models, grid, text, result sinks, and key map.
 crates/sql/        sqln-sql: SQL analysis, formatting, and literals. ← core
 crates/session/    sqln-session: connector contract, targets, pools, traces, TLS. ← core, sql
+crates/kafka-lang/ sqln-kafka-lang: the Kafka language (commands, filter, guide) without the driver library. ← core, sql
+crates/mongodb-lang/ sqln-mongodb-lang: the MongoDB shell language (parser, rules, guide). ← core, sql
+crates/rest-lang/  sqln-rest-lang: the Elasticsearch, Loki, and Prometheus languages (rules, guides). ← core, sql
 crates/vault/      sqln-vault: system vault. ← session
-crates/<driver>/   sqln-postgres, -mysql, -sqlite, -duckdb, -redis, -kafka, -databricks, -clickhouse, -libsql, -mongodb, -elasticsearch, -cassandra: one driver each. ← core, sql, session (kafka: vault)
+crates/<driver>/   sqln-postgres, -mysql, -sqlite, -duckdb, -redis, -kafka, -databricks, -clickhouse, -libsql, -mongodb, -elasticsearch, -cassandra: one driver each. ← core, sql, session (kafka: vault, kafka-lang)
 crates/prometheus/ sqln-prometheus: Prometheus over its HTTP API. ← core, sql, session
 crates/loki/       sqln-loki: Grafana Loki over its HTTP API. ← core, sql, session
 crates/connector/  sqln-connector: facade of the contract and drivers, and the connector factory. ← drivers, store
-crates/store/      sqln-store: configuration, scripts, credentials, and persistence. ← core, session, vault
-crates/exec/       sqln-exec: jobs, completion, models, and execution event types. ← core, sql, session, store
-crates/runtime/    sqln-runtime: execution manager, console tasks, and pools in use. ← exec
-crates/ui/         sqln-ui: drawing, themes, editor, and screen states. ← exec
+crates/store/      sqln-store: configuration, scripts, credentials, and persistence. ← core, session, vault, kafka-lang
+crates/agent/      sqln-agent: the protocol, the access policy, and the socket of the local assistant. ← core, sql, session, kafka-lang, mongodb-lang, rest-lang
+crates/export/     sqln-export: export writers and copy formats. ← core, sql, store
+crates/exec/       sqln-exec: jobs, completion, models, and execution event types. ← core, sql, session, kafka-lang, mongodb-lang, rest-lang, store, agent, export
+crates/runtime/    sqln-runtime: execution manager, console tasks, and pools in use. ← core, sql, session, kafka-lang, exec, agent, export
+crates/ui/         sqln-ui: drawing, themes, editor, and screen states. ← core, sql, session, kafka-lang, mongodb-lang, rest-lang, store, exec, agent, export
 src/               sqln: application state, commands, coordination, and the binary. ← all
 crates/testkit/    sqln-testkit: shared test helpers (keys, temporary paths, a temporary folder that removes itself, event waits, execution results, fake connector, editor fixture).
 tests/             Tests that need `sqln` (application or binary). Every file is a `[[test]]` target or a `mod` of a root file.
@@ -93,7 +98,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the detailed module respons
 - Keep drawing in `ui`, coordination in `app`, and driver types in their driver crate. Keep `store` independent of `app` and `ui`.
 - Put new code in the lowest crate that has all its dependencies. Do not add a dependency on a higher crate; move the shared type down instead.
 - Keep driver libraries in their driver crate. Only `sqln-connector` and `sqln` depend on driver crates. Put code that needs no driver library in `sqln-session`.
-- Keep `Manager` and the console tasks in `sqln-runtime`. `sqln-ui` uses only the types of `sqln-exec`.
+- Keep `Manager` and the console tasks in `sqln-runtime`. `sqln-ui` uses only the types of `sqln-exec`, `sqln-agent`, and `sqln-export`, and only the pure rules of the language crates.
 - Keep models and transformations independent of the interface where possible. Reuse existing fields, lists, filters, and grids.
 - Never wait for the database on the interface thread. Use the existing executor and blocking-task support.
 - Bound work between frames and render only visible content.

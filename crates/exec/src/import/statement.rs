@@ -3,10 +3,10 @@
 
 use crate::clipboard::base64_bytes;
 use crate::dialect::ImportStyle;
-use crate::sql::elasticsearch::{ID_COLUMN, bulk_head, bulk_item};
 use crate::sql::literal::{binary_literal, bytes_literal, text_literal};
 use crate::sql::{Dialect, quote_identifier};
 use crate::text;
+use sqln_rest_lang::elasticsearch::{ID_COLUMN, bulk_head, bulk_item};
 
 /// The size of a statement, without its first row. MySQL refuses a statement above
 /// `max_allowed_packet`, and its smallest default is 4 MiB.

@@ -731,9 +731,14 @@ impl sqln::connector::Session for ReusableSession {
             sqln::command_log::observe(self.trace.clone(), "TestPing", async { Ok(true) }).await;
         result.unwrap()
     }
+}
+
+#[async_trait::async_trait]
+impl sqln::connector::CatalogRead for ReusableSession {
     async fn read_catalog(&mut self) -> Result<sqln::catalog::Catalog, sqln::connector::ExecError> {
         self.inner.read_catalog().await
     }
+
     async fn read_columns(
         &mut self,
         schema: &str,

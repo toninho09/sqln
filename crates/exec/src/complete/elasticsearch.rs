@@ -5,8 +5,8 @@
 use super::items::Items;
 use super::{Completion, SuggestionKind, suggest_sql};
 use crate::catalog::{Catalog, Columns, RelationRef};
-use crate::sql::elasticsearch::{CATALOG_SCHEMA, DSL_WORDS, ENDPOINTS, Method, request_line};
 use crate::sql::{Dialect, Statement};
+use sqln_rest_lang::elasticsearch::{CATALOG_SCHEMA, DSL_WORDS, ENDPOINTS, Method, request_line};
 
 /// The words after `_cat/`. Each one asks for JSON, so the grid shows a table.
 const CAT_WORDS: &[&str] = &[
@@ -125,7 +125,7 @@ pub(crate) fn suggest(
             return None;
         }
     } else if let Some((_, path)) = request_line(first_line) {
-        let index = crate::sql::elasticsearch::segments(path)
+        let index = sqln_rest_lang::elasticsearch::segments(path)
             .first()
             .copied()
             .filter(|part| !part.starts_with('_'));

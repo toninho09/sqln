@@ -32,7 +32,7 @@ Non-live results keep one column per label.
 | Grid | One row per sample. Columns: `__name__`, the labels, `time`, and `value`. A scalar or a string gives one row `time` + `value`. |
 | Range bar | Every PromQL result shows two fields: **Range** and **Step**. `Enter` runs the expression again with the `OVER`/`AT` clause. |
 | Explorer | Four lists: `metrics`, `targets`, `rules`, and `alerts`. A hidden `labels` list feeds the autocomplete. No rows tab. |
-| Read only | PromQL always passes. REST passes only on the fixed read list of `sql::prometheus`. A production connection asks before a REST request outside the list. |
+| Read only | PromQL always passes. REST passes only on the fixed read list of `sqln_rest_lang::prometheus`. A production connection asks before a REST request outside the list. |
 | Auth | Basic, Bearer token (`auth=bearer`), or one free header (`header=Name: value`). With Bearer or a header, the password field holds the token or the value. The secret stays in the vault. |
 | Versions | Prometheus 3 in the test stack. Prometheus 2.x, Mimir, Thanos, and VictoriaMetrics are best effort, without tests. |
 | Auto step | `auto` uses at most 240 points, and rounds the step up to a whole unit. |
@@ -65,7 +65,7 @@ A review of the branch found five behaviors that no decision covered. The owner 
 | A write in a `DO` block or a prepared statement | SQLN reads the body of a `DO` block and asks for an `UPDATE` or a `DELETE` without `WHERE` in it. `PREPARE … AS`, or the MySQL `PREPARE … FROM '…'`, with such a write asks at the `PREPARE`. `PREPARE … FROM` with a variable or an expression does not ask, because SQLN does not read its text. `EXECUTE` does not ask | `DO` and `EXECUTE` always ask on a connection with writes; keep no question | User choice. The body of a `DO` block is a string, so the check did not see its write |
 | OpenSearch account without the `monitor` privilege | After a refused `GET /`, SQLN sends `SELECT 1` to `/_plugins/_sql`. A success chooses the OpenSearch endpoint. Another answer keeps the Elasticsearch endpoint. The note tells which one | Always the Elasticsearch endpoint | User choice. Each SQL statement of such an OpenSearch account failed |
 
-Implementation notes: `Dialect::mysql_with_modes` gives the dialect of the two modes. `sql::mongodb::lacks_filter` finds the write of each document. `NetworkTarget::first_tls` gives the first TLS mode. `probe_opensearch` of `sqln-elasticsearch` sends the probe. `lacks_where` also reads the statement after `EXPLAIN` with `ANALYZE` or `ANALYSE`, and after the `ANALYZE` of MariaDB. `sql/no_where.rs` holds the check: it also reads a part in parentheses, such as `WITH d AS (DELETE …)`, and the text of a MySQL executable comment.
+Implementation notes: `Dialect::mysql_with_modes` gives the dialect of the two modes. `sqln_mongodb_lang::lacks_filter` finds the write of each document. `NetworkTarget::first_tls` gives the first TLS mode. `probe_opensearch` of `sqln-elasticsearch` sends the probe. `lacks_where` also reads the statement after `EXPLAIN` with `ANALYZE` or `ANALYSE`, and after the `ANALYZE` of MariaDB. `sql/no_where.rs` holds the check: it also reads a part in parentheses, such as `WITH d AS (DELETE …)`, and the text of a MySQL executable comment.
 
 ## The MySQL mode before the first check — 2026-12-04
 
@@ -252,7 +252,7 @@ Implementation decisions:
 | Point | Decision | Reason |
 |---|---|---|
 | Driver | `mongodb` 3.10 with `compat-3-3-0`, `bson-3`, `rustls-tls`, and `dns-resolver`. The crate uses `mongodb::bson` (bson 3) and adds no `bson` dependency | bson 2 turns on the `preserve_order` feature of `serde_json`, and Cargo would give that feature to the whole build, so the `KEYS` of Kafka would lose its alphabetical order. rustls 0.23 and ring are already in the lock |
-| Reader | `sqln_sql::sql::mongodb` reads the statements into a value tree that keeps the order of the fields. No `serde_json::Value` and no json5 | MongoDB reads the command name from the first field and a sort from the field order. `serde_json` of the workspace sorts keys, and its `preserve_order` feature would change Kafka |
+| Reader | `sqln_mongodb_lang` reads the statements into a value tree that keeps the order of the fields. No `serde_json::Value` and no json5 | MongoDB reads the command name from the first field and a sort from the field order. `serde_json` of the workspace sorts keys, and its `preserve_order` feature would change Kafka |
 | Statement end | A `;` outside brackets, or a line end outside brackets when the next line does not start with `.`. Comments are `//` and `/* */` | A method chain can continue on the next line |
 | Numbers | A whole number in the 32-bit range is an `Int32`, and other numbers are doubles. `NumberLong` gives an `Int64` | The rule of `mongosh` |
 | Client | One driver client for each connector, checked with `ping` at each connect. A session holds the database of a console and its read rule. The cleanup returns to the database of the connection and gives `Clean` | The driver keeps the connections. A session has no server state |

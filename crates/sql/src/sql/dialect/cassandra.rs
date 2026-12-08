@@ -78,6 +78,14 @@ impl SqlDialect for Cassandra {
     fn signal_sql(&self, _: SessionSignal, _: u64) -> Option<String> {
         None
     }
+
+    fn is_known_read(&self, sql: &str) -> bool {
+        crate::sql::cql::is_known_read(sql)
+    }
+
+    fn changes_state(&self, sql: &str) -> bool {
+        crate::sql::cql::changes_state(sql)
+    }
 }
 
 /// The kind of a column tells its place in the key: `partition_key`, `clustering`,

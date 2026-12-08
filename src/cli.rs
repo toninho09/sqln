@@ -16,11 +16,11 @@ pub fn guide(language: Language) -> Option<&'static str> {
     match language {
         Language::Sql | Language::Redis => None,
         Language::Kafka => Some(crate::connector::kafka::GUIDE),
-        Language::Mongodb => Some(crate::sql::mongodb::GUIDE),
-        Language::Elasticsearch => Some(crate::sql::elasticsearch::GUIDE),
+        Language::Mongodb => Some(sqln_mongodb_lang::GUIDE),
+        Language::Elasticsearch => Some(sqln_rest_lang::elasticsearch::GUIDE),
         Language::Cql => Some(crate::sql::cql::GUIDE),
-        Language::Prometheus => Some(crate::sql::prometheus::GUIDE),
-        Language::Loki => Some(crate::sql::loki::GUIDE),
+        Language::Prometheus => Some(sqln_rest_lang::prometheus::GUIDE),
+        Language::Loki => Some(sqln_rest_lang::loki::GUIDE),
     }
 }
 

@@ -8,7 +8,7 @@ use crate::complete::keywords::{COMMON, ELASTIC_STARTERS};
 use crate::complete::vocabulary::COMMON_FUNCTIONS;
 use crate::plan::PlanSyntax;
 use crate::sql::Statement;
-use crate::sql::elasticsearch::GUIDE;
+use sqln_rest_lang::elasticsearch::GUIDE;
 
 pub struct Elasticsearch;
 

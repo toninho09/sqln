@@ -22,6 +22,11 @@ todo = "deny"
 sqln-core = { path = "crates/core" }
 sqln-sql = { path = "crates/sql" }
 sqln-session = { path = "crates/session" }
+sqln-agent = { path = "crates/agent" }
+sqln-mongodb-lang = { path = "crates/mongodb-lang" }
+sqln-rest-lang = { path = "crates/rest-lang" }
+sqln-export = { path = "crates/export" }
+sqln-kafka-lang = { path = "crates/kafka-lang" }
 sqln-vault = { path = "crates/vault" }
 sqln-postgres = { path = "crates/postgres" }
 sqln-mysql = { path = "crates/mysql" }
@@ -120,11 +125,15 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
+sqln-rest-lang.workspace = true
+sqln-mongodb-lang.workspace = true
 sqln-core.workspace = true
 sqln-sql.workspace = true
 sqln-connector = { workspace = true, default-features = false }
 sqln-store.workspace = true
 sqln-exec.workspace = true
+sqln-agent.workspace = true
+sqln-export.workspace = true
 sqln-runtime.workspace = true
 sqln-ui.workspace = true
 base64.workspace = true

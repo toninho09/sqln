@@ -4815,9 +4815,13 @@ dependencies = [
  "schemars",
  "serde_json",
  "signal-hook",
+ "sqln-agent",
  "sqln-connector",
  "sqln-core",
  "sqln-exec",
+ "sqln-export",
+ "sqln-mongodb-lang",
+ "sqln-rest-lang",
  "sqln-runtime",
  "sqln-sql",
  "sqln-store",
@@ -4828,6 +4832,28 @@ dependencies = [
  "unicode-width 0.2.3",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "sqln-agent"
+version = "0.7.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "rustix",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sqln-core",
+ "sqln-kafka-lang",
+ "sqln-mongodb-lang",
+ "sqln-rest-lang",
+ "sqln-session",
+ "sqln-sql",
+ "sqlparser",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]
@@ -4872,13 +4898,16 @@ dependencies = [
  "sqln-duckdb",
  "sqln-elasticsearch",
  "sqln-kafka",
+ "sqln-kafka-lang",
  "sqln-libsql",
  "sqln-loki",
  "sqln-mongodb",
+ "sqln-mongodb-lang",
  "sqln-mysql",
  "sqln-postgres",
  "sqln-prometheus",
  "sqln-redis",
+ "sqln-rest-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-sqlite",
@@ -4945,6 +4974,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqln-core",
+ "sqln-rest-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-testkit",
@@ -4957,28 +4987,40 @@ dependencies = [
 name = "sqln-exec"
 version = "0.7.0"
 dependencies = [
- "bytes",
  "chrono",
  "crossterm",
- "futures-util",
  "reqwest",
  "rusqlite",
- "rustix",
  "rustls",
- "schemars",
  "serde",
  "serde_json",
+ "sqln-agent",
  "sqln-core",
+ "sqln-export",
+ "sqln-kafka-lang",
+ "sqln-mongodb-lang",
+ "sqln-rest-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-store",
  "sqln-testkit",
- "sqlparser",
  "tokio",
  "tokio-util",
  "unicode-width 0.2.3",
- "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "sqln-export"
+version = "0.7.0"
+dependencies = [
+ "chrono",
+ "rustix",
+ "serde_json",
+ "sqln-core",
+ "sqln-sql",
+ "sqln-store",
+ "sqln-testkit",
 ]
 
 [[package]]
@@ -4994,10 +5036,25 @@ dependencies = [
  "reqwest",
  "serde_json",
  "sqln-core",
+ "sqln-kafka-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-testkit",
  "sqln-vault",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "sqln-kafka-lang"
+version = "0.7.0"
+dependencies = [
+ "chrono",
+ "proptest",
+ "regex",
+ "serde_json",
+ "sqln-core",
+ "sqln-sql",
  "tokio",
  "tokio-util",
 ]
@@ -5030,6 +5087,7 @@ dependencies = [
  "reqwest",
  "serde_json",
  "sqln-core",
+ "sqln-rest-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-testkit",
@@ -5048,11 +5106,23 @@ dependencies = [
  "futures-util",
  "mongodb",
  "sqln-core",
+ "sqln-mongodb-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-testkit",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "sqln-mongodb-lang"
+version = "0.7.0"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "sqln-core",
+ "sqln-sql",
+ "sqlparser",
 ]
 
 [[package]]
@@ -5095,6 +5165,7 @@ dependencies = [
  "reqwest",
  "serde_json",
  "sqln-core",
+ "sqln-rest-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-testkit",
@@ -5118,6 +5189,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqln-rest-lang"
+version = "0.7.0"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "sqln-core",
+ "sqln-sql",
+ "sqlparser",
+]
+
+[[package]]
 name = "sqln-runtime"
 version = "0.7.0"
 dependencies = [
@@ -5125,9 +5207,12 @@ dependencies = [
  "libc",
  "rusqlite",
  "serde_json",
+ "sqln-agent",
  "sqln-connector",
  "sqln-core",
  "sqln-exec",
+ "sqln-export",
+ "sqln-kafka-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-testkit",
@@ -5142,10 +5227,8 @@ version = "0.7.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
- "chrono",
  "futures-util",
  "proptest",
- "regex",
  "reqwest",
  "rustix",
  "rustls",
@@ -5153,6 +5236,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqln-core",
+ "sqln-rest-lang",
  "sqln-sql",
  "sqln-testkit",
  "tokio",
@@ -5170,6 +5254,8 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "sqln-core",
+ "sqln-mongodb-lang",
+ "sqln-rest-lang",
  "sqlparser",
 ]
 
@@ -5196,6 +5282,7 @@ dependencies = [
  "serde_json",
  "similar",
  "sqln-core",
+ "sqln-kafka-lang",
  "sqln-session",
  "sqln-testkit",
  "sqln-vault",
@@ -5213,6 +5300,8 @@ dependencies = [
  "futures-util",
  "sqln-core",
  "sqln-exec",
+ "sqln-mongodb-lang",
+ "sqln-rest-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-ui",
@@ -5228,8 +5317,13 @@ dependencies = [
  "ratatui",
  "serde_json",
  "similar",
+ "sqln-agent",
  "sqln-core",
  "sqln-exec",
+ "sqln-export",
+ "sqln-kafka-lang",
+ "sqln-mongodb-lang",
+ "sqln-rest-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-store",

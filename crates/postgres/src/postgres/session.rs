@@ -23,8 +23,8 @@ use crate::sql::{
 };
 use crate::text;
 use crate::{
-    Canceller, ExecError, MAX_NOTICES, ResetOutcome, Session, SessionContext, StatementEnd,
-    TransactionCommand, TransactionState, check_stop, describe,
+    Canceller, CatalogRead, ExecError, MAX_NOTICES, ResetOutcome, Session, SessionContext,
+    StatementEnd, TransactionCommand, TransactionState, check_stop, describe,
 };
 
 #[derive(Default)]
@@ -397,7 +397,10 @@ impl Session for PostgresSession {
     async fn is_alive(&mut self) -> bool {
         !self.client.is_closed()
     }
+}
 
+#[async_trait]
+impl CatalogRead for PostgresSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         let mut schemas: Vec<Schema> = Vec::new();
         for row in self.text_rows(CATALOG_SQL).await? {

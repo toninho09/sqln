@@ -2,9 +2,8 @@
 
 use std::time::{Duration, Instant};
 
-use crossterm::event::{Event, KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyEventKind, MouseEventKind};
 
-use super::modal::Modal;
 use super::tables::Screen;
 use super::{App, IDLE_LIMIT, KEY_WAIT, RUN_FRAME, STATUS_TIME, WORK_SLICE};
 use crate::compare_tab::CompareTab;
@@ -115,11 +114,12 @@ impl App {
     /// Returns true when a window blocks the screen and the background work. The
     /// connection form does not block them.
     pub(super) fn modal_is_open(&self) -> bool {
-        self.ai.modal() || self.top_modal().is_some_and(|modal| modal != Modal::Form)
+        self.ai.modal() || self.top_modal().is_some_and(|modal| modal.blocks)
     }
 
     pub(super) fn route_event(&mut self, event: Event) {
-        if self.modals.dialogs.is_empty() && self.auth.prompt.is_none() {
+        // The AI prompts are under the question dialog and the password.
+        if !self.top_modal().is_some_and(|modal| modal.over_ai) {
             if let Event::Paste(text) = &event
                 && self.ai_paste(text)
             {
@@ -134,129 +134,24 @@ impl App {
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Release => self.on_key(key),
             Event::Paste(text) => match self.top_modal() {
-                Some(modal) if modal != Modal::Form => self.on_modal_paste(modal, &text),
-                _ if !self.modal_is_open() => self.on_paste(&text),
+                Some(modal) if modal.blocks || !self.modal_is_open() => {
+                    self.on_modal_paste(modal, &text);
+                }
+                None if !self.modal_is_open() => self.on_paste(&text),
                 _ => {}
             },
             Event::Mouse(mouse) => match self.top_modal() {
-                Some(modal) if modal != Modal::Form => self.on_modal_mouse(modal, mouse),
-                _ if !self.modal_is_open() => self.on_mouse(mouse),
+                Some(modal) if modal.blocks || !self.modal_is_open() => {
+                    self.on_modal_mouse(modal, mouse);
+                }
+                None if !self.modal_is_open() => self.on_mouse(mouse),
                 _ => {}
             },
             _ => {}
         }
     }
 
-    /// Gives a paste to a window over the screen. A window without text ignores it.
-    pub(super) fn on_modal_paste(&mut self, modal: Modal, text: &str) {
-        match modal {
-            Modal::Password => {
-                if let Some(prompt) = &mut self.auth.prompt {
-                    prompt.paste(text);
-                }
-            }
-            Modal::Rename => {
-                if let Some(prompt) = &mut self.modals.rename {
-                    prompt.paste(text);
-                }
-            }
-            Modal::Browser => {
-                if let Some(browser) = &mut self.modals.browser {
-                    browser.paste(text);
-                }
-            }
-            Modal::Settings => {
-                if let Some(form) = &mut self.modals.settings_form {
-                    form.paste(text);
-                }
-            }
-            Modal::Export => {
-                if let Some(form) = &mut self.modals.export_form {
-                    form.paste(text);
-                }
-            }
-            Modal::Edit => {
-                if let Some(crate::edit_form::EditForm {
-                    body: crate::edit_form::Body::Cell { editor, .. },
-                    ..
-                }) = &mut self.modals.edit_form
-                {
-                    editor.on_paste(text);
-                }
-            }
-            Modal::Import => {
-                if let Some(form) = &mut self.modals.import_form {
-                    form.paste(text);
-                }
-            }
-            Modal::Compare => {
-                if let Some(form) = &mut self.modals.compare_form {
-                    form.paste(text);
-                }
-            }
-            Modal::Palette => {
-                if let Some(palette) = &mut self.modals.palette {
-                    palette.paste(text);
-                }
-            }
-            Modal::History => {
-                if let Some(list) = &mut self.modals.history {
-                    list.paste(text);
-                }
-            }
-            Modal::Overlay => {
-                if let Some(overlay) = &mut self.modals.overlay {
-                    overlay.contents.paste_search(text);
-                }
-            }
-            Modal::Help => {
-                if let Some(help) = &mut self.modals.help {
-                    help.paste(text);
-                }
-            }
-            // The screen handles the paste of the connection form.
-            Modal::Dialog | Modal::Conflicts | Modal::Picker | Modal::Form => {}
-        }
-    }
-
-    /// Gives a mouse event to a window over the screen.
-    pub(super) fn on_modal_mouse(&mut self, modal: Modal, mouse: MouseEvent) {
-        match modal {
-            Modal::Dialog => self.on_dialog_mouse(mouse),
-            Modal::Password => self.on_password_mouse(mouse),
-            Modal::Conflicts => self.on_conflicts_mouse(mouse),
-            Modal::Browser => self.on_browser_mouse(mouse),
-            Modal::Picker => self.on_picker_mouse(mouse),
-            Modal::Palette => self.on_palette_mouse(mouse),
-            Modal::History => self.on_history_mouse(mouse),
-            Modal::Settings => self.on_settings_mouse(mouse),
-            Modal::Export => self.on_export_mouse(mouse),
-            Modal::Edit => self.on_edit_mouse(mouse),
-            Modal::Import => self.on_import_mouse(mouse),
-            Modal::Compare => self.on_compare_mouse(mouse),
-            Modal::Overlay => self.on_overlay_mouse(mouse),
-            Modal::Help => {
-                if let Some(help) = &mut self.modals.help {
-                    match mouse.kind {
-                        MouseEventKind::ScrollUp => help.scroll = help.scroll.saturating_sub(3),
-                        MouseEventKind::ScrollDown => help.scroll = help.scroll.saturating_add(3),
-                        MouseEventKind::Down(MouseButton::Left) => {
-                            help.click(mouse.column, mouse.row);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            // The screen handles the mouse of the connection form.
-            Modal::Rename | Modal::Form => {}
-        }
-    }
-
     pub(super) fn on_paste(&mut self, text: &str) {
-        if let Some(form) = &mut self.modals.form {
-            form.on_paste(text);
-            return;
-        }
         if self.navigator_focused {
             if self.navigator.filter_is_editing() {
                 self.navigator.paste_in_filter(text, &self.connections);

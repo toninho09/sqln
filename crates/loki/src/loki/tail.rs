@@ -17,13 +17,13 @@ use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::connector::api::{self};
+use crate::connector::api;
 use crate::connector::http;
 use crate::connector::samples::{self as grids, Cell};
 use crate::connector::{ErrorKind, ExecError};
 use crate::sink::{Flow, ResultSink};
-use crate::sql::elasticsearch::encode;
 use crate::text;
+use sqln_rest_lang::elasticsearch::encode;
 
 impl LokiSession {
     /// Follows the live tail of a log selector until the user stops it or the server

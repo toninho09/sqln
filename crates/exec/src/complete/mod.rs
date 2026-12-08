@@ -390,7 +390,7 @@ impl Builder {
             Suggestion {
                 // A schema can hold any name, so the label shows no control characters.
                 label: crate::grid::printable(name),
-                insert: crate::connector::kafka::filter::path_name(name).into_owned(),
+                insert: sqln_kafka_lang::filter::path_name(name).into_owned(),
                 kind: SuggestionKind::Column,
                 detail: detail
                     .filter(|detail| !detail.is_empty())

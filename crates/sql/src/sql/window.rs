@@ -38,7 +38,7 @@ const UNITS: [(&str, f64); 7] = [
 ];
 
 /// Returns true when the character can be part of the name of a metric or a label.
-pub(crate) fn is_word_char(c: char) -> bool {
+pub fn is_word_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || c == ':'
 }
 
@@ -120,7 +120,7 @@ pub fn parse_time(text: &str) -> Option<f64> {
     is_time(seconds).then_some(seconds)
 }
 
-pub(crate) fn is_time(seconds: f64) -> bool {
+pub fn is_time(seconds: f64) -> bool {
     utc_time(seconds).is_some()
 }
 

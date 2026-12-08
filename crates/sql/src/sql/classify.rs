@@ -425,7 +425,7 @@ pub fn is_continuous(sql: &str, dialect: Dialect) -> bool {
     match dialect.language() {
         Language::Redis => is_continuous_redis(sql),
         Language::Kafka => is_continuous_kafka(sql),
-        Language::Loki => super::loki::is_continuous(sql),
+        Language::Loki => dialect.sql().is_continuous(sql),
         // The agent and the connector of MongoDB find a command without an end.
         Language::Sql
         | Language::Mongodb
@@ -525,12 +525,12 @@ fn redis_words(sql: &str) -> Vec<(TokenKind, &str)> {
 pub fn changes_state(sql: &str, dialect: Dialect) -> bool {
     match dialect.language() {
         Language::Redis => redis_changes_state(sql),
-        Language::Cql => super::cql::changes_state(sql),
-        Language::Kafka
+        Language::Kafka => !is_known_read(sql, dialect),
+        Language::Cql
         | Language::Mongodb
         | Language::Elasticsearch
         | Language::Prometheus
-        | Language::Loki => !is_known_read(sql, dialect),
+        | Language::Loki => dialect.sql().changes_state(sql),
         // Each statement of a text counts: `BEGIN; DROP TABLE t` changes the data.
         // The parts cover the whole text, so a comment stays with its statement.
         Language::Sql => {
@@ -568,11 +568,11 @@ pub fn is_known_read(sql: &str, dialect: Dialect) -> bool {
     match dialect.language() {
         Language::Redis => is_known_redis_read(sql),
         Language::Kafka => is_known_kafka_read(sql),
-        Language::Mongodb => super::mongodb::is_known_read(sql),
-        Language::Elasticsearch => super::elasticsearch::is_known_read(sql),
-        Language::Prometheus => super::prometheus::is_known_read(sql),
-        Language::Loki => super::loki::is_known_read(sql),
-        Language::Cql => super::cql::is_known_read(sql),
+        Language::Mongodb
+        | Language::Elasticsearch
+        | Language::Prometheus
+        | Language::Loki
+        | Language::Cql => dialect.sql().is_known_read(sql),
         Language::Sql => is_plain_read(sql, dialect),
     }
 }
@@ -671,10 +671,9 @@ pub fn with_row_limit(sql: &str, dialect: Dialect, rows: usize) -> Option<String
 /// secret inside a string does not count.
 pub fn is_secret(sql: &str, dialect: Dialect) -> bool {
     let commands: &[&str] = match dialect.language() {
-        Language::Mongodb => return super::mongodb::is_secret(sql),
-        Language::Elasticsearch => return super::elasticsearch::is_secret(sql),
-        Language::Prometheus => return super::prometheus::is_secret(sql),
-        Language::Loki => return super::loki::is_secret(sql),
+        Language::Mongodb | Language::Elasticsearch | Language::Prometheus | Language::Loki => {
+            return dialect.sql().is_secret(sql);
+        }
         Language::Redis => SECRET_COMMANDS,
         Language::Sql | Language::Kafka | Language::Cql => &[],
     };

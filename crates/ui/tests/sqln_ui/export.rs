@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use sqln_core::grid::Value;
-use sqln_exec::export::{
+use sqln_export::{
     Encoder, ExportChoices, ExportFormat, ExportOptions, ExportWriter, file_name, resolve_path,
 };
 use sqln_sql::sql::{Dialect, quote_literal};

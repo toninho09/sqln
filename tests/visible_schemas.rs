@@ -20,8 +20,8 @@ use sqln::connection::{Definition, Source};
 use sqln::connector::sqlite::SqliteTarget;
 use sqln::connector::target::{Address, Engine, NetworkTarget, Tls};
 use sqln::connector::{
-    Canceller, ConnectError, Connector, ExecError, ResetOutcome, Session, SessionContext,
-    StatementEnd, TransactionCommand, TransactionState,
+    Canceller, CatalogRead, ConnectError, Connector, ExecError, ResetOutcome, Session,
+    SessionContext, StatementEnd, TransactionCommand, TransactionState,
 };
 use sqln::exec::{ExecEvent, Manager, ResultSink, Settings};
 use sqln::form::{ConnectionForm, Field, FormNote, Kind, schema_names};
@@ -311,7 +311,10 @@ impl Session for FakeSession {
     async fn reset(&mut self) -> ResetOutcome {
         ResetOutcome::Clean
     }
+}
 
+#[async_trait]
+impl CatalogRead for FakeSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         Ok(catalog(&["app", "logs", "public"], "public"))
     }

@@ -14,7 +14,7 @@ use self::api::{Api, Lines};
 use crate::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
-    Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Namespace,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
     check_stop,
 };
@@ -300,7 +300,10 @@ impl Session for ClickHouseSession {
         self.read_only = false;
         ResetOutcome::Clean
     }
+}
 
+#[async_trait]
+impl CatalogRead for ClickHouseSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         let current = first_cells(self.query("SELECT currentDatabase()").await?)
             .into_iter()

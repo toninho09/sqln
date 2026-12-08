@@ -15,7 +15,7 @@ use crate::console::{Phase, RunClock, Signal};
 use crate::exec::{
     ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, RunOptions, StatementStatus,
 };
-use crate::export::{CopyFormat, ExportOptions, ExportWriter, copy_text, time_stamp};
+use crate::export::{CopyFormat, ExportOptions, ExportWriter, time_stamp};
 use crate::export_form::{AllRows, ExportForm, ExportRequest, ExportSource, RowChoice};
 use crate::input::Action;
 use crate::result::ResultTab;
@@ -162,37 +162,8 @@ impl App {
         let (Some(source), Some(result)) = (self.export_source(), self.active_result()) else {
             return;
         };
-        // Only a table tab has a target for `INSERT`.
-        let placeholder = source.table.is_empty();
-        let table = if placeholder {
-            text::COPY_PLACEHOLDER_TABLE
-        } else {
-            &source.table
-        };
-        let copied = copy_text(
-            &result.table,
-            result.view.target(),
-            format,
-            table,
-            source.dialect,
-        );
-        let copied = match copied {
-            Ok(copied) => copied,
-            Err(reason) => {
-                self.status = Some(reason);
-                return;
-            }
-        };
-        self.copy(&copied.text);
-        let note = if format == CopyFormat::SqlInsert && placeholder {
-            Some(text::COPY_PLACEHOLDER_NOTICE.to_owned())
-        } else {
-            (copied.skipped_nulls > 0).then(|| text::copy_skipped_nulls(copied.skipped_nulls))
-        };
-        if let (Some(status), Some(note)) = (&mut self.status, note) {
-            status.push(' ');
-            status.push_str(&note);
-        }
+        let effects = rules::copy_effects(result, &source, format);
+        self.apply(effects);
     }
 
     fn export_source(&self) -> Option<ExportSource> {

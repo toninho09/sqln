@@ -37,8 +37,8 @@ use sqln::connector::target::{
     Address, ClientCertificate, NetworkTarget, Tls, TlsFiles, parse_uri,
 };
 use sqln::connector::{
-    Canceller, Capabilities, ConnectError, Connector, ExecError, Namespace, ResetOutcome, Session,
-    SessionContext, StatementEnd, TransactionCommand, TransactionState,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ExecError, Namespace,
+    ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
 };
 use sqln::console::Focus;
 use sqln::editor::KeyboardMode;
@@ -375,7 +375,10 @@ impl Session for KeepSession {
     async fn reset(&mut self) -> ResetOutcome {
         ResetOutcome::Clean
     }
+}
 
+#[async_trait]
+impl CatalogRead for KeepSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         let newer = self.0.newer_catalog.load(Ordering::SeqCst);
         self.0.catalog_reads.fetch_add(1, Ordering::SeqCst);

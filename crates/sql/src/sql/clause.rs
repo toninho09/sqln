@@ -5,26 +5,26 @@
 
 use super::window::{self, Window};
 
-pub(crate) const OVER: &str = "OVER";
-pub(crate) const AT: &str = "AT";
-pub(crate) const STEP: &str = "STEP";
-pub(crate) const LIMIT: &str = "LIMIT";
-pub(crate) const TAIL: &str = "TAIL";
+pub const OVER: &str = "OVER";
+pub const AT: &str = "AT";
+pub const STEP: &str = "STEP";
+pub const LIMIT: &str = "LIMIT";
+pub const TAIL: &str = "TAIL";
 
 /// The clause words of PromQL.
-pub(crate) const PROMETHEUS_WORDS: [&str; 3] = [OVER, AT, STEP];
+pub const PROMETHEUS_WORDS: [&str; 3] = [OVER, AT, STEP];
 /// The clause words of LogQL.
-pub(crate) const LOKI_WORDS: [&str; 5] = [OVER, AT, STEP, LIMIT, TAIL];
+pub const LOKI_WORDS: [&str; 5] = [OVER, AT, STEP, LIMIT, TAIL];
 
 /// One word of the clause that the scan found outside the strings and the brackets.
-pub(crate) struct ClauseWord {
+pub struct ClauseWord {
     pub start: usize,
     pub word: &'static str,
 }
 
 /// Finds clause words outside brackets, strings, and comments. A clause follows
 /// an operand. A leading clause with a numeric value has no expression.
-pub(crate) fn clause_words(text: &str, words: &[&'static str]) -> Vec<ClauseWord> {
+pub fn clause_words(text: &str, words: &[&'static str]) -> Vec<ClauseWord> {
     let bytes = text.as_bytes();
     let is_word = |byte: u8| window::is_word_char(char::from(byte));
     let mut found = Vec::new();
@@ -139,7 +139,7 @@ pub(crate) fn clause_words(text: &str, words: &[&'static str]) -> Vec<ClauseWord
 
 /// A LogQL label can precede an operator or a comma. An extracted label can also end
 /// the expression. A bare TAIL at the end starts a live query.
-fn is_label(word: &str, rest: &str, optional_label: bool) -> bool {
+pub fn is_label(word: &str, rest: &str, optional_label: bool) -> bool {
     let next = skip_space_and_comments(rest);
     next.starts_with(['=', '!', '<', '>', ','])
         || optional_label
@@ -148,7 +148,7 @@ fn is_label(word: &str, rest: &str, optional_label: bool) -> bool {
 }
 
 /// Skips the flags before the optional label list of a LogQL logfmt parser.
-fn skip_logfmt_flags(mut rest: &str) -> &str {
+pub fn skip_logfmt_flags(mut rest: &str) -> &str {
     loop {
         let next = skip_space_and_comments(rest);
         if !next.starts_with("--") {
@@ -165,7 +165,7 @@ fn skip_logfmt_flags(mut rest: &str) -> &str {
 /// statement, such as `6h` and `1m`. The step is empty when the clause has none.
 /// Returns `None` when the statement has no `OVER` clause. The range bar of a result
 /// shows them.
-pub(crate) fn over_text(text: &str, words: &[&'static str]) -> Option<(String, String)> {
+pub fn over_text(text: &str, words: &[&'static str]) -> Option<(String, String)> {
     let clause = clause_words(text, words)
         .into_iter()
         .find(|word| word.word == OVER)?;
@@ -180,7 +180,7 @@ pub(crate) fn over_text(text: &str, words: &[&'static str]) -> Option<(String, S
 
 /// Returns the first token after the first `word` of the clause, such as the `100` of
 /// `LIMIT 100`. Returns `None` when the clause has no such word.
-pub(crate) fn word_value(text: &str, words: &[&'static str], word: &'static str) -> Option<String> {
+pub fn word_value(text: &str, words: &[&'static str], word: &'static str) -> Option<String> {
     let clause = clause_words(text, words)
         .into_iter()
         .find(|found| found.word == word)?;
@@ -191,7 +191,7 @@ pub(crate) fn word_value(text: &str, words: &[&'static str], word: &'static str)
 /// Reads the window of `OVER`: a duration from now, or two times with `..`. An
 /// optional `STEP <duration>` sets the step. Without `STEP`, the step keeps the
 /// points at 240 or below. It returns the text after the clause.
-pub(crate) fn over_window(tail: &str) -> Result<(Window, &str), String> {
+pub fn over_window(tail: &str) -> Result<(Window, &str), String> {
     let (value, rest) = first_token(tail.trim_start());
     let (start, end) = if let Some((start, end)) = value.split_once("..") {
         let start = window::parse_time(start.trim());
@@ -230,7 +230,7 @@ pub(crate) fn over_window(tail: &str) -> Result<(Window, &str), String> {
 }
 
 /// Reads the window of `AT`: one time. It returns the text after the clause.
-pub(crate) fn at_window(tail: &str) -> Result<(Window, &str), String> {
+pub fn at_window(tail: &str) -> Result<(Window, &str), String> {
     let (value, rest) = first_token(tail.trim_start());
     let Some(time) = window::parse_time(value) else {
         return Err("AT needs a time.".to_owned());
@@ -238,7 +238,7 @@ pub(crate) fn at_window(tail: &str) -> Result<(Window, &str), String> {
     Ok((Window::At(time), rest))
 }
 
-fn skip_space_and_comments(part: &str) -> &str {
+pub fn skip_space_and_comments(part: &str) -> &str {
     let mut part = part.trim_start();
     while part.starts_with('#') {
         part = part
@@ -249,7 +249,7 @@ fn skip_space_and_comments(part: &str) -> &str {
 }
 
 /// Splits the first word of a clause part from the rest. Skips comments.
-pub(crate) fn first_token(part: &str) -> (&str, &str) {
+pub fn first_token(part: &str) -> (&str, &str) {
     let part = skip_space_and_comments(part);
     let end = part
         .find(|c: char| c.is_whitespace() || c == '#')
@@ -258,7 +258,7 @@ pub(crate) fn first_token(part: &str) -> (&str, &str) {
 }
 
 /// The current time in Unix seconds.
-pub(crate) fn unix_now() -> f64 {
+pub fn unix_now() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0.0, |time| time.as_secs_f64())

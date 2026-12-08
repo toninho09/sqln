@@ -22,22 +22,22 @@ use self::decode::{Decoded, Lookups, decode};
 use self::registry::{RegistryClient, VaultRead};
 use super::target::{NetworkTarget, topic_visible};
 use super::{
-    Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Namespace,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
     check_stop,
 };
 use crate::catalog::{Catalog, ColumnNote, Columns, Relation, RelationKind, Schema};
-use crate::connector::kafka::command::{Command, Read, Start, time_text};
-use crate::connector::kafka::filter::{Filter, Message, Meta, Needs};
-use crate::connector::kafka::{GROUPS, MESSAGE_COLUMNS, TOPICS, command, filter};
 use crate::grid::{Row, RowWriter, Value};
 use crate::progress::{ReadEnd, ReadProgress, percent};
 use crate::sink::{Flow, ResultSink};
 use crate::sql::Dialect;
 use crate::text;
+use sqln_kafka_lang::command::{Command, Read, Start, time_text};
+use sqln_kafka_lang::filter::{Filter, Message, Meta, Needs};
+use sqln_kafka_lang::{GROUPS, MESSAGE_COLUMNS, TOPICS, command, filter};
 use sqln_session::trace::{self, TraceContext};
 
-pub use sqln_session::connector::kafka::registry_account;
+pub use sqln_kafka_lang::registry_account;
 
 mod cells;
 mod metadata;
@@ -234,7 +234,10 @@ impl Session for KafkaSession {
     async fn reset(&mut self) -> ResetOutcome {
         ResetOutcome::Clean
     }
+}
 
+#[async_trait]
+impl CatalogRead for KafkaSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         let relation = |name: String| Relation {
             name,
@@ -326,7 +329,7 @@ impl Session for KafkaSession {
 mod tests {
     use super::*;
     use crate::catalog::RelationRef;
-    use crate::connector::kafka::page_text;
+    use sqln_kafka_lang::page_text;
 
     /// A session without a broker.
     fn session() -> KafkaSession {

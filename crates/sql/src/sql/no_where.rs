@@ -25,9 +25,9 @@ const BLOCK_WORDS: &[&str] = &["BEGIN", "THEN", "ELSE", "LOOP"];
 /// `updateMany` or `deleteMany` with an empty filter.
 pub fn lacks_where(sql: &str, dialect: Dialect) -> bool {
     if dialect.language() == Language::Mongodb {
-        return super::mongodb::lacks_filter(sql);
+        return dialect.sql().lacks_filter(sql);
     }
-    if dialect.is_command_line() && !super::elasticsearch::is_sql(sql, dialect) {
+    if dialect.is_command_line() && !super::request::is_sql(sql, dialect) {
         return false;
     }
     let sql = open_executable_comments(sql, dialect);

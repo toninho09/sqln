@@ -478,7 +478,7 @@ impl Manager {
                     lease.session().apply_context(&SessionContext { read_only: true, ..Default::default() }).await.map_err(Failure::from)?;
                     match &request {
                         MetadataRead::Catalog(schemas) => lease.session().read_catalog_of(schemas).await.map(AgentMetadata::Catalog),
-                        MetadataRead::Fields(topic) => lease.session().read_noted_columns(crate::connector::kafka::TOPICS, topic).await.map(|(paths, notes)| AgentMetadata::Fields(paths, notes)),
+                        MetadataRead::Fields(topic) => lease.session().read_noted_columns(sqln_kafka_lang::TOPICS, topic).await.map(|(paths, notes)| AgentMetadata::Fields(paths, notes)),
                     }.map_err(Failure::from)
                 };
                 let limit = binding.settings().sql_timeout;

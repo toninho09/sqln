@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use super::*;
 use crate::input::{KeyboardMode, Keymap};
 use crate::store::connection::Source;
-use crate::store::file::{self};
+use crate::store::file;
 use crate::store::{Root, Scope, Store};
 use crate::text;
 

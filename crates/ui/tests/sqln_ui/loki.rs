@@ -120,6 +120,7 @@ fn stream_item() -> RelationRef {
 
 #[test]
 fn an_item_tab_has_no_rows_and_one_structure_request() {
+    sqln_testkit::install_languages();
     let budget = Budget::new(1 << 20);
     let mut tab = TableTab::new(7, 1, stream_item(), false, Dialect::Loki, 50);
     assert!(tab.count_request(Dialect::Loki).is_none());

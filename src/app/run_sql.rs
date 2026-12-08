@@ -131,15 +131,15 @@ impl App {
         {
             Some(crate::sql::dialect::Language::Loki) => (
                 matches!(
-                    crate::sql::loki::parse_statement(&plan.statements[0]),
-                    Ok(crate::sql::elasticsearch::Statement::Sql(_))
+                    sqln_rest_lang::loki::parse_statement(&plan.statements[0]),
+                    Ok(sqln_rest_lang::elasticsearch::Statement::Sql(_))
                 ),
                 text::LOKI_RANGE_READ_ONLY,
             ),
             Some(crate::sql::dialect::Language::Prometheus) => (
                 matches!(
-                    crate::sql::prometheus::parse_statement(&plan.statements[0]),
-                    Ok(crate::sql::elasticsearch::Statement::Sql(_))
+                    sqln_rest_lang::prometheus::parse_statement(&plan.statements[0]),
+                    Ok(sqln_rest_lang::elasticsearch::Statement::Sql(_))
                 ),
                 text::PROMETHEUS_RANGE_READ_ONLY,
             ),

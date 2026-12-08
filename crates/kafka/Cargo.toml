@@ -11,6 +11,7 @@ publish = false
 sqln-core.workspace = true
 sqln-sql.workspace = true
 sqln-session.workspace = true
+sqln-kafka-lang.workspace = true
 sqln-vault.workspace = true
 apache-avro.workspace = true
 async-trait.workspace = true

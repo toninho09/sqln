@@ -12,9 +12,9 @@ use tokio::time::timeout;
 use super::auto_tls::AutoTls;
 use super::target::{NetworkTarget, Tls};
 use super::{
-    Canceller, Capabilities, ConnectError, Connector, ErrorKind as Kind, ExecError, Fix, Namespace,
-    ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
-    describe,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind as Kind, ExecError,
+    Fix, Namespace, ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand,
+    TransactionState, describe,
 };
 use crate::catalog::{Catalog, Schema};
 use crate::sink::ResultSink;
@@ -384,7 +384,10 @@ impl Session for RedisSession {
             Ok(Ok(_))
         )
     }
+}
 
+#[async_trait]
+impl CatalogRead for RedisSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         self.read_catalog_of(&[]).await
     }

@@ -80,7 +80,7 @@ fn sql_statement_occurrences(sql: &str) -> Vec<Occurrence> {
         .filter(|statement| {
             let text = statement.text(sql);
             let line = text.lines().next().unwrap_or("");
-            super::elasticsearch::request_line(line).is_none()
+            super::request::request_line(line).is_none()
         })
         .flat_map(|statement| {
             let inside: Vec<_> = tokens

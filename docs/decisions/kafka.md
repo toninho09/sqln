@@ -41,7 +41,7 @@ Implementation decisions:
 
 | Point | Decision | Reason |
 |---|---|---|
-| One guide | `src/connector/kafka/guide.md` is the compact syntax guide. The AI completion sends it after the common rules, and `get_context` returns it as `syntax.Kafka` when a listed connection is Kafka. A test parses each example and checks that the guide names each function. The Kafka system message, the rules and the guide, stays at 8 KiB or less. The guide holds no rule of the agent tools: the MCP instructions and the `query` description say that `TAIL` and `EMIT CHANGES` refuse | DRY. [Kafka](../KAFKA.md) stays the guide for people |
+| One guide | `crates/kafka-lang/src/guide.md` is the compact syntax guide. The AI completion sends it after the common rules, and `get_context` returns it as `syntax.Kafka` when a listed connection is Kafka. A test parses each example and checks that the guide names each function. The Kafka system message, the rules and the guide, stays at 8 KiB or less. The guide holds no rule of the agent tools: the MCP instructions and the `query` description say that `TAIL` and `EMIT CHANGES` refuse | DRY. [Kafka](../KAFKA.md) stays the guide for people |
 | AI rules | The system message holds the common rules, then the language of the dialect: one line for a SQL dialect, or the Kafka guide. The metadata budget subtracts its size, which is fixed for each dialect | The leading bytes stay stable for the prompt cache |
 | Case of values | The common rules tell the model to write names and enum values exactly as metadata writes them. The guide says that `=` and `IN` compare text with its case, and that `CONTAINS`, `ILIKE`, and `MATCHES` with `(?i)` ignore case | The Kafka filter compares text with its case, so `'failed'` does not match `'FAILED'` |
 | Empty fields | The request omits an empty `metadata` list, an empty `targets` list, and an absent `schema`, for all dialects | The model reads fewer bytes without a loss of facts |
@@ -219,7 +219,7 @@ Implementation decisions:
 
 | Point | Decision | Reason |
 |---|---|---|
-| Module | `connector/kafka/filter/expr.rs` holds the expression tree, its parser, and its evaluation. `filter.rs` holds the conditions | The filter and the SELECT columns use one evaluation |
+| Module | `kafka-lang/src/filter/expr.rs` holds the expression tree, its parser, and its evaluation. `filter.rs` holds the conditions | The filter and the SELECT columns use one evaluation |
 | JSON reads | `Filter::needs` and the projection decode the key, the value, and the headers only when an expression reads their fields | A text filter does not parse JSON |
 | Parentheses | A parenthesis followed by an operator holds a value, as in `(value.a + 1) > 2`. Other parentheses group conditions | One pass, without backtracking |
 | `IN (…)` | `x IN (a, b)` is `x = a OR x = b`. Each comparison uses the same operand checks and timestamp conversion as `=` | Same results with `[*]` |
@@ -355,7 +355,7 @@ Implementation decisions:
 | Batch password | `--execute` asks for the password on the terminal for a Kafka user without a saved password | The Redis rule: ask only with a saved reference | A SASL user always needs a password |
 | Refused password | A consumer receives the broker errors as events of its queue. A failed call reads these events, so an authentication error asks for a password | Only the result of the call | The call result says only "transport failure" |
 | Registry password | The connector reads the vault one time, on a blocking thread, when the registry has a user and the session has no password. The vault account is the registry URL and the user | The vault in the app | The batch mode and the app use the same path |
-| Shared word reader | `connector::words` holds the `redis-cli` word reader and `command_word`, for Redis and for the Kafka completion and tab text | A copy for Kafka | DRY |
+| Shared word reader | `sqln_core::words` holds the `redis-cli` word reader and `command_word`, for Redis and for the Kafka completion and tab text | A copy for Kafka | DRY |
 | Topic tab | `TableTab::filter_only` shows only the filter field; `kind_word` names the tab `topic` or `group`; the page text is `SQLN.TOPIC <topic> <count> [WHERE …]`, which is not a console command | A new tab kind | Reuses the table tab |
 
 ### Known limitations of Kafka

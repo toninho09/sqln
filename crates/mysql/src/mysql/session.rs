@@ -18,8 +18,8 @@ use crate::grid::RowWriter;
 use crate::sink::{Flow, ResultSink};
 use crate::sql::{Dialect, counts_rows, is_plain_read, quote_identifier};
 use crate::{
-    Canceller, ExecError, MAX_NOTICES, ResetOutcome, Session, SessionContext, StatementEnd,
-    TransactionCommand, TransactionState, check_stop,
+    Canceller, CatalogRead, ExecError, MAX_NOTICES, ResetOutcome, Session, SessionContext,
+    StatementEnd, TransactionCommand, TransactionState, check_stop,
 };
 
 #[derive(Default)]
@@ -371,7 +371,10 @@ impl Session for MySqlSession {
             Ok(Ok(()))
         )
     }
+}
 
+#[async_trait]
+impl CatalogRead for MySqlSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         let rows: Vec<(String, Option<String>, Option<String>)> = crate::trace::observe(
             self.trace.clone(),

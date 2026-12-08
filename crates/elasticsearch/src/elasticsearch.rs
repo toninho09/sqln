@@ -18,20 +18,20 @@ use self::convert::{Cell, Table, mapping_fields};
 use crate::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
-    Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Namespace,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Namespace,
     ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
     check_stop,
 };
 use crate::grid::{RowWriter, Value};
 use crate::sink::{Flow, ResultSink};
 use crate::sql::Dialect;
-use crate::sql::elasticsearch::{
-    Body, CATALOG_SCHEMA, Method, Request, Statement, encode, is_read, is_read_request,
-    json_string, parse,
-};
 use crate::sql::parameters::{Kind, Parameter};
 use crate::text;
 use crate::trace::{self, TraceContext};
+use sqln_rest_lang::elasticsearch::{
+    Body, CATALOG_SCHEMA, Method, Request, Statement, encode, is_read, is_read_request,
+    json_string, parse,
+};
 
 /// A call of the canceller that gets no answer in this time closes the connection.
 const CANCEL_LIMIT: Duration = Duration::from_secs(5);
@@ -637,7 +637,10 @@ impl Session for ElasticSession {
         self.rejected.clear();
         ResetOutcome::Clean
     }
+}
 
+#[async_trait]
+impl CatalogRead for ElasticSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         let bad = |_| ExecError::new(text::ELASTIC_BAD_ANSWER);
         let body = self

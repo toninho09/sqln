@@ -494,7 +494,7 @@ enum MethodLine {
 fn method_line(sql: &str, at: usize, word_end: usize) -> MethodLine {
     let at_start = super::lexer::starts_line(sql, at);
     let end = || sql[at..].find('\n').map_or(sql.len(), |offset| at + offset);
-    if at_start && super::elasticsearch::request_line(&sql[at..end()]).is_some() {
+    if at_start && super::request::request_line(&sql[at..end()]).is_some() {
         return MethodLine::Request;
     }
     let is_space = |c: char| c.is_ascii_whitespace() && c != '\n';
@@ -552,7 +552,7 @@ fn split_elasticsearch(sql: &str, source: &mut impl TokenSource) -> Vec<Statemen
         }
         let line = if new_line
             && token.kind == TokenKind::Word
-            && super::elasticsearch::Method::parse(text).is_some()
+            && super::request::Method::parse(text).is_some()
         {
             method_line(sql, token.start(), token.end())
         } else {
