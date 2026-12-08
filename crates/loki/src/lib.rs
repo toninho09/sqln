@@ -7,5 +7,5 @@ mod loki;
 pub use loki::*;
 
 pub(crate) use sqln_core::{catalog, sink, text};
-pub(crate) use sqln_session::{connector, trace};
+pub(crate) use sqln_session::connector;
 pub(crate) use sqln_sql::sql;

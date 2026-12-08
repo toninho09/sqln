@@ -614,7 +614,7 @@ async fn parameters_and_transactions_are_refused() {
         .control(sqln_session::connector::TransactionCommand::Begin)
         .await
         .unwrap_err();
-    assert_eq!(error.message, text::LOKI_NO_TRANSACTIONS);
+    assert_eq!(error.message, text::NO_TRANSACTIONS);
 }
 
 #[tokio::test]

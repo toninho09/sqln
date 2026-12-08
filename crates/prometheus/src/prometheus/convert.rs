@@ -9,13 +9,15 @@ use super::ExecError;
 use crate::text;
 use serde_json::Value;
 
-/// Returns true for the path of a query endpoint.
-pub(super) fn is_query(path: &str) -> bool {
-    matches!(
-        path.trim_start_matches('/').split('?').next().unwrap_or(""),
-        "api/v1/query" | "api/v1/query_range"
-    )
-}
+/// The paths of the query endpoints.
+pub(super) const QUERY_PATHS: &[&str] = &["/api/v1/query", "/api/v1/query_range"];
+
+/// The paths of the lists whose `name` filter chooses one item.
+pub(super) const LISTS: &[(&str, List)] = &[
+    ("/api/v1/targets", List::Targets),
+    ("/api/v1/rules", List::Rules),
+    ("/api/v1/alerts", List::Alerts),
+];
 
 /// Builds a grid of samples in series order. Each series keeps its time order.
 pub fn query(data: &Value) -> Result<Grid<'_>, ExecError> {
@@ -24,19 +26,5 @@ pub fn query(data: &Value) -> Result<Grid<'_>, ExecError> {
 
 /// The path of a request of a list with the item of its filter.
 pub fn item_of(path: &str) -> Option<(List, String)> {
-    let Ok(url) = reqwest::Url::parse("http://server").and_then(|url| url.join(path)) else {
-        return None;
-    };
-    let list = match url.path().trim_end_matches('/') {
-        "/api/v1/targets" => List::Targets,
-        "/api/v1/rules" => List::Rules,
-        "/api/v1/alerts" => List::Alerts,
-        _ => return None,
-    };
-    let item = url
-        .query_pairs()
-        .find(|(name, _)| name == "name")
-        .map(|(_, item)| item.into_owned())
-        .filter(|item| !item.is_empty())?;
-    Some((list, item))
+    sqln_session::connector::rest::item_of(path, LISTS)
 }

@@ -60,6 +60,11 @@ impl Answer {
         (200..=299).contains(&self.status)
     }
 
+    /// The raw body, for a source that reads it in its own form.
+    pub fn into_body(self) -> Vec<u8> {
+        self.body
+    }
+
     pub fn data(&self) -> Result<Data, ExecError> {
         self.envelope()?
             .ok_or_else(|| ExecError::new(self.messages.bad_answer))
@@ -229,14 +234,39 @@ fn bad_header_char() -> ConnectError {
     )
 }
 
-/// The value of the `Authorization` header, by the sign-in choice of the connection.
-fn authorization(target: &NetworkTarget) -> Result<Option<HeaderValue>, ConnectError> {
+/// The form of the `Authorization` header of a connection.
+#[derive(Clone, Copy)]
+pub enum Scheme {
+    /// The user and the password, as `Basic`.
+    Basic,
+    /// The password after a word, such as `Bearer` or `ApiKey`.
+    Token(&'static str),
+    /// The password is the whole value.
+    Raw,
+}
+
+impl From<HttpAuth> for Scheme {
+    fn from(auth: HttpAuth) -> Self {
+        match auth {
+            HttpAuth::Basic => Self::Basic,
+            HttpAuth::Bearer => Self::Token("Bearer"),
+            HttpAuth::Header => Self::Raw,
+        }
+    }
+}
+
+/// The value of the `Authorization` header in the form of `scheme`. A connection
+/// without the user of `Basic`, or without the password of the other forms, sends none.
+fn authorization(
+    target: &NetworkTarget,
+    scheme: Scheme,
+) -> Result<Option<HeaderValue>, ConnectError> {
     let password = target
         .password
         .as_ref()
         .map_or("", |password| password.expose());
-    let value = match target.http.auth {
-        HttpAuth::Basic => {
+    let value = match scheme {
+        Scheme::Basic => {
             if target.user.is_empty() {
                 return Ok(None);
             }
@@ -246,13 +276,13 @@ fn authorization(target: &NetworkTarget) -> Result<Option<HeaderValue>, ConnectE
                 base64::engine::general_purpose::STANDARD.encode(pair)
             )
         }
-        HttpAuth::Bearer => {
+        Scheme::Token(word) => {
             if password.is_empty() {
                 return Ok(None);
             }
-            format!("Bearer {password}")
+            format!("{word} {password}")
         }
-        HttpAuth::Header => {
+        Scheme::Raw => {
             if password.is_empty() {
                 return Ok(None);
             }
@@ -286,12 +316,25 @@ impl Api {
         source: &'static str,
         messages: Messages,
     ) -> Result<Self, ConnectError> {
+        let mut api = Self::with_scheme(target, source, messages, target.http.auth.into())?;
+        api.header = free_header(target)?;
+        Ok(api)
+    }
+
+    /// Builds the client of a connection whose sign-in does not come from the HTTP
+    /// options, such as Elasticsearch. It sends no free header.
+    pub fn with_scheme(
+        target: &NetworkTarget,
+        source: &'static str,
+        messages: Messages,
+        scheme: Scheme,
+    ) -> Result<Self, ConnectError> {
         let (base, http) = http::endpoint(target, source, None)?;
         Ok(Self {
             base,
             http,
-            authorization: authorization(target)?,
-            header: free_header(target)?,
+            authorization: authorization(target, scheme)?,
+            header: None,
             messages,
         })
     }
@@ -326,6 +369,20 @@ impl Api {
         body: Option<&Body>,
         limit: usize,
     ) -> Result<Answer, ExecError> {
+        let content = body.map(|body| (body.content_type, body.text.as_str()));
+        self.send_with(method, path, content, None, limit).await
+    }
+
+    /// Sends a request with the content type and the text of its body, and with one
+    /// more header, such as the `X-Opaque-Id` of Elasticsearch.
+    pub async fn send_with(
+        &self,
+        method: Method,
+        path: &str,
+        content: Option<(&'static str, &str)>,
+        extra: Option<(&'static str, &str)>,
+        limit: usize,
+    ) -> Result<Answer, ExecError> {
         let method = match method {
             Method::Get => reqwest::Method::GET,
             Method::Head => reqwest::Method::HEAD,
@@ -347,10 +404,13 @@ impl Api {
         if let Some((name, value)) = &self.header {
             request = request.header(name.clone(), value.clone());
         }
-        if let Some(body) = body {
+        if let Some((name, value)) = extra {
+            request = request.header(name, value);
+        }
+        if let Some((content_type, text)) = content {
             request = request
-                .header(CONTENT_TYPE, body.content_type)
-                .body(body.text.clone());
+                .header(CONTENT_TYPE, content_type)
+                .body(text.to_owned());
         }
         let mut response = request.send().await.map_err(network_error)?;
         let status = response.status().as_u16();

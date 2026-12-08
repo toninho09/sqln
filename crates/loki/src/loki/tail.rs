@@ -35,9 +35,9 @@ impl LokiSession {
         sink: &mut ResultSink,
     ) -> Result<Option<u64>, ExecError> {
         let stop = sink.stop_token().child_token();
-        *self.canceller.running() = Some(stop.clone());
+        self.base.canceller.set_running(Some(stop.clone()));
         let result = self.follow_tail(expression, limit, sink, &stop).await;
-        *self.canceller.running() = None;
+        self.base.canceller.set_running(None);
         result
     }
 
@@ -56,7 +56,7 @@ impl LokiSession {
             // The live query holds its own connection.
             let (_, client) = http::endpoint(&self.target, crate::text::VALUE_LOKI, None)
                 .map_err(|error| ExecError::with_kind(ErrorKind::Connection, error.message))?;
-            let (base, _) = self.api.endpoint();
+            let (base, _) = self.base.api.endpoint();
             let mut path = format!("/loki/api/v1/tail?query={}", encode(expression));
             if let Some(limit) = limit {
                 path.push_str(&format!("&limit={limit}"));
@@ -69,10 +69,10 @@ impl LokiSession {
                 .header(UPGRADE, "websocket")
                 .header(SEC_WEBSOCKET_VERSION, "13")
                 .header(SEC_WEBSOCKET_KEY, &key);
-            if let Some(value) = self.api.authorization() {
+            if let Some(value) = self.base.api.authorization() {
                 request = request.header(AUTHORIZATION, value.clone());
             }
-            if let Some((name, value)) = self.api.header() {
+            if let Some((name, value)) = self.base.api.header() {
                 request = request.header(name.clone(), value.clone());
             }
             let response = request.send().await.map_err(http::network_error)?;

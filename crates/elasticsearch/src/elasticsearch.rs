@@ -19,8 +19,7 @@ use crate::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
     Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Namespace,
-    ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
-    check_stop,
+    ResetOutcome, Session, SessionContext, StatementEnd, check_stop,
 };
 use crate::grid::{RowWriter, Value};
 use crate::sink::{Flow, ResultSink};
@@ -619,17 +618,6 @@ impl Session for ElasticSession {
 
     fn take_rejected(&mut self) -> Vec<(usize, String)> {
         std::mem::take(&mut self.rejected)
-    }
-
-    async fn transaction_state(&mut self) -> TransactionState {
-        TransactionState::None
-    }
-
-    async fn control(&mut self, _: TransactionCommand) -> Result<(), ExecError> {
-        Err(ExecError::with_kind(
-            ErrorKind::Unsupported,
-            text::ELASTIC_NO_TRANSACTIONS,
-        ))
     }
 
     async fn reset(&mut self) -> ResetOutcome {

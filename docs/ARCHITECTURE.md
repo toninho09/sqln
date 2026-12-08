@@ -531,8 +531,8 @@ trait Session: CatalogRead {
     async fn apply_context(&mut self, context: &SessionContext) -> Result<(), ExecError>;
     async fn run(&mut self, sql: &str, sink: ResultSink) -> Result<StatementEnd, ExecError>;
     async fn run_parameters(&mut self, sql: &str, parameters: &[Parameter], sink: ResultSink) -> Result<StatementEnd, ExecError>;
-    async fn transaction_state(&mut self) -> TransactionState;
-    async fn control(&mut self, command: TransactionCommand) -> Result<(), ExecError>;
+    async fn transaction_state(&mut self) -> TransactionState; // default: None
+    async fn control(&mut self, command: TransactionCommand) -> Result<(), ExecError>; // default: text::NO_TRANSACTIONS
     async fn reset(&mut self) -> ResetOutcome;
     async fn is_alive(&mut self) -> bool;
 }
@@ -602,7 +602,7 @@ The variant serves presentation only, such as aligning numbers.
 `Value::binary` classifies binary bytes once, before they reach the interface. The wrapper preserves the original bytes.
 A preview reads only the visible prefix. TSV encoding borrows selected values without cloning the selection.
 
-Loki and Prometheus share the JSON HTTP API client in `connector/api.rs` and the sample grids in `connector/samples.rs`. Loki closes the WebSocket when the stop token ends a live query.
+Loki and Prometheus share the JSON HTTP API client in `connector/api.rs`, the sample grids in `connector/samples.rs`, and the session in `connector/rest.rs`: `RestBase` holds the cancel, the read-only check, the note of the first statement, and the trace, and a source that implements `RestSource` (its parser, its query, its answer grids, and the paths of its queries and lists) gets `Session`. Elasticsearch wraps the same client (`Api::with_scheme` with an `ApiKey` or `Basic` sign-in, and `Api::send_with` for the NDJSON body and the `X-Opaque-Id` header). A source without transactions keeps the default `transaction_state` and `control` of `Session`; Redis, Kafka, and Cassandra override `control` to name their own way to group commands. Loki closes the WebSocket when the stop token ends a live query.
 
 ### Command before a connection
 

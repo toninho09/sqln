@@ -14,23 +14,14 @@ use crate::connector::samples::{self as grids, Cell, Grid, List};
 use crate::connector::{ErrorKind, ExecError};
 use crate::text;
 
-/// The path of a request of a list with the item of its filter.
-pub(super) fn item_of(path: &str) -> Option<(List, String)> {
-    let Ok(url) = reqwest::Url::parse("http://server").and_then(|url| url.join(path)) else {
-        return None;
-    };
-    let list = match url.path().trim_end_matches('/') {
-        RULES_PATH => List::Rules,
-        "/prometheus/api/v1/alerts" => List::Alerts,
-        _ => return None,
-    };
-    let item = url
-        .query_pairs()
-        .find(|(name, _)| name == "name")
-        .map(|(_, item)| item.into_owned())
-        .filter(|item| !item.is_empty())?;
-    Some((list, item))
-}
+/// The paths of the query endpoints.
+pub(super) const QUERY_PATHS: &[&str] = &["/loki/api/v1/query", "/loki/api/v1/query_range"];
+
+/// The paths of the lists whose `name` filter chooses one item.
+pub(super) const LISTS: &[(&str, List)] = &[
+    (RULES_PATH, List::Rules),
+    ("/prometheus/api/v1/alerts", List::Alerts),
+];
 
 /// Checks if the server requires a range query for logs.
 pub(super) fn refused_log_query(answer: &Answer) -> bool {
@@ -53,13 +44,6 @@ pub(super) fn logql_data(answer: &Answer) -> Result<api::Data, ExecError> {
 fn plain_reason(body: &str) -> Option<&str> {
     let reason = body.trim();
     (!reason.is_empty() && !reason.starts_with(['{', '<'])).then_some(reason)
-}
-
-pub(super) fn is_query(path: &str) -> bool {
-    matches!(
-        path.trim_start_matches('/').split('?').next().unwrap_or(""),
-        "loki/api/v1/query" | "loki/api/v1/query_range"
-    )
 }
 
 /// Builds the grid of a log answer: one column for each label of its streams, then

@@ -14,7 +14,7 @@ use super::target::{NetworkTarget, Tls};
 use super::{
     Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind as Kind, ExecError,
     Fix, Namespace, ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand,
-    TransactionState, describe,
+    describe,
 };
 use crate::catalog::{Catalog, Schema};
 use crate::sink::ResultSink;
@@ -358,10 +358,6 @@ impl Session for RedisSession {
             changed: None,
             limit,
         })
-    }
-
-    async fn transaction_state(&mut self) -> TransactionState {
-        TransactionState::None
     }
 
     async fn control(&mut self, _command: TransactionCommand) -> Result<(), ExecError> {

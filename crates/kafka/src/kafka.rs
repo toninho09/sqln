@@ -23,8 +23,7 @@ use self::registry::{RegistryClient, VaultRead};
 use super::target::{NetworkTarget, topic_visible};
 use super::{
     Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Namespace,
-    ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
-    check_stop,
+    ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, check_stop,
 };
 use crate::catalog::{Catalog, ColumnNote, Columns, Relation, RelationKind, Schema};
 use crate::grid::{Row, RowWriter, Value};
@@ -217,10 +216,6 @@ impl Session for KafkaSession {
             changed: None,
             limit,
         })
-    }
-
-    async fn transaction_state(&mut self) -> TransactionState {
-        TransactionState::None
     }
 
     async fn control(&mut self, _command: TransactionCommand) -> Result<(), ExecError> {

@@ -23,8 +23,8 @@ use crate::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 use crate::connector::target::{Address, NetworkTarget, Tls};
 use crate::connector::{
     Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Fix,
-    Namespace, ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand,
-    TransactionState, check_stop, tls,
+    Namespace, ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, check_stop,
+    tls,
 };
 use crate::grid::RowWriter;
 use crate::sink::{Flow, ResultSink};
@@ -381,10 +381,6 @@ impl Session for CassandraSession {
             changed: None,
             limit,
         })
-    }
-
-    async fn transaction_state(&mut self) -> TransactionState {
-        TransactionState::None
     }
 
     async fn control(&mut self, _: TransactionCommand) -> Result<(), ExecError> {

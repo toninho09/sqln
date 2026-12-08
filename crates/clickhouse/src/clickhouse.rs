@@ -14,9 +14,8 @@ use self::api::{Api, Lines};
 use crate::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
-    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Namespace,
-    ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
-    check_stop,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ExecError, Namespace,
+    ResetOutcome, Session, SessionContext, StatementEnd, check_stop,
 };
 use crate::grid::{RowWriter, Value};
 use crate::sink::{Flow, ResultSink};
@@ -281,17 +280,6 @@ impl Session for ClickHouseSession {
             changed: None,
             limit,
         })
-    }
-
-    async fn transaction_state(&mut self) -> TransactionState {
-        TransactionState::None
-    }
-
-    async fn control(&mut self, _: TransactionCommand) -> Result<(), ExecError> {
-        Err(ExecError::with_kind(
-            ErrorKind::Unsupported,
-            text::CLICKHOUSE_NO_TRANSACTIONS,
-        ))
     }
 
     async fn reset(&mut self) -> ResetOutcome {

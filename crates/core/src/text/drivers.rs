@@ -1,12 +1,13 @@
 //! Redis, Databricks, ClickHouse, libSQL, MongoDB, and DuckDB.
 
+/// The refusal of a transaction command on a source without transactions.
+pub const NO_TRANSACTIONS: &str =
+    "This connection does not support transactions. Run each statement alone.";
 pub const FORM_REDIS_DATABASE: &str = "The Redis database must be a number.";
 pub const FORM_REDIS_SCHEMAS: &str = "Each Redis database must be a number.";
 pub const DATABRICKS_BAD_WAREHOUSE: &str =
     "The warehouse id must have only letters and digits. Copy it from the SQL warehouse page.";
 pub const DATABRICKS_READ_ONLY: &str = "This connection is read only. Databricks keeps no session state, so SQLN refuses the write here.";
-pub const DATABRICKS_NO_TRANSACTIONS: &str =
-    "Databricks connections do not support transactions in SQLN. Run each statement alone.";
 pub const DATABRICKS_NO_TOKEN: &str =
     "A Databricks connection needs a personal access token. Type the token in the password field.";
 pub const DATABRICKS_REFUSED: &str =
@@ -29,8 +30,6 @@ pub fn databricks_chunk_too_large(bytes: u64, limit: usize) -> String {
 }
 pub const DATABRICKS_NO_WAREHOUSE: &str =
     "A Databricks connection needs a warehouse id. Set warehouse=<id>.";
-pub const CLICKHOUSE_NO_TRANSACTIONS: &str =
-    "ClickHouse connections do not support transactions in SQLN. Run each statement alone.";
 pub const CLICKHOUSE_REFUSED: &str =
     "ClickHouse refused the user or the password. Check them and try again.";
 pub const CLICKHOUSE_BAD_ANSWER: &str = "ClickHouse sent an answer that SQLN cannot read.";
@@ -117,8 +116,6 @@ pub const MONGODB_ONE_HOST: &str =
     "Write one host. For a replica set, add replicaSet=<name>, or use mongodb+srv://.";
 pub const MONGODB_CLIENT_FILE: &str = "MongoDB reads the client certificate and its key from one PEM file. Put both in one file, and give that file as the certificate and as the key.";
 pub const MONGODB_REFUSED: &str = "MongoDB refused the user or the password. Check them and the authSource parameter, and try again.";
-pub const MONGODB_NO_TRANSACTIONS: &str =
-    "MongoDB connections do not support transactions in SQLN. Run each statement alone.";
 pub const MONGODB_READ_ONLY: &str = "This connection is read only, and this MongoDB command can write. SQLN runs only the known reads here.";
 pub const MONGODB_CANCELED: &str = "MongoDB stopped the command.";
 /// The end of a write that is not one unit, such as `updateMany`.
@@ -156,12 +153,8 @@ pub const ELASTIC_CLOUD_ID_AND_HOST: &str =
     "Use a Cloud ID or a host, not both. The Cloud ID gives the host.";
 pub const ELASTIC_REFUSED: &str =
     "The server refused the user, the password, or the API key. Check them and try again.";
-pub const ELASTIC_NO_TRANSACTIONS: &str =
-    "Elasticsearch connections do not support transactions. Run each statement alone.";
 pub const PROMETHEUS_NO_DATABASE: &str =
     "A Prometheus connection has no database. Write the metric in the console.";
-pub const PROMETHEUS_NO_TRANSACTIONS: &str =
-    "Prometheus connections do not support transactions. Run each statement alone.";
 pub const PROMETHEUS_NO_TABLE_TAB: &str = "A Prometheus item has no rows tab. Select it in the explorer to see its structure, or query it in the console.";
 pub const HTTP_BAD_HEADER: &str =
     "header must be Name: value, such as header=X-Scope-OrgID:team. The name is a plain word.";
@@ -184,8 +177,6 @@ pub const PROMETHEUS_ITEM_NOT_FOUND: &str =
 
 pub const LOKI_NO_DATABASE: &str =
     "A Loki connection has no database. Write the log selector in the console.";
-pub const LOKI_NO_TRANSACTIONS: &str =
-    "Loki connections do not support transactions. Run each statement alone.";
 pub const LOKI_NO_TABLE_TAB: &str = "A Loki item has no rows tab. Select it in the explorer to see its structure, or query it in the console.";
 pub const LOKI_REFUSED: &str =
     "The server refused the user or the password. Check them in the connection form.";

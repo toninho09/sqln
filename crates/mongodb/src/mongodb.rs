@@ -26,8 +26,7 @@ use crate::connector::fix::network_fix;
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
     Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Fix,
-    Namespace, ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand,
-    TransactionState, check_stop, describe,
+    Namespace, ResetOutcome, Session, SessionContext, StatementEnd, check_stop, describe,
 };
 use crate::grid::{RowWriter, Value as Cell};
 use crate::sink::{Flow, ResultSink};
@@ -635,17 +634,6 @@ impl Session for MongoSession {
             changed,
             limit,
         })
-    }
-
-    async fn transaction_state(&mut self) -> TransactionState {
-        TransactionState::None
-    }
-
-    async fn control(&mut self, _command: TransactionCommand) -> Result<(), ExecError> {
-        Err(ExecError::with_kind(
-            ErrorKind::Unsupported,
-            text::MONGODB_NO_TRANSACTIONS,
-        ))
     }
 
     /// A session holds no server state, so a cleanup only returns to the database of the

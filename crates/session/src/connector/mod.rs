@@ -8,6 +8,7 @@ pub mod duckdb;
 pub mod fix;
 pub mod http;
 pub mod redis;
+pub mod rest;
 /// The grids of the JSON answers of samples and of REST requests.
 pub mod samples;
 pub mod sqlite;
@@ -398,8 +399,18 @@ pub trait Session: CatalogRead {
     fn take_rejected(&mut self) -> Vec<(usize, String)> {
         Vec::new()
     }
-    async fn transaction_state(&mut self) -> TransactionState;
-    async fn control(&mut self, command: TransactionCommand) -> Result<(), ExecError>;
+    /// A source without transactions keeps this default.
+    async fn transaction_state(&mut self) -> TransactionState {
+        TransactionState::None
+    }
+    /// A source without transactions keeps this default, which refuses each command. A
+    /// source that has another way to group statements gives it in its own refusal.
+    async fn control(&mut self, _command: TransactionCommand) -> Result<(), ExecError> {
+        Err(ExecError::with_kind(
+            ErrorKind::Unsupported,
+            crate::text::NO_TRANSACTIONS,
+        ))
+    }
     async fn reset(&mut self) -> ResetOutcome;
     /// Returns false when the connection of an idle session stopped.
     async fn is_alive(&mut self) -> bool {

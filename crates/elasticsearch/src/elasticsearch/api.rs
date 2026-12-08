@@ -1,11 +1,8 @@
 //! The REST API of Elasticsearch and OpenSearch. Do not write a request or an answer in a
 //! log: a request holds the credentials, and an answer can hold data.
 
-use base64::Engine as _;
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue};
-
 use super::convert::reason;
-use crate::connector::http::{self, network_error};
+use crate::connector::api::{self as shared, Messages, Scheme};
 use crate::connector::target::NetworkTarget;
 use crate::connector::{ConnectError, ErrorKind, ExecError};
 use crate::text;
@@ -14,7 +11,15 @@ use sqln_rest_lang::elasticsearch::{Body, Method, encode};
 /// The header that marks each request of SQLN, so that a cancel finds its task.
 pub const OPAQUE_HEADER: &str = "X-Opaque-Id";
 /// The limit of the answers of the internal reads, such as the task list.
-const INTERNAL_LIMIT: usize = 16 * 1024 * 1024;
+const INTERNAL_LIMIT: usize = shared::INTERNAL_LIMIT;
+
+/// The texts of the errors of the transport. The answers of Elasticsearch have no
+/// envelope, so only the limit text shows.
+const MESSAGES: Messages = Messages {
+    too_large: text::ELASTIC_TOO_LARGE,
+    bad_answer: text::ELASTIC_BAD_ANSWER,
+    timed_out: text::ELASTIC_TIMED_OUT,
+};
 
 /// The status and the body of an answer.
 #[derive(Debug)]
@@ -32,49 +37,19 @@ impl Answer {
 /// The HTTP client of one connection. Clones share the connection pool of `reqwest`.
 #[derive(Clone)]
 pub struct Api {
-    base: String,
-    http: reqwest::Client,
-    authorization: Option<HeaderValue>,
-}
-
-/// The value of the `Authorization` header: an API key, or a user and a password.
-fn authorization(target: &NetworkTarget) -> Result<Option<HeaderValue>, ConnectError> {
-    let password = target
-        .password
-        .as_ref()
-        .map_or("", |password| password.expose());
-    let value = if target.elastic.api_key {
-        if password.is_empty() {
-            return Ok(None);
-        }
-        format!("ApiKey {password}")
-    } else {
-        if target.user.is_empty() {
-            return Ok(None);
-        }
-        let pair = format!("{}:{password}", target.user);
-        format!(
-            "Basic {}",
-            base64::engine::general_purpose::STANDARD.encode(pair)
-        )
-    };
-    let mut value = HeaderValue::from_str(&value).map_err(|_| {
-        ConnectError::new(
-            "The user, the password, or the API key holds a character that HTTP does not accept.",
-        )
-    })?;
-    value.set_sensitive(true);
-    Ok(Some(value))
+    inner: shared::Api,
 }
 
 impl Api {
+    /// The connection signs in with an API key, or with a user and a password.
     pub fn new(target: &NetworkTarget) -> Result<Self, ConnectError> {
-        let (base, http) = http::endpoint(target, text::VALUE_ELASTICSEARCH, None)?;
-        Ok(Self {
-            base,
-            http,
-            authorization: authorization(target)?,
-        })
+        let scheme = if target.elastic.api_key {
+            Scheme::Token("ApiKey")
+        } else {
+            Scheme::Basic
+        };
+        let inner = shared::Api::with_scheme(target, text::VALUE_ELASTICSEARCH, MESSAGES, scheme)?;
+        Ok(Self { inner })
     }
 
     /// Sends a request and reads its answer, at most `limit` bytes. A status of an
@@ -87,50 +62,22 @@ impl Api {
         opaque: Option<&str>,
         limit: usize,
     ) -> Result<Answer, ExecError> {
-        let method = match method {
-            Method::Get => reqwest::Method::GET,
-            Method::Head => reqwest::Method::HEAD,
-            Method::Post => reqwest::Method::POST,
-            Method::Put => reqwest::Method::PUT,
-            Method::Delete => reqwest::Method::DELETE,
-            Method::Patch => reqwest::Method::PATCH,
-        };
-        let url = reqwest::Url::parse(&format!("{}{path}", self.base)).map_err(|_| {
-            ExecError::with_kind(ErrorKind::Syntax, "The path of the request is not valid.")
-        })?;
-        let mut request = self
-            .http
-            .request(method, url)
-            .header(ACCEPT, "application/json");
-        if let Some(value) = &self.authorization {
-            request = request.header(AUTHORIZATION, value.clone());
-        }
-        if let Some(opaque) = opaque {
-            request = request.header(OPAQUE_HEADER, opaque);
-        }
-        if let Some(body) = body {
+        let content = body.map(|body| {
             let kind = if body.ndjson {
                 "application/x-ndjson"
             } else {
                 "application/json"
             };
-            request = request.header(CONTENT_TYPE, kind).body(body.text.clone());
-        }
-        let mut response = request.send().await.map_err(network_error)?;
-        let status = response.status().as_u16();
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(network_error)? {
-            if bytes.len() + chunk.len() > limit {
-                return Err(ExecError::with_kind(
-                    ErrorKind::Resource,
-                    text::ELASTIC_TOO_LARGE,
-                ));
-            }
-            bytes.extend_from_slice(&chunk);
-        }
+            (kind, body.text.as_str())
+        });
+        let extra = opaque.map(|opaque| (OPAQUE_HEADER, opaque));
+        let answer = self
+            .inner
+            .send_with(method, path, content, extra, limit)
+            .await?;
         Ok(Answer {
-            status,
-            body: bytes,
+            status: answer.status,
+            body: answer.into_body(),
         })
     }
 

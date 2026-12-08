@@ -78,9 +78,9 @@ plan() {
     http) printf '%s\n' "sqln data_edit_exec::" "sqln_clickhouse" "sqln_libsql" ;;
     mongodb) printf '%s\n' "sqln_mongodb" "sqln_runtime ai_schema::mongodb" ;;
     search) printf '%s\n' "sqln_elasticsearch" ;;
-    metrics) printf '%s\n' "sqln_prometheus" "sqln_sql prometheus::" \
+    metrics) printf '%s\n' "sqln_prometheus" "sqln_rest_lang prometheus::" \
       "sqln_exec prometheus::" "sqln_ui prometheus::" "sqln prometheus::" ;;
-    logs) printf '%s\n' "sqln_loki" "sqln_sql loki::" \
+    logs) printf '%s\n' "sqln_loki" "sqln_rest_lang loki::" \
       "sqln_exec loki::" "sqln_ui loki::" "sqln loki::" ;;
     cql) printf '%s\n' "sqln_cassandra" "sqln batch::cassandra_describe" \
       "sqln_runtime ai_schema::cassandra" ;;

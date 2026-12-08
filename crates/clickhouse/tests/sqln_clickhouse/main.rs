@@ -237,7 +237,7 @@ async fn transactions_are_refused_with_a_reason() {
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unsupported);
-    assert_eq!(error.message, text::CLICKHOUSE_NO_TRANSACTIONS);
+    assert_eq!(error.message, text::NO_TRANSACTIONS);
 }
 
 #[tokio::test]
