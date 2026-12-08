@@ -39,10 +39,10 @@ The file paths are relative to the `src/` folder of the crate that holds the mod
 | 19 | Console saving and saved consoles | `script_file.rs`, `script_file/external.rs`, `store/scripts.rs`, `store/workspace.rs`, `app/scripts.rs`, `app/sql_file.rs`, `app/conflicts.rs`, `ui/conflicts.rs`, `ui/name.rs`, `app/session.rs` |
 | 20 | Credentials and trust | `creds.rs`, `lib.rs` (sqln-vault), `trust.rs`, `app/auth.rs`, `app/auth/*.rs`, `ui/auth.rs` |
 | 21 | Appearance and themes | `ui/theme.rs`, `ui/schemes.rs`, `ui/icons.rs`, `ui/statusline.rs`, `wrap.rs` |
+| 22 | Operation and diagnostics | `main.rs`, `cli.rs`, `terminal.rs`, `log.rs` |
 | 23 | Local MCP assistant | `agent/`, `mcp.rs`, `app/agent/`, `editor/agent.rs`, `ui/agent.rs`; see [MCP](MCP.md) |
 | 24 | Auto-refresh | `app/auto_refresh.rs`, `console.rs`, `table.rs`, `app/persist.rs`, `app/commands.rs`, `ui/statusline.rs`, `ui/table.rs` |
 | 25 | Commands without the interface | `batch.rs`, `batch/auth.rs`, `batch/describe.rs`, `batch/check.rs`, `batch/output.rs`, `main.rs`, `exec/runner.rs`, `export/mod.rs` |
-| 22 | Operation and diagnostics | `main.rs`, `cli.rs`, `terminal.rs`, `log.rs` |
 
 ## 1. Application shell and main loop
 

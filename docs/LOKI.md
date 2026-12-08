@@ -1,6 +1,6 @@
 # Grafana Loki guide
 
-SQLN talks to Grafana Loki with LogQL and with the REST API of the server. A console of a Loki connection takes both: a line with a method and one path is a REST request, and the rest is a LogQL expression. SQLN sends each expression over the HTTP API of the server and turns the log lines or the samples into a grid. Live queries follow new log lines until you stop them.
+SQLN talks to Grafana Loki with LogQL and with the REST API of the server. A console of a Loki connection takes both: a line with a method and one path is a REST request, and the rest is a LogQL expression. SQLN sends each expression over the HTTP API of the server, turns the log lines into a grid, and turns the samples into a chart. Live queries follow new log lines until you stop them.
 
 There is no import, no parameters, no transactions, and no click sort, and a connection has no database.
 
@@ -249,7 +249,7 @@ avg_over_time({job="api"} | json | unwrap duration_ms [5m]) OVER 1h STEP 1m
 
 ### Count lines over time
 
-![A LogQL metric query with the columns level, job, time, and value](images/loki-metric.png)
+![A LogQL metric query opens as a chart, one line per label set](images/loki-metric.png)
 
 ```text
 count_over_time({job="api"}[5m]) OVER 1h STEP 5m
@@ -343,6 +343,10 @@ A metric query shows one row per sample. The columns are the labels in alphabeti
 - A metric query with `OVER` opens as a chart: one line for each label set over time.
 - A log query shows a count of the loaded lines per time bucket. A `level`, `detected_level`, or `severity` label gives one series for each level. The chart reads the loaded lines only and runs no new query, so `LIMIT` caps the count: raise the limit to count more lines, or run **Count the log lines on the server** from the palette (`chartServerCount`). It runs `sum (count_over_time(...))` of the log expression with the same range and step, by the level label when the chart has one, and opens the answer as a chart in a new tab. The editor text does not change.
 - A followed query (`TAIL`) updates its count while new lines arrive.
+
+![The loaded log lines in a volume chart: bars of counts per time bucket, one series per level](images/loki-volume.png)
+
+![The count of the log lines on the server in a chart of a new tab](images/loki-server-count.png)
 
 Left and right move a cursor over the points, up and down select a series, `Enter` hides it, and `Ctrl+C` copies the point. `B` chooses the chart type and its columns. The setting **Time charts** turns the automatic chart off.
 

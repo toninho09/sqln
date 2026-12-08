@@ -477,7 +477,7 @@ Charts ask for Bar or Line, then X and Y columns. They preserve order and show r
 
 In a console result, `gridView` (`V`) switches between the grid and the chart view, and `chartColumns` (`B`) chooses the chart type and its columns.
 On the count chart of a Loki log result, `chartServerCount` (no default key) runs a count of all the lines on the server and opens it as a chart in a new tab.
-In the chart view, `gridLeft` and `gridRight` move the cursor over the points, `gridFirstColumn` and `gridLastColumn` go to the ends, `gridUp` and `gridDown` select a series, `gridOpenValue` hides or shows it, `gridClearSelection` removes the cursor, and `gridCopy` copies the point under the cursor.
+In the chart view, `gridLeft` and `gridRight` move the cursor over the points, `gridFirstColumn` and `gridLastColumn` go to the ends, `gridUp` and `gridDown` select a series, `gridOpenValue` hides or shows it, `gridClearSelection` removes the cursor, `gridCopy` copies the point under the cursor, and `gridFocusFilter` (`f`) and `gridFocusOrder` (`o`) focus the fields of the range bar.
 Comparison asks for another complete result tab with the same columns, then for key columns: Enter toggles a column, and the first row starts the comparison.
 Esc cancels any choice. Mouse clicks select choices. Retention is optional and keeps one previous complete result in memory.
 Only one complete data result per execution can be compared; duplicate keys cancel the report.

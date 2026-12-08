@@ -27,6 +27,7 @@ The Prometheus and Loki connectors return time series and logs. A grid of sample
 | Loki logs | A count of the loaded lines per time bucket, by level when a level column exists | A new metric query | No new query: the chart uses the loaded rows, and the limit of the query applies |
 | SQL | The chart guesses the columns: a time column gives a line, a text and a number give bars, two numbers give a line. `B` (`chartColumns`) chooses the type and the columns | Prometheus and Loki only | The same view serves every result |
 | Drawing | Braille lines of ratatui, a legend line with a number for each series, and a footer with the point under the cursor | Colors only | A terminal without colors still tells the series apart |
+| Series name | A result without `__name__` names each series by its labels alone, `status="paid"`, joined with ", ". A result with `__name__` keeps `up{job="api"}` | Braces around an empty metric name | `{status="paid"}` shows a metric name the result does not have |
 | Limits | At most 12 series, the ones with the largest values; the points take memory of the grid budget, and the build reads rows in slices between frames | Unbounded series and points | A large result stays responsive and bounded |
 | Keys | In the chart, left and right move the cursor, up and down select a series, `Enter` hides it, and `Ctrl+C` copies the point | New chart keys | The grid keys keep their meaning |
 | Text chart | `b` (`gridChart`) stays | Replace it | It shows exact values in order and works in a table tab |

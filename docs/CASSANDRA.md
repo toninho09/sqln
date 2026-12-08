@@ -134,6 +134,8 @@ APPLY BATCH;
 
 `BEGIN BATCH … APPLY BATCH` is one statement, with its inner `;`.
 
+![Cassandra console showing the rows of the `demo.orders` table](images/cassandra-grid.png)
+
 Completion offers the tables, the columns, the CQL words, the types, and the functions such as `now()`, `uuid()`, `token()`, `writetime()`, and `ttl()`. After a clause, it also offers `ALLOW FILTERING`.
 
 The commands of `cqlsh`, such as `CONSISTENCY`, `COPY`, `SOURCE`, and `EXPAND`, are not CQL. The server refuses them.

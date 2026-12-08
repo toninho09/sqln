@@ -803,7 +803,7 @@ CSV and Markdown have a header. The `IN` list needs cells of one column, and it 
  up{job="api"}  2026-12-07 10:40:00.000Z  0.82
 ```
 
-The legend numbers each series, so a terminal without colors still tells them apart. The selected series has the reverse style; a hidden series has `·` in place of `■`. Without a cursor, the footer shows the count of series, the bucket of a log count, and the rows that the chart left out. A bar chart has one row per bar: the label, the bar, and the value. An area smaller than 24×5 shows a message in place of the chart.
+The legend numbers each series, so a terminal without colors still tells them apart. A series takes the metric name with its labels, `up{job="api"}`; a result without a metric names a series by its labels alone, `status="paid"`. The selected series has the reverse style; a hidden series has `·` in place of `■`. Without a cursor, the footer shows the count of series, the bucket of a log count, and the rows that the chart left out. A bar chart has one row per bar: the label, the bar, and the value. An area smaller than 24×5 shows a message in place of the chart.
 
 `B` opens a list: the chart type, then the X column, then the value columns and the series columns, with a check mark for each chosen column.
 
@@ -967,7 +967,7 @@ The form has a sidebar, as the Settings dialog has. Each section shows its own f
 A section without fields stays out of the sidebar, so SQLite has no Credentials and no Security. DuckDB shows File and Schemas, and it has no busy timeout or foreign keys. For a bucket URL, Address adds Region and Endpoint. Credentials shows Access key, Secret key, and Credential. A form test offers only Download and Cancel when the extension is missing.
 Databricks shows Catalog and Warehouse in Address, and Token in place of User and Password. The Schemas field holds `catalog.schema` names.
 ClickHouse shows the fields of MySQL: its databases are the schemas of the explorer. libSQL shows Host and Port in Address, and Token in place of User and Password; it has no Database and no Schemas field.
-The **Type** choice has this order: PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, DuckDB, and Kafka. MongoDB adds the **SRV record** flag after **Host**, and the flag hides **Port**.
+The **Type** choice has this order: PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, Prometheus, Loki, DuckDB, and Kafka. MongoDB adds the **SRV record** flag after **Host**, and the flag hides **Port**.
 Elasticsearch/OpenSearch adds **Cloud ID** before **Host**, and a Cloud ID hides **Host** and **Port**. It has no **Database**. **Sign in with** chooses **User and password** or **API key**; **API key** hides **User** and names the password field **API key**.
 Cassandra/ScyllaDB names **Database** as **Keyspace**. Its **User** is optional.
 Prometheus and Loki have no **Database**. **Sign in with** chooses **User and password**, **Bearer token**, or **Authorization header**. **Bearer token** and **Authorization header** hide **User**, and **Password** holds the token or the header value. The separate **Header** field accepts an optional `Name: value` in all three modes.

@@ -1,6 +1,6 @@
 # Prometheus guide
 
-SQLN talks to a Prometheus server with PromQL and with the REST API of the server. A console of a Prometheus connection takes both: a line with a method and one path is a REST request, and the rest is a PromQL expression. SQLN sends each expression over the HTTP API of the server and turns the samples into a grid.
+SQLN talks to a Prometheus server with PromQL and with the REST API of the server. A console of a Prometheus connection takes both: a line with a method and one path is a REST request, and the rest is a PromQL expression. SQLN sends each expression over the HTTP API of the server, turns the samples into a chart, and shows the grid of an instant read.
 
 The console supports the read paths of the API. There is no import, no parameters, no transactions, and no click sort.
 
@@ -220,9 +220,13 @@ absent(up{job="api"})
 
 `up` is 1 when the scrape works. `up == 0` keeps the targets that are down. `absent` returns a series when no target matches, which shows a missing job.
 
+An instant result shows its grid; `V` opens it as a bar chart, one bar per series.
+
+![An instant result opened with `V` as a bar chart, one bar per series](images/prometheus-bar.png)
+
 ### A range over time
 
-![PromQL range result with the columns __name__, job, status, time, and value, and the Range and Step fields](images/prometheus-range.png)
+![A PromQL range result opens as a line chart, one line per label set, with the Range and Step fields above it](images/prometheus-range.png)
 
 ```text
 sum by (job, status) (rate(http_requests_total[5m])) OVER 1h STEP 5m
@@ -231,7 +235,7 @@ up OVER 2026-12-01T00:00:00Z..2026-12-02T00:00:00Z STEP 10m
 up AT 1700000000
 ```
 
-The grid shows one row per sample. The `time` column is RFC 3339 in UTC.
+A range result opens as a chart; `V` shows the grid again. The grid shows one row per sample, and the `time` column is RFC 3339 in UTC.
 
 ### Requests per second
 
@@ -370,9 +374,9 @@ A value such as `NaN`, `+Inf`, or a native histogram stays out of the chart, and
 
 ## Range bar
 
-Every PromQL result shows two fields above the grid: **Range** and **Step**.
+Every PromQL result shows two fields above the grid and above the chart: **Range** and **Step**.
 
-![PromQL result with the Range field focused, ready to run the expression again](images/prometheus-range-bar.png)
+![PromQL chart result with the Range field focused, ready to run the expression again](images/prometheus-range-bar.png)
 
 - **Range** empty means an instant at the current time. `1h` means the last hour. `A..B` means absolute times.
 - **Step** is `auto` or a duration.

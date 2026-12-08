@@ -134,6 +134,12 @@ Search the loaded rows, follow a foreign key, or keep the rows that share the va
 
 ![A table tab with a filter on the column of the current cell](docs/images/column-filter.png)
 
+### Chart view
+
+`V` draws a console result as a chart: here a line per order status over time, with the legend of the series.
+
+![The chart view of a console result with one line per order status](docs/images/chart-view.png)
+
 ### Transactions
 
 A console in manual mode keeps one transaction open until a commit or a rollback.
@@ -358,6 +364,12 @@ PING
 
 Each Redis command occupies one line. Redis consoles do not run SQL.
 
+![Redis console with the fields and values of the `user:1` hash](docs/images/redis-grid.png)
+
+Continuous commands such as `MONITOR` grow their result live until you press **Stop**.
+
+![Redis console with `MONITOR` showing the commands of the server as they arrive](docs/images/redis-live.png)
+
 MongoDB accepts a subset of the `mongosh` syntax. A line that starts with `.` continues the command:
 
 ```javascript
@@ -537,6 +549,8 @@ Use an explicit, unique `ORDER BY` when stable page order matters.
 Pages use offsets; concurrent database changes can still move rows between pages.
 Redis and Valkey use key-value views instead of SQL filter fields.
 
+![Redis explorer with the keys of the database](docs/images/redis-explorer.png)
+
 ### Edit table values
 
 Grid editing supports SQLite, PostgreSQL, and MySQL InnoDB tables with a primary key.
@@ -621,7 +635,7 @@ Histograms and chart positions use approximate numbers; non-finite or out-of-ran
 Charts preserve row order. Each repeated X has its own position; X spacing does not represent numeric distance.
 Line charts use consecutive sections without sampling. Scroll to see every section and its point values.
 
-The chart view draws lines over time, a count of log lines per time bucket, or bars. A Prometheus or Loki range result opens as a chart; the setting **Time charts** turns it off. On a Loki log count, **Count the log lines on the server** in the palette counts all the lines, not only the loaded ones, in a new tab. For other results, the chart guesses its columns, and `B` chooses them. Left and right move a cursor over the points, up and down select a series, `Enter` hides it, and `Ctrl+C` copies the point. The chart draws at most 12 series, and its points count in the memory limit of the grid.
+The chart view draws lines over time, a count of log lines per time bucket, or bars. A Prometheus or Loki range result opens as a chart; the setting **Time charts** turns it off. On a Loki log count, **Count the log lines on the server** in the palette counts all the lines, not only the loaded ones, in a new tab. For other results, the chart guesses its columns, and `B` chooses them. Left and right move a cursor over the points, up and down select a series, `Enter` hides it, and `Ctrl+C` copies the point. The chart draws at most 12 series, and its points count in the memory limit of the grid. The [chart view](#chart-view) capture of the tour shows a line per order status.
 
 For result comparison:
 
@@ -938,6 +952,7 @@ sqln help kafka
 - Elasticsearch and OpenSearch connections take REST requests and SQL. They have no transactions, grid editing, plan, ER diagram, schema compare, or export of all rows. An import uses `_bulk` without **All or nothing**. A structure tab has one page, and a comment cannot stand on the line of a method. There is no AWS SigV4. See the [Elasticsearch guide](docs/ELASTICSEARCH.md#limits).
 - Loki connections run LogQL and REST. Use `TAIL` for live logs with `time`, `line`, and `labels` columns. See the [Grafana Loki guide](docs/LOKI.md).
 - Prometheus connections run PromQL and REST requests. They have no transactions, grid editing, query parameters, import, ER diagram, schema compare, or click sort. The test stack uses Prometheus 3; Prometheus 2.x, Mimir, Thanos, and VictoriaMetrics are best effort. See the [Prometheus guide](docs/PROMETHEUS.md#limits).
+- Redis and Valkey connections run commands and show the keys with their values. They have no transactions, no grid editing, no query parameters, and no AI completion. `MONITOR`, the replication commands, and Pub/Sub grow their result live until **Stop**. See the [Redis and Valkey guide](docs/REDIS.md).
 - Cassandra and ScyllaDB connections run CQL. They have no transactions, grid editing, `EXPLAIN`, ER diagram, schema compare, or import. A read-only connection runs only `SELECT`, `DESCRIBE`, `LIST`, and `USE`. CQL has no `OFFSET`, so a late page of a table tab reads the earlier rows again. **Stop** ends the wait only. See the [Cassandra and ScyllaDB guide](docs/CASSANDRA.md#limits).
 - libSQL connections use the SQLite rules: transactions, grid editing, query parameters, `EXPLAIN QUERY PLAN`, ER diagram, and schema compare. The server cannot stop a statement: **Stop** ends the wait, and SQLN closes the session. A result arrives in one answer, inside the memory limit. The server closes an idle session after a short time; an open transaction then ends without a commit, and SQLN shows the reason. `sqld` refuses temporary tables and many `PRAGMA` statements. A read-only libSQL connection refuses a write in the connector, because the server has no read-only session.
 - Grid editing changes, inserts, and deletes rows of keyed table tabs. Use SQL for binary values or other grids.
@@ -1018,15 +1033,15 @@ make test-integration TLS=1
 ```
 
 The command builds the tests first. Then it runs one group of databases at a time: it starts the databases of the group, runs only the tests that use them, and removes the databases with their volumes.
-The groups are `sql` (PostgreSQL, MySQL, CockroachDB, TiDB), `redis` (Redis, Valkey), `kafka` (Kafka, Schema Registry), `http` (ClickHouse, libSQL), `mongodb`, `search` (Elasticsearch, OpenSearch), and `cql` (Cassandra, ScyllaDB). `DB` selects groups; without it, all groups run.
+The groups are `sql` (PostgreSQL, MySQL, CockroachDB, TiDB), `redis` (Redis, Valkey), `kafka` (Kafka, Schema Registry), `http` (ClickHouse, libSQL), `mongodb`, `search` (Elasticsearch, OpenSearch), `metrics` (Prometheus), `logs` (Loki), and `cql` (Cassandra, ScyllaDB). `DB` selects groups; without it, all groups run.
 The command does not run the tests without a database. `make test` runs them.
 When you add a database test, add its target or module to the group plan in `scripts/test-integration.sh`.
 The command fails when a filter of the plan matches no test. It also fails when a test skips, unless the group leaves out its variable on purpose, such as the variable of another group, or `SQLN_TEST_TLS` without `TLS=1`. A test that skips must print `skipped: ` with the name of its variable.
 The stack includes CockroachDB and TiDB for the compatible servers. YugabyteDB has no service, because its image is large; check it manually.
-It also includes ClickHouse, a libSQL server (`sqld`), MongoDB, Elasticsearch, OpenSearch, Cassandra, and ScyllaDB. Turso has no service; check it manually.
+It also includes ClickHouse, a libSQL server (`sqld`), MongoDB, Elasticsearch, OpenSearch, Cassandra, ScyllaDB, Prometheus, and Loki. Turso has no service; check it manually.
 
 `TLS=1` gives the TLS coverage. It creates disposable test certificates, starts the TLS services of each group with the group, and sets `SQLN_TEST_TLS=1`, so no TLS test skips.
-The TLS services are PostgreSQL, MySQL, Redis, MongoDB, Elasticsearch, and ScyllaDB endpoints. One group runs at a time, so a Docker with little memory can run them.
+The TLS services are PostgreSQL, MySQL, Redis, MongoDB, Elasticsearch, ScyllaDB, Prometheus, and Loki endpoints. One group runs at a time, so a Docker with little memory can run them.
 The certificate script replaces `.test-certs/` with disposable test certificates. Never use them outside the test stack.
 
 The CI starts all services at the same time. Then `scripts/test-integration.sh --running` runs the plan of all groups one time on the services that already run.
@@ -1037,7 +1052,7 @@ The CI starts all services at the same time. Then `scripts/test-integration.sh -
 
 - Formatting, Clippy, and the default test suite on Linux and macOS.
 - The dependency audit of `make audit`.
-- Database integration on Linux, with PostgreSQL, MySQL, Redis, Valkey, Kafka, the Schema Registry, ClickHouse, libSQL, MongoDB, Elasticsearch, OpenSearch, Cassandra, ScyllaDB, and TLS endpoints.
+- Database integration on Linux, with PostgreSQL, MySQL, Redis, Valkey, Kafka, the Schema Registry, ClickHouse, libSQL, MongoDB, Elasticsearch, OpenSearch, Cassandra, ScyllaDB, Prometheus, Loki, and TLS endpoints.
 - Database logs on failure and stack cleanup after the integration job.
 - sccache on every job, which keeps the Rust and C compiler outputs in the GitHub Actions cache.
 
@@ -1119,6 +1134,7 @@ The rendered documentation site lives at <https://toninho09.github.io/sqln/>.
 - [MongoDB guide](docs/MONGODB.md): setup and sign-in, the shell subset, the grid, query examples, and troubleshooting.
 - [Elasticsearch guide](docs/ELASTICSEARCH.md): setup and sign-in, REST requests, SQL, index tabs, the import, query examples, and troubleshooting.
 - [Grafana Loki guide](docs/LOKI.md): setup and sign-in, LogQL with query examples, range queries, live logs, the explorer, and troubleshooting.
+- [Redis and Valkey guide](docs/REDIS.md): the connection, the key explorer and the value views, the commands, the live reads, and the limits.
 - [Prometheus guide](docs/PROMETHEUS.md): setup and sign-in, PromQL with query examples, the range clause, the range bar, the lists, and troubleshooting.
 - [Cassandra and ScyllaDB guide](docs/CASSANDRA.md): setup and sign-in, CQL, keyspaces, parameters, table pages, query examples, and troubleshooting.
 - [AI completion](docs/AI_COMPLETION.md): setup, providers, limits, and consent.

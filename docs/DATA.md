@@ -93,7 +93,7 @@ A JSON value opens formatted by default (**Format JSON** in Settings). `f` in it
 | SQL INSERT | A console result writes `table_name`. Replace it. |
 | `IN (...)` list | One column. `NULL` stays out. |
 
-Redis, Kafka, MongoDB, and Elasticsearch offer CSV, JSON, and Markdown only.
+Redis, Kafka, MongoDB, Elasticsearch, Cassandra/ScyllaDB, Prometheus, and Loki offer CSV, JSON, and Markdown only.
 
 ## Edit table values
 
@@ -150,6 +150,8 @@ These keys use only the loaded rows. They run no new query.
 ![Column profile with counts, minimum, maximum, and a histogram](images/column-profile.png)
 
 ![Text bar chart of order totals](images/bar-chart.png)
+
+![Chart view of a console result with one line per order status](images/chart-view.png)
 
 See [Analyze loaded results](../README.md#analyze-loaded-results) for the rules.
 

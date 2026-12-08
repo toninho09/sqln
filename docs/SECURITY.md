@@ -6,6 +6,8 @@ For each field of the connection form, see [Connections](CONNECTIONS.md).
 ## Contents
 
 - [Password storage](#password-storage)
+- [Trust confirmation](#trust-confirmation)
+- [DuckDB data URLs](#duckdb-data-urls)
 - [TLS](#tls)
 - [Command before a connection](#command-before-a-connection)
 - [Local data and diagnostics](#local-data-and-diagnostics)
@@ -24,6 +26,12 @@ A real Linux desktop unlock dialog still needs manual validation; container test
 
 Imported destinations and new project paths require trust confirmation before stored-credential access.
 Use `p` in the explorer to remove a saved password. Removing a connection asks about password deletion separately.
+
+## Trust confirmation
+
+The first connection to a destination that SQLN does not know yet shows a confirmation before it reads a stored credential or opens the session. The dialog shows the name, the type, and the address of the destination, with **Cancel** and **Confirm**, and `Esc` cancels. Until you confirm, SQLN sends no password and runs no query. A new project path asks its own confirmation before it reads a stored credential.
+
+![The trust confirmation of a new destination](images/trust-dialog.png)
 
 ## DuckDB data URLs
 

@@ -27,6 +27,7 @@ SQLN reads Kafka without a SQL server and without ksqlDB. The SQL here is the SQ
 - [AI completion and MCP](#ai-completion-and-mcp)
 - [Troubleshooting](#troubleshooting)
 - [Common recipes](#common-recipes)
+- [Rules to keep in mind](#rules-to-keep-in-mind)
 
 ## Connect
 
@@ -184,6 +185,8 @@ A plain `SELECT` reads the retained messages and stops at the last one. It start
 ```sql
 SELECT * FROM orders;
 ```
+
+![Kafka console showing the messages of the `orders` topic](images/kafka-grid.png)
 
 Start at a specific offset or time instead:
 

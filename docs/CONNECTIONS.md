@@ -47,7 +47,7 @@ Select **Disconnect** to change the other fields.
 
 | Field | Default | Rules |
 |---|---|---|
-| **Type** | PostgreSQL | PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, DuckDB, Kafka, Prometheus, or Grafana Loki. |
+| **Type** | PostgreSQL | PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, Prometheus, Grafana Loki, DuckDB, or Kafka. |
 | **Name** | Empty | Required. Unique in its scope. Letter case does not make names different. |
 | **Folder** | Empty | Optional. Groups connections in the explorer. No space at the start or end. No control characters. |
 | **Scope** | Project, when a project is open | **Project** saves in `.sqln/config.json`. **Global** saves in your user folder. The field shows only for a new connection with a project. |
