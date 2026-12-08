@@ -1,5 +1,6 @@
 //! The question dialog. It is on top of every other window.
 
+use crate::cycle::step;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 
@@ -26,10 +27,10 @@ fn on_key(app: &mut App, key: KeyEvent) {
     };
     let count = dialog.options.len();
     match key.code {
-        KeyCode::Tab | KeyCode::Right => dialog.focus = (dialog.focus + 1) % count,
-        KeyCode::BackTab | KeyCode::Left => dialog.focus = (dialog.focus + count - 1) % count,
-        KeyCode::Char('l') if vim => dialog.focus = (dialog.focus + 1) % count,
-        KeyCode::Char('h') if vim => dialog.focus = (dialog.focus + count - 1) % count,
+        KeyCode::Tab | KeyCode::Right => dialog.focus = step(dialog.focus, count, true),
+        KeyCode::BackTab | KeyCode::Left => dialog.focus = step(dialog.focus, count, false),
+        KeyCode::Char('l') if vim => dialog.focus = step(dialog.focus, count, true),
+        KeyCode::Char('h') if vim => dialog.focus = step(dialog.focus, count, false),
         KeyCode::Enter => {
             let action = dialog.options[dialog.focus].1.clone();
             app.modals.dialogs.pop_front();

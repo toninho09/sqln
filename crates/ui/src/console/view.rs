@@ -70,27 +70,24 @@ impl Console {
     /// expression has one: the texts come from its clause, and an instant query starts
     /// with empty fields. A request has no bar, and a live query has none.
     pub(super) fn range_bar(&self, sql: &str) -> Option<RangeBar> {
-        use sqln_rest_lang::elasticsearch::Statement;
+        use sqln_lang::elasticsearch::Statement;
         let dialect = self.editor.dialect();
         let (range, step, limit) = match dialect {
             crate::sql::Dialect::Prometheus => {
-                let Statement::Sql(_) = sqln_rest_lang::prometheus::parse_statement(sql).ok()?
-                else {
+                let Statement::Sql(_) = sqln_lang::prometheus::parse_statement(sql).ok()? else {
                     return None;
                 };
-                let (range, step) =
-                    sqln_rest_lang::prometheus::clause_text(sql).unwrap_or_default();
+                let (range, step) = sqln_lang::prometheus::clause_text(sql).unwrap_or_default();
                 (range, step, None)
             }
             crate::sql::Dialect::Loki => {
-                let Statement::Sql(_) = sqln_rest_lang::loki::parse_statement(sql).ok()? else {
+                let Statement::Sql(_) = sqln_lang::loki::parse_statement(sql).ok()? else {
                     return None;
                 };
-                if sqln_rest_lang::loki::is_continuous(sql) {
+                if sqln_lang::loki::is_continuous(sql) {
                     return None;
                 }
-                let (range, step, limit) =
-                    sqln_rest_lang::loki::clause_text(sql).unwrap_or_default();
+                let (range, step, limit) = sqln_lang::loki::clause_text(sql).unwrap_or_default();
                 (range, step, Some(limit))
             }
             _ => return None,

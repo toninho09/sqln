@@ -1,6 +1,6 @@
 //! The completion words of SQLite.
 
-use super::{Engine, Family, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Family, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, STARTERS};
@@ -85,12 +85,12 @@ impl Features for Sqlite {
         &VOCABULARY
     }
 
-    fn command_argument(&self, _: &str, _: Option<&Catalog>) -> Option<Vec<String>> {
+    fn commands(&self) -> Option<&'static dyn Commands> {
         None
     }
 
-    fn command_line(&self, _: &str, _: usize, _: Option<&Catalog>) -> Option<Completion> {
-        None
+    fn catalog_sql(&self) -> Option<&'static dyn CatalogSql> {
+        Some(&Sqlite)
     }
 
     fn select_statement(
@@ -103,29 +103,12 @@ impl Features for Sqlite {
         None
     }
 
-    fn plan(&self) -> Option<&'static PlanSyntax> {
-        Some(&PLAN)
-    }
-
-    fn diagram_sql(&self, schema: &str) -> Option<[String; 2]> {
-        Some([sqlite_columns(schema), sqlite_keys(schema)])
-    }
-
     fn ai_language(&self) -> &'static str {
         "Write SQLite SQL. Quote an identifier with double quotes only when it needs quotes."
     }
 
-    /// SQLite has no comment catalog.
-    fn ai_comments_sql(&self, _: &str) -> Option<String> {
-        None
-    }
-
     fn engine(&self) -> Engine {
         Engine::Sqlite
-    }
-
-    fn family(&self) -> Option<Family> {
-        Some(Family::Sqlite)
     }
 
     fn default_bound(&self, _: &str, _: u64) -> Option<String> {
@@ -138,5 +121,24 @@ impl Features for Sqlite {
 
     fn import(&self) -> Option<ImportStyle> {
         Some(ImportStyle::Rows)
+    }
+}
+
+impl CatalogSql for Sqlite {
+    fn family(&self) -> Family {
+        Family::Sqlite
+    }
+
+    fn plan(&self) -> &'static PlanSyntax {
+        &PLAN
+    }
+
+    fn diagram_sql(&self, schema: &str) -> [String; 2] {
+        [sqlite_columns(schema), sqlite_keys(schema)]
+    }
+
+    /// SQLite has no comment catalog.
+    fn ai_comments_sql(&self, _: &str) -> Option<String> {
+        None
     }
 }

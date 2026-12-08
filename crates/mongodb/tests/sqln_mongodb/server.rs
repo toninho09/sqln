@@ -38,7 +38,7 @@ async fn session(name: &str) -> Option<Box<dyn Session>> {
 async fn run(session: &mut Box<dyn Session>, sql: &str) -> Vec<String> {
     let (sink, mut inbox) = new_sink(1000);
     session.run(sql, sink).await.unwrap();
-    let (_, rows) = received(&mut inbox);
+    let (_, rows, _) = received(&mut inbox);
     rows.iter()
         .map(|row| row.text(0).unwrap_or_default())
         .collect()
@@ -163,7 +163,7 @@ async fn mongodb_the_row_cap_stops_the_cursor() {
         .await
         .unwrap();
     assert!(end.reached_limit());
-    let (columns, rows) = received(&mut inbox);
+    let (columns, rows, _) = received(&mut inbox);
     assert_eq!(columns, ["document"]);
     assert_eq!(rows.len(), 2);
 }
@@ -327,7 +327,7 @@ async fn mongodb_values_keep_their_types_in_the_value_column() {
     .await;
     let (sink, mut inbox) = new_sink(10);
     session.run("db.items.distinct('v')", sink).await.unwrap();
-    let (columns, rows) = received(&mut inbox);
+    let (columns, rows, _) = received(&mut inbox);
     assert_eq!(columns, ["value"]);
     let cells: Vec<Value> = rows.iter().map(|row| row.get(0).unwrap()).collect();
     assert!(cells.contains(&Value::Number("1")), "{cells:?}");

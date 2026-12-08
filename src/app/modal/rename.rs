@@ -5,8 +5,8 @@ use ratatui::Frame;
 
 use super::ModalView;
 use crate::app::App;
-use crate::ui::kit::prompt::TextAction;
-use crate::ui::name::draw_name;
+use crate::prompt::TextAction;
+use crate::ui::prompt::draw_name;
 use crate::ui::text;
 
 pub(super) const VIEW: ModalView = ModalView {

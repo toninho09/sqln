@@ -1,5 +1,5 @@
 // A Prometheus console in the application: the range bar of a PromQL result, and the
-// lists of the catalog. The connector tests are in `sqln-prometheus`.
+// lists of the catalog. The connector tests are in `sqln-http`.
 
 use std::cell::RefCell;
 use std::rc::Rc;

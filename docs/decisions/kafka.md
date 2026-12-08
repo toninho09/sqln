@@ -41,7 +41,7 @@ Implementation decisions:
 
 | Point | Decision | Reason |
 |---|---|---|
-| One guide | `crates/kafka-lang/src/guide.md` is the compact syntax guide. The AI completion sends it after the common rules, and `get_context` returns it as `syntax.Kafka` when a listed connection is Kafka. A test parses each example and checks that the guide names each function. The Kafka system message, the rules and the guide, stays at 8 KiB or less. The guide holds no rule of the agent tools: the MCP instructions and the `query` description say that `TAIL` and `EMIT CHANGES` refuse | DRY. [Kafka](../KAFKA.md) stays the guide for people |
+| One guide | `crates/lang/src/kafka/guide.md` is the compact syntax guide. The AI completion sends it after the common rules, and `get_context` returns it as `syntax.Kafka` when a listed connection is Kafka. A test parses each example and checks that the guide names each function. The Kafka system message, the rules and the guide, stays at 8 KiB or less. The guide holds no rule of the agent tools: the MCP instructions and the `query` description say that `TAIL` and `EMIT CHANGES` refuse | DRY. [Kafka](../KAFKA.md) stays the guide for people |
 | AI rules | The system message holds the common rules, then the language of the dialect: one line for a SQL dialect, or the Kafka guide. The metadata budget subtracts its size, which is fixed for each dialect | The leading bytes stay stable for the prompt cache |
 | Case of values | The common rules tell the model to write names and enum values exactly as metadata writes them. The guide says that `=` and `IN` compare text with its case, and that `CONTAINS`, `ILIKE`, and `MATCHES` with `(?i)` ignore case | The Kafka filter compares text with its case, so `'failed'` does not match `'FAILED'` |
 | Empty fields | The request omits an empty `metadata` list, an empty `targets` list, and an absent `schema`, for all dialects | The model reads fewer bytes without a loss of facts |
@@ -219,7 +219,7 @@ Implementation decisions:
 
 | Point | Decision | Reason |
 |---|---|---|
-| Module | `kafka-lang/src/filter/expr.rs` holds the expression tree, its parser, and its evaluation. `filter.rs` holds the conditions | The filter and the SELECT columns use one evaluation |
+| Module | `lang/src/kafka/filter/expr.rs` holds the expression tree, its parser, and its evaluation. `filter.rs` holds the conditions | The filter and the SELECT columns use one evaluation |
 | JSON reads | `Filter::needs` and the projection decode the key, the value, and the headers only when an expression reads their fields | A text filter does not parse JSON |
 | Parentheses | A parenthesis followed by an operator holds a value, as in `(value.a + 1) > 2`. Other parentheses group conditions | One pass, without backtracking |
 | `IN (…)` | `x IN (a, b)` is `x = a OR x = b`. Each comparison uses the same operand checks and timestamp conversion as `=` | Same results with `[*]` |

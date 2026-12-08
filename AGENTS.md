@@ -70,22 +70,19 @@ The project is a Cargo workspace. The crates form a graph without cycles. The te
 crates/core/       sqln-core: data models, grid, text, result sinks, and key map.
 crates/sql/        sqln-sql: SQL analysis, formatting, and literals. ← core
 crates/session/    sqln-session: connector contract, targets, pools, traces, TLS. ← core, sql
-crates/kafka-lang/ sqln-kafka-lang: the Kafka language (commands, filter, guide) without the driver library. ← core, sql
-crates/mongodb-lang/ sqln-mongodb-lang: the MongoDB shell language (parser, rules, guide). ← core, sql
-crates/rest-lang/  sqln-rest-lang: the Elasticsearch, Loki, and Prometheus languages (rules, guides). ← core, sql
+crates/lang/       sqln-lang: the languages without a driver library: Kafka, MongoDB, Elasticsearch, Loki, and Prometheus (parsers, rules, guides). ← core, sql
 crates/vault/      sqln-vault: system vault. ← session
-crates/<driver>/   sqln-postgres, -mysql, -sqlite, -duckdb, -redis, -kafka, -databricks, -clickhouse, -libsql, -mongodb, -elasticsearch, -cassandra: one driver each. ← core, sql, session (kafka: vault, kafka-lang)
-crates/prometheus/ sqln-prometheus: Prometheus over its HTTP API. ← core, sql, session
-crates/loki/       sqln-loki: Grafana Loki over its HTTP API. ← core, sql, session
+crates/<driver>/   sqln-postgres, -mysql, -sqlite, -duckdb, -redis, -kafka, -databricks, -mongodb, -cassandra: one driver each. ← core, sql, session (kafka: vault, lang; mongodb: lang)
+crates/http/       sqln-http: the drivers over HTTP, one feature each: ClickHouse, libSQL, Elasticsearch, Loki, and Prometheus. ← core, sql, session, lang
 crates/connector/  sqln-connector: facade of the contract and drivers, and the connector factory. ← drivers, store
-crates/store/      sqln-store: configuration, scripts, credentials, and persistence. ← core, session, vault, kafka-lang
-crates/agent/      sqln-agent: the protocol, the access policy, and the socket of the local assistant. ← core, sql, session, kafka-lang, mongodb-lang, rest-lang
+crates/store/      sqln-store: configuration, scripts, credentials, and persistence. ← core, session, vault, lang
+crates/agent/      sqln-agent: the protocol, the access policy, and the socket of the local assistant. ← core, sql, session, lang
 crates/export/     sqln-export: export writers and copy formats. ← core, sql, store
-crates/exec/       sqln-exec: jobs, completion, models, and execution event types. ← core, sql, session, kafka-lang, mongodb-lang, rest-lang, store, agent, export
-crates/runtime/    sqln-runtime: execution manager, console tasks, and pools in use. ← core, sql, session, kafka-lang, exec, agent, export
-crates/ui/         sqln-ui: drawing, themes, editor, and screen states. ← core, sql, session, kafka-lang, mongodb-lang, rest-lang, store, exec, agent, export
+crates/exec/       sqln-exec: jobs, completion, models, and execution event types. ← core, sql, session, lang, store, agent, export
+crates/runtime/    sqln-runtime: execution manager, console tasks, and pools in use. ← core, sql, session, lang, exec, agent, export
+crates/ui/         sqln-ui: drawing, themes, editor, and screen states. ← core, sql, session, lang, store, exec, agent, export
 src/               sqln: application state, commands, coordination, and the binary. ← all
-crates/testkit/    sqln-testkit: shared test helpers (keys, temporary paths, a temporary folder that removes itself, event waits, execution results, fake connector, editor fixture).
+crates/testkit/    sqln-testkit: shared test helpers (keys, temporary paths, a temporary folder that removes itself, event waits, execution results, result sink, fake connector, editor fixture).
 tests/             Tests that need `sqln` (application or binary). Every file is a `[[test]]` target or a `mod` of a root file.
 ```
 
@@ -97,7 +94,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the detailed module respons
 
 - Keep drawing in `ui`, coordination in `app`, and driver types in their driver crate. Keep `store` independent of `app` and `ui`.
 - Put new code in the lowest crate that has all its dependencies. Do not add a dependency on a higher crate; move the shared type down instead.
-- Keep driver libraries in their driver crate. Only `sqln-connector` and `sqln` depend on driver crates. Put code that needs no driver library in `sqln-session`.
+- Keep driver libraries in their driver crate. Only `sqln-connector` and `sqln` depend on driver crates. A driver over HTTP that needs only `reqwest` is a module and a feature of `sqln-http`. Put code that needs no driver library in `sqln-session`.
 - Keep `Manager` and the console tasks in `sqln-runtime`. `sqln-ui` uses only the types of `sqln-exec`, `sqln-agent`, and `sqln-export`, and only the pure rules of the language crates.
 - Keep models and transformations independent of the interface where possible. Reuse existing fields, lists, filters, and grids.
 - Never wait for the database on the interface thread. Use the existing executor and blocking-task support.

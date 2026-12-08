@@ -8,11 +8,9 @@ use crate::creds::SystemVault;
 use crate::editor::ai::Target;
 use crate::exec::{ConnectionId, ConsoleId};
 use crate::input::Action;
+use crate::prompt::{PasswordAction, PasswordPrompt, REQUEST_LIMIT, TextAction, TextPrompt};
 use crate::store::Scope;
 use crate::store::config;
-use crate::ui::ai::RequestPrompt;
-use crate::ui::auth::{PasswordAction, PasswordPrompt};
-use crate::ui::kit::prompt::TextAction;
 use crate::ui::wrap::WrappedText;
 use crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use edtui::Index2;
@@ -100,7 +98,7 @@ pub(super) struct State {
     form_token: u64,
     form_cancel: CancellationToken,
     prompt: Option<PasswordPrompt>,
-    request: Option<RequestPrompt>,
+    request: Option<TextPrompt>,
     session_keys: HashMap<String, Secret>,
     pending_save: Option<(config::Preferences, Scope, Secret, String)>,
     cancel_button: Rect,
@@ -370,7 +368,7 @@ impl App {
             return;
         }
         self.console_mut().editor.close_suggestions();
-        self.ai.request = Some(RequestPrompt::new());
+        self.ai.request = Some(TextPrompt::new(REQUEST_LIMIT));
     }
     pub(super) fn start_ai_with(&mut self, instruction: Option<String>) {
         if !self.ai_eligible() || self.config_blocked() {
@@ -814,10 +812,10 @@ impl App {
     /// Draws the dialogs of the AI runs: the vault key prompt and the request input.
     pub(super) fn draw_ai_prompts(&mut self, frame: &mut Frame) {
         if let Some(prompt) = &self.ai.request {
-            crate::ui::ai::draw_request(frame, prompt, &self.theme);
+            crate::ui::prompt::draw_request(frame, prompt, &self.theme);
         }
         if let Some(prompt) = &self.ai.prompt {
-            self.layout.password = crate::ui::auth::draw_password(frame, prompt, &self.theme);
+            self.layout.password = crate::ui::prompt::draw_password(frame, prompt, &self.theme);
         }
     }
 }

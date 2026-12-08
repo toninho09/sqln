@@ -12,9 +12,9 @@ use crate::import::{
     ImportMode, ImportProgress, Item, Probe, ReadOptions, log_path,
 };
 use crate::line_input::LineInput;
-use crate::settings::{next_choice, next_optional};
 use crate::sql::Dialect;
 use crate::text;
+use sqln_core::cycle::{next_choice, next_optional};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {

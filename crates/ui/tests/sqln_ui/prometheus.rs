@@ -229,7 +229,7 @@ fn a_range_bar_composes_the_statement_from_its_texts() {
     let text = tab.range_statement().unwrap();
     assert_eq!(text, "up # keep this comment\nOVER 1h STEP auto");
     assert!(
-        sqln_rest_lang::prometheus::parse_window(&text)
+        sqln_lang::prometheus::parse_window(&text)
             .unwrap()
             .1
             .is_some()

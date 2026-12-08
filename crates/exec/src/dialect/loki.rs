@@ -1,12 +1,11 @@
 //! Loki: LogQL and the requests of its HTTP API. `complete::loki` adds the words that
 //! depend on the position.
 
-use super::{Engine, Family, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
-use crate::plan::PlanSyntax;
 use crate::sql::Statement;
-use sqln_rest_lang::loki::GUIDE;
+use sqln_lang::loki::GUIDE;
 
 pub struct Loki;
 
@@ -101,11 +100,7 @@ impl Features for Loki {
         &VOCABULARY
     }
 
-    fn command_argument(&self, _: &str, _: Option<&Catalog>) -> Option<Vec<String>> {
-        None
-    }
-
-    fn command_line(&self, _: &str, _: usize, _: Option<&Catalog>) -> Option<Completion> {
+    fn commands(&self) -> Option<&'static dyn Commands> {
         None
     }
 
@@ -121,11 +116,7 @@ impl Features for Loki {
         crate::complete::loki::suggest(sql, statement, cursor, catalog)
     }
 
-    fn plan(&self) -> Option<&'static PlanSyntax> {
-        None
-    }
-
-    fn diagram_sql(&self, _: &str) -> Option<[String; 2]> {
+    fn catalog_sql(&self) -> Option<&'static dyn CatalogSql> {
         None
     }
 
@@ -133,16 +124,8 @@ impl Features for Loki {
         GUIDE
     }
 
-    fn ai_comments_sql(&self, _: &str) -> Option<String> {
-        None
-    }
-
     fn engine(&self) -> Engine {
         Engine::Loki
-    }
-
-    fn family(&self) -> Option<Family> {
-        None
     }
 
     fn default_bound(&self, _: &str, _: u64) -> Option<String> {

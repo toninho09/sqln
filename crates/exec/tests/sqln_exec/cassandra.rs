@@ -56,7 +56,7 @@ fn a_cql_statement_completes_as_sql_with_the_words_of_cql() {
             "{sql}"
         );
     }
-    assert!(features(Dialect::Cassandra).plan().is_none());
+    assert!(features(Dialect::Cassandra).catalog_sql().is_none());
     assert!(features(Dialect::Cassandra).import().is_none());
 }
 

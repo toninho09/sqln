@@ -22,8 +22,8 @@ pub(super) fn table_columns(rows: &[GridRow]) -> Vec<TableColumn> {
 /// The column of a document import that gives the id of each document.
 pub(super) fn id_column() -> TableColumn {
     TableColumn {
-        name: sqln_rest_lang::elasticsearch::ID_COLUMN.to_owned(),
-        data_type: sqln_rest_lang::elasticsearch::ID_COLUMN.to_owned(),
+        name: sqln_lang::elasticsearch::ID_COLUMN.to_owned(),
+        data_type: sqln_lang::elasticsearch::ID_COLUMN.to_owned(),
     }
 }
 

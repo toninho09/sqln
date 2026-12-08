@@ -20,11 +20,11 @@ use crate::editor::RunPlan;
 use crate::exec::{ConnectionId, ConsoleId, RunOptions};
 use crate::grid::printable;
 use crate::plan::Explain;
+use crate::prompt::{PasswordAction, PasswordPrompt};
 use crate::store::config::CredentialName;
 use crate::store::{Scope, Store};
 use crate::table::{PageKind, PageRequest};
 use crate::trust::{Required, Trust, TrustError};
-use crate::ui::auth::{PasswordAction, PasswordPrompt};
 use crate::ui::text;
 
 mod dispatch;

@@ -10,7 +10,7 @@ publish = false
 [dependencies]
 sqln-core.workspace = true
 sqln-session.workspace = true
-sqln-kafka-lang.workspace = true
+sqln-lang.workspace = true
 sqln-vault.workspace = true
 keyring-core.workspace = true
 reqwest.workspace = true

@@ -2,6 +2,7 @@
 //! before the save.
 
 use crossterm::event::{KeyCode, KeyEvent};
+use sqln_core::cycle::{next_choice, next_optional};
 
 use crate::ai::{Credential, Provider, Reasoning};
 use crate::editor::DEFAULT_UNDO_LIMIT;
@@ -224,28 +225,6 @@ pub struct SettingsForm {
     project: Option<Preferences>,
     global_draft: Draft,
     project_draft: Option<Draft>,
-}
-
-/// Returns the value after `value` in a list of choices.
-pub fn next_choice<T: Clone + PartialEq>(order: &[T], value: T, forward: bool) -> T {
-    let index = order.iter().position(|item| *item == value).unwrap_or(0);
-    let next = if forward {
-        index + 1
-    } else {
-        index + order.len() - 1
-    };
-    order[next % order.len()].clone()
-}
-
-/// Returns the value after `value` in a list that starts with no value.
-pub fn next_optional<T: Clone + PartialEq>(
-    values: &[T],
-    value: Option<T>,
-    forward: bool,
-) -> Option<T> {
-    let mut order: Vec<Option<T>> = vec![None];
-    order.extend(values.iter().cloned().map(Some));
-    next_choice(&order, value, forward)
 }
 
 /// Returns the value after a choice among no value, `true`, and `false`.

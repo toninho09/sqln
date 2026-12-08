@@ -134,14 +134,9 @@ impl Harness {
 
 /// A sink that keeps the row cap of the tests away.
 fn sink() -> ResultSink {
-    let (events, inbox) = tokio::sync::mpsc::channel::<ExecEvent>(1024);
+    let (sink, inbox) = sqln_testkit::sink::new_sink(1000);
     std::mem::forget(inbox);
-    let key = sqln::exec::StatementKey {
-        console: 1,
-        execution: 1,
-        index: 0,
-    };
-    ResultSink::new(key, events, Arc::new(Budget::new(1 << 30)), 1000)
+    sink
 }
 
 fn success(count: usize) -> Vec<StatementStatus> {

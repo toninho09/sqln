@@ -1,10 +1,9 @@
 //! Redis and Valkey commands. Only the command words apply.
 
-use super::{Engine, Family, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::REDIS;
-use crate::plan::PlanSyntax;
 use crate::sql::Statement;
 
 pub struct Redis;
@@ -32,11 +31,7 @@ impl Features for Redis {
         &VOCABULARY
     }
 
-    fn command_argument(&self, _: &str, _: Option<&Catalog>) -> Option<Vec<String>> {
-        None
-    }
-
-    fn command_line(&self, _: &str, _: usize, _: Option<&Catalog>) -> Option<Completion> {
+    fn commands(&self) -> Option<&'static dyn Commands> {
         None
     }
 
@@ -50,11 +45,7 @@ impl Features for Redis {
         None
     }
 
-    fn plan(&self) -> Option<&'static PlanSyntax> {
-        None
-    }
-
-    fn diagram_sql(&self, _: &str) -> Option<[String; 2]> {
+    fn catalog_sql(&self) -> Option<&'static dyn CatalogSql> {
         None
     }
 
@@ -62,16 +53,8 @@ impl Features for Redis {
         "Write Redis commands, one command on each line."
     }
 
-    fn ai_comments_sql(&self, _: &str) -> Option<String> {
-        None
-    }
-
     fn engine(&self) -> Engine {
         Engine::Redis
-    }
-
-    fn family(&self) -> Option<Family> {
-        None
     }
 
     fn default_bound(&self, _: &str, _: u64) -> Option<String> {

@@ -8,7 +8,6 @@ license.workspace = true
 publish = false
 
 [dependencies]
-sqln-rest-lang.workspace = true
 sqln-core.workspace = true
 sqln-sql.workspace = true
 async-trait.workspace = true

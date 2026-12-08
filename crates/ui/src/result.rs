@@ -1,5 +1,6 @@
 //! A result grid with its cursor and its search. A console result and a table share it.
 
+use sqln_core::cycle::next_choice;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
@@ -198,10 +199,8 @@ struct Clause {
     /// Reads a statement, to know whether it is an expression.
     is_sql: fn(
         &str,
-    ) -> Result<
-        sqln_rest_lang::elasticsearch::Statement,
-        sqln_rest_lang::elasticsearch::ParseError,
-    >,
+    )
+        -> Result<sqln_lang::elasticsearch::Statement, sqln_lang::elasticsearch::ParseError>,
 }
 
 impl ResultTab {
@@ -485,23 +484,23 @@ impl ResultTab {
             .range
             .as_ref()
             .ok_or_else(|| "This result has no range bar.".to_owned())?;
-        use sqln_rest_lang::elasticsearch::Statement;
+        use sqln_lang::elasticsearch::Statement;
 
         let (clause, refused) = match bar.dialect {
             crate::sql::Dialect::Prometheus => (
                 Clause {
-                    expression: sqln_rest_lang::prometheus::parse_window,
-                    is_sql: sqln_rest_lang::prometheus::parse_statement,
+                    expression: sqln_lang::prometheus::parse_window,
+                    is_sql: sqln_lang::prometheus::parse_statement,
                 },
                 text::PROMETHEUS_RANGE_READ_ONLY,
             ),
             crate::sql::Dialect::Loki => (
                 Clause {
                     expression: |text| {
-                        sqln_rest_lang::loki::parse_query(text)
+                        sqln_lang::loki::parse_query(text)
                             .map(|parsed| (parsed.expression, parsed.window))
                     },
-                    is_sql: sqln_rest_lang::loki::parse_statement,
+                    is_sql: sqln_lang::loki::parse_statement,
                 },
                 text::LOKI_RANGE_READ_ONLY,
             ),
@@ -585,17 +584,7 @@ impl ResultTab {
             KeyCode::Enter => return Some(self.range_statement()),
             KeyCode::Tab | KeyCode::BackTab => {
                 let forward = key.code == KeyCode::Tab;
-                let fields = bar.fields();
-                let at = fields
-                    .iter()
-                    .position(|field| *field == bar.focus)
-                    .unwrap_or(0);
-                let next = if forward {
-                    (at + 1) % fields.len()
-                } else {
-                    (at + fields.len() - 1) % fields.len()
-                };
-                bar.focus = fields[next];
+                bar.focus = next_choice(&bar.fields(), bar.focus, forward);
             }
             KeyCode::Esc => bar.focus = RangeFocus::None,
             KeyCode::Backspace => {

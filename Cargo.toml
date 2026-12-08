@@ -23,10 +23,8 @@ sqln-core = { path = "crates/core" }
 sqln-sql = { path = "crates/sql" }
 sqln-session = { path = "crates/session" }
 sqln-agent = { path = "crates/agent" }
-sqln-mongodb-lang = { path = "crates/mongodb-lang" }
-sqln-rest-lang = { path = "crates/rest-lang" }
+sqln-lang = { path = "crates/lang" }
 sqln-export = { path = "crates/export" }
-sqln-kafka-lang = { path = "crates/kafka-lang" }
 sqln-vault = { path = "crates/vault" }
 sqln-postgres = { path = "crates/postgres" }
 sqln-mysql = { path = "crates/mysql" }
@@ -35,13 +33,9 @@ sqln-duckdb = { path = "crates/duckdb" }
 sqln-redis = { path = "crates/redis" }
 sqln-kafka = { path = "crates/kafka" }
 sqln-databricks = { path = "crates/databricks" }
-sqln-clickhouse = { path = "crates/clickhouse" }
-sqln-libsql = { path = "crates/libsql" }
+sqln-http = { path = "crates/http", default-features = false }
 sqln-mongodb = { path = "crates/mongodb" }
-sqln-elasticsearch = { path = "crates/elasticsearch" }
 sqln-cassandra = { path = "crates/cassandra" }
-sqln-loki = { path = "crates/loki" }
-sqln-prometheus = { path = "crates/prometheus" }
 sqln-connector = { path = "crates/connector" }
 sqln-store = { path = "crates/store" }
 sqln-exec = { path = "crates/exec" }
@@ -125,8 +119,7 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
-sqln-rest-lang.workspace = true
-sqln-mongodb-lang.workspace = true
+sqln-lang.workspace = true
 sqln-core.workspace = true
 sqln-sql.workspace = true
 sqln-connector = { workspace = true, default-features = false }

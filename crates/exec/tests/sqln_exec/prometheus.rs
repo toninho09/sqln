@@ -4,7 +4,7 @@ use sqln_agent::policy::validate;
 use sqln_core::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 use sqln_exec::complete::suggest;
 use sqln_exec::dialect::{Engine, features};
-use sqln_rest_lang::prometheus::{GUIDE, LABELS, METRICS};
+use sqln_lang::prometheus::{GUIDE, LABELS, METRICS};
 use sqln_sql::sql::Dialect;
 
 fn catalog() -> Catalog {

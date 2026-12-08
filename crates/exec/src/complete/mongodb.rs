@@ -5,7 +5,7 @@ use super::items::Items;
 use super::{Completion, SuggestionKind};
 use crate::catalog::Catalog;
 use crate::sql::Statement;
-use sqln_mongodb_lang::{COLLECTION_METHODS, CURSOR_METHODS, DATABASE_METHODS, json_string};
+use sqln_lang::mongodb::{COLLECTION_METHODS, CURSOR_METHODS, DATABASE_METHODS, json_string};
 
 /// The `$` words: query and update operators, pipeline stages, and expression operators.
 pub(crate) const OPERATORS: &[&str] = &[

@@ -51,7 +51,7 @@ use sqln::diagram::{Focus, Model};
 use sqln::editor::KeyboardMode;
 use sqln::exec::{
     ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, Manager, ReadLimit, ResultSink, RunOptions,
-    Settings, StatementKey, StatementStatus,
+    Settings, StatementStatus,
 };
 use sqln::export::{ExportOptions, ExportWriter};
 use sqln::form::Field;
@@ -511,12 +511,7 @@ async fn one_value(session: &mut Box<dyn Session>, sql: &str) -> Result<(), Stri
 }
 
 fn sink_with_cap(cap: usize) -> ResultSink {
-    let (events, inbox) = tokio::sync::mpsc::channel::<ExecEvent>(1024);
+    let (sink, inbox) = sqln_testkit::sink::new_sink(cap);
     std::mem::forget(inbox);
-    let key = StatementKey {
-        console: 1,
-        execution: 1,
-        index: 0,
-    };
-    ResultSink::new(key, events, Arc::new(Budget::new(1 << 30)), cap)
+    sink
 }

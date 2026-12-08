@@ -75,12 +75,12 @@ plan() {
       "sqln_runtime ai_schema::" ;;
     redis) printf '%s\n' "sqln redis:: agent::" ;;
     kafka) printf '%s\n' "sqln kafka:: ai_explain::" ;;
-    http) printf '%s\n' "sqln data_edit_exec::" "sqln_clickhouse" "sqln_libsql" ;;
+    http) printf '%s\n' "sqln data_edit_exec::" "sqln_http clickhouse::" "sqln_http libsql::" ;;
     mongodb) printf '%s\n' "sqln_mongodb" "sqln_runtime ai_schema::mongodb" ;;
-    search) printf '%s\n' "sqln_elasticsearch" ;;
-    metrics) printf '%s\n' "sqln_prometheus" "sqln_rest_lang prometheus::" \
+    search) printf '%s\n' "sqln_http elasticsearch::" ;;
+    metrics) printf '%s\n' "sqln_http prometheus::" "sqln_lang prometheus::" \
       "sqln_exec prometheus::" "sqln_ui prometheus::" "sqln prometheus::" ;;
-    logs) printf '%s\n' "sqln_loki" "sqln_rest_lang loki::" \
+    logs) printf '%s\n' "sqln_http loki::" "sqln_lang loki::" \
       "sqln_exec loki::" "sqln_ui loki::" "sqln loki::" ;;
     cql) printf '%s\n' "sqln_cassandra" "sqln batch::cassandra_describe" \
       "sqln_runtime ai_schema::cassandra" ;;

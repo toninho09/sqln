@@ -133,7 +133,7 @@ fn kafka_objects<'a>(
     ordered: Vec<&'a Object>,
     topic: Option<&str>,
 ) -> (Vec<&'a Object>, Vec<String>) {
-    use sqln_kafka_lang::TOPICS;
+    use sqln_lang::kafka::TOPICS;
     let typed = topic.unwrap_or_default();
     if let Some(found) = ordered
         .iter()

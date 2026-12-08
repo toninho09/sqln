@@ -5,9 +5,9 @@ use zeroize::Zeroizing;
 
 use super::*;
 use crate::connector::target::{HttpAuth, Sasl};
-use crate::settings::{next_choice, next_optional};
 use crate::store::Scope;
 use crate::store::config::{ConnectionIcon, CredentialName, ThemeName};
+use sqln_core::cycle::{next_choice, next_optional};
 
 impl ConnectionForm {
     /// Puts the focus on a field and opens its section.

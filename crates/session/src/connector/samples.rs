@@ -580,6 +580,14 @@ pub fn relation(name: String, kind: RelationKind) -> Relation {
     }
 }
 
+/// The relations of a list of names, such as the answer of a label endpoint.
+pub fn named_relations(value: &Value, kind: RelationKind) -> Vec<Relation> {
+    strings(value)
+        .into_iter()
+        .map(|name| relation(name, kind))
+        .collect()
+}
+
 /// A schema with relations and no other objects.
 pub fn schema(name: &str, relations: Vec<Relation>) -> Schema {
     Schema {

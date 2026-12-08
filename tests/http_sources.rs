@@ -1,5 +1,5 @@
 // The connection forms of ClickHouse and libSQL. The connector tests are in
-// `sqln-clickhouse` and `sqln-libsql`.
+// `sqln_http::clickhouse` and `sqln_http::libsql`.
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;

@@ -7,7 +7,7 @@ use crate::grid::Budget;
 use crate::sink::Captured;
 use crate::sql::dialect::Language;
 use crate::structure::{Scope, Section, structure_sql};
-use sqln_kafka_lang::TOPICS;
+use sqln_lang::kafka::TOPICS;
 use std::sync::{Arc, Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 

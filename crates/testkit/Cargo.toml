@@ -15,8 +15,7 @@ doctest = false
 [dependencies]
 sqln-core.workspace = true
 sqln-sql.workspace = true
-sqln-mongodb-lang.workspace = true
-sqln-rest-lang.workspace = true
+sqln-lang.workspace = true
 sqln-exec = { workspace = true, optional = true }
 sqln-session = { workspace = true, optional = true }
 sqln-ui = { workspace = true, optional = true }
@@ -36,8 +35,10 @@ http = []
 events = ["dep:tokio"]
 # The result of an execution. Includes `events`.
 run = ["events", "dep:sqln-exec", "dep:sqln-session"]
-# The contract of a stop before the start. Includes `events`.
-stop = ["events", "dep:sqln-session"]
+# The contract of a stop before the start. Includes `events` and `sink`.
+stop = ["events", "sink", "dep:sqln-session"]
+# A result sink for a driver test and the readers of its events.
+sink = ["dep:tokio"]
 
 [lints]
 workspace = true

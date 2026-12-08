@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use crossterm::event::{KeyCode, KeyEvent};
 
-use super::{Field, SettingsForm, next_choice};
+use super::{Field, SettingsForm};
 use crate::line_input::LineInput;
 use crate::store::Scope;
 use crate::store::config::ThemeName;
@@ -14,6 +14,7 @@ use crate::ui::schemes::{self, COLOR_ROLES, Scheme};
 use crate::ui::text;
 use crate::ui::theme::{CustomTheme, ThemeCatalog};
 use ratatui::style::Color;
+use sqln_core::cycle::next_choice;
 
 /// The fields of the Appearance section without the editor.
 pub const FIELDS: &[Field] = &[

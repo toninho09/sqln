@@ -159,7 +159,10 @@ fn suggest_command(
             keywords::starters(dialect).for_each(|word| builder.add_keyword(word));
         }
         [command] => {
-            let Some(names) = features(dialect).command_argument(command, catalog) else {
+            let Some(names) = features(dialect)
+                .commands()
+                .and_then(|commands| commands.command_argument(command, catalog))
+            else {
                 return empty;
             };
             for name in &names {
@@ -167,9 +170,9 @@ fn suggest_command(
             }
         }
         [_, _, ..] => {
-            return features(dialect)
-                .command_line(line, cursor, catalog)
-                .unwrap_or(empty);
+            return features(dialect).commands().map_or(empty, |commands| {
+                commands.command_line(line, cursor, catalog)
+            });
         }
         _ => return empty,
     }
@@ -390,7 +393,7 @@ impl Builder {
             Suggestion {
                 // A schema can hold any name, so the label shows no control characters.
                 label: crate::grid::printable(name),
-                insert: sqln_kafka_lang::filter::path_name(name).into_owned(),
+                insert: sqln_lang::kafka::filter::path_name(name).into_owned(),
                 kind: SuggestionKind::Column,
                 detail: detail
                     .filter(|detail| !detail.is_empty())

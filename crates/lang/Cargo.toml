@@ -1,0 +1,24 @@
+[package]
+name = "sqln-lang"
+description = "The languages of SQLN without a driver: Kafka, MongoDB, Elasticsearch, Loki, and Prometheus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sqln-core.workspace = true
+sqln-sql.workspace = true
+chrono.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+sqlparser.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

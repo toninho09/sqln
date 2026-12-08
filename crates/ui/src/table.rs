@@ -3,6 +3,7 @@
 //! Each page is a new query, and a page keeps no read open. The tab asks for one row
 //! more than a page, so it knows that a next page exists without a count.
 
+use sqln_core::cycle::step;
 use std::ops::Range;
 use std::time::Instant;
 
@@ -814,8 +815,8 @@ impl TableTab {
         let plain = key.modifiers.is_empty();
         match key.code {
             KeyCode::Esc => self.drop_list(),
-            KeyCode::Up if plain => list.selected = (list.selected + count - 1) % count,
-            KeyCode::Down if plain => list.selected = (list.selected + 1) % count,
+            KeyCode::Up if plain => list.selected = step(list.selected, count, false),
+            KeyCode::Down if plain => list.selected = step(list.selected, count, true),
             _ => return false,
         }
         true

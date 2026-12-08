@@ -19,8 +19,8 @@ use crate::help::Help;
 use crate::history::HistoryList;
 use crate::import_form::ImportForm;
 use crate::palette::Palette;
+use crate::prompt::NamePrompt;
 use crate::settings::SettingsForm;
-use crate::ui::name::NamePrompt;
 use crate::ui::text::HintPart;
 
 mod browser;

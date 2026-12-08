@@ -130,7 +130,7 @@ impl Dialect {
     /// Returns true for a source with native commands instead of SQL. Redis and Kafka
     /// use `#` line comments, and Kafka also accepts SELECT, without the relational SQL
     /// features. MongoDB uses its shell subset. Elasticsearch takes REST requests, and its
-    /// SQL statements have their own rules in `sqln-rest-lang`. CQL looks like SQL,
+    /// SQL statements have their own rules in `sqln-lang`. CQL looks like SQL,
     /// but it has no joins, subqueries, or `OFFSET`.
     pub fn is_command_line(self) -> bool {
         self.language() != dialect::Language::Sql

@@ -442,7 +442,7 @@ impl Default for Settings {
             budget_bytes: DEFAULT_LIMIT,
             read_only: false,
             cap_in_sql: DEFAULT_CAP_IN_SQL,
-            max_scan: sqln_kafka_lang::command::DEFAULT_SCAN,
+            max_scan: sqln_lang::kafka::command::DEFAULT_SCAN,
         }
     }
 }

@@ -4,6 +4,7 @@
 pub mod catalog;
 pub mod chart;
 pub mod clipboard;
+pub mod cycle;
 pub mod failure;
 pub mod filter_list;
 pub mod find;

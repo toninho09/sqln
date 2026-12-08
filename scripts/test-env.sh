@@ -16,14 +16,14 @@ export SQLN_TEST_LIBSQL='libsql://127.0.0.1:18080'
 # crates/mongodb/tests uses these connection texts.
 export SQLN_TEST_MONGODB='mongodb://sqln:spike@127.0.0.1:27018/sqln?authSource=admin'
 export SQLN_MONGODB_TLS_PORT=27019
-# crates/elasticsearch/tests uses these connection texts.
+# crates/http/tests (elasticsearch) uses these connection texts.
 export SQLN_TEST_ELASTICSEARCH='elasticsearch://elastic:spike@127.0.0.1:19200'
 export SQLN_TEST_OPENSEARCH='opensearch://127.0.0.1:19201'
 export SQLN_ELASTIC_TLS_PORT=19202
-# crates/prometheus/tests uses these connection texts.
+# crates/http/tests (prometheus) uses these connection texts.
 export SQLN_TEST_PROMETHEUS='prometheus://127.0.0.1:19090'
 export SQLN_PROMETHEUS_TLS_PORT=19443
-# crates/loki/tests and tests/loki.rs use these connection texts.
+# crates/http/tests (loki) and tests/loki.rs use these connection texts.
 export SQLN_TEST_LOKI='loki://127.0.0.1:13100'
 export SQLN_LOKI_TLS_PORT=13443
 # crates/cassandra/tests uses these connection texts.

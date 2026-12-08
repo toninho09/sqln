@@ -8,12 +8,10 @@ license.workspace = true
 publish = false
 
 [dependencies]
-sqln-rest-lang.workspace = true
-sqln-mongodb-lang.workspace = true
+sqln-lang.workspace = true
 sqln-core.workspace = true
 sqln-sql.workspace = true
 sqln-session.workspace = true
-sqln-kafka-lang.workspace = true
 bytes.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
 schemars.workspace = true

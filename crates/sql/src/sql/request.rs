@@ -281,3 +281,16 @@ pub fn is_sql(text: &str, dialect: Dialect) -> bool {
     dialect.language() == super::dialect::Language::Elasticsearch
         && matches!(parse(text), Ok(Statement::Sql(_)))
 }
+
+/// Writes a name or a value for a URL. Only the unreserved characters stay.
+pub fn encode(text: &str) -> String {
+    let mut encoded = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}

@@ -7,8 +7,8 @@ pub mod terminal;
 pub use sqln_agent as agent;
 pub use sqln_connector::{connector, pool, trace, vault};
 pub use sqln_core::{
-    catalog, chart, clipboard, filter_list, find, grid, input, limited, line_input, log, mark_list,
-    message, progress, sink, text, wake, wrap,
+    catalog, chart, clipboard, cycle, filter_list, find, grid, input, limited, line_input, log,
+    mark_list, message, progress, sink, text, wake, wrap,
 };
 pub use sqln_exec::{
     ai, analysis, arrange, command_log, compare, complete, connection, data_edit, definition,
@@ -20,6 +20,6 @@ pub use sqln_sql::{sql, structure};
 pub use sqln_store::{creds, script_file, store, trust};
 pub use sqln_ui::{
     browser, compare_tab, console, diagram_tab, edit_form, editor, export_form, form, generate,
-    help, history, import_form, navigator, palette, parameters, result, settings, tab_item, table,
-    ui,
+    help, history, import_form, navigator, palette, parameters, prompt, result, settings, tab_item,
+    table, ui,
 };

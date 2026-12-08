@@ -104,6 +104,14 @@ fn read_request(socket: &mut impl Read) -> Vec<u8> {
     request
 }
 
+/// The answer of a Prometheus or Loki API that succeeded, with its `data`.
+pub fn success(data: &str) -> Answer {
+    (
+        200,
+        format!(r#"{{"status":"success","data":{data}}}"#).into_bytes(),
+    )
+}
+
 /// Returns the method and the path of a request text.
 pub fn request_line(request: &str) -> (&str, &str) {
     let mut words = request.split(' ');

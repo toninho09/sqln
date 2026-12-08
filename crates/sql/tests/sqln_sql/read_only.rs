@@ -112,8 +112,7 @@ fn each_sql_engine_reads_and_writes_the_same_statements() {
 
 #[test]
 fn each_command_engine_reads_only_its_known_reads() {
-    sqln_mongodb_lang::install();
-    sqln_rest_lang::install();
+    sqln_lang::install();
     check(Dialect::Redis, REDIS);
     check(Dialect::Kafka, KAFKA);
     check(Dialect::Mongodb, MONGODB);

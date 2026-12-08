@@ -8,7 +8,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-sqln-mongodb-lang.workspace = true
+sqln-lang.workspace = true
 sqln-core.workspace = true
 sqln-sql.workspace = true
 sqln-session.workspace = true

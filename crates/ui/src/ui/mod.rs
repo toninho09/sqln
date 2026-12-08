@@ -1,8 +1,6 @@
 //! Screen drawing.
 
 pub mod agent;
-pub mod ai;
-pub mod auth;
 pub mod browser;
 pub mod chart;
 pub mod compare;
@@ -18,10 +16,10 @@ pub mod icons;
 pub mod import;
 pub mod kit;
 pub mod messages;
-pub mod name;
 pub mod navigator;
 pub mod palette;
 pub mod parameters;
+pub mod prompt;
 pub mod review;
 pub mod schemes;
 pub mod searchbar;

@@ -33,7 +33,7 @@ use crate::sink::{Flow, ResultSink};
 use crate::sql::Dialect;
 use crate::text;
 use crate::trace::{self, TraceContext};
-use sqln_mongodb_lang::{
+use sqln_lang::mongodb::{
     self as shell, Command, DOCUMENT_COLUMN, Output, Target, VALUE_COLUMN, is_read,
 };
 

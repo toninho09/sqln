@@ -1,6 +1,7 @@
 //! The chart view of a result tab: the chosen columns, the build that reads the rows,
 //! the cursor, and the hidden series.
 
+use sqln_core::cycle::step;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -134,10 +135,10 @@ impl ChartView {
             Action::GridFirstColumn => self.cursor = Some(0),
             Action::GridLastColumn => self.cursor = Some(last),
             Action::GridUp | Action::GridPageUp if !self.bars() => {
-                self.select((self.selected + count - 1) % count)
+                self.select(step(self.selected, count, false))
             }
             Action::GridDown | Action::GridPageDown if !self.bars() => {
-                self.select((self.selected + 1) % count)
+                self.select(step(self.selected, count, true))
             }
             Action::GridOpenValue | Action::GridToggleSelection if !self.bars() => {
                 if let Some(hidden) = self.hidden.get_mut(self.selected) {

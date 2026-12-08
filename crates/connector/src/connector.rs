@@ -57,7 +57,7 @@ pub mod redis {
 pub mod kafka {
     #[cfg(feature = "kafka")]
     pub use sqln_kafka::*;
-    pub use sqln_kafka_lang::*;
+    pub use sqln_lang::kafka::*;
 }
 
 #[cfg(feature = "databricks")]
@@ -67,12 +67,12 @@ pub mod databricks {
 
 #[cfg(feature = "clickhouse")]
 pub mod clickhouse {
-    pub use sqln_clickhouse::*;
+    pub use sqln_http::clickhouse::*;
 }
 
 #[cfg(feature = "libsql")]
 pub mod libsql {
-    pub use sqln_libsql::*;
+    pub use sqln_http::libsql::*;
 }
 
 #[cfg(feature = "mongodb")]
@@ -82,7 +82,7 @@ pub mod mongodb {
 
 #[cfg(feature = "elasticsearch")]
 pub mod elasticsearch {
-    pub use sqln_elasticsearch::*;
+    pub use sqln_http::elasticsearch::*;
 }
 
 #[cfg(feature = "cassandra")]
@@ -92,12 +92,12 @@ pub mod cassandra {
 
 #[cfg(feature = "prometheus")]
 pub mod prometheus {
-    pub use sqln_prometheus::*;
+    pub use sqln_http::prometheus::*;
 }
 
 #[cfg(feature = "loki")]
 pub mod loki {
-    pub use sqln_loki::*;
+    pub use sqln_http::loki::*;
 }
 
 /// The connector of a source whose driver is not in this build. It keeps the dialect of
@@ -221,8 +221,7 @@ pub fn network_connector(target: NetworkTarget) -> Arc<dyn Connector> {
 /// Gives the rules of the languages that live in their own crates to `sqln-sql`. Each
 /// entry point that reads a console calls it; a second call does nothing.
 pub fn install_languages() {
-    sqln_mongodb_lang::install();
-    sqln_rest_lang::install();
+    sqln_lang::install();
 }
 
 pub fn open(definition: &Definition) -> Arc<dyn Connector> {

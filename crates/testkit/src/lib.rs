@@ -1,7 +1,7 @@
 //! Shared helpers for the integration tests of the workspace crates: key events,
 //! temporary paths, a temporary folder that removes itself (`TempDir`), a fixed catalog, a fake connector (`mock`), an editor fixture
 //! (`editor`), a fake HTTP server (`http`), the waits for an event (`events`), the
-//! result of an execution (`run`), the contract of a stop before the start (`stop`),
+//! result of an execution (`run`), the contract of a stop before the start (`stop`), a result sink and its readers (`sink`),
 //! `install_languages` for a test that reads the rules of MongoDB, Elasticsearch, Loki, or
 //! Prometheus without an `App`, and a stand-in for the command before a connection.
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Test code: a panic is a failure.
@@ -17,6 +17,8 @@ pub mod http;
 pub mod mock;
 #[cfg(feature = "run")]
 mod run;
+#[cfg(feature = "sink")]
+pub mod sink;
 #[cfg(feature = "stop")]
 pub mod stop;
 
@@ -40,8 +42,7 @@ use sqln_core::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 /// connector calls. A test that reads those rules without them calls this; until then no
 /// text is a known read. A second call does nothing.
 pub fn install_languages() {
-    sqln_mongodb_lang::install();
-    sqln_rest_lang::install();
+    sqln_lang::install();
 }
 
 /// A fixed catalog for a test without a database.

@@ -31,12 +31,12 @@ use crate::progress::{ReadEnd, ReadProgress, percent};
 use crate::sink::{Flow, ResultSink};
 use crate::sql::Dialect;
 use crate::text;
-use sqln_kafka_lang::command::{Command, Read, Start, time_text};
-use sqln_kafka_lang::filter::{Filter, Message, Meta, Needs};
-use sqln_kafka_lang::{GROUPS, MESSAGE_COLUMNS, TOPICS, command, filter};
+use sqln_lang::kafka::command::{Command, Read, Start, time_text};
+use sqln_lang::kafka::filter::{Filter, Message, Meta, Needs};
+use sqln_lang::kafka::{GROUPS, MESSAGE_COLUMNS, TOPICS, command, filter};
 use sqln_session::trace::{self, TraceContext};
 
-pub use sqln_kafka_lang::registry_account;
+pub use sqln_lang::kafka::registry_account;
 
 mod cells;
 mod metadata;
@@ -324,7 +324,7 @@ impl CatalogRead for KafkaSession {
 mod tests {
     use super::*;
     use crate::catalog::RelationRef;
-    use sqln_kafka_lang::page_text;
+    use sqln_lang::kafka::page_text;
 
     /// A session without a broker.
     fn session() -> KafkaSession {

@@ -6,9 +6,9 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use crate::sql::request::{Method, ParseError, Request, Statement};
 use async_trait::async_trait;
 use serde_json::Value;
-use sqln_rest_lang::elasticsearch::{Method, ParseError, Request, Statement};
 use tokio_util::sync::CancellationToken;
 
 use crate::catalog::ColumnNote;
@@ -130,6 +130,16 @@ impl RestBase {
         self.cancellable(CancellationToken::new(), request).await
     }
 
+    /// Reads the `data` of a list of the catalog. It is `None` when the list stays
+    /// empty after the error: see [`unreadable`].
+    pub async fn list_data(&self, path: &str) -> Result<Option<Value>, ExecError> {
+        match self.data(path).await {
+            Ok(data) => Ok(Some(data)),
+            Err(error) if unreadable(&error) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Reads the fields of one item of a list: the columns of its rows, with the first
     /// value of each column as the note of the column.
     pub async fn item_columns(
@@ -147,7 +157,7 @@ impl RestBase {
 /// cannot read it or the server does not serve it. A stop, a time limit, a broken
 /// connection, or a busy server ends the read of the catalog instead, so it does not
 /// look complete.
-pub fn unreadable(error: &ExecError) -> bool {
+fn unreadable(error: &ExecError) -> bool {
     !matches!(
         error.kind,
         ErrorKind::Canceled | ErrorKind::Timeout | ErrorKind::Connection | ErrorKind::Resource

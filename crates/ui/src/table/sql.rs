@@ -29,10 +29,8 @@ pub(super) fn from_where(dialect: Dialect, relation: &RelationRef, filter: &str)
 /// not make one statement.
 pub fn count_sql(dialect: Dialect, relation: &RelationRef, filter: &str) -> Option<String> {
     match dialect.language() {
-        Language::Mongodb => sqln_mongodb_lang::collection_count(relation, filter),
-        Language::Elasticsearch => {
-            Some(sqln_rest_lang::elasticsearch::index_count(relation, filter))
-        }
+        Language::Mongodb => sqln_lang::mongodb::collection_count(relation, filter),
+        Language::Elasticsearch => Some(sqln_lang::elasticsearch::index_count(relation, filter)),
         // A Prometheus or Loki item has no table tab. A Redis or Kafka tab never counts,
         // and its text is not one SQL statement.
         Language::Prometheus | Language::Loki => None,
@@ -72,15 +70,15 @@ pub fn page_sql(
     match dialect.language() {
         Language::Redis => Ok(value_page(relation, offset, count)),
         Language::Mongodb => {
-            sqln_mongodb_lang::collection_page(relation, filter, order, offset, count)
+            sqln_lang::mongodb::collection_page(relation, filter, order, offset, count)
         }
-        Language::Elasticsearch => Ok(sqln_rest_lang::elasticsearch::index_page(
+        Language::Elasticsearch => Ok(sqln_lang::elasticsearch::index_page(
             relation, filter, order, offset, count,
         )),
         Language::Kafka => {
             // A Kafka tab has one page, so a later page reads nothing.
             let count = if offset == 0 { page_size } else { 0 };
-            Ok(sqln_kafka_lang::page_text(relation, filter, count))
+            Ok(sqln_lang::kafka::page_text(relation, filter, count))
         }
         // A Prometheus or Loki item has no table tab.
         Language::Prometheus => Err(text::PROMETHEUS_NO_TABLE_TAB.to_owned()),

@@ -12,7 +12,7 @@ mod decode;
 use crate::connector::http::{self, network_error};
 use crate::connector::target::{HttpAuth, NetworkTarget, http_header};
 use crate::connector::{ConnectError, ErrorKind, ExecError};
-use sqln_rest_lang::elasticsearch::{Method, encode};
+use crate::sql::request::{Method, encode};
 
 /// The limit of the answers of the internal reads, such as the lists of the explorer.
 pub const INTERNAL_LIMIT: usize = 16 * 1024 * 1024;

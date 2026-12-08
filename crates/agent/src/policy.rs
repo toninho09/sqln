@@ -37,7 +37,7 @@ pub fn validate(statements: &[String], dialect: Dialect) -> Result<(), Error> {
                 if !crate::sql::is_known_kafka_read(sql) {
                     return Err(refused());
                 }
-                sqln_kafka_lang::command::parse(sql).map_err(|error| {
+                sqln_lang::kafka::command::parse(sql).map_err(|error| {
                     let at = error
                         .offset
                         .map(|offset| format!(" Position: byte {offset} of the statement."))
@@ -53,26 +53,26 @@ pub fn validate(statements: &[String], dialect: Dialect) -> Result<(), Error> {
             }
             Language::Mongodb => {
                 // Keep the read policy refusal for commands that do not end.
-                if sqln_mongodb_lang::is_continuous(sql) {
+                if sqln_lang::mongodb::is_continuous(sql) {
                     return Err(refused());
                 }
                 // A statement that does not parse gets the reason, so the agent can correct it.
-                let command = sqln_mongodb_lang::parse_command(sql)
+                let command = sqln_lang::mongodb::parse_command(sql)
                     .map_err(|error| unparsed("MongoDB", &error.message, error.offset))?;
-                if !sqln_mongodb_lang::is_read(&command) {
+                if !sqln_lang::mongodb::is_read(&command) {
                     return Err(refused());
                 }
             }
             Language::Elasticsearch => {
                 // A statement that does not parse gets the reason, so the agent can correct it.
-                let statement = sqln_rest_lang::elasticsearch::parse(sql)
+                let statement = sqln_lang::elasticsearch::parse(sql)
                     .map_err(|error| unparsed("Elasticsearch", &error.message, error.offset))?;
-                if !sqln_rest_lang::elasticsearch::is_read(&statement) {
+                if !sqln_lang::elasticsearch::is_read(&statement) {
                     return Err(refused());
                 }
             }
             Language::Prometheus => {
-                use sqln_rest_lang::{elasticsearch::Statement, prometheus};
+                use sqln_lang::{elasticsearch::Statement, prometheus};
 
                 let statement = prometheus::parse_statement(sql)
                     .map_err(|error| unparsed("Prometheus", &error.message, error.offset))?;
@@ -88,7 +88,7 @@ pub fn validate(statements: &[String], dialect: Dialect) -> Result<(), Error> {
                 }
             }
             Language::Loki => {
-                use sqln_rest_lang::{elasticsearch::Statement, loki};
+                use sqln_lang::{elasticsearch::Statement, loki};
 
                 let statement = loki::parse_statement(sql)
                     .map_err(|error| unparsed("Loki", &error.message, error.offset))?;

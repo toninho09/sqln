@@ -719,13 +719,7 @@ impl App {
         if key.code == KeyCode::Tab || key.code == KeyCode::BackTab {
             let count = if review { 3 } else { 5 };
             if let Some(form) = self.modals.edit_form.as_mut() {
-                form.focus = (form.focus
-                    + if key.code == KeyCode::BackTab {
-                        count - 1
-                    } else {
-                        1
-                    })
-                    % count;
+                form.focus = crate::cycle::step(form.focus, count, key.code == KeyCode::Tab);
             }
             return;
         }

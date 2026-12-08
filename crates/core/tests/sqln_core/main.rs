@@ -6,6 +6,7 @@ mod catalog;
 mod chart;
 mod chords;
 mod clipboard;
+mod cycle;
 mod grids;
 mod optimizations;
 mod view;

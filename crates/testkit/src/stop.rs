@@ -1,24 +1,14 @@
 //! The contract of a stop that comes before the start of a statement. Each driver has a
 //! test with these helpers. The test also checks that the database got nothing.
 
-use std::sync::Arc;
-
-use sqln_core::grid::Budget;
-use sqln_core::sink::{ResultSink, SinkEvent, StatementKey};
+use sqln_core::sink::{ResultSink, SinkEvent};
 use sqln_core::text::STOPPED_BEFORE_SEND;
 use sqln_session::connector::{ErrorKind, Session};
 use sqln_sql::sql::parameters::Parameter;
-use tokio::sync::mpsc::{Receiver, channel};
+use tokio::sync::mpsc::Receiver;
 
 fn sink() -> (ResultSink, Receiver<SinkEvent>) {
-    let (events, inbox) = channel(64);
-    let key = StatementKey {
-        console: 1,
-        execution: 1,
-        index: 0,
-    };
-    let budget = Arc::new(Budget::new(1 << 20));
-    (ResultSink::new(key, events, budget, 10), inbox)
+    crate::sink::sink_with_limit(10, 1 << 20)
 }
 
 /// Runs a statement whose stop came first, and checks that the driver refuses it. With

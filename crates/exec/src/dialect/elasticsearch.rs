@@ -1,14 +1,13 @@
 //! Elasticsearch and OpenSearch: REST requests and SQL. `complete::elasticsearch` adds
 //! the words that depend on the position.
 
-use super::{Engine, Family, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, ELASTIC_STARTERS};
 use crate::complete::vocabulary::COMMON_FUNCTIONS;
-use crate::plan::PlanSyntax;
 use crate::sql::Statement;
-use sqln_rest_lang::elasticsearch::GUIDE;
+use sqln_lang::elasticsearch::GUIDE;
 
 pub struct Elasticsearch;
 
@@ -52,11 +51,7 @@ impl Features for Elasticsearch {
         &VOCABULARY
     }
 
-    fn command_argument(&self, _: &str, _: Option<&Catalog>) -> Option<Vec<String>> {
-        None
-    }
-
-    fn command_line(&self, _: &str, _: usize, _: Option<&Catalog>) -> Option<Completion> {
+    fn commands(&self) -> Option<&'static dyn Commands> {
         None
     }
 
@@ -72,11 +67,7 @@ impl Features for Elasticsearch {
         crate::complete::elasticsearch::suggest(sql, statement, cursor, catalog)
     }
 
-    fn plan(&self) -> Option<&'static PlanSyntax> {
-        None
-    }
-
-    fn diagram_sql(&self, _: &str) -> Option<[String; 2]> {
+    fn catalog_sql(&self) -> Option<&'static dyn CatalogSql> {
         None
     }
 
@@ -84,16 +75,8 @@ impl Features for Elasticsearch {
         GUIDE
     }
 
-    fn ai_comments_sql(&self, _: &str) -> Option<String> {
-        None
-    }
-
     fn engine(&self) -> Engine {
         Engine::Elasticsearch
-    }
-
-    fn family(&self) -> Option<Family> {
-        None
     }
 
     fn default_bound(&self, _: &str, _: u64) -> Option<String> {

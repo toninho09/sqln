@@ -8,14 +8,14 @@ use std::time::Duration;
 use arrow_array::{ArrayRef, BinaryArray, Float64Array, Int64Array, RecordBatch, StringArray};
 use arrow_ipc::writer::StreamWriter;
 use serde_json::{Value as Json, json};
-use sqln_core::grid::{Budget, Row, Value};
-use sqln_core::sink::{ReadLimit, ResultSink, SinkEvent, StatementKey};
+use sqln_core::grid::Value;
+use sqln_core::sink::{ReadLimit, SinkEvent};
 use sqln_core::text;
 use sqln_databricks::DatabricksConnector;
 use sqln_session::connector::target::parse_uri;
 use sqln_session::connector::{Connector, Session, SessionContext};
 use sqln_testkit::http::{Answer, HttpServer, body, request_line};
-use tokio::sync::mpsc::{Receiver, channel};
+use sqln_testkit::sink::{new_sink, received};
 
 const TOKEN: &str = "good-token";
 const STATEMENTS: &str = "/api/2.0/sql/statements/";
@@ -126,32 +126,6 @@ fn texts(names: &[&str], rows: &[&[Option<&str>]]) -> Vec<u8> {
     stream(&RecordBatch::try_from_iter(columns).unwrap())
 }
 
-fn new_sink(cap: usize) -> (ResultSink, Receiver<SinkEvent>) {
-    let (events, inbox) = channel(1024);
-    let key = StatementKey {
-        console: 1,
-        execution: 1,
-        index: 0,
-    };
-    (
-        ResultSink::new(key, events, Arc::new(Budget::new(1 << 30)), cap),
-        inbox,
-    )
-}
-
-/// Returns the columns and the rows that reached the sink.
-fn received(inbox: &mut Receiver<SinkEvent>) -> (Vec<String>, Vec<Row>) {
-    let (mut columns, mut rows) = (Vec::new(), Vec::new());
-    while let Ok(event) = inbox.try_recv() {
-        match event {
-            SinkEvent::Columns { columns: names, .. } => columns = names,
-            SinkEvent::Rows { rows: batch, .. } => rows.extend(batch),
-            _ => {}
-        }
-    }
-    (columns, rows)
-}
-
 fn paths(server: &HttpServer) -> Vec<String> {
     server
         .requests
@@ -232,7 +206,7 @@ async fn a_pending_statement_delivers_each_value_after_the_status_polls() {
     assert!(end.has_columns);
     assert_eq!(end.rows, 2);
     assert_eq!(*polls.lock().unwrap(), 2);
-    let (columns, rows) = received(&mut inbox);
+    let (columns, rows, _) = received(&mut inbox);
     assert_eq!(columns, ["id", "name", "data", "price"]);
     assert_eq!(rows[0].get(0), Some(Value::Number("7")));
     assert_eq!(rows[1].get(0), Some(Value::Null));
@@ -282,7 +256,7 @@ async fn the_parts_arrive_in_order_and_the_row_cap_stops_the_downloads() {
 
     let (sink, mut inbox) = new_sink(1000);
     assert_eq!(session.run("SELECT 1", sink).await.unwrap().rows, 4);
-    let (_, rows) = received(&mut inbox);
+    let (_, rows, _) = received(&mut inbox);
     let ids: Vec<_> = rows.iter().map(|row| row.text(0).unwrap()).collect();
     assert_eq!(ids, ["1", "2", "3", "4"]);
 
@@ -307,7 +281,7 @@ async fn an_expired_link_gets_a_new_link() {
     let mut session = session(&server).await;
     let (sink, mut inbox) = new_sink(1000);
     session.run("SELECT 1", sink).await.unwrap();
-    let (_, rows) = received(&mut inbox);
+    let (_, rows, _) = received(&mut inbox);
     assert_eq!(rows[0].text(0).as_deref(), Some("9"));
 }
 

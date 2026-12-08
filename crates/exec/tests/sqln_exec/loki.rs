@@ -1,7 +1,7 @@
 use sqln_agent::policy::validate;
 use sqln_core::catalog::{Catalog, Relation, Schema};
 use sqln_exec::complete::suggest;
-use sqln_rest_lang::loki::{LABELS, STREAMS};
+use sqln_lang::loki::{LABELS, STREAMS};
 use sqln_sql::sql::Dialect;
 
 #[test]

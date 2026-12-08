@@ -1,11 +1,10 @@
 //! Kafka line commands and the SELECT subset. `complete::kafka` adds the words that
 //! depend on the position.
 
-use super::{Engine, Family, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{KAFKA_CLAUSES, KAFKA_COMMANDS, KAFKA_SELECT_WORDS};
-use crate::plan::PlanSyntax;
 use crate::sql::{Dialect, Statement};
 
 pub struct Kafka;
@@ -33,28 +32,8 @@ impl Features for Kafka {
         &VOCABULARY
     }
 
-    fn command_argument(&self, command: &str, catalog: Option<&Catalog>) -> Option<Vec<String>> {
-        let schema = sqln_kafka_lang::argument_schema(command)?;
-        let names =
-            catalog
-                .and_then(|catalog| catalog.schema(schema))
-                .map_or(Vec::new(), |schema| {
-                    schema
-                        .relations
-                        .iter()
-                        .map(|relation| relation.name.clone())
-                        .collect()
-                });
-        Some(names)
-    }
-
-    fn command_line(
-        &self,
-        line: &str,
-        cursor: usize,
-        catalog: Option<&Catalog>,
-    ) -> Option<Completion> {
-        Some(crate::complete::kafka::suggest_line(line, cursor, catalog))
+    fn commands(&self) -> Option<&'static dyn Commands> {
+        Some(&Kafka)
     }
 
     fn select_statement(
@@ -71,32 +50,20 @@ impl Features for Kafka {
         })
     }
 
-    fn plan(&self) -> Option<&'static PlanSyntax> {
-        None
-    }
-
-    fn diagram_sql(&self, _: &str) -> Option<[String; 2]> {
+    fn catalog_sql(&self) -> Option<&'static dyn CatalogSql> {
         None
     }
 
     fn ai_language(&self) -> &'static str {
-        sqln_kafka_lang::GUIDE
-    }
-
-    fn ai_comments_sql(&self, _: &str) -> Option<String> {
-        None
+        sqln_lang::kafka::GUIDE
     }
 
     fn engine(&self) -> Engine {
         Engine::Kafka
     }
 
-    fn family(&self) -> Option<Family> {
-        None
-    }
-
     fn default_bound(&self, sql: &str, scan: u64) -> Option<String> {
-        sqln_kafka_lang::command::bounded_read(sql, scan)
+        sqln_lang::kafka::command::bounded_read(sql, scan)
     }
 
     fn agent_name(&self) -> &'static str {
@@ -105,5 +72,26 @@ impl Features for Kafka {
 
     fn import(&self) -> Option<ImportStyle> {
         None
+    }
+}
+
+impl Commands for Kafka {
+    fn command_argument(&self, command: &str, catalog: Option<&Catalog>) -> Option<Vec<String>> {
+        let schema = sqln_lang::kafka::argument_schema(command)?;
+        let names =
+            catalog
+                .and_then(|catalog| catalog.schema(schema))
+                .map_or(Vec::new(), |schema| {
+                    schema
+                        .relations
+                        .iter()
+                        .map(|relation| relation.name.clone())
+                        .collect()
+                });
+        Some(names)
+    }
+
+    fn command_line(&self, line: &str, cursor: usize, catalog: Option<&Catalog>) -> Completion {
+        crate::complete::kafka::suggest_line(line, cursor, catalog)
     }
 }

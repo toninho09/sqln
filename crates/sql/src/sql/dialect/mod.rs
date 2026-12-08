@@ -2,8 +2,8 @@
 //! the only `match` that chooses it. Code outside this module reads these rules and does
 //! not compare `Dialect` values, so a new dialect needs only a new file and a new arm.
 //!
-//! The languages that are not SQL and live in their own crate (`sqln-mongodb-lang` and
-//! `sqln-rest-lang`) give their rules through `register`. Until a crate registers them,
+//! The languages that are not SQL and live in their own crate (`sqln-lang`) give their
+//! rules through `register`. Until a crate registers them,
 //! `Dialect::sql` returns `Missing`, which treats each text as a change and as a secret.
 
 mod cassandra;

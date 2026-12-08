@@ -83,7 +83,7 @@ impl App {
             .series
             .first()
             .and_then(|column| result.table.columns.get(*column));
-        sqln_rest_lang::loki::volume_statement(&result.source.sql, by.map(String::as_str)).ok()
+        sqln_lang::loki::volume_statement(&result.source.sql, by.map(String::as_str)).ok()
     }
 
     /// Runs the count of lines on the server. The answer opens as a chart in a new
