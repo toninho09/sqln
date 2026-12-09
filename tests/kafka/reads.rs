@@ -244,6 +244,7 @@ fn from_a_time_starts_at_the_first_message_at_that_time() {
 #[test]
 fn tail_shows_new_messages_until_stop_and_creates_no_group() {
     let Some(uri) = kafka_uri() else { return };
+    let _groups = GROUP_LIST.lock().unwrap_or_else(|e| e.into_inner());
     let topic = unique("tail");
     create_topic(&uri, &topic, 1);
     produce(&uri, &topic, &[Out::new(0, "old", b"before")]);

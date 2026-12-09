@@ -1044,7 +1044,8 @@ It also includes ClickHouse, a libSQL server (`sqld`), MongoDB, Elasticsearch, O
 The TLS services are PostgreSQL, MySQL, Redis, MongoDB, Elasticsearch, ScyllaDB, Prometheus, and Loki endpoints. One group runs at a time, so a Docker with little memory can run them.
 The certificate script replaces `.test-certs/` with disposable test certificates. Never use them outside the test stack.
 
-The CI starts all services at the same time. Then `scripts/test-integration.sh --running` runs the plan of all groups one time on the services that already run.
+The CI runs `make test-integration TLS=1`: each group, one at a time, with its TLS services.
+`scripts/test-integration.sh --running` runs the plan of all groups one time on services that already run. Start them first.
 
 ### Continuous integration
 
@@ -1052,8 +1053,7 @@ The CI starts all services at the same time. Then `scripts/test-integration.sh -
 
 - Formatting, Clippy, and the default test suite on Linux and macOS.
 - The dependency audit of `make audit`.
-- Database integration on Linux, with PostgreSQL, MySQL, Redis, Valkey, Kafka, the Schema Registry, ClickHouse, libSQL, MongoDB, Elasticsearch, OpenSearch, Cassandra, ScyllaDB, Prometheus, Loki, and TLS endpoints.
-- Database logs on failure and stack cleanup after the integration job.
+- Database integration on Linux, one group at a time, with PostgreSQL, MySQL, Redis, Valkey, Kafka, the Schema Registry, ClickHouse, libSQL, MongoDB, Elasticsearch, OpenSearch, Cassandra, ScyllaDB, Prometheus, Loki, and TLS endpoints. Each group starts only its services, runs its tests, and removes the services with their volumes. The logs of a group that does not start are printed.
 - sccache on every job, which keeps the Rust and C compiler outputs in the GitHub Actions cache.
 
 A pull request from a branch of this repository does not start another run. It shows the checks of its branch commit.

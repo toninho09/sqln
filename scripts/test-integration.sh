@@ -15,7 +15,7 @@
 # than the full TLS stack.
 # With --running, the script runs the plan of all groups one time and starts no
 # service. The caller starts all services first. With SQLN_TEST_TLS=1, no test can
-# skip. The CI uses this form.
+# skip. The CI runs the groups one at a time with --tls.
 # The tests without a database are not in a group: make test runs them.
 # When you add a database test, add its target or module to plan(). A new TLS
 # service goes in tls_services().
@@ -45,7 +45,7 @@ tls_services() {
     mongodb) echo "mongodb-tls" ;;
     search) echo "elasticsearch-tls" ;;
     metrics) echo "prometheus-tls" ;;
-    logs) echo "loki-tls" ;;
+    logs) echo "loki-tls loki-tls-probe" ;;
     cql) echo "scylla-tls" ;;
   esac
 }

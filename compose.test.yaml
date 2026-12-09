@@ -386,7 +386,9 @@ services:
       timeout: 3s
       retries: 120
 
-  # Loki with TLS on HTTP. The certificates must be in the config folder.
+  # Loki with TLS on HTTP. The certificates must be in the config folder. Its
+  # readiness is the health of loki-tls-probe: the wget of the image is BusyBox
+  # 1.36, and its TLS handshake with the server fails.
   loki-tls:
     profiles: [tls]
     image: grafana/loki:3.5.1
@@ -396,15 +398,23 @@ services:
     volumes:
       - ./scripts/test-db/loki-tls.yml:/etc/loki/loki-tls.yml:ro
       - ./.test-certs:/etc/loki/certs:ro
+
+  # Asks the readiness of Loki with TLS. The wget of this BusyBox speaks TLS.
+  loki-tls-probe:
+    profiles: [tls]
+    image: busybox:1.37.0
+    command: ["sleep", "infinity"]
+    depends_on:
+      - loki-tls
     healthcheck:
       test:
         - CMD
-        - /busybox/wget
+        - wget
         - -q
         - --no-check-certificate
         - -O
         - /dev/null
-        - https://localhost:3100/ready
+        - https://loki-tls:3100/ready
       interval: 1s
       timeout: 3s
       retries: 120
