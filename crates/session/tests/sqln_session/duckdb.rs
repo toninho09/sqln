@@ -331,11 +331,22 @@ async fn a_copy_refuses_a_file_above_the_limit_and_an_error_of_the_server() {
     )
     .await
     .unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Permission);
+    assert_eq!(error.kind, ErrorKind::Syntax);
     assert_eq!(
         error.message,
         "The server did not send the file: HTTP 404 Not Found."
     );
+    let refused = serve(|_| (401, Vec::new()));
+    let error = http::copy_to_file(
+        &format!("{}/a.csv", refused.url),
+        &folder.join("c.csv"),
+        u64::MAX,
+        CancellationToken::new(),
+        |_, _| {},
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Auth);
 }
 
 #[tokio::test]

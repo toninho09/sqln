@@ -570,6 +570,21 @@ fn both_search_schemes_open_elasticsearch_without_a_user() {
 }
 
 #[test]
+fn auth_basic_is_valid_only_for_elasticsearch_prometheus_and_loki() {
+    for uri in [
+        "elasticsearch://u@h?auth=basic",
+        "prometheus://host?auth=basic",
+        "loki://host?auth=basic",
+    ] {
+        assert!(parse_uri(uri).is_ok(), "{uri}");
+    }
+    assert_eq!(
+        parse_uri("postgres://u@h?auth=basic").err().as_deref(),
+        Some("auth=basic is valid only for elasticsearch, prometheus, and loki.")
+    );
+}
+
+#[test]
 fn a_cloud_id_gives_the_host_and_always_uses_tls() {
     assert_eq!(
         cloud_id_address("my-deployment:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbyRhYmMxMjMka2liNDU2").unwrap(),

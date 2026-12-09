@@ -121,7 +121,8 @@ struct Parameters {
     /// The `auth=apikey` parameter of an Elasticsearch text.
     api_key: bool,
     cloud_id: Option<String>,
-    /// The `auth=bearer` or `auth=header` parameter of a Prometheus or a Loki text.
+    /// The `auth=basic`, `auth=bearer`, or `auth=header` parameter. Elasticsearch takes
+    /// `basic` too, as its mode without an API key.
     http_auth: Option<HttpAuth>,
     /// The `header=<Name>: <value>` parameter of a Prometheus or a Loki text.
     http_header: Option<String>,
@@ -156,7 +157,7 @@ impl Parameters {
                     let value = value.to_ascii_lowercase();
                     (parameters.api_key, parameters.http_auth) = match value.as_str() {
                         "apikey" => (true, None),
-                        "basic" => (false, None),
+                        "basic" => (false, Some(HttpAuth::Basic)),
                         "bearer" => (false, Some(HttpAuth::Bearer)),
                         "header" => (false, Some(HttpAuth::Header)),
                         _ => {
@@ -406,14 +407,19 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
     Ok((target, options))
 }
 
-/// Reads the part of the text of a Prometheus or a Loki connection: `auth=bearer|header`
+/// Reads the part of the text of a Prometheus or a Loki connection: `auth=basic|bearer|header`
 /// and `header=<Name>: <value>`.
 fn http_options(engine: Engine, parameters: &mut Parameters) -> Result<HttpOptions, String> {
     let header = parameters.http_header.take();
     let auth = parameters.http_auth.take();
     if !matches!(engine, Engine::Prometheus | Engine::Loki) {
-        if auth.is_some() || header.is_some() {
+        if auth.is_some_and(|auth| auth != HttpAuth::Basic) || header.is_some() {
             return Err("bearer and header are valid only for prometheus and loki.".to_owned());
+        }
+        if auth.is_some() && engine != Engine::Elasticsearch {
+            return Err(
+                "auth=basic is valid only for elasticsearch, prometheus, and loki.".to_owned(),
+            );
         }
         return Ok(HttpOptions::default());
     }

@@ -10,7 +10,7 @@ use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
 use super::target::{Address, NetworkTarget, Tls, TlsFiles};
-use super::{ConnectError, ErrorKind, ExecError, describe, tls};
+use super::{ConnectError, ErrorKind, ExecError, api, describe, tls};
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The time between two TCP keepalive probes.
@@ -174,7 +174,7 @@ pub async fn copy_to_file(
     let status = response.status();
     if !status.is_success() {
         return Err(ExecError::with_kind(
-            ErrorKind::Permission,
+            api::status_kind(status.as_u16()),
             format!(
                 "The server did not send the file: HTTP {} {}.",
                 status.as_u16(),

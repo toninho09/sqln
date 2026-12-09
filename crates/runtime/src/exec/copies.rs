@@ -126,11 +126,10 @@ pub(super) fn clean_stale() {
 }
 
 #[cfg(unix)]
-#[allow(unsafe_code, reason = "geteuid only reads the effective user ID.")]
 fn clean_stale_in(root: &Path) {
     use std::os::unix::fs::MetadataExt;
 
-    let uid = unsafe { libc::geteuid() };
+    let uid = rustix::process::geteuid().as_raw();
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
@@ -143,7 +142,7 @@ fn clean_stale_in(root: &Path) {
         else {
             continue;
         };
-        let Ok(pid) = pid.parse::<libc::pid_t>() else {
+        let Ok(pid) = pid.parse::<i32>() else {
             continue;
         };
         if pid > 0
@@ -165,13 +164,16 @@ pub(super) fn clean_stale() {}
 /// lock on a file. The other systems keep each folder, and their temporary folder
 /// clears it in time.
 #[cfg(unix)]
-#[allow(
-    unsafe_code,
-    reason = "The signal 0 only asks the system for a process."
-)]
-fn alive(process: libc::pid_t) -> bool {
-    let result = unsafe { libc::kill(process, 0) };
-    result == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+fn alive(process: i32) -> bool {
+    let Some(pid) = rustix::process::Pid::from_raw(process) else {
+        return false;
+    };
+    match rustix::process::test_kill_process(pid) {
+        Ok(()) => true,
+        // A process that does not run answers `SRCH`. One of another user answers `EPERM`,
+        // and it runs.
+        Err(error) => error != rustix::io::Errno::SRCH,
+    }
 }
 
 #[cfg(test)]
@@ -197,7 +199,7 @@ mod tests {
     #[test]
     fn cleanup_uses_the_folder_name_and_preserves_live_and_public_folders() -> std::io::Result<()> {
         let root = sqln_testkit::TempDir::new("copy-cleanup");
-        let dead_pid = libc::pid_t::MAX;
+        let dead_pid = i32::MAX;
         assert!(!alive(dead_pid));
         let folder = |pid, mode| {
             let path = root.join(format!("{COPY_PREFIX}{pid}-{}", Uuid::new_v4()));
@@ -205,9 +207,9 @@ mod tests {
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))?;
             Ok::<_, std::io::Error>(path)
         };
-        let dead = folder(dead_pid as u32, 0o700)?;
-        let live = folder(std::process::id(), 0o700)?;
-        let public = folder(dead_pid as u32, 0o755)?;
+        let dead = folder(dead_pid, 0o700)?;
+        let live = folder(std::process::id() as i32, 0o700)?;
+        let public = folder(dead_pid, 0o755)?;
         clean_stale_in(&root);
         assert!(!dead.exists());
         assert!(live.exists());
