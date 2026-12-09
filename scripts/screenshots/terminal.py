@@ -34,8 +34,18 @@ KEYS = dict(
 CLOCK = (
     # The duration of a run, such as 0.005s.
     (re.compile(r"\d+\.\d{3}s"), lambda found: re.sub(r"\d", "0", found[0])[:-2] + "1s"),
+    # The duration of a message, such as 0.124 ms.
+    (re.compile(r"\d+\.\d+ ms"), lambda found: re.sub(r"\d", "0", found[0])),
     # The date and time in the name of an export file.
     (re.compile(r"\d{4}-\d{2}-\d{2}-\d{4}(?=\.)"), lambda found: "2026-01-01-1200"),
+    # The timestamp of a Kafka message, which the broker sets at the arrival.
+    (re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z"),
+     lambda found: "2026-01-01T00:00:00.000Z"),
+    # The port of a local fixture, such as the AI completion server.
+    (re.compile(r"127\.0\.0\.1:\d+"), lambda found: "127.0.0.1:45583"),
+    # The working folder of a scenario, so no image shows a home path.
+    (re.compile(r"/[\w.@~-]+(?:/[\w.@~-]+)*/target/screenshots/work/[^/\s]+/demo"),
+     lambda found: "/path/to/project"),
 )
 # A screen is complete when SQLN writes nothing for this time. The time is longer than
 # the 400 ms after which the editor shows a syntax warning.
@@ -44,13 +54,26 @@ QUIET = 0.6
 KEY_QUIET = 0.15
 # The longest wait for a text or for a complete screen.
 LIMIT = 20
-MAIN_FONT = "~/Library/Fonts/JetBrainsMonoNLNerdFontMono-{}.ttf"
-# Fonts of macOS for the symbols that the main font does not have.
+MAIN_FONT = "JetBrainsMonoNLNerdFontMono-{}.ttf"
+# The folders of the main font, in order. SCREENSHOT_FONT_DIR comes first when set.
+MAIN_FONT_DIRS = ("~/Library/Fonts", "~/.local/share/fonts", "~/.fonts", "/usr/share/fonts")
+# Fonts for the symbols that the main font does not have: the fonts of macOS, then the
+# fonts of Linux. A missing one is skipped. SCREENSHOT_OTHER_FONTS replaces the list with
+# paths separated by ":".
 OTHER_FONTS = (
     "/System/Library/Fonts/Menlo.ttc",
     "/System/Library/Fonts/Apple Symbols.ttf",
     "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
     "/System/Library/Fonts/Supplemental/STIXTwoMath.otf",
+    "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+    "/usr/share/fonts/noto/NotoSansSymbols-Regular.ttf",
+    "/usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf",
+    "/usr/share/fonts/noto/NotoSansMath-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansMath-Regular.ttf",
 )
 
 
@@ -61,12 +84,36 @@ def load(path):
     return ImageFont.truetype(path, SIZE), TTFont(path, fontNumber=0, lazy=True).getBestCmap()
 
 
+def main_font(style):
+    """Returns the path of a style of the main font: the first folder that has it, at any
+    depth."""
+    name = MAIN_FONT.format(style)
+    folders = [os.environ.get("SCREENSHOT_FONT_DIR", ""), *MAIN_FONT_DIRS]
+    for folder in filter(None, folders):
+        folder = os.path.expanduser(folder)
+        if os.path.exists(os.path.join(folder, name)):
+            return os.path.join(folder, name)
+        for root, _, files in os.walk(folder):
+            if name in files:
+                return os.path.join(root, name)
+    raise SystemExit(
+        f"The font {name} is in none of {', '.join(filter(None, folders))}. "
+        "See scripts/screenshots/README.md."
+    )
+
+
+def other_fonts():
+    """Returns the paths of the fonts for the other symbols that exist."""
+    chosen = os.environ.get("SCREENSHOT_OTHER_FONTS")
+    paths = chosen.split(":") if chosen else OTHER_FONTS
+    return [path for path in paths if path and (chosen or os.path.exists(path))]
+
+
 class Painter:
     def __init__(self):
-        main = os.path.expanduser(MAIN_FONT)
-        self.regular = load(main.format("Regular"))
-        self.bold = load(main.format("Bold"))
-        self.others = [load(path) for path in OTHER_FONTS]
+        self.regular = load(main_font("Regular"))
+        self.bold = load(main_font("Bold"))
+        self.others = [load(path) for path in other_fonts()]
         self.width = int(round(self.regular[0].getlength("M")))
 
     def font(self, glyph, bold):
@@ -74,7 +121,10 @@ class Painter:
         for font, characters in [first, *self.others]:
             if ord(glyph[0]) in characters:
                 return font
-        raise SystemExit(f"No font has the character U+{ord(glyph[0]):04X}.")
+        raise SystemExit(
+            f"No font has the character U+{ord(glyph[0]):04X}. "
+            "Add a font with SCREENSHOT_OTHER_FONTS. See scripts/screenshots/README.md."
+        )
 
     def draw(self, screen, path):
         size = (screen.columns * self.width + 2 * PAD, screen.lines * LINE + 2 * PAD)
@@ -108,12 +158,17 @@ class Painter:
 def fix_clock(screen):
     for row in range(screen.lines):
         cells = screen.buffer[row]
-        # One character for each cell, so a position of the text is a column.
-        line = "".join(cells[column].data[:1] or " " for column in range(screen.columns))
         for pattern, fixed in CLOCK:
+            # One character for each cell, so a position of the text is a column.
+            # The line reads the cells again, because a fix can change their length.
+            line = "".join(cells[column].data[:1] or " " for column in range(screen.columns))
             for found in pattern.finditer(line):
-                for column, character in enumerate(fixed(found), found.start()):
+                text = fixed(found)
+                for column, character in enumerate(text, found.start()):
                     cells[column] = cells[column]._replace(data=character)
+                # A fix that is shorter than the match leaves the old cells behind.
+                for column in range(found.start() + len(text), found.end()):
+                    cells[column] = cells[column]._replace(data=" ")
 
 
 def color(value, default):
@@ -127,35 +182,55 @@ def color(value, default):
 
 
 class Terminal:
-    """One run of SQLN in `folder`, with `env` as its whole environment."""
+    """One run of SQLN in `folder`, with `env` as its whole environment.
 
-    def __init__(self, binary, folder, env, painter, output, rows):
+    `command` runs a command without the interface instead: the arguments of SQLN after
+    a shell prompt that shows the command line. The process ends, and `read` returns
+    false after that.
+    """
+
+    def __init__(self, binary, folder, env, painter, output, rows, columns, command=None):
         self.painter, self.output = painter, output
-        self.screen = pyte.Screen(110, rows)
+        self.ended = False
+        self.screen = pyte.Screen(columns, rows)
         self.stream = pyte.ByteStream(self.screen)
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             # The size before the exec, so SQLN reads the final size at its start.
-            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 110, 0, 0))
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
             os.chdir(folder)
+            if command:
+                line = " ".join(["sqln", *command])
+                os.execve(
+                    "/bin/sh",
+                    ["sh", "-c", 'echo "$ ' + line + '"; exec "$@"', "sh",
+                     str(binary), *command],
+                    env,
+                )
             os.execve(binary, [str(binary)], env)
         self.screen.write_process_input = lambda data: os.write(self.fd, data.encode())
-        self.until("EXPLORER")
+        if not command:
+            self.until("EXPLORER")
 
     def read(self, seconds):
         """Reads the output of SQLN for `seconds` at most. Returns false without output."""
+        if self.ended:
+            return False
         ready, _, _ = select.select([self.fd], [], [], seconds)
         if not ready:
             return False
         try:
             data = os.read(self.fd, 65536)
         except OSError:
-            self.fail("SQLN ended.")
+            data = b""
         # SQLN asks for the device attributes of the terminal.
         if b"\x1b[c" in data:
             os.write(self.fd, b"\x1b[?62;c")
-        self.stream.feed(data)
-        return True
+        if data:
+            self.stream.feed(data)
+            return True
+        self.ended = True
+        return False
 
     def settle(self, quiet=QUIET):
         """Waits until SQLN writes nothing for `quiet` seconds."""
@@ -164,28 +239,31 @@ class Terminal:
             if time.time() > end:
                 self.fail(f"The screen still changes after {LIMIT} seconds.")
 
-    def until(self, text):
-        """Waits until the screen shows `text` and is complete."""
+    def until(self, text, *, quiet=True):
+        """Waits for `text`. Also waits for a quiet screen by default."""
         end = time.time() + LIMIT
         while text not in self.text():
             if time.time() > end:
                 self.fail(f"The screen does not show {text!r}.")
             self.read(0.05)
-        self.settle()
+        if quiet:
+            self.settle()
 
     def fail(self, reason):
         raise SystemExit(f"{reason}\n{self.text()}")
 
-    def key(self, *keys):
+    def key(self, *keys, quiet=True):
         """Sends each key: a name of `KEYS`, `^x` for Ctrl+X, or one character."""
-        for key in keys:
+        for index, key in enumerate(keys):
             if len(key) == 2 and key.startswith("^"):
                 text = chr(ord(key[1].lower()) - 96)
             else:
                 text = KEYS.get(key, key)
             os.write(self.fd, text.encode())
-            self.settle(KEY_QUIET)
-        self.settle()
+            if quiet or index + 1 < len(keys):
+                self.settle(KEY_QUIET)
+        if quiet:
+            self.settle()
 
     def paste(self, text):
         text = text.replace("\n", "\r")
@@ -195,14 +273,15 @@ class Terminal:
     def text(self):
         return "\n".join(self.screen.display)
 
-    def shot(self, name, expect):
+    def shot(self, name, expect, *, quiet=True):
         """Writes `name`.png when the screen shows `expect`."""
-        self.until(expect)
+        self.until(expect, quiet=quiet)
         fix_clock(self.screen)
         self.painter.draw(self.screen, Path(self.output) / f"{name}.png")
         print(name, flush=True)
 
     def close(self):
-        os.kill(self.pid, signal.SIGKILL)
+        if not self.ended:
+            os.kill(self.pid, signal.SIGKILL)
         os.waitpid(self.pid, 0)
         os.close(self.fd)

@@ -6,9 +6,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::export::{Delimiter, ExportChoices, ExportFormat, ExportOptions, NullText, file_name};
 use crate::line_input::LineInput;
-use crate::settings::next_choice;
 use crate::sql::Dialect;
 use crate::text;
+use sqln_core::cycle::{dialog_stops, next_choice};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
@@ -198,10 +198,11 @@ impl ExportForm {
     }
 
     fn stops(&self) -> Vec<Field> {
-        let mut stops = vec![Field::Formats];
-        stops.extend(self.fields());
-        stops.extend([Field::Export, Field::Cancel]);
-        stops
+        dialog_stops(
+            [Field::Formats],
+            self.fields(),
+            [Field::Export, Field::Cancel],
+        )
     }
 
     fn move_focus(&mut self, forward: bool) {

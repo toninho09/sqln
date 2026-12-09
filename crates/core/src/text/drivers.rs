@@ -1,12 +1,13 @@
 //! Redis, Databricks, ClickHouse, libSQL, MongoDB, and DuckDB.
 
+/// The refusal of a transaction command on a source without transactions.
+pub const NO_TRANSACTIONS: &str =
+    "This connection does not support transactions. Run each statement alone.";
 pub const FORM_REDIS_DATABASE: &str = "The Redis database must be a number.";
 pub const FORM_REDIS_SCHEMAS: &str = "Each Redis database must be a number.";
 pub const DATABRICKS_BAD_WAREHOUSE: &str =
     "The warehouse id must have only letters and digits. Copy it from the SQL warehouse page.";
 pub const DATABRICKS_READ_ONLY: &str = "This connection is read only. Databricks keeps no session state, so SQLN refuses the write here.";
-pub const DATABRICKS_NO_TRANSACTIONS: &str =
-    "Databricks connections do not support transactions in SQLN. Run each statement alone.";
 pub const DATABRICKS_NO_TOKEN: &str =
     "A Databricks connection needs a personal access token. Type the token in the password field.";
 pub const DATABRICKS_REFUSED: &str =
@@ -29,8 +30,6 @@ pub fn databricks_chunk_too_large(bytes: u64, limit: usize) -> String {
 }
 pub const DATABRICKS_NO_WAREHOUSE: &str =
     "A Databricks connection needs a warehouse id. Set warehouse=<id>.";
-pub const CLICKHOUSE_NO_TRANSACTIONS: &str =
-    "ClickHouse connections do not support transactions in SQLN. Run each statement alone.";
 pub const CLICKHOUSE_REFUSED: &str =
     "ClickHouse refused the user or the password. Check them and try again.";
 pub const CLICKHOUSE_BAD_ANSWER: &str = "ClickHouse sent an answer that SQLN cannot read.";
@@ -117,8 +116,6 @@ pub const MONGODB_ONE_HOST: &str =
     "Write one host. For a replica set, add replicaSet=<name>, or use mongodb+srv://.";
 pub const MONGODB_CLIENT_FILE: &str = "MongoDB reads the client certificate and its key from one PEM file. Put both in one file, and give that file as the certificate and as the key.";
 pub const MONGODB_REFUSED: &str = "MongoDB refused the user or the password. Check them and the authSource parameter, and try again.";
-pub const MONGODB_NO_TRANSACTIONS: &str =
-    "MongoDB connections do not support transactions in SQLN. Run each statement alone.";
 pub const MONGODB_READ_ONLY: &str = "This connection is read only, and this MongoDB command can write. SQLN runs only the known reads here.";
 pub const MONGODB_CANCELED: &str = "MongoDB stopped the command.";
 /// The end of a write that is not one unit, such as `updateMany`.
@@ -156,8 +153,89 @@ pub const ELASTIC_CLOUD_ID_AND_HOST: &str =
     "Use a Cloud ID or a host, not both. The Cloud ID gives the host.";
 pub const ELASTIC_REFUSED: &str =
     "The server refused the user, the password, or the API key. Check them and try again.";
-pub const ELASTIC_NO_TRANSACTIONS: &str =
-    "Elasticsearch connections do not support transactions. Run each statement alone.";
+pub const PROMETHEUS_NO_DATABASE: &str =
+    "A Prometheus connection has no database. Write the metric in the console.";
+pub const PROMETHEUS_NO_TABLE_TAB: &str = "A Prometheus item has no rows tab. Select it in the explorer to see its structure, or query it in the console.";
+pub const HTTP_BAD_HEADER: &str =
+    "header must be Name: value, such as header=X-Scope-OrgID:team. The name is a plain word.";
+pub const PROMETHEUS_REFUSED: &str =
+    "The server refused the user or the password. Check them in the connection form.";
+pub const PROMETHEUS_NO_VERSION: &str = "SQLN cannot read the version of the server, because the account cannot read the build information. The console and the explorer use the endpoints that the account can read.";
+pub const PROMETHEUS_NOT_SERVER: &str = "The server is not a Prometheus server: GET /api/v1/status/buildinfo did not answer a success status. Check the address and the port.";
+pub const PROMETHEUS_TOO_LARGE: &str =
+    "The answer exceeds the memory limit. Ask for less data, a shorter range, or a larger step.";
+pub const PROMETHEUS_RANGE_READ_ONLY: &str = "The range bar runs only PromQL expressions.";
+pub const PROMETHEUS_READ_ONLY: &str = "This connection is read only, and this request can write. SQLN runs only the known reads here.";
+pub const PROMETHEUS_BAD_ANSWER: &str = "The server sent an answer that SQLN cannot read.";
+pub const PROMETHEUS_TIMED_OUT: &str =
+    "The server stopped the query after a timeout. Ask for a shorter range or a larger step.";
+pub const PROMETHEUS_CANCEL_CLOSED: &str = "SQLN closed the connection to stop the request. Prometheus stops the query when it writes its answer.";
+pub const PROMETHEUS_NO_PARAMETERS: &str =
+    "Prometheus connections have no parameters. Write the values in the expression.";
+pub const PROMETHEUS_ITEM_NOT_FOUND: &str =
+    "The server did not return the item. Check its name in the explorer.";
+
+pub const LOKI_NO_DATABASE: &str =
+    "A Loki connection has no database. Write the log selector in the console.";
+pub const LOKI_NO_TABLE_TAB: &str = "A Loki item has no rows tab. Select it in the explorer to see its structure, or query it in the console.";
+pub const LOKI_REFUSED: &str =
+    "The server refused the user or the password. Check them in the connection form.";
+pub const LOKI_NO_VERSION: &str = "SQLN cannot read the version of the server, because the account cannot read the build information. The console and the explorer use the endpoints that the account can read.";
+pub const LOKI_NOT_SERVER: &str = "The server is not a Loki server: GET /loki/api/v1/status/buildinfo did not answer a success status. Check the address and the port.";
+pub const LOKI_TOO_LARGE: &str =
+    "The answer exceeds the memory limit. Ask for less data, a shorter range, or a lower limit.";
+/// The refusal of the range bar for a statement that needs a question before it runs.
+pub fn range_needs_question(warning: &str) -> String {
+    let reason = warning
+        .lines()
+        .take_while(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!("{reason} The range bar does not ask. Run the statement from the console.")
+}
+pub const LOKI_RANGE_READ_ONLY: &str = "The range bar runs only LogQL expressions.";
+pub const LOKI_READ_ONLY: &str = "This connection is read only, and this request can write. SQLN runs only the known reads here.";
+pub const LOKI_BAD_ANSWER: &str = "The server sent an answer that SQLN cannot read.";
+pub const LOKI_TIMED_OUT: &str =
+    "The server stopped the query after a timeout. Ask for a shorter range or a lower limit.";
+pub const LOKI_CANCEL_CLOSED: &str = "SQLN closed the connection to stop the request. Loki stops the query when it writes its answer.";
+pub const LOKI_NO_PARAMETERS: &str =
+    "Loki connections have no parameters. Write the values in the expression.";
+pub const LOKI_ITEM_NOT_FOUND: &str =
+    "The server did not return the item. Check its name in the explorer.";
+pub const LOKI_TAIL_DROPPED: &str =
+    "Loki dropped entries from the live query. Run a range query to read the missing entries.";
+pub const LOKI_TAIL_ENDED: &str = "The server ended the live query. Run it again to continue.";
+
+pub fn loki_tail_closed(code: u16, reason: &str) -> String {
+    if reason.is_empty() {
+        format!("The server stopped the live query with WebSocket error {code}.")
+    } else {
+        format!("The server stopped the live query with WebSocket error {code}: {reason}")
+    }
+}
+
+/// The window of a PromQL read in the summary of its result, such as `over 1h · step 1m`.
+/// An empty range reads an instant, and an empty step lets the connector pick the step.
+pub fn prometheus_window(range: &str, step: &str) -> String {
+    window_parts(&[("over", range), ("step", step)])
+}
+
+/// The clause of a LogQL read in the summary of its result, such as `over 1h · step 1m ·
+/// limit 100`. An empty text leaves its part out.
+pub fn loki_window(range: &str, step: &str, limit: &str) -> String {
+    window_parts(&[("over", range), ("step", step), ("limit", limit)])
+}
+
+fn window_parts(parts: &[(&str, &str)]) -> String {
+    let mut texts = Vec::new();
+    for (name, value) in parts {
+        if !value.is_empty() {
+            texts.push(format!("{name} {value}"));
+        }
+    }
+    texts.join(super::SUMMARY_GAP)
+}
 pub const ELASTIC_READ_ONLY: &str = "This connection is read only, and this request can write. SQLN runs only the known reads here.";
 pub const ELASTIC_CANCELED: &str = "The server stopped the request.";
 pub const ELASTIC_CANCEL_CLOSED: &str = "The server did not let SQLN cancel the task, so SQLN closed the connection. A search stops on the server; other tasks can continue. Ask for the monitor and cancel_task privileges.";

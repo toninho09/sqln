@@ -50,6 +50,18 @@ fn postgres_dollar_quotes_keep_function_bodies() {
 }
 
 #[test]
+fn postgres_dollar_inside_a_name_opens_no_quote() {
+    let sql = "SELECT 1 AS a$$b$; DROP TABLE users; SELECT $b$x$b$";
+    let found = texts(sql, Dialect::Postgres);
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(changes_state(sql, Dialect::Postgres));
+    assert_eq!(
+        texts("SELECT $$a;b$$; SELECT 2", Dialect::Postgres).len(),
+        2
+    );
+}
+
+#[test]
 fn postgres_positional_parameter_is_not_a_dollar_quote() {
     assert_eq!(
         texts("SELECT $1; SELECT $2;", Dialect::Postgres),
@@ -82,6 +94,11 @@ fn duckdb_reads_strings_and_comments_as_postgres_does() {
     assert_eq!(
         texts("SELECT $$a;b$$; SELECT 2;", Dialect::DuckDb),
         ["SELECT $$a;b$$", "SELECT 2"]
+    );
+    // A quote that opens right after the end of another one is still a quote.
+    assert_eq!(
+        texts("SELECT $$a$$$$x;y$$; SELECT 2;", Dialect::DuckDb),
+        ["SELECT $$a$$$$x;y$$", "SELECT 2"]
     );
     assert_eq!(
         texts("/* a /* b */ SELECT 1; */ SELECT 2;", Dialect::DuckDb),
@@ -467,6 +484,10 @@ fn a_statement_with_a_possible_effect_consumes_its_rows() {
         "SELECT \"count\"(id) FROM t",
         "SELECT nextval('s')",
         "CALL p()",
+        "SELECT * FROM t WHERE id = 1 FOR SHARE",
+        "SELECT * FROM t FOR KEY SHARE",
+        "SELECT * FROM t for no key update",
+        "SELECT * FROM t LOCK IN SHARE MODE",
         "(SELECT 1)",
         "",
         "-- only a comment",
@@ -683,4 +704,46 @@ fn mysql_with_ansi_quotes_reads_double_quotes_as_a_name() {
         Dialect::MySqlAnsiNoBackslash
     );
     assert_eq!(Dialect::mysql_with_modes(false, false), Dialect::MySql);
+}
+
+#[test]
+fn a_session_word_first_does_not_hide_a_later_write() {
+    for dialect in [Dialect::DuckDb, Dialect::Sqlite, Dialect::Databricks] {
+        assert!(changes_state("BEGIN; DROP TABLE t", dialect));
+        assert!(changes_state("USE x; DELETE FROM t", dialect));
+        assert!(!changes_state("BEGIN; SELECT 1; COMMIT", dialect));
+        assert!(!changes_state("USE x", dialect));
+    }
+}
+
+#[test]
+fn a_savepoint_keeps_the_transaction_and_an_end_closes_it() {
+    use sqln_sql::sql::{TransactionControl, transaction_control};
+    for sql in ["BEGIN", "start transaction", "/* c */ BEGIN TRANSACTION"] {
+        assert_eq!(
+            transaction_control(sql, Dialect::DuckDb),
+            Some(TransactionControl::Begin),
+            "{sql}"
+        );
+    }
+    for sql in ["COMMIT", "end", "ROLLBACK", "ROLLBACK WORK", "ABORT"] {
+        assert_eq!(
+            transaction_control(sql, Dialect::Postgres),
+            Some(TransactionControl::End),
+            "{sql}"
+        );
+    }
+    for sql in [
+        "SAVEPOINT a",
+        "RELEASE SAVEPOINT a",
+        "ROLLBACK TO a",
+        "rollback transaction to savepoint a",
+        "SELECT 1",
+    ] {
+        assert_eq!(transaction_control(sql, Dialect::Postgres), None, "{sql}");
+    }
+    assert!(!sqln_sql::sql::changes_state(
+        "RELEASE a",
+        Dialect::Postgres
+    ));
 }

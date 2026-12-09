@@ -1,10 +1,9 @@
 //! The completion words of CQL. CQL is a command-line dialect, but each statement
 //! completes as SQL, with these words.
 
-use super::{Engine, Family, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, TimeRange, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
-use crate::plan::PlanSyntax;
 use crate::sql::cql::GUIDE;
 use crate::sql::{Dialect, Statement};
 
@@ -152,11 +151,7 @@ impl Features for Cassandra {
         &VOCABULARY
     }
 
-    fn command_argument(&self, _: &str, _: Option<&Catalog>) -> Option<Vec<String>> {
-        None
-    }
-
-    fn command_line(&self, _: &str, _: usize, _: Option<&Catalog>) -> Option<Completion> {
+    fn commands(&self) -> Option<&'static dyn Commands> {
         None
     }
 
@@ -177,11 +172,7 @@ impl Features for Cassandra {
         ))
     }
 
-    fn plan(&self) -> Option<&'static PlanSyntax> {
-        None
-    }
-
-    fn diagram_sql(&self, _: &str) -> Option<[String; 2]> {
+    fn catalog_sql(&self) -> Option<&'static dyn CatalogSql> {
         None
     }
 
@@ -189,16 +180,8 @@ impl Features for Cassandra {
         GUIDE
     }
 
-    fn ai_comments_sql(&self, _: &str) -> Option<String> {
-        None
-    }
-
     fn engine(&self) -> Engine {
         Engine::Cassandra
-    }
-
-    fn family(&self) -> Option<Family> {
-        None
     }
 
     fn default_bound(&self, _: &str, _: u64) -> Option<String> {
@@ -210,6 +193,10 @@ impl Features for Cassandra {
     }
 
     fn import(&self) -> Option<ImportStyle> {
+        None
+    }
+
+    fn time_range(&self) -> Option<&'static dyn TimeRange> {
         None
     }
 }

@@ -8,6 +8,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+sqln-lang.workspace = true
 sqln-core.workspace = true
 sqln-sql.workspace = true
 sqln-session.workspace = true

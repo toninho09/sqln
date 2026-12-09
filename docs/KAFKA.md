@@ -7,6 +7,8 @@ SQLN reads Kafka without a SQL server and without ksqlDB. The SQL here is the SQ
 ## Contents
 
 - [Connect](#connect)
+- [Configure the connection](#configure-the-connection)
+- [Connection texts and options](#connection-texts-and-options)
 - [Explore the cluster](#explore-the-cluster)
 - [Read a finite number of messages](#read-a-finite-number-of-messages)
 - [Watch new messages as they arrive](#watch-new-messages-as-they-arrive)
@@ -23,7 +25,9 @@ SQLN reads Kafka without a SQL server and without ksqlDB. The SQL here is the SQ
 - [Inspect consumer groups and lag](#inspect-consumer-groups-and-lag)
 - [Native commands](#native-commands)
 - [AI completion and MCP](#ai-completion-and-mcp)
+- [Troubleshooting](#troubleshooting)
 - [Common recipes](#common-recipes)
+- [Rules to keep in mind](#rules-to-keep-in-mind)
 
 ## Connect
 
@@ -62,7 +66,97 @@ kafka://localhost:9092?topics=orders.*,billing-*,!*.dlq
 - A pattern that starts with `!` removes its topics. Without another pattern, all other topics stay.
 - The case of the letters must match, as in Kafka.
 
-The filter changes the navigator, the completion, the AI completion, and the MCP catalog. A read of another topic still runs, and `TOPICS` lists all topics. The consumer groups stay.
+The filter changes the explorer, the completion, the AI completion, and the MCP catalog. A read of another topic still runs, and `TOPICS` lists all topics. The consumer groups stay.
+
+## Configure the connection
+
+In the explorer, press `a` to add a connection, then choose **Kafka** in **Type**. A Kafka connection has no **Database** field. The form has the sections **General**, **Address**, **Credentials**, **Security**, **Schema Registry**, and **Options**.
+
+![General section of a new Kafka connection with the Kafka type and a name](images/kafka-form-general.png)
+
+| Field | Value | Notes |
+|---|---|---|
+| **Type** | Kafka | The icon in the explorer is `kf`. |
+| **Name** | Any name, such as `billing` | Unique in its scope. |
+| **Folder** | Optional | Groups connections in the explorer. |
+| **Scope** | Project or Global | A project connection is saved in `.sqln/config.json`. |
+
+The **Address** section holds the bootstrap server:
+
+![Address section with the host and port of a Kafka broker](images/kafka-form-address.png)
+
+| Field | Default | Notes |
+|---|---|---|
+| **Host or socket** | Empty | The host name or IP address of one broker. Do not write the scheme. |
+| **Port** | 9092 | The plaintext listener. A SASL or TLS listener usually uses another port, such as 9093. |
+
+The **Credentials** section holds the SASL user, and the **Security** section holds TLS. Grant the user the `DESCRIBE` and `READ` ACLs of the topics it reads.
+
+![Credentials section with a SASL user and the SCRAM-SHA-512 mechanism](images/kafka-form-credentials.png)
+
+| Field | Notes |
+|---|---|
+| **User**, **Password** | The SASL user. Leave both empty for a cluster without SASL. |
+| **SASL** | `SCRAM-SHA-512` (default), `SCRAM-SHA-256`, or `PLAIN`. The mechanism must match the listener of the broker. |
+| **Credential** | **Session only** keeps the password in memory. **System vault** saves it in the Keychain or Secret Service. |
+
+- Use **PLAIN** only over TLS, because the mechanism sends the password without a hash.
+- Enter the user and the password in the form, so the shell history keeps no password.
+
+The **Schema Registry** section points to a registry that decodes Avro, JSON Schema, and Protobuf values:
+
+![Schema Registry section with the URL of a registry](images/kafka-form-registry.png)
+
+| Field | Notes |
+|---|---|
+| **Registry URL** | Such as `https://registry.example.com`. Leave it empty when the messages are plain JSON. |
+| **Registry user**, **Registry password** | Optional. The registry must allow the user to read the subjects. |
+
+The **Options** section holds the read limits:
+
+| Field | Default | Notes |
+|---|---|---|
+| **Consumer group** | `sqln-read` | The `group.id` that reads report to the cluster. SQLN never joins the group and never commits. |
+| **Topics** | Empty (all) | Patterns such as `orders.*, billing-*, !*.dlq`. See [Show only some topics](#show-only-some-topics). |
+| **Max scan** | 100000 | The `SCAN` of a read without its own `SCAN`. `LIMIT` counts matches; `SCAN` counts examined messages. |
+| **Pool limit** | 5 | The number of connections to the cluster. |
+| **Production** | Off | Asks before a read outside the read list. A Kafka connection has no **Read only** flag, because SQLN only reads Kafka. |
+
+The **Batch messages** and **Batch bytes** of a read, 256 messages and 1048576 bytes, have no field in the form. Set them with `batch_messages=` and `batch_bytes=`, with `--batch-messages` and `--batch-bytes`, or with `batchMessages` and `batchBytes` in `config.json`. See [Read a finite number of messages](#read-a-finite-number-of-messages).
+
+## Connection texts and options
+
+The command line and the URI entry of the form accept the same connection text:
+
+```text
+kafkas://alice:secret@kafka.example.com:9093?sasl=scram-sha-256&registry=https://registry.example.com&group=reads-billing&topics=orders.*
+```
+
+| Part | Values |
+|---|---|
+| Scheme | `kafka` (plaintext) or `kafkas` (verified TLS). |
+| User and password | The SASL user. The password is percent-encoded. |
+| Host and port | Required. The default port is 9092. |
+| `sasl` | `plain`, `scram-sha-256`, or `scram-sha-512`. The default is `scram-sha-512` with a user. |
+| `registry` | The URL of the Schema Registry. |
+| `registry_user` | The user of the registry. SQLN asks for its password on the terminal. |
+| `group` | The `group.id` of the reads. The default is `sqln-read`. |
+| `topics` | The patterns of the topics that the catalog shows. |
+| `max_scan` | The `SCAN` of a read without its own. The default is 100000. |
+| `batch_messages`, `batch_bytes` | The size of one batch of a read. |
+| `ca` | The path of a CA file for a private CA. |
+
+The command line also reads `--registry-user`, `--max-scan`, `--batch-messages`, and `--batch-bytes`. `--execute` and `describe` refuse `max_scan`, because they read all messages.
+
+`config.json` keeps the settings under the connection. The password stays in the vault:
+
+| Key | Meaning |
+|---|---|
+| `host`, `port`, `username` | The broker and the SASL user. |
+| `sasl` | The SASL mechanism. |
+| `schemaRegistry` | An object with `url` and an optional `username`. |
+| `consumerGroup`, `topics`, `maxScan` | The `group.id`, the topic patterns, and the max scan. |
+| `batchMessages`, `batchBytes` | The size of one batch. |
 
 ## Explore the cluster
 
@@ -80,6 +174,10 @@ PARTITIONS orders
 
 Press `Enter` on a topic in the explorer to open its last 500 messages, newest first. Type a filter in the filter field of the tab.
 
+The `F1` guide has the same examples with the keys of each step. `Tab` moves to its next page.
+
+![Help guide on the Kafka topic](images/help-kafka.png)
+
 ## Read a finite number of messages
 
 A plain `SELECT` reads the retained messages and stops at the last one. It starts at `EARLIEST` by default:
@@ -87,6 +185,8 @@ A plain `SELECT` reads the retained messages and stops at the last one. It start
 ```sql
 SELECT * FROM orders;
 ```
+
+![Kafka console showing the messages of the `orders` topic](images/kafka-grid.png)
 
 Start at a specific offset or time instead:
 
@@ -527,7 +627,7 @@ SELECT value.customer.name FROM orders WHERE value.items[*].sku = 'A1';
    WHERE ANY line IN value.lines SATISFIES line.state = 'DONE' END;
    ```
 
-6. Expand a topic in the navigator to see the same paths.
+6. Expand a topic in the explorer to see the same paths.
 7. Use **Refresh** on the catalog to read a new schema version.
 
 The completion uses only subjects with the topic name. JSON without a schema and map keys get no fields. A Protobuf schema gives the fields of its first message.
@@ -577,6 +677,17 @@ An MCP agent gets the same guide in `syntax.Kafka` of its first `get_context`. I
 An agent read follows the **Max scan** rule of [Read a finite number of messages](#read-a-finite-number-of-messages), and each result tells the agent how its read ended. See [MCP](MCP.md).
 
 Without the interface, `sqln help kafka` prints the syntax guide, `sqln describe <target>` lists the topics and groups, and `sqln describe <target> <topic>` writes the fields of the topic.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `The topic does not exist. Use TOPICS to see the topics.` | The topic name has a typo, or **Topics** hides it in the catalog. A read of another topic still runs, so check the name with `TOPICS`. |
+| The fields of `value.` do not appear. | The connection has no **Schema Registry**, or the registry has no subject `<topic>-value`. Run `SELECT * FROM <topic> LIMIT 5` to see the JSON paths, and check the subject names in the registry. |
+| A value shows as bytes, with a note in **Messages**. | The message does not decode with its schema. The filter then sees no fields of that message. |
+| `The read reached its SCAN before any message matched.` | Raise `SCAN`, or start nearer the messages with `START AT`. A start does not end the read, so a read keeps the cap of **Max scan**. |
+| A legitimate cluster refuses the connection. | Check the SASL mechanism against the listener, the ACLs of the user, and the TLS mode. A SASL listener on 9093 usually needs `kafkas` or the **TLS** of the form. |
+| A `SELECT` ends before the end of the topic. | `LIMIT` caps matches and `SCAN` caps examined messages. An export and `--execute` read all messages. |
 
 ## Common recipes
 

@@ -20,6 +20,9 @@ docs/FEATURE-MAP.md
 docs/KAFKA.md
 docs/MONGODB.md
 docs/ELASTICSEARCH.md
+docs/PROMETHEUS.md
+docs/LOKI.md
+docs/REDIS.md
 docs/CASSANDRA.md
 docs/KEYMAP.md
 docs/MCP.md

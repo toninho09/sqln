@@ -3,7 +3,6 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::commands::waits_for_edits;
-use super::modal::Modal;
 use super::run_sql::RunTarget;
 use super::tables::Tabs;
 use super::{App, Overlay, Screen};
@@ -13,14 +12,13 @@ use crate::connector::TransactionCommand;
 use crate::console::{Focus, GridAction};
 use crate::editor::{KeyboardMode, RunScope};
 use crate::exec::ConnectionId;
-use crate::form::FormRequest;
 use crate::input::{Action, Chord, Lookup, Region};
-use crate::settings::SettingsRequest;
 use crate::store::config::ExplorerSide;
 use crate::table::TableFocus;
-use crate::ui::kit::prompt::TextAction;
 use crate::ui::text;
 use crate::ui::wrap::WrappedText;
+
+mod chain;
 
 /// Returns the catalog of the console: the catalog of its connection, or the fallback
 /// catalog when the console has no connection. The borrowed fields serve the call of
@@ -40,7 +38,7 @@ fn editor_catalog<'a>(
 
 impl App {
     pub(super) fn vim(&self) -> bool {
-        self.keyboard == KeyboardMode::Vim
+        self.preferences.keyboard == KeyboardMode::Vim
     }
 
     /// Returns the panel that receives keys, without a text field.
@@ -76,147 +74,62 @@ impl App {
         }
     }
 
-    /// Applies the key priority of `docs/KEYMAP.md`.
-    /// Gives a key to a window over the screen.
-    fn on_modal_key(&mut self, modal: Modal, key: KeyEvent) {
-        match modal {
-            Modal::Dialog => self.on_dialog_key(key),
-            Modal::Password => self.on_password_key(key),
-            Modal::Conflicts => self.on_conflicts_key(key),
-            Modal::Palette => self.on_palette_key(key),
-            Modal::History => self.on_history_key(key),
-            Modal::Rename => self.on_name_key(key),
-            Modal::Browser => self.on_browser_key(key),
-            Modal::Settings => self.on_settings_key(key),
-            Modal::Export => self.on_export_key(key),
-            Modal::Edit => self.on_edit_key(key),
-            Modal::Import => self.on_import_key(key),
-            Modal::Compare => self.on_compare_key(key),
-            Modal::Picker => self.on_picker_key(key),
-            Modal::Help => self.on_help_key(key),
-            Modal::Overlay => self.on_overlay_key(key),
-            Modal::Form => self.on_form_key(key),
+    /// Applies a key to the parameter fields. Field navigation and plain text stay in
+    /// the fields; other keys keep their global bindings.
+    fn on_parameters_key(&mut self, key: KeyEvent, chord: Chord) {
+        let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
+        if key.code == KeyCode::Esc {
+            self.console_mut().focus = Focus::Editor;
+            return;
+        }
+        // Field navigation and plain text must not trigger global navigation bindings.
+        if plain
+            && matches!(
+                key.code,
+                KeyCode::Char(_)
+                    | KeyCode::Tab
+                    | KeyCode::Enter
+                    | KeyCode::Left
+                    | KeyCode::Right
+                    | KeyCode::Up
+                    | KeyCode::Down
+                    | KeyCode::Home
+                    | KeyCode::End
+                    | KeyCode::PageUp
+                    | KeyCode::PageDown
+                    | KeyCode::Backspace
+                    | KeyCode::Delete
+            )
+            || key.code == KeyCode::BackTab
+        {
+            self.console_mut().parameters.on_key(key);
+            return;
+        }
+        if !self.on_chord(Region::Global, chord) {
+            self.console_mut().parameters.on_key(key);
         }
     }
 
-    pub(super) fn on_key(&mut self, key: KeyEvent) {
-        // A window can open between two keys of a sequence, for example after a
-        // background event. The keys in it must not complete that sequence later.
-        // The text viewer keeps its own sequence for the find shortcut.
-        if let Some(modal) = self.top_modal() {
-            self.input.command_page = None;
-            if modal != Modal::Overlay {
-                self.input.pending_key = None;
-            }
+    /// Applies a key to a field of the range bar. Other keys keep their global bindings.
+    fn on_range_bar_key(&mut self, key: KeyEvent, chord: Chord) {
+        let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
+        let field_key = plain
+            && matches!(
+                key.code,
+                KeyCode::Char(_)
+                    | KeyCode::Enter
+                    | KeyCode::Tab
+                    | KeyCode::Esc
+                    | KeyCode::Backspace
+            )
+            || key.code == KeyCode::BackTab;
+        if field_key || !self.on_chord(Region::Global, chord) {
+            self.on_range_key(key);
         }
-        // The AI prompts get the keys under the question dialog and the password.
-        if let Some(modal @ (Modal::Dialog | Modal::Password)) = self.top_modal() {
-            self.on_modal_key(modal, key);
-            return;
-        }
-        if self.on_ai_key(key) {
-            return;
-        }
-        if let Some(modal) = self.top_modal() {
-            self.on_modal_key(modal, key);
-            return;
-        }
-        let in_editor = !self.navigator_focused
-            && self.console_on_screen()
-            && !self.home()
-            && self.console().focus == Focus::Editor;
-        let keys = self.suggestion_keys;
-        if (in_editor && self.console_mut().editor.on_list_key(key, keys))
-            || self.on_table_list_key(key)
-        {
-            return;
-        }
-        let chord = Chord::from_event(key);
-        if let Some(region) = self.input.command_page.take() {
-            self.on_command_page_key(region, chord);
-            return;
-        }
-        if let Some((region, mut keys)) = self.input.pending_key.take() {
-            keys.push(chord);
-            self.on_sequence(region, keys);
-            return;
-        }
-        if self.on_review_key(key) {
-            return;
-        }
-        if !self.navigator_focused
-            && self.console_on_screen()
-            && self.console().focus == Focus::Parameters
-        {
-            let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
-            if key.code == KeyCode::Esc {
-                self.console_mut().focus = Focus::Editor;
-                return;
-            }
-            // Field navigation and plain text must not trigger global navigation bindings.
-            if plain
-                && matches!(
-                    key.code,
-                    KeyCode::Char(_)
-                        | KeyCode::Tab
-                        | KeyCode::Enter
-                        | KeyCode::Left
-                        | KeyCode::Right
-                        | KeyCode::Up
-                        | KeyCode::Down
-                        | KeyCode::Home
-                        | KeyCode::End
-                        | KeyCode::PageUp
-                        | KeyCode::PageDown
-                        | KeyCode::Backspace
-                        | KeyCode::Delete
-                )
-                || key.code == KeyCode::BackTab
-            {
-                self.console_mut().parameters.on_key(key);
-                return;
-            }
-            if !self.on_chord(Region::Global, chord) {
-                self.console_mut().parameters.on_key(key);
-            }
-            return;
-        }
-        let panel = self.panel();
-        let editor_chord = if !self.vim()
-            && matches!(key.code, KeyCode::Char('z' | 'Z'))
-            && key
-                .modifiers
-                .contains(KeyModifiers::CONTROL | KeyModifiers::SHIFT)
-        {
-            Chord::ctrl('y')
-        } else {
-            chord
-        };
-        let editor_key = self.editor_has_focus()
-            && !self.is_text_key(key, panel)
-            && self.console().editor.search().is_none();
-        if editor_key && self.on_chord(Region::Editor, editor_chord) {
-            return;
-        }
-        if let Some(region) = panel
-            && self.on_chord(region, chord)
-        {
-            return;
-        }
-        if !self.is_text_key(key, panel) && self.on_chord(Region::Global, chord) {
-            return;
-        }
-        // Do not send a removed application binding to the editor's built-in key handler.
-        if editor_key
-            && Action::in_region(Region::Editor).any(|action| {
-                action
-                    .default_keys(self.keyboard)
-                    .iter()
-                    .any(|key| Chord::parse(key).ok() == Some(editor_chord))
-            })
-        {
-            return;
-        }
+    }
+
+    /// Sends a key without a binding to the text field of the focus.
+    fn on_unbound_key(&mut self, key: KeyEvent, chord: Chord, panel: Option<Region>) {
         match panel {
             Some(Region::Grid) => self.on_shifted_grid_key(chord),
             Some(_) => {}
@@ -231,6 +144,19 @@ impl App {
             None if self.table_index().is_some() => self.on_table_text_key(key),
             None if self.console().focus == Focus::Results => self.console_mut().on_search_key(key),
             None => self.on_editor_key(key),
+        }
+    }
+
+    /// Applies a key to the range bar of the active Prometheus result. `Enter` starts a
+    /// new read with the texts of the bar, and a bad value shows its reason.
+    fn on_range_key(&mut self, key: KeyEvent) {
+        match self.console_mut().on_range_key(key) {
+            Some(Ok(statement)) => {
+                let index = self.tabs.active;
+                self.run_range(index, statement);
+            }
+            Some(Err(reason)) => self.status = Some(reason),
+            None => {}
         }
     }
 
@@ -392,26 +318,7 @@ impl App {
             self.perform_review(action);
             return;
         }
-        if self.review_blocks(action) {
-            self.refuse_review_edit();
-            return;
-        }
-        if self
-            .table()
-            .is_some_and(|tab| !tab.result.edits.is_empty() || tab.edit_uncertain)
-            && waits_for_edits(action)
-            && self.pending_edit_guard()
-        {
-            return;
-        }
-        if self.home() && !self.home_allows(action) {
-            return;
-        }
-        if matches!(
-            action,
-            Action::GridProfile | Action::GridChart | Action::GridComparePrevious
-        ) {
-            self.perform_analysis(action);
+        if self.perform_before_screen(action) {
             return;
         }
         let done = match self.tabs.screen {
@@ -423,6 +330,53 @@ impl App {
         if done {
             return;
         }
+        self.perform_on_console(action, extend);
+    }
+
+    /// Applies the refusals and the commands that act before the screen. Returns true
+    /// when the action needs nothing more.
+    fn perform_before_screen(&mut self, action: Action) -> bool {
+        if self.review_blocks(action) {
+            self.refuse_review_edit();
+            return true;
+        }
+        if self
+            .table()
+            .is_some_and(|tab| !tab.result.edits.is_empty() || tab.edit_uncertain)
+            && waits_for_edits(action)
+            && self.pending_edit_guard()
+        {
+            return true;
+        }
+        if self.home() && !self.home_allows(action) {
+            return true;
+        }
+        if matches!(
+            action,
+            Action::GridProfile | Action::GridChart | Action::GridComparePrevious
+        ) {
+            self.perform_analysis(action);
+            return true;
+        }
+        if matches!(
+            action,
+            Action::GridView | Action::ChartColumns | Action::ChartServerCount
+        ) {
+            self.perform_chart(action);
+            return true;
+        }
+        if action == Action::Stop
+            && self.navigator_focused
+            && let Some(connection) = self.url_copy_at_focus()
+        {
+            self.stop_url_copy(connection);
+            return true;
+        }
+        false
+    }
+
+    /// Runs an action of the console screen, or of the regions that every screen shares.
+    fn perform_on_console(&mut self, action: Action, extend: bool) {
         match action {
             Action::EditorAiComplete => self.start_ai_with(None),
             Action::EditorAiCompleteRequest => self.open_ai_request(),
@@ -453,20 +407,8 @@ impl App {
             Action::ExplainAnalyze => self.run(RunTarget::Plan { analyze: true }),
             Action::FormatSql => self.format_console(),
             Action::SqlDiagnostics => self.show_sql_diagnostics(),
-            Action::FocusParameters => {
-                self.navigator_focused = false;
-                let console = self.console_mut();
-                console.parameters.collapsed = false;
-                console.editor.close_suggestions();
-                console.focus = Focus::Parameters;
-            }
-            Action::ToggleParameters => {
-                let console = self.console_mut();
-                console.parameters.collapsed = !console.parameters.collapsed;
-                if console.parameters.collapsed && console.focus == Focus::Parameters {
-                    console.focus = Focus::Editor;
-                }
-            }
+            Action::FocusParameters => self.focus_parameters(),
+            Action::ToggleParameters => self.toggle_parameters(),
             Action::ToggleComment => self.comment_console(),
             Action::OpenHistory => self.open_history(),
             Action::OpenSessions => self.open_sessions(),
@@ -480,7 +422,13 @@ impl App {
             Action::ContextCommands => self.open_command_page(self.context_region()),
             Action::EditorSave => self.save_now(),
             action if action.region() == Region::Editor => self.perform_editor_command(action),
-            Action::Stop => self.stop(self.tabs.active),
+            Action::Stop => {
+                if !self.stop(self.tabs.active)
+                    && let Some(connection) = self.url_copy_at_focus()
+                {
+                    self.stop_url_copy(connection);
+                }
+            }
             Action::ToggleMode => self.toggle_mode(),
             Action::Commit => self.transaction(TransactionCommand::Commit),
             Action::Rollback => self.transaction(TransactionCommand::Rollback),
@@ -536,6 +484,22 @@ impl App {
             | Action::NavigatorFilter
             | Action::NavigatorClearFilter => self.on_navigator_action(action),
             _ => self.on_grid_action(action, extend),
+        }
+    }
+
+    fn focus_parameters(&mut self) {
+        self.navigator_focused = false;
+        let console = self.console_mut();
+        console.parameters.collapsed = false;
+        console.editor.close_suggestions();
+        console.focus = Focus::Parameters;
+    }
+
+    fn toggle_parameters(&mut self) {
+        let console = self.console_mut();
+        console.parameters.collapsed = !console.parameters.collapsed;
+        if console.parameters.collapsed && console.focus == Focus::Parameters {
+            console.focus = Focus::Editor;
         }
     }
 
@@ -621,7 +585,7 @@ impl App {
     /// Shows the row before or after the row of the window. It stops at the loaded rows,
     /// and the cursor of the grid goes with it. The window keeps its scroll, so that
     /// the same columns stay in sight.
-    fn step_row_window(&mut self, forward: bool) {
+    pub(super) fn step_row_window(&mut self, forward: bool) {
         let Some((row, scroll)) = self
             .modals
             .overlay
@@ -671,7 +635,7 @@ impl App {
     /// Returns the focus key toward the side of the explorer. The other focus key
     /// leaves the explorer.
     pub(super) fn explorer_entry(&self) -> Action {
-        match self.explorer_side {
+        match self.preferences.explorer_side {
             ExplorerSide::Left => Action::FocusLeft,
             ExplorerSide::Right => Action::FocusRight,
         }
@@ -680,7 +644,9 @@ impl App {
     /// Returns true for an action that acts on the home screen: a command of the
     /// explorer, the focus key toward the explorer, or a command that needs no tab.
     pub(super) fn home_allows(&self, action: Action) -> bool {
-        action == self.explorer_entry() || home_allows(action)
+        action == self.explorer_entry()
+            || (action == Action::Stop && self.url_copy_at_focus().is_some())
+            || home_allows(action)
     }
 
     fn toggle_navigator(&mut self) {
@@ -712,204 +678,11 @@ impl App {
         }
     }
 
-    fn on_dialog_key(&mut self, key: KeyEvent) {
-        let vim = self.vim();
-        let Some(dialog) = self.modals.dialogs.front_mut() else {
-            return;
-        };
-        let count = dialog.options.len();
-        match key.code {
-            KeyCode::Tab | KeyCode::Right => dialog.focus = (dialog.focus + 1) % count,
-            KeyCode::BackTab | KeyCode::Left => dialog.focus = (dialog.focus + count - 1) % count,
-            KeyCode::Char('l') if vim => dialog.focus = (dialog.focus + 1) % count,
-            KeyCode::Char('h') if vim => dialog.focus = (dialog.focus + count - 1) % count,
-            KeyCode::Enter => {
-                let action = dialog.options[dialog.focus].1.clone();
-                self.modals.dialogs.pop_front();
-                self.on_dialog_action(action);
-            }
-            KeyCode::Esc => {
-                // The first option never changes the database or the disk.
-                let action = dialog.options[0].1.clone();
-                self.modals.dialogs.pop_front();
-                self.on_dialog_action(action);
-            }
-            _ => {}
-        }
-    }
-
-    fn on_picker_key(&mut self, key: KeyEvent) {
-        let vim = self.vim();
-        let Some(picker) = &mut self.modals.picker else {
-            return;
-        };
-        let last = picker.items.len().saturating_sub(1);
-        match key.code {
-            KeyCode::Esc => self.modals.picker = None,
-            KeyCode::Enter => self.accept_picker(),
-            KeyCode::Up => picker.cursor = picker.cursor.saturating_sub(1),
-            KeyCode::Down => picker.cursor = (picker.cursor + 1).min(last),
-            KeyCode::Char('k') if vim => picker.cursor = picker.cursor.saturating_sub(1),
-            KeyCode::Char('j') if vim => picker.cursor = (picker.cursor + 1).min(last),
-            KeyCode::Delete => self.picker_delete(),
-            KeyCode::Char('x') if vim => self.picker_delete(),
-            KeyCode::Char('r') => self.picker_rename(),
-            _ => {}
-        }
-    }
-
-    fn on_name_key(&mut self, key: KeyEvent) {
-        let Some(prompt) = &mut self.modals.rename else {
-            return;
-        };
-        match prompt.on_key(key) {
-            TextAction::None => {}
-            TextAction::Cancel => self.modals.rename = None,
-            TextAction::Accept(name) => self.accept_name(name),
-        }
-    }
-
-    fn on_settings_key(&mut self, key: KeyEvent) {
-        let vim = self.vim();
-        let Some(form) = &mut self.modals.settings_form else {
-            return;
-        };
-        match form.on_key(key, vim) {
-            SettingsRequest::None => {}
-            SettingsRequest::Cancel => self.close_settings(),
-            SettingsRequest::AiTest => self.test_ai_connection(),
-            SettingsRequest::Save => self.save_settings(),
-        }
-    }
-
-    fn on_export_key(&mut self, key: KeyEvent) {
-        let vim = self.vim();
-        if let Some(form) = &mut self.modals.export_form {
-            let request = form.on_key(key, vim);
-            self.on_export_request(request);
-        }
-    }
-
-    fn on_import_key(&mut self, key: KeyEvent) {
-        let vim = self.vim();
-        if let Some(form) = &mut self.modals.import_form {
-            let action = form.on_key(key, vim);
-            self.on_import_action(action);
-        }
-    }
-
-    fn on_form_key(&mut self, key: KeyEvent) {
-        let vim = self.vim();
-        let Some(form) = &mut self.modals.form else {
-            return;
-        };
-        match form.on_key(key, vim) {
-            FormRequest::None => {}
-            FormRequest::Cancel => self.modals.form = None,
-            FormRequest::Test => self.test_form(),
-            FormRequest::Save => self.save_form(),
-            FormRequest::Disconnect => self.disconnect_form(),
-            FormRequest::Browse => self.open_form_window(),
-        }
-    }
-
     pub(super) fn continue_overlay_search(&mut self, deadline: std::time::Instant) {
         if let Some(overlay) = &mut self.modals.overlay
             && let Some(row) = overlay.contents.continue_search(deadline)
         {
             overlay.scroll = row;
-        }
-    }
-
-    fn on_overlay_key(&mut self, key: KeyEvent) {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        if ctrl && key.code == KeyCode::Char('c') && self.pending_edit_guard() {
-            return;
-        }
-        let mut find = ctrl && key.code == KeyCode::Char('f');
-        let searching = self
-            .modals
-            .overlay
-            .as_ref()
-            .is_some_and(|overlay| overlay.contents.search().is_some());
-        if !searching && !find {
-            let mut keys = self
-                .input
-                .pending_key
-                .take()
-                .map_or_else(Vec::new, |(_, keys)| keys);
-            if key.code == KeyCode::Esc && !keys.is_empty() {
-                return;
-            }
-            keys.push(Chord::from_event(key));
-            let mut partial = false;
-            for binding in self.keymap.keys(Action::EditorFind) {
-                let Ok(binding) = binding
-                    .split_whitespace()
-                    .map(Chord::parse)
-                    .collect::<Result<Vec<_>, _>>()
-                else {
-                    continue;
-                };
-                if binding == keys {
-                    find = true;
-                    break;
-                }
-                partial |= binding.starts_with(&keys);
-            }
-            if partial && !find {
-                self.input.pending_key = Some((Region::Editor, keys));
-                return;
-            }
-        }
-        let Some(overlay) = &mut self.modals.overlay else {
-            return;
-        };
-        if find {
-            self.input.pending_key = None;
-            overlay.dragging = false;
-            overlay.contents.open_search();
-            return;
-        }
-        if overlay.contents.on_search_key(key) {
-            return;
-        }
-        if key.modifiers.contains(KeyModifiers::SHIFT) {
-            let direction = match key.code {
-                KeyCode::Left => Some((-1, 0)),
-                KeyCode::Right => Some((1, 0)),
-                KeyCode::Up => Some((0, -1)),
-                KeyCode::Down => Some((0, 1)),
-                _ => None,
-            };
-            if let Some((horizontal, vertical)) = direction {
-                let row = overlay.contents.extend_selection(horizontal, vertical);
-                let height = usize::from(self.layout.overlay.height).max(1);
-                if row < overlay.scroll {
-                    overlay.scroll = row;
-                } else if row >= overlay.scroll + height {
-                    overlay.scroll = row + 1 - height;
-                }
-                return;
-            }
-        }
-        match key.code {
-            KeyCode::Esc | KeyCode::Enter => {
-                self.modals.overlay = None;
-                self.background.analysis = None;
-            }
-            KeyCode::Up | KeyCode::Char('k') => overlay.scroll = overlay.scroll.saturating_sub(1),
-            KeyCode::Down | KeyCode::Char('j') => overlay.scroll = overlay.scroll.saturating_add(1),
-            KeyCode::PageUp => overlay.scroll = overlay.scroll.saturating_sub(10),
-            KeyCode::PageDown => overlay.scroll = overlay.scroll.saturating_add(10),
-            KeyCode::Char('f') if !ctrl => overlay.switch_form(),
-            KeyCode::Left | KeyCode::Char('h') => self.step_row_window(false),
-            KeyCode::Right | KeyCode::Char('l') => self.step_row_window(true),
-            KeyCode::Char('c') if ctrl => {
-                let contents = overlay.contents.copy_text();
-                self.copy(&contents);
-            }
-            _ => {}
         }
     }
 

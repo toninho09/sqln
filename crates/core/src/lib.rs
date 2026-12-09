@@ -2,7 +2,9 @@
 //! This crate depends on no other SQLN crate.
 
 pub mod catalog;
+pub mod chart;
 pub mod clipboard;
+pub mod cycle;
 pub mod failure;
 pub mod filter_list;
 pub mod find;
@@ -17,4 +19,5 @@ pub mod progress;
 pub mod sink;
 pub mod text;
 pub mod wake;
+pub mod words;
 pub mod wrap;

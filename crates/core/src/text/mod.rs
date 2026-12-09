@@ -2,6 +2,7 @@
 
 mod agent;
 mod ai;
+mod chart;
 mod cli;
 mod common;
 mod compare;
@@ -20,6 +21,7 @@ mod workspace;
 
 pub use agent::*;
 pub use ai::*;
+pub use chart::*;
 pub use cli::*;
 pub use common::*;
 pub use compare::*;

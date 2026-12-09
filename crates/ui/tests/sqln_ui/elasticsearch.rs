@@ -9,12 +9,13 @@ use sqln_core::grid::Budget;
 use sqln_core::text;
 use sqln_exec::connection::{Definition, Source};
 use sqln_exec::import::ImportMode;
+use sqln_session::connector::target::SourceKind;
 use sqln_session::connector::target::{Address, Engine, NetworkTarget, Tls, parse_uri};
 use sqln_sql::sql::Dialect;
 use sqln_sql::structure::{Scope, Structure};
 use sqln_store::store::choices::ImportChoices;
 use sqln_testkit::key;
-use sqln_ui::form::{ConnectionForm, Field, Kind};
+use sqln_ui::form::{ConnectionForm, Field};
 use sqln_ui::import_form::{self, ImportForm, ImportTable, TableColumn};
 use sqln_ui::table::TableTab;
 use sqln_ui::ui::import::draw_import;
@@ -32,7 +33,7 @@ fn network(definition: &Definition) -> &NetworkTarget {
 
 fn elastic_form() -> ConnectionForm {
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Elasticsearch;
+    form.kind = SourceKind::Elasticsearch;
     form.focus_on(Field::Name);
     form.on_paste("search");
     form
@@ -48,10 +49,10 @@ fn index() -> RelationRef {
 #[test]
 fn the_type_choice_puts_elasticsearch_after_mongodb() {
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Mongodb;
+    form.kind = SourceKind::Mongodb;
     form.focus_on(Field::Kind);
     form.on_key(key(KeyCode::Right), false);
-    assert_eq!(form.kind, Kind::Elasticsearch);
+    assert_eq!(form.kind, SourceKind::Elasticsearch);
 }
 
 #[test]
@@ -108,7 +109,7 @@ fn a_cloud_id_hides_the_host_and_the_port_and_uses_tls() {
 fn an_edit_keeps_the_api_key_choice_of_the_connection_text() {
     let target = parse_uri("opensearch://:a2V5@search.example.test?auth=apikey").unwrap();
     let form = ConnectionForm::editing(1, &Definition::new("s", Source::Network(target)), false);
-    assert_eq!(form.kind, Kind::Elasticsearch);
+    assert_eq!(form.kind, SourceKind::Elasticsearch);
     assert!(form.api_key);
     assert!(network(&form.definition().unwrap()).elastic.api_key);
 }
@@ -144,6 +145,7 @@ fn a_click_on_the_header_explains_the_order() {
 
 #[test]
 fn the_structure_of_an_index_is_one_request_without_a_limit() {
+    sqln_testkit::install_languages();
     let budget = Budget::new(1 << 20);
     let mut tab = TableTab::new(7, 1, index(), false, Dialect::Elasticsearch, 50);
     tab.structure = Some(Structure::new(Scope::Relation, "orders".to_owned()));

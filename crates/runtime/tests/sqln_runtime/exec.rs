@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use sqln_connector::connector::sqlite::SqliteConnector;
 use sqln_core::catalog::{Columns, RelationKind, RelationRef};
 use sqln_core::grid::{Budget, Row, Value};
-use sqln_exec::export::{ExportOptions, ExportWriter};
+use sqln_export::{ExportOptions, ExportWriter};
 use sqln_runtime::exec::{
     ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, Manager, ReadLimit, RunOptions, Settings,
     StatementStatus,

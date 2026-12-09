@@ -11,7 +11,7 @@ use super::export::ExportRead;
 use super::import::ImportStep;
 use super::{App, DialogAction};
 use crate::catalog::RelationRef;
-use crate::connection::{CatalogState, ConnectionKey, Definition, Source};
+use crate::connection::{CatalogState, ConnectionKey, Definition};
 use crate::connector::ConnectError;
 use crate::connector::target::Secret;
 use crate::console::Phase;
@@ -20,11 +20,11 @@ use crate::editor::RunPlan;
 use crate::exec::{ConnectionId, ConsoleId, RunOptions};
 use crate::grid::printable;
 use crate::plan::Explain;
+use crate::prompt::{PasswordAction, PasswordPrompt};
 use crate::store::config::CredentialName;
 use crate::store::{Scope, Store};
 use crate::table::{PageKind, PageRequest};
 use crate::trust::{Required, Trust, TrustError};
-use crate::ui::auth::{PasswordAction, PasswordPrompt};
 use crate::ui::text;
 
 mod dispatch;
@@ -103,6 +103,30 @@ pub(super) enum Use {
 }
 
 impl Use {
+    /// Returns true for a read that SQLN starts without an action of the user. After a
+    /// refused password, such a read stops and asks for no password: the catalog at a
+    /// key, the columns of a completion, and the schema of AI completion. Each new kind
+    /// of background read belongs here. The read of the dialect for an agent is not one:
+    /// the agent asks again, and the dialog explains the refusal.
+    fn background(&self) -> bool {
+        match self {
+            Self::AiSchema(..) | Self::Catalog(..) | Self::Columns(..) => true,
+            Self::Agent { .. }
+            | Self::Run { .. }
+            | Self::Page { .. }
+            | Self::Diagram { .. }
+            | Self::Compare { .. }
+            | Self::Definition { .. }
+            | Self::Export { .. }
+            | Self::Import { .. }
+            | Self::Edit { .. }
+            | Self::Test { .. }
+            | Self::Save
+            | Self::NewPassword
+            | Self::Dialect { .. } => false,
+        }
+    }
+
     fn console(&self) -> Option<ConsoleId> {
         match self {
             Self::Agent { console, .. }
@@ -149,16 +173,11 @@ impl Target {
     }
 
     fn password(&self) -> Option<Secret> {
-        match &self.definition.source {
-            Source::Network(target) => target.password.clone(),
-            _ => None,
-        }
+        self.definition.password()
     }
 
     fn set_password(&mut self, password: Option<Secret>) {
-        if let Source::Network(target) = &mut self.definition.source {
-            target.password = password;
-        }
+        self.definition.set_password(password);
     }
 }
 
@@ -256,11 +275,11 @@ impl App {
     /// open a question.
     pub(super) fn signed_in(&self, id: ConnectionId) -> bool {
         self.connection(id).is_some_and(|connection| {
-            let network = connection
+            let credentials = connection
                 .definition
                 .as_ref()
-                .is_some_and(|definition| matches!(definition.source, Source::Network(_)));
-            !network
+                .is_some_and(Definition::has_credentials);
+            !credentials
                 || connection.key.is_none()
                 || (self.auth.ready.get(&id) == Some(&connection.generation)
                     && !self.is_refused(id))
@@ -285,7 +304,7 @@ impl App {
         let Some(definition) = connection
             .definition
             .clone()
-            .filter(|definition| matches!(definition.source, Source::Network(_)))
+            .filter(Definition::has_credentials)
         else {
             self.dispatch_authorized(action, None);
             return;
@@ -296,7 +315,7 @@ impl App {
         };
         let refused = self.is_refused(id) && !matches!(action, Use::Save);
         // Only an action of the user can reach the database after a refusal.
-        if refused && matches!(action, Use::Catalog(..) | Use::Columns(..)) {
+        if refused && action.background() {
             self.cancel_auth_use(&action);
             return;
         }
@@ -339,7 +358,7 @@ impl App {
         let Some(form) = &self.modals.form else {
             return;
         };
-        if self.persist.is_none() || !matches!(definition.source, Source::Network(_)) {
+        if self.persist.is_none() || !definition.has_credentials() {
             self.dispatch_authorized(Use::Test { test, names }, Some(definition));
             return;
         }
@@ -600,111 +619,117 @@ impl App {
                 continue;
             }
             changed = true;
-            match reply {
-                Reply::Trust(Ok(required)) if required.any() => {
-                    let Some(attempt) = self.auth.active.as_ref() else {
-                        continue;
-                    };
-                    let target = &attempt.target;
-                    let path = target.project.as_ref().map_or(String::new(), |path| {
-                        format!(
-                            "\n{}: {}",
-                            text::AUTH_PROJECT_LABEL,
-                            printable(&path.display().to_string())
-                        )
-                    });
-                    let command =
-                        target
-                            .definition
-                            .pre_connect
-                            .as_ref()
-                            .map_or(String::new(), |command| {
-                                format!(
-                                    "\n{}\n{}: {}",
-                                    text::AUTH_COMMAND_BODY,
-                                    text::AUTH_COMMAND_LABEL,
-                                    printable(command)
-                                )
-                            });
-                    let body = format!(
-                        "{}\n{}\n{}{path}{command}",
-                        printable(&target.definition.name),
-                        printable(&target.definition.summary()),
-                        text::AUTH_TRUST_BODY,
-                    );
-                    let (title, confirm) = if required.command {
-                        (text::TITLE_COMMAND_TRUST, text::OPTION_CONFIRM_COMMAND)
-                    } else if required.project_path && !required.destination {
-                        (text::TITLE_PROJECT_TRUST, text::OPTION_CONFIRM_DESTINATION)
-                    } else {
-                        (text::TITLE_TRUST, text::OPTION_CONFIRM_DESTINATION)
-                    };
-                    self.show_dialog(
-                        title,
-                        body,
-                        vec![
-                            (text::OPTION_CANCEL, DialogAction::AuthCancel(token)),
-                            (confirm, DialogAction::AuthConfirm(token)),
-                        ],
-                    );
-                }
-                Reply::Trust(Ok(_)) => self.after_auth_trust(),
-                Reply::Trust(Err(error)) => self.show_dialog(
-                    text::TITLE_TRUST,
-                    error.to_string(),
-                    vec![
-                        (text::OPTION_CANCEL, DialogAction::AuthCancel(token)),
-                        (text::OPTION_RETRY, DialogAction::AuthRetry(token)),
-                    ],
-                ),
-                Reply::Lookup(Ok(Lookup::Found(password))) => self.finish_auth(Some(password)),
-                Reply::Lookup(Ok(Lookup::Missing)) => self.show_auth_password(true),
-                Reply::Lookup(Ok(Lookup::NoVault)) => {
-                    if let Some(attempt) = &mut self.auth.active {
-                        attempt.no_vault = true;
-                    }
-                    self.show_auth_password(true);
-                }
-                Reply::Lookup(Ok(Lookup::Migrate(password))) => self.ask_migration(password),
-                Reply::Password(Ok(Some(password))) => self.finish_auth(Some(password)),
-                Reply::Password(Ok(None)) => self.show_auth_password(true),
-                Reply::Lookup(Err(error)) | Reply::Password(Err(error)) => {
-                    self.auth_vault_error(error)
-                }
-                Reply::Saved(Ok(())) => self.persist_auth_reference(),
-                Reply::Saved(Err(error)) => self.auth_vault_error(error),
-                Reply::Migrated(Ok(())) => self.show_dialog(
-                    text::TITLE_MIGRATION,
-                    text::MIGRATION_VERIFIED.to_owned(),
-                    vec![
-                        (text::OPTION_KEEP_PLAIN, DialogAction::AuthSession(token)),
-                        (
-                            text::OPTION_REMOVE_PLAIN,
-                            DialogAction::AuthRemovePlain(token),
-                        ),
-                    ],
-                ),
-                Reply::Migrated(Err(error)) => self.show_dialog(
-                    text::TITLE_MIGRATION,
-                    format!("{error}\n{}", text::MIGRATION_INCOMPLETE),
-                    vec![
-                        (text::OPTION_SESSION, DialogAction::AuthSession(token)),
-                        (text::OPTION_RETRY, DialogAction::AuthRetry(token)),
-                    ],
-                ),
-                Reply::PlainRemoved(Ok(_)) => self.persist_auth_reference(),
-                Reply::PlainRemoved(Err(error)) => self.show_dialog(
-                    text::TITLE_MIGRATION,
-                    format!("{error}\n{}", text::MIGRATION_INCOMPLETE),
-                    vec![
-                        (text::OPTION_SESSION, DialogAction::AuthSession(token)),
-                        (text::OPTION_RETRY, DialogAction::AuthRetry(token)),
-                    ],
-                ),
-                Reply::Deleted(_) => {}
-            }
+            self.on_auth_reply(token, reply);
         }
         changed
+    }
+
+    /// Applies the answer of a step of the active attempt.
+    fn on_auth_reply(&mut self, token: u64, reply: Reply) {
+        match reply {
+            Reply::Trust(Ok(required)) if required.any() => self.show_auth_trust(token, required),
+            Reply::Trust(Ok(_)) => self.after_auth_trust(),
+            Reply::Trust(Err(error)) => self.show_dialog(
+                text::TITLE_TRUST,
+                error.to_string(),
+                vec![
+                    (text::OPTION_CANCEL, DialogAction::AuthCancel(token)),
+                    (text::OPTION_RETRY, DialogAction::AuthRetry(token)),
+                ],
+            ),
+            Reply::Lookup(Ok(Lookup::Found(password))) => self.finish_auth(Some(password)),
+            Reply::Lookup(Ok(Lookup::Missing)) => self.show_auth_password(true),
+            Reply::Lookup(Ok(Lookup::NoVault)) => {
+                if let Some(attempt) = &mut self.auth.active {
+                    attempt.no_vault = true;
+                }
+                self.show_auth_password(true);
+            }
+            Reply::Lookup(Ok(Lookup::Migrate(password))) => self.ask_migration(password),
+            Reply::Password(Ok(Some(password))) => self.finish_auth(Some(password)),
+            Reply::Password(Ok(None)) => self.show_auth_password(true),
+            Reply::Lookup(Err(error)) | Reply::Password(Err(error)) => self.auth_vault_error(error),
+            Reply::Saved(Ok(())) => self.persist_auth_reference(),
+            Reply::Saved(Err(error)) => self.auth_vault_error(error),
+            Reply::Migrated(Ok(())) => self.show_dialog(
+                text::TITLE_MIGRATION,
+                text::MIGRATION_VERIFIED.to_owned(),
+                vec![
+                    (text::OPTION_KEEP_PLAIN, DialogAction::AuthSession(token)),
+                    (
+                        text::OPTION_REMOVE_PLAIN,
+                        DialogAction::AuthRemovePlain(token),
+                    ),
+                ],
+            ),
+            Reply::Migrated(Err(error)) => self.show_dialog(
+                text::TITLE_MIGRATION,
+                format!("{error}\n{}", text::MIGRATION_INCOMPLETE),
+                vec![
+                    (text::OPTION_SESSION, DialogAction::AuthSession(token)),
+                    (text::OPTION_RETRY, DialogAction::AuthRetry(token)),
+                ],
+            ),
+            Reply::PlainRemoved(Ok(_)) => self.persist_auth_reference(),
+            Reply::PlainRemoved(Err(error)) => self.show_dialog(
+                text::TITLE_MIGRATION,
+                format!("{error}\n{}", text::MIGRATION_INCOMPLETE),
+                vec![
+                    (text::OPTION_SESSION, DialogAction::AuthSession(token)),
+                    (text::OPTION_RETRY, DialogAction::AuthRetry(token)),
+                ],
+            ),
+            Reply::Deleted(_) => {}
+        }
+    }
+
+    /// Asks the user to trust the destination, the project path, or the command that
+    /// runs before the connection.
+    fn show_auth_trust(&mut self, token: u64, required: Required) {
+        let Some(attempt) = self.auth.active.as_ref() else {
+            return;
+        };
+        let target = &attempt.target;
+        let path = target.project.as_ref().map_or(String::new(), |path| {
+            format!(
+                "\n{}: {}",
+                text::AUTH_PROJECT_LABEL,
+                printable(&path.display().to_string())
+            )
+        });
+        let command = target
+            .definition
+            .pre_connect
+            .as_ref()
+            .map_or(String::new(), |command| {
+                format!(
+                    "\n{}\n{}: {}",
+                    text::AUTH_COMMAND_BODY,
+                    text::AUTH_COMMAND_LABEL,
+                    printable(command)
+                )
+            });
+        let body = format!(
+            "{}\n{}\n{}{path}{command}",
+            printable(&target.definition.name),
+            printable(&target.definition.summary()),
+            text::AUTH_TRUST_BODY,
+        );
+        let (title, confirm) = if required.command {
+            (text::TITLE_COMMAND_TRUST, text::OPTION_CONFIRM_COMMAND)
+        } else if required.project_path && !required.destination {
+            (text::TITLE_PROJECT_TRUST, text::OPTION_CONFIRM_DESTINATION)
+        } else {
+            (text::TITLE_TRUST, text::OPTION_CONFIRM_DESTINATION)
+        };
+        self.show_dialog(
+            title,
+            body,
+            vec![
+                (text::OPTION_CANCEL, DialogAction::AuthCancel(token)),
+                (confirm, DialogAction::AuthConfirm(token)),
+            ],
+        );
     }
 
     fn after_auth_trust(&mut self) {
@@ -892,6 +917,7 @@ impl App {
                     return;
                 }
                 let settings = self.connection_settings(Some(id), Some(&definition));
+                self.discard_url_file(id);
                 if let Some(manager) = &mut self.manager {
                     manager.replace_connection(id, crate::connector::open(&definition), settings);
                 }

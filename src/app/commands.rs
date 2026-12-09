@@ -1,6 +1,6 @@
 //! Commands shared by the palette, the panel page, and the hint row.
 
-use super::App;
+use super::{App, Screen};
 use crate::console::Focus;
 use crate::input::{Action, Grid, Region};
 use crate::navigator::{Navigator, RowKind};
@@ -94,12 +94,7 @@ impl App {
             NavigatorEdit => on_connection,
             NavigatorDelete => on_connection || on_console,
             NavigatorDisconnect => {
-                on_connection
-                    && item.is_some_and(|item| {
-                        self.manager
-                            .as_ref()
-                            .is_some_and(|manager| manager.is_connected(item.id))
-                    })
+                on_connection && item.is_some_and(|item| self.can_disconnect(item.id))
             }
             NavigatorDeletePassword => {
                 on_connection && item.is_some_and(|item| self.saved_identity(item).is_some())
@@ -127,6 +122,9 @@ impl App {
         if matches!(action, GridProfile | GridChart | GridComparePrevious) {
             return self.analysis_available(action);
         }
+        if matches!(action, GridView | ChartColumns | ChartServerCount) {
+            return self.chart_available(action);
+        }
         if self.diagram_index().is_some() {
             return false;
         }
@@ -138,6 +136,9 @@ impl App {
             return self.compare_command_available(action);
         }
         let result = self.active_result();
+        if result.is_some_and(|result| result.chart.is_some()) && !works_on_chart(action) {
+            return false;
+        }
         let rows = result.is_some_and(|result| !result.table.rows.is_empty());
         let columns = result.is_some_and(|result| !result.table.columns.is_empty());
         let tab = self.table();
@@ -191,7 +192,10 @@ impl App {
                         || !tab.applied_filter().is_empty()
                         || !tab.applied_order().is_empty())
             }),
-            GridFocusFilter | GridFocusOrder => tab.is_some_and(|tab| tab.filters),
+            GridFocusFilter | GridFocusOrder => {
+                tab.is_some_and(|tab| tab.filters)
+                    || (self.tabs.screen == Screen::Console && self.console().range_bar_shown())
+            }
             GridSortColumn => rows && tab.is_some_and(|tab| tab.filters && !tab.is_busy()),
             GridLoadMore => tab
                 .is_some_and(|tab| tab.has_more && !tab.is_busy() && !tab.is_blocked(&self.budget)),
@@ -464,7 +468,8 @@ fn command_priority(action: Action) -> u8 {
         GridFocusFilter => 9,
         GridSortColumn => 10,
         GridOpenRow => 11,
-        GridProfile | GridChart | GridComparePrevious => 14,
+        GridProfile | GridChart | GridComparePrevious | GridView | ChartColumns
+        | ChartServerCount => 14,
         GridFollowKey | GridFilterValue | GridExcludeValue => 12,
         GridLoadMore => 13,
         NavigatorStructure => 7,
@@ -497,7 +502,8 @@ fn command_group(action: Action) -> &'static str {
         EditorUndo | EditorRedo | EditorSelectAll | EditorCopy | EditorCut | EditorPaste
         | GridSelectAll | GridToggleSelection | GridClearSelection | GridNarrow | GridWiden
         | GridAutoWidth => text::GROUP_SELECTION_VIEW,
-        GridProfile | GridChart | GridComparePrevious => text::GROUP_ANALYSIS,
+        GridProfile | GridChart | GridComparePrevious | GridView | ChartColumns
+        | ChartServerCount => text::GROUP_ANALYSIS,
         GridFocusFilter | GridFocusOrder | GridSortColumn | GridLoadMore | GridCountRows
         | GridPreviousResult | GridNextResult | GridReload | GridCancelQuery | GridEndSession => {
             text::GROUP_TABLE_RESULTS
@@ -505,4 +511,36 @@ fn command_group(action: Action) -> &'static str {
         action if action.region() == Region::Review => text::GROUP_REVIEW,
         _ => text::GROUP_ROW,
     }
+}
+
+/// True when a command of the grid region works while the result shows its chart. The
+/// others act on cells that the chart hides. The range bar stays above the chart, so the
+/// commands that focus its fields work too.
+fn works_on_chart(action: Action) -> bool {
+    use Action::*;
+    matches!(
+        action,
+        GridUp
+            | GridDown
+            | GridLeft
+            | GridRight
+            | GridPageUp
+            | GridPageDown
+            | GridFirstColumn
+            | GridLastColumn
+            | GridOpenValue
+            | GridToggleSelection
+            | GridClearSelection
+            | GridCopy
+            | GridFocusFilter
+            | GridFocusOrder
+            | GridCloseResult
+            | GridPreviousResult
+            | GridNextResult
+            | GridReload
+            | GridCancelQuery
+            | GridEndSession
+            | GridExport
+            | AutoRefresh
+    )
 }

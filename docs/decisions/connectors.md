@@ -2,6 +2,57 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Grafana Loki live grid — 2026-12-06
+
+Show fixed columns `time` (UTC), `line`, and `labels` for `TAIL`.
+Each row keeps all labels Loki sends for that line, in name order, with quoted values.
+The grid can shorten the display. The value view shows the full text.
+Non-live results keep one column per label.
+
+## Grafana Loki connector — 2026-12-06
+
+| Area | Decision |
+| --- | --- |
+| Console | LogQL and REST. **Range**, **Step**, and **Limit** run the query again with Enter. |
+| Log query grid | One column per label, then `time` and `line`. A missing label is `NULL`. |
+| Query window | Loki refuses instant log queries. For logs without `OVER`, read the last hour or the hour before `AT`. Metrics retain instant queries. |
+| Explorer | Show streams, labels, rules, and alerts. Use the Prometheus-compatible ruler endpoints for the lists. No rows tab. |
+| Completion | Read names from labels and values from streams. Send no request for a completion. |
+| Tail | End the query with `TAIL`. Optional `LIMIT` sets the backlog. **Stop** closes the WebSocket. |
+| Default limit | Use the server default when there is no `LIMIT`. |
+| Shared code | Loki and Prometheus share the HTTP API client, budgeted decoder, sample grids, window parser, and statement splitter. |
+
+## Prometheus connector — 2026-12-06
+
+**Defined:** the user asked for a Prometheus connector. The plan of 2026-12-06 defined the behavior, and the owner approved it.
+
+| Point | Approved decision |
+|---|---|
+| Console | PromQL and REST. A line with a method and one path is a REST request, with the grammar of the Elasticsearch console. The rest is PromQL. |
+| Grid | One row per sample. Columns: `__name__`, the labels, `time`, and `value`. A scalar or a string gives one row `time` + `value`. |
+| Range bar | Every PromQL result shows two fields: **Range** and **Step**. `Enter` runs the expression again with the `OVER`/`AT` clause. |
+| Explorer | Four lists: `metrics`, `targets`, `rules`, and `alerts`. A hidden `labels` list feeds the autocomplete. No rows tab. |
+| Read only | PromQL always passes. REST passes only on the fixed read list of `sqln_lang::prometheus`. A production connection asks before a REST request outside the list. |
+| Auth | Basic, Bearer token (`auth=bearer`), or one free header (`header=Name: value`). With Bearer or a header, the password field holds the token or the value. The secret stays in the vault. |
+| Versions | Prometheus 3 in the test stack. Prometheus 2.x, Mimir, Thanos, and VictoriaMetrics are best effort, without tests. |
+| Auto step | `auto` uses at most 240 points, and rounds the step up to a whole unit. |
+| Out of scope | No import, no parameters, no transactions, no click sort, and no rows tab. |
+
+### Known limitations of Prometheus
+
+- Backtick strings have no color, and they can confuse the splitter.
+- `AT` works only in the clause and in REST. The range bar does not choose the instant.
+- SQLN does not complete label values.
+- A target without `job` or `instance` uses an empty part in its name.
+
+## Open data files from URLs — 2026-12-05
+
+Use `duckdb:<url>` to open a view of an HTTP, HTTPS, S3, Google Cloud Storage, Azure, or public Hugging Face file in memory. Keep the current DuckDB build. Ask only when the required extension is not installed. DuckDB SQL in a console keeps automatic installation.
+
+Offer a temporary copy for HTTP and HTTPS. Ask again if the size is unknown or above 1 GiB. Let **Stop** cancel the copy. In batch mode, `--yes` authorizes the download and the copy.
+
+Store bucket secret keys separately from the URL and the configuration. Use the vault for persistent secrets. Accept HTTP and HTTPS user information in `file`. Support one `.gz` or `.zst` suffix on local and remote text data files. DuckDB does not support outer compression on Parquet.
+
 ## Answers of the branch review — 2026-12-04
 
 A review of the branch found five behaviors that no decision covered. The owner chose each answer.
@@ -14,7 +65,7 @@ A review of the branch found five behaviors that no decision covered. The owner 
 | A write in a `DO` block or a prepared statement | SQLN reads the body of a `DO` block and asks for an `UPDATE` or a `DELETE` without `WHERE` in it. `PREPARE … AS`, or the MySQL `PREPARE … FROM '…'`, with such a write asks at the `PREPARE`. `PREPARE … FROM` with a variable or an expression does not ask, because SQLN does not read its text. `EXECUTE` does not ask | `DO` and `EXECUTE` always ask on a connection with writes; keep no question | User choice. The body of a `DO` block is a string, so the check did not see its write |
 | OpenSearch account without the `monitor` privilege | After a refused `GET /`, SQLN sends `SELECT 1` to `/_plugins/_sql`. A success chooses the OpenSearch endpoint. Another answer keeps the Elasticsearch endpoint. The note tells which one | Always the Elasticsearch endpoint | User choice. Each SQL statement of such an OpenSearch account failed |
 
-Implementation notes: `Dialect::mysql_with_modes` gives the dialect of the two modes. `sql::mongodb::lacks_filter` finds the write of each document. `NetworkTarget::first_tls` gives the first TLS mode. `probe_opensearch` of `sqln-elasticsearch` sends the probe. `lacks_where` also reads the statement after `EXPLAIN` with `ANALYZE` or `ANALYSE`, and after the `ANALYZE` of MariaDB. `sql/no_where.rs` holds the check: it also reads a part in parentheses, such as `WITH d AS (DELETE …)`, and the text of a MySQL executable comment.
+Implementation notes: `Dialect::mysql_with_modes` gives the dialect of the two modes. `sqln_lang::mongodb::lacks_filter` finds the write of each document. `NetworkTarget::first_tls` gives the first TLS mode. `probe_opensearch` of `sqln_http::elasticsearch` sends the probe. `lacks_where` also reads the statement after `EXPLAIN` with `ANALYZE` or `ANALYSE`, and after the `ANALYZE` of MariaDB. `sql/no_where.rs` holds the check: it also reads a part in parentheses, such as `WITH d AS (DELETE …)`, and the text of a MySQL executable comment.
 
 ## The MySQL mode before the first check — 2026-12-04
 
@@ -201,7 +252,7 @@ Implementation decisions:
 | Point | Decision | Reason |
 |---|---|---|
 | Driver | `mongodb` 3.10 with `compat-3-3-0`, `bson-3`, `rustls-tls`, and `dns-resolver`. The crate uses `mongodb::bson` (bson 3) and adds no `bson` dependency | bson 2 turns on the `preserve_order` feature of `serde_json`, and Cargo would give that feature to the whole build, so the `KEYS` of Kafka would lose its alphabetical order. rustls 0.23 and ring are already in the lock |
-| Reader | `sqln_sql::sql::mongodb` reads the statements into a value tree that keeps the order of the fields. No `serde_json::Value` and no json5 | MongoDB reads the command name from the first field and a sort from the field order. `serde_json` of the workspace sorts keys, and its `preserve_order` feature would change Kafka |
+| Reader | `sqln_lang::mongodb` reads the statements into a value tree that keeps the order of the fields. No `serde_json::Value` and no json5 | MongoDB reads the command name from the first field and a sort from the field order. `serde_json` of the workspace sorts keys, and its `preserve_order` feature would change Kafka |
 | Statement end | A `;` outside brackets, or a line end outside brackets when the next line does not start with `.`. Comments are `//` and `/* */` | A method chain can continue on the next line |
 | Numbers | A whole number in the 32-bit range is an `Int32`, and other numbers are doubles. `NumberLong` gives an `Int64` | The rule of `mongosh` |
 | Client | One driver client for each connector, checked with `ping` at each connect. A session holds the database of a console and its read rule. The cleanup returns to the database of the connection and gives `Clean` | The driver keeps the connections. A session has no server state |

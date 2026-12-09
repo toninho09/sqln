@@ -6,8 +6,8 @@ use crate::arrange::{self, Target};
 use crate::exec::ConnectionId;
 use crate::input::Action;
 use crate::navigator::Row;
+use crate::prompt::{NamePrompt, NameTarget};
 use crate::store::config::{self, FolderRef};
-use crate::ui::name::{NamePrompt, NameTarget};
 use crate::ui::text;
 
 /// One row of the folder list.

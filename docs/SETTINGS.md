@@ -54,6 +54,7 @@ Settings writes nothing before **Save**. `Esc` cancels.
 | **Kafka max scan** | 1 or more | 100000 | `maxScan` | `SCAN` of a Kafka read without one. A connection can replace it. |
 | **Data (MiB)** | 1 or more | 256 | `gridBudgetBytes` (bytes) | Memory for loaded results. |
 | **Format JSON** | On, Off | On | `formatJson` | Opens JSON values formatted. |
+| **Time charts** | On, Off | On | `chartAutoOpen` | Opens a Prometheus or Loki range result as a chart. `V` switches to the grid. |
 | **System commands** | On, Off | Off | `showSystemCommands` | Shows internal and shared commands in **Messages**. |
 
 ## Appearance

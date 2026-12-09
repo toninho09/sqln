@@ -215,7 +215,7 @@ fn a_value_becomes_a_literal_of_the_target() {
 /// at the step of the source rows.
 fn data_tab(budget: &Budget) -> sqln_ui::compare_tab::CompareTab {
     use sqln_exec::compare::{Kind, Side};
-    use sqln_exec::exec::{ExecEvent, ExecutionEnd, StatementKey};
+    use sqln_exec::exec::{ExecEvent, ExecutionEnd, SinkEvent, StatementKey};
     use sqln_ui::compare_tab::{CompareTab, SideRead};
 
     let side = |connection| Side {
@@ -253,7 +253,10 @@ fn data_tab(budget: &Budget) -> sqln_ui::compare_tab::CompareTab {
             execution,
             index: 0,
         };
-        tab.on_event(ExecEvent::Rows { key, rows, bytes }, budget);
+        tab.on_event(
+            ExecEvent::Sink(SinkEvent::Rows { key, rows, bytes }),
+            budget,
+        );
         tab.on_event(
             ExecEvent::ExecutionFinished {
                 fix: None,

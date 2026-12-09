@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use crate::common::{ctrl, key, prefix_page, temp_db, temp_dir};
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+use crate::common::Drive as _;
+use crate::common::{ctrl, prefix_page, temp_db, temp_dir};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::layout::Rect;
@@ -45,37 +46,6 @@ impl Fixture {
             start_home: true,
             ..Options::default()
         })
-    }
-
-    fn press(&mut self, event: KeyEvent) {
-        self.app.on_event(Event::Key(event));
-    }
-
-    fn code(&mut self, code: KeyCode) {
-        self.press(key(code));
-    }
-
-    fn prefix(&mut self, c: char) {
-        self.press(ctrl('w'));
-        self.code(KeyCode::Char(c));
-    }
-
-    fn screen(&mut self) -> String {
-        self.screen_at(100, 30)
-    }
-
-    fn screen_at(&mut self, width: u16, height: u16) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..buffer.area.height)
-            .map(|y| {
-                let row: String = (0..buffer.area.width)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect();
-                row.trim_end().to_owned() + "\n"
-            })
-            .collect()
     }
 
     /// Returns the tab row, the first row of the screen.
@@ -523,4 +493,10 @@ fn a_quit_on_the_home_screen_starts_there_again() {
     f.app.shutdown();
     let f = Fixture::with(options());
     assert!(f.app.home());
+}
+
+impl crate::common::Drive for Fixture {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

@@ -5,7 +5,9 @@ use super::*;
 use crate::app::auth::Use;
 use crate::catalog::{ObjectKind, RelationRef};
 use crate::connector::{Failure, Fix};
-use crate::exec::{AgentMetadata, ExecEvent, ExecutionEnd, MetadataRead, StatementStatus};
+use crate::exec::{
+    AgentMetadata, ExecEvent, ExecutionEnd, MetadataRead, SinkEvent, StatementStatus,
+};
 use crate::sql::{Dialect, split};
 use crate::ui::text;
 use serde_json::{Value, json};

@@ -16,9 +16,11 @@ pub fn guide(language: Language) -> Option<&'static str> {
     match language {
         Language::Sql | Language::Redis => None,
         Language::Kafka => Some(crate::connector::kafka::GUIDE),
-        Language::Mongodb => Some(crate::sql::mongodb::GUIDE),
-        Language::Elasticsearch => Some(crate::sql::elasticsearch::GUIDE),
+        Language::Mongodb => Some(sqln_lang::mongodb::GUIDE),
+        Language::Elasticsearch => Some(sqln_lang::elasticsearch::GUIDE),
         Language::Cql => Some(crate::sql::cql::GUIDE),
+        Language::Prometheus => Some(sqln_lang::prometheus::GUIDE),
+        Language::Loki => Some(sqln_lang::loki::GUIDE),
     }
 }
 
@@ -34,6 +36,8 @@ pub fn help(topic: &str) -> Option<&'static str> {
         "mongodb" => guide(Language::Mongodb),
         "elasticsearch" => guide(Language::Elasticsearch),
         "cassandra" => guide(Language::Cql),
+        "prometheus" => guide(Language::Prometheus),
+        "loki" => guide(Language::Loki),
         _ => None,
     }
 }

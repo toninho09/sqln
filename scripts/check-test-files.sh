@@ -2,7 +2,8 @@
 # Fail if a test file would never run. A file in tests/ of the root package must
 # be a [[test]] target in Cargo.toml or a mod of another file in tests/. That
 # file has the same check, so each file reaches a target. A file in a folder
-# crates/*/tests/<name>/ must be main.rs or a mod of that main.rs.
+# crates/*/tests/<name>/ must be main.rs or a mod of that main.rs, and a file in
+# crates/*/tests/<name>/<mod>/ a mod of <mod>.rs.
 
 roots="$(sed -n 's/^path = "\(tests\/[a-z_]*\.rs\)"/\1/p' Cargo.toml)"
 if [ -z "$roots" ]; then
@@ -44,6 +45,18 @@ for file in crates/*/tests/*/*.rs; do
   [ "$stem" = main ] && continue
   if ! grep -q "^mod ${stem};" "$dir/main.rs" 2>/dev/null; then
     echo "check-test-files: $file is not a mod of $dir/main.rs" >&2
+    status=1
+  fi
+done
+
+# A file in a folder crates/*/tests/<name>/<mod>/ must be a mod of <mod>.rs.
+for file in crates/*/tests/*/*/*.rs; do
+  [ -e "$file" ] || continue
+  dir="${file%/*}"
+  stem="${file##*/}"
+  stem="${stem%.rs}"
+  if ! grep -q "^mod ${stem};" "$dir.rs" 2>/dev/null; then
+    echo "check-test-files: $file is not a mod of $dir.rs" >&2
     status=1
   fi
 done

@@ -12,7 +12,11 @@ use super::{ColumnRow, KeyRow};
 
 /// Returns the column query and the key query of a schema. Redis has no tables.
 pub fn diagram_sql(dialect: Dialect, schema: &str) -> Option<[String; 2]> {
-    features(dialect).diagram_sql(&name_literal(schema, dialect))
+    Some(
+        features(dialect)
+            .catalog_sql()?
+            .diagram_sql(&name_literal(schema, dialect)),
+    )
 }
 
 /// The partitions of a table stay out, and the key of a partitioned table appears once.

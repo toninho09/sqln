@@ -3,6 +3,7 @@
 //! A connection, a schema, and a table field show a list of names that a text filters.
 
 use crossterm::event::{KeyCode, KeyEvent};
+use sqln_core::cycle::{next_choice, step};
 
 use super::{Kind, Side};
 use crate::exec::ConnectionId;
@@ -166,8 +167,7 @@ impl FieldList {
         self.selected = Some(match self.selected {
             None if forward => 0,
             None => count - 1,
-            Some(place) if forward => (place + 1) % count,
-            Some(place) => (place + count - 1) % count,
+            Some(place) => step(place, count, forward),
         });
     }
 }
@@ -407,17 +407,7 @@ impl CompareForm {
     }
 
     fn move_focus(&mut self, forward: bool) {
-        let place = Field::ALL
-            .iter()
-            .position(|field| *field == self.focus)
-            .unwrap_or(0);
-        let count = Field::ALL.len();
-        let next = if forward {
-            (place + 1) % count
-        } else {
-            (place + count - 1) % count
-        };
-        self.focus = Field::ALL[next];
+        self.focus = next_choice(&Field::ALL, self.focus, forward);
         self.enter_field();
     }
 
@@ -434,15 +424,7 @@ impl CompareForm {
 
     /// Changes the choice of the focused field. The list shows the new choice.
     fn change(&mut self, forward: bool) {
-        let step = |place: usize, count: usize| {
-            if count == 0 {
-                0
-            } else if forward {
-                (place + 1) % count
-            } else {
-                (place + count - 1) % count
-            }
-        };
+        let step = |place: usize, count: usize| step(place, count, forward);
         match self.focus {
             Field::SourceConnection | Field::TargetConnection => {
                 let side = self.focus.side().unwrap_or(0);

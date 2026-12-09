@@ -23,6 +23,43 @@ fn a_full_text_gives_each_part() {
 }
 
 #[test]
+fn prometheus_prompts_only_when_authentication_needs_a_secret() {
+    for (uri, password, prompt) in [
+        ("prometheus://host", false, None),
+        ("prometheus://user@host", true, None),
+        (
+            "prometheus://host?auth=bearer",
+            true,
+            Some("Prometheus token: "),
+        ),
+        (
+            "prometheus://host?auth=header",
+            true,
+            Some("Prometheus Authorization header value: "),
+        ),
+        ("prometheus://host?header=X-Scope-OrgID:team", false, None),
+        ("prometheus://host?auth=bearer&auth=basic", false, None),
+    ] {
+        let target = parse_uri(uri).unwrap();
+        assert_eq!(target.needs_password(), password, "{uri}");
+        assert_eq!(target.secret_prompt().as_deref(), prompt, "{uri}");
+    }
+}
+
+#[test]
+fn loki_prompts_for_the_authorization_secret() {
+    let target = parse_uri("loki://host?auth=header&header=X-Scope-OrgID%3A%20team").unwrap();
+    assert!(target.needs_password());
+    assert_eq!(
+        target.secret_prompt().as_deref(),
+        Some("Loki Authorization header value: ")
+    );
+    assert_eq!(target.http.header.as_deref(), Some("X-Scope-OrgID: team"));
+    assert!(parse_uri("loki://host/database").is_err());
+    assert!(parse_uri("loki://host?header=invalid").is_err());
+}
+
+#[test]
 fn each_engine_has_its_scheme_and_port() {
     for (uri, engine, port) in [
         ("postgres://u@h", Engine::Postgres, 5432),
@@ -31,6 +68,7 @@ fn each_engine_has_its_scheme_and_port() {
         ("mariadb://u@h", Engine::MySql, 3306),
         ("redis://u@h", Engine::Redis, 6379),
         ("valkey://u@h", Engine::Redis, 6379),
+        ("loki://h", Engine::Loki, 3100),
     ] {
         let target = parse_uri(uri).unwrap();
         assert_eq!(target.engine, engine);
@@ -529,6 +567,21 @@ fn both_search_schemes_open_elasticsearch_without_a_user() {
     );
     assert!(parse_uri("postgres://u@h?auth=apikey").is_err());
     assert!(parse_uri("elasticsearch://h?auth=token").is_err());
+}
+
+#[test]
+fn auth_basic_is_valid_only_for_elasticsearch_prometheus_and_loki() {
+    for uri in [
+        "elasticsearch://u@h?auth=basic",
+        "prometheus://host?auth=basic",
+        "loki://host?auth=basic",
+    ] {
+        assert!(parse_uri(uri).is_ok(), "{uri}");
+    }
+    assert_eq!(
+        parse_uri("postgres://u@h?auth=basic").err().as_deref(),
+        Some("auth=basic is valid only for elasticsearch, prometheus, and loki.")
+    );
 }
 
 #[test]

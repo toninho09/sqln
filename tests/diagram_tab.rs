@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::common::Drive as _;
 use crate::common::{ctrl, key, shift, temp_db};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::Terminal;
@@ -14,7 +15,7 @@ use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::console::Phase;
 use sqln::diagram::Focus;
-use sqln::exec::{ExecEvent, ExecutionEnd, ReadLimit, StatementKey};
+use sqln::exec::{ExecEvent, ExecutionEnd, ReadLimit, SinkEvent, StatementKey};
 use sqln::grid::{Budget, Row, Value, row_cost};
 use sqln::navigator::RowKind;
 use sqln::ui::theme::Theme;
@@ -56,14 +57,6 @@ impl Fixture {
             clipboard,
             path,
         }
-    }
-
-    fn press(&mut self, event: KeyEvent) {
-        self.app.on_event(Event::Key(event));
-    }
-
-    fn code(&mut self, code: KeyCode) {
-        self.press(key(code));
     }
 
     fn mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) {
@@ -110,20 +103,6 @@ impl Fixture {
     fn selected(&self) -> String {
         let tab = self.app.diagram().unwrap();
         tab.selected_relation().unwrap().relation
-    }
-
-    fn screen_at(&mut self, width: u16, height: u16) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..buffer.area.height)
-            .map(|y| {
-                let row: String = (0..buffer.area.width)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect();
-                row.trim_end().to_owned() + "\n"
-            })
-            .collect()
     }
 
     fn screen(&mut self) -> String {
@@ -418,7 +397,7 @@ fn a_read_returns_its_rows_to_the_budget_at_the_end_and_at_the_close() {
             budget.reserve(row);
         }
         let bytes: usize = rows.iter().map(row_cost).sum();
-        ExecEvent::Rows {
+        ExecEvent::Sink(SinkEvent::Rows {
             key: StatementKey {
                 console: 7,
                 execution,
@@ -426,7 +405,7 @@ fn a_read_returns_its_rows_to_the_budget_at_the_end_and_at_the_close() {
             },
             rows,
             bytes,
-        }
+        })
     };
     let columns: &[&[&str]] = &[&["main", "t", "id", "INTEGER", "no", "1"]];
 
@@ -436,7 +415,7 @@ fn a_read_returns_its_rows_to_the_budget_at_the_end_and_at_the_close() {
     // The rows of an old read leave at once.
     tab.on_event(event(0, 0, columns), &budget);
     tab.on_event(
-        ExecEvent::ResultDone {
+        ExecEvent::Sink(SinkEvent::ResultDone {
             key: StatementKey {
                 console: 7,
                 execution: 1,
@@ -444,7 +423,7 @@ fn a_read_returns_its_rows_to_the_budget_at_the_end_and_at_the_close() {
             },
             rows: 1,
             limit: ReadLimit::Budget,
-        },
+        }),
         &budget,
     );
     tab.on_event(
@@ -618,4 +597,10 @@ fn two_connections_that_wait_for_their_catalogs_open_both_diagrams() {
     opened.sort();
     opened.dedup();
     assert_eq!(opened.len(), 2);
+}
+
+impl crate::common::Drive for Fixture {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

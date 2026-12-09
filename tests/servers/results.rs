@@ -268,7 +268,7 @@ fn stop_in_a_large_read_keeps_the_loaded_rows() {
         let execution = h.start(&[server.huge_read()], false);
         let mut run = Run::default();
         while run.rows.len() < 500 {
-            if let ExecEvent::Rows { rows, bytes, .. } = h.next() {
+            if let ExecEvent::Sink(SinkEvent::Rows { rows, bytes, .. }) = h.next() {
                 run.rows.extend(rows);
                 run.bytes += bytes;
             }

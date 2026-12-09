@@ -1,22 +1,27 @@
 //! One console: the editor, its results, and its execution state.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyEvent;
 
+use crate::chart::ChartHint;
 use crate::command_log::{CommandState, History};
 use crate::connector::{Failure, StatementEnd, TransactionCommand, TransactionState};
 use crate::editor::{KeyboardMode, MarkState, RunPlan, SqlEditor};
 use crate::exec::{
     ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ProgressSnapshot, ReadEnd,
-    ReadLimit, ReadMeter, StatementKey, StatementStatus,
+    ReadLimit, ReadMeter, SinkEvent, StatementKey, StatementStatus,
 };
 use crate::grid::{Budget, Row};
 use crate::input::Action;
 use crate::plan::{Explain, plan_view};
-pub use crate::result::{GridAction, ResultSource, ResultTab};
+pub use crate::result::{GridAction, RangeBar, RangeFocus, ResultSource, ResultTab};
 use crate::script_file::ScriptFile;
 use crate::ui::text;
+
+mod events;
+mod view;
 
 pub use crate::message::{Message, MessageLevel};
 
@@ -220,7 +225,14 @@ pub struct Console {
     pub auto_execution: Option<ExecutionId>,
     /// The plan that the current execution shows, in place of its statement.
     pub explain: Option<Explain>,
+    /// True when a range result of PromQL or LogQL opens as a chart. The application
+    /// gives it from the settings before each event.
+    pub chart_auto_open: bool,
+    /// The number of a result tab that opens as a chart whatever the setting says: the
+    /// count of lines that the chart asked the server for.
+    pub chart_number: Option<usize>,
     first_not_executed: Option<usize>,
+    keep_marks: bool,
     statements: Vec<String>,
     transaction_before: TransactionState,
 }
@@ -280,10 +292,13 @@ impl Console {
             stop_reported: false,
             auto_refresh: None,
             auto_snapshot: None,
+            chart_auto_open: true,
+            chart_number: None,
             auto_ordinals: Vec::new(),
             auto_execution: None,
             explain: None,
             first_not_executed: None,
+            keep_marks: false,
             statements: Vec::new(),
             transaction_before: TransactionState::None,
         }
@@ -472,6 +487,7 @@ impl Console {
         self.statements.clone_from(&plan.statements);
         self.ran_schema.clone_from(&self.schema);
         self.phase = Phase::Waiting;
+        self.keep_marks = plan.keeps_marks();
         self.editor.set_marks(plan);
     }
 
@@ -517,372 +533,6 @@ impl Console {
                 .is_some_and(|result| result.live.is_some())
     }
 
-    fn is_current(&self, execution: ExecutionId) -> bool {
-        self.execution == Some(execution)
-    }
-
-    pub fn on_event(&mut self, event: ExecEvent, budget: &Budget) -> Option<Signal> {
-        match event {
-            ExecEvent::Queued { .. } => {}
-            ExecEvent::Started { execution, .. }
-                if self.is_current(execution) && self.phase == Phase::Waiting =>
-            {
-                self.phase = Phase::Running;
-            }
-            ExecEvent::StatementStarted { key } if self.is_current(key.execution) => {
-                self.message_key = Some(key);
-                self.transaction_before = self.transaction;
-                self.editor.set_mark_state(key.index, MarkState::Running);
-            }
-            ExecEvent::Columns {
-                key,
-                columns,
-                types,
-                live,
-                progress,
-            } if self.is_current(key.execution) => {
-                self.on_columns(key, columns, live, progress.map(ReadMeter::new), budget);
-                if let Some(result) = self.filling_mut() {
-                    result.column_types = types;
-                }
-            }
-            ExecEvent::Rows { key, rows, bytes } => self.on_rows(key, rows, bytes, budget),
-            ExecEvent::ResultDone { key, rows, limit } if self.is_current(key.execution) => {
-                self.reading = false;
-                if let Some(result) = self.filling_mut() {
-                    let progress = result.progress.take().map(|meter| meter.snapshot());
-                    result.read = progress;
-                    result.summary = match (result.live, progress) {
-                        (Some(_), None) => {
-                            text::live_rows_done(result.table.rows.len(), result.dropped)
-                        }
-                        (Some(_), Some(progress)) => format!(
-                            "{} {}",
-                            text::live_rows_done(result.table.rows.len(), result.dropped),
-                            // A continuous read always ends with a stop, so it gives no
-                            // reason.
-                            text::kafka_read_end(&ProgressSnapshot {
-                                end: ReadEnd::None,
-                                ..progress
-                            })
-                        ),
-                        (None, None) => read_summary(rows, limit),
-                        (None, Some(progress)) => {
-                            let rows = match limit {
-                                ReadLimit::None => text::rows_read_sentence(rows),
-                                _ => read_summary(rows, limit),
-                            };
-                            format!("{rows} {}", text::kafka_read_end(&progress))
-                        }
-                    };
-                    result.limit = limit;
-                    // The list can hold room for twice its rows, and no more rows arrive.
-                    result.table.rows.shrink_to_fit();
-                }
-                self.show_plan(limit, budget);
-            }
-            ExecEvent::Notice { key, text } if self.is_current(key.execution) => {
-                self.message_key = Some(key);
-                let message = text::statement_error(key.index, &text);
-                self.push_message(MessageLevel::Warning, message);
-            }
-            ExecEvent::LimitAdded { key, rows } if self.is_current(key.execution) => {
-                self.message_key = Some(key);
-                let message = text::statement_error(key.index, &text::limit_added(rows));
-                self.push_message(MessageLevel::Info, message);
-            }
-            ExecEvent::ScanAdded { key, scan } if self.is_current(key.execution) => {
-                self.message_key = Some(key);
-                let message = text::statement_error(key.index, &text::scan_added(scan));
-                self.push_message(MessageLevel::Info, message);
-            }
-            ExecEvent::StatementFinished {
-                key,
-                status,
-                end,
-                error_offset,
-                fix,
-            } if self.is_current(key.execution) => {
-                self.message_key = Some(key);
-                self.on_statement_finished(key.index, status, end, budget);
-                // The hint is the next line of the error, in the same entry of Messages.
-                if let Some(fix) = fix {
-                    self.push_message(MessageLevel::Info, fix.hint());
-                }
-                if let Some(offset) = error_offset {
-                    let prefix = self.explain.map_or(0, |explain| explain.prefix_len());
-                    self.editor
-                        .set_error_offset(key.index, offset.saturating_sub(prefix));
-                }
-            }
-            ExecEvent::ConfirmClose { execution, .. } if self.is_current(execution) => {
-                return Some(Signal::ConfirmClose);
-            }
-            ExecEvent::ExecutionFinished {
-                execution,
-                end,
-                message,
-                fix,
-                ..
-            } if self.is_current(execution) => {
-                self.message_key = None;
-                let message = message.map(|message| Failure::new(message, fix).two_lines());
-                return Some(self.on_execution_finished(end, message, budget));
-            }
-            ExecEvent::TransactionChanged { state, .. } => {
-                self.set_transaction(state);
-                return Some(Signal::TransactionChanged);
-            }
-            ExecEvent::TransactionFailed { message, state, .. } => {
-                self.set_transaction(state);
-                self.message_key = None;
-                self.push_message(MessageLevel::Error, text::transaction_failed(&message));
-                self.active = self.results.len();
-                return Some(Signal::TransactionFailed(message));
-            }
-            _ => {}
-        }
-        None
-    }
-
-    /// Shows the rows of a plan as a tree. The text of the database stays after a read
-    /// that stopped at a limit, a text that SQLN cannot read, or a full budget.
-    fn show_plan(&mut self, limit: ReadLimit, budget: &Budget) {
-        let Some(explain) = self.explain else {
-            return;
-        };
-        let Some(result) = self.filling_mut() else {
-            return;
-        };
-        let view = plan_view(explain.dialect, &result.table).filter(|_| limit == ReadLimit::None);
-        if !view.is_some_and(|view| result.show_plan(view, budget)) {
-            self.push_message(MessageLevel::Warning, text::PLAN_UNREADABLE.to_owned());
-        }
-    }
-
-    fn on_rows(&mut self, key: StatementKey, rows: Vec<Row>, bytes: usize, budget: &Budget) {
-        // An old execution has no grid, so its data leaves the budget.
-        let current = self.execution == Some(key.execution);
-        match self.filling_mut() {
-            Some(result) if current => match result.live {
-                Some(cap) => result.append_live(rows, cap, budget),
-                None => result.table.append(rows, bytes),
-            },
-            // A live batch reserves its rows in the grid, not in the sink. A console
-            // accepts one execution at a time, so this branch holds no live batch.
-            _ => budget.release(bytes),
-        }
-    }
-
-    /// Makes the tab of a new grid. The first grid of a statement replaces the tabs that
-    /// an earlier run of the same statement number left.
-    fn on_columns(
-        &mut self,
-        key: StatementKey,
-        columns: Vec<String>,
-        live: Option<usize>,
-        progress: Option<ReadMeter>,
-        budget: &Budget,
-    ) {
-        self.reading = true;
-        let number = self.ordinals.get(key.index).copied().unwrap_or(key.index) + 1;
-        let explained = self.explain.is_some();
-        let made = self.grids.get(key.index).copied().unwrap_or(0);
-        if made == 0 {
-            self.remove_group(number, explained, budget);
-        }
-        if let Some(count) = self.grids.get_mut(key.index) {
-            *count += 1;
-        }
-        let mut result = ResultTab::new(number, columns);
-        result.part = made + 1;
-        result.explained = explained;
-        result.statement = key.index;
-        result.source = ResultSource {
-            sql: self.statements.get(key.index).cloned().unwrap_or_default(),
-            schema: self.ran_schema.clone(),
-            parameters: self.ran_parameters.clone(),
-            alone: self.statements.len() == 1,
-        };
-        result.live = live;
-        result.progress = progress;
-        result.show_progress();
-        let place = result.place();
-        let first = self.last_made.is_none();
-        let index = self.insert_result(result);
-        // The first grid of a run comes on screen, as the grid of a new run did before.
-        if first {
-            self.active = index;
-        }
-        self.filling = Some(place);
-        self.last_made = Some(place);
-    }
-
-    fn on_statement_finished(
-        &mut self,
-        index: usize,
-        status: StatementStatus,
-        end: Option<StatementEnd>,
-        budget: &Budget,
-    ) {
-        self.reading = false;
-        self.filling = None;
-        // A statement that ran and gave no grid leaves no tab of an earlier run, because
-        // that tab would no longer describe this statement.
-        let ran = status != StatementStatus::NotExecuted;
-        if ran && self.grids.get(index) == Some(&0) {
-            let number = self.ordinals.get(index).copied().unwrap_or(index) + 1;
-            self.remove_group(number, self.explain.is_some(), budget);
-        }
-        match status {
-            StatementStatus::Success => self.on_statement_success(index, end.unwrap_or_default()),
-            StatementStatus::Error(message) => {
-                self.editor.set_mark_state(index, MarkState::Error);
-                self.push_statement_message(
-                    MessageLevel::Error,
-                    text::statement_error(index, &message),
-                    CommandState::Failed,
-                );
-            }
-            StatementStatus::NotExecuted => {
-                self.editor.set_mark_state(index, MarkState::NotExecuted);
-                self.first_not_executed.get_or_insert(index);
-            }
-            StatementStatus::Stopped => {
-                self.stop_reported = true;
-                self.editor.set_mark_state(index, MarkState::Stopped);
-                self.push_statement_message(
-                    MessageLevel::Info,
-                    text::statement_stopped(index),
-                    CommandState::Stopped,
-                );
-            }
-            StatementStatus::Timeout => {
-                self.editor.set_mark_state(index, MarkState::Timeout);
-                self.push_statement_message(
-                    MessageLevel::Error,
-                    text::statement_timeout(index),
-                    CommandState::TimedOut,
-                );
-            }
-            StatementStatus::Unknown => {
-                self.editor.set_mark_state(index, MarkState::Unknown);
-                self.push_statement_message(
-                    MessageLevel::Error,
-                    text::statement_unknown(index),
-                    CommandState::Unknown,
-                );
-            }
-        }
-        let word = first_word(self.statements.get(index).map_or("", String::as_str)).to_owned();
-        let user_ended = ["COMMIT", "ROLLBACK", "END"]
-            .iter()
-            .any(|item| word.eq_ignore_ascii_case(item));
-        let database_ended = self.transaction == TransactionState::None
-            && self.transaction_before == TransactionState::Open;
-        if database_ended && !user_ended {
-            self.push_message(
-                MessageLevel::Info,
-                text::DATABASE_ENDED_TRANSACTION.to_owned(),
-            );
-        }
-    }
-
-    fn on_statement_success(&mut self, index: usize, end: StatementEnd) {
-        let state = if end.limit == ReadLimit::None {
-            MarkState::Success
-        } else {
-            MarkState::Capped
-        };
-        self.editor.set_mark_state(index, state);
-
-        if end.has_columns {
-            let summary = read_summary(end.rows, end.limit);
-            self.push_statement_message(
-                MessageLevel::Info,
-                format!("Statement {}: {summary}", index + 1),
-                CommandState::Completed,
-            );
-            return;
-        }
-        let mut message = match end.changed {
-            Some(rows) => text::statement_changed(index, rows),
-            None => text::statement_done(index),
-        };
-        if self.in_transaction() && end.changed.is_some() {
-            message = format!("{message} {}", text::NOT_COMMITTED);
-        }
-        self.push_statement_message(MessageLevel::Info, message, CommandState::Completed);
-    }
-
-    fn on_execution_finished(
-        &mut self,
-        end: ExecutionEnd,
-        message: Option<String>,
-        budget: &Budget,
-    ) -> Signal {
-        let _ = budget;
-        let last = self.last_made.and_then(|place| self.index_of(place));
-        if end == ExecutionEnd::Refused {
-            // A refused execution started no statement. The console must not wait for
-            // an end that already came, so its state returns to idle.
-            if let Some(message) = message {
-                self.push_message(MessageLevel::Error, message);
-            }
-            self.phase = Phase::Idle;
-            self.execution = None;
-            self.reading = false;
-            self.run.wait();
-            return Signal::ExecutionFinished {
-                schema_changed: false,
-            };
-        }
-        self.run.finish(end);
-        // A stopped statement can report a success, so only the end of the execution
-        // tells that the last result can miss rows.
-        if let Some(result) = last.and_then(|index| self.results.get_mut(index)) {
-            result.cut_short = end != ExecutionEnd::Completed;
-        }
-        if let Some(message) = message {
-            self.push_message(MessageLevel::Error, message);
-        }
-        if end == ExecutionEnd::CanceledBeforeStart {
-            self.push_message(MessageLevel::Info, text::CANCELED_BEFORE_START.to_owned());
-        }
-        // A stop can arrive between two statements, or a statement can end with success
-        // after the stop request. **Messages** must still explain the end.
-        // A stop is the normal end of a live result, so its grid stays on screen.
-        let live_stopped = end == ExecutionEnd::Stopped
-            && last
-                .and_then(|index| self.results.get(index))
-                .is_some_and(|result| result.live.is_some());
-        if live_stopped {
-            self.push_message(MessageLevel::Info, text::LIVE_STOPPED.to_owned());
-        } else if end == ExecutionEnd::Stopped && !self.stop_reported {
-            let message = self
-                .first_not_executed
-                .map_or_else(|| text::STOPPED_AFTER_LAST.to_owned(), text::stopped_before);
-            self.push_message(MessageLevel::Info, message);
-        }
-        self.phase = Phase::Idle;
-        self.execution = None;
-        self.reading = false;
-        self.filling = None;
-        // A script that ends normally shows the last result of this run. Any other end,
-        // or a run without a grid, shows **Messages**, because that tab explains the end.
-        let shows_result = end == ExecutionEnd::Completed || live_stopped;
-        self.active = match last {
-            Some(index) if shows_result => index,
-            _ => self.results.len(),
-        };
-        let schema_changed = self.statements.iter().any(|sql| {
-            ["CREATE", "ALTER", "DROP"]
-                .iter()
-                .any(|word| first_word(sql).eq_ignore_ascii_case(word))
-        });
-        Signal::ExecutionFinished { schema_changed }
-    }
-
     /// Moves between the results and **Messages**.
     pub fn switch_tab(&mut self, forward: bool) {
         let count = self.results.len() + 1;
@@ -909,73 +559,5 @@ impl Console {
         let result = self.results.remove(self.active);
         budget.release(result.table.bytes);
         true
-    }
-
-    /// Returns true when the search of the active result has rows to read.
-    pub fn search_has_work(&self) -> bool {
-        self.results
-            .get(self.active)
-            .is_some_and(ResultTab::search_has_work)
-    }
-
-    /// Continues the search of the active result until the deadline.
-    pub fn continue_search(&mut self, deadline: Instant) {
-        if let Some(result) = self.results.get_mut(self.active) {
-            result.continue_search(deadline);
-        }
-    }
-
-    /// Writes pasted text in the search bar. It returns false without a bar.
-    pub fn paste_in_search(&mut self, text: &str) -> bool {
-        let focused = self.focus == Focus::Results;
-        focused
-            && self
-                .results
-                .get_mut(self.active)
-                .is_some_and(|result| result.paste_in_search(text))
-    }
-
-    pub fn search_is_open(&self) -> bool {
-        self.results
-            .get(self.active)
-            .is_some_and(|result| result.search.is_some())
-    }
-
-    /// Applies an action of the grid region. `extend` moves the end of the selection.
-    pub fn on_results_action(&mut self, action: Action, extend: bool) -> GridAction {
-        match action {
-            Action::GridPreviousResult => self.switch_tab(false),
-            Action::GridNextResult => self.switch_tab(true),
-            _ if self.showing_messages() => self.on_messages_action(action),
-            _ => return self.on_grid_action(action, extend),
-        }
-        GridAction::None
-    }
-
-    pub fn scroll_messages(&mut self, rows: isize) {
-        self.messages.scroll_by(&mut self.messages_scroll, rows);
-    }
-
-    fn on_messages_action(&mut self, action: Action) {
-        match action {
-            Action::GridUp => self.scroll_messages(-1),
-            Action::GridDown => self.scroll_messages(1),
-            _ => {}
-        }
-    }
-
-    /// Applies a key to the search bar of the active result.
-    pub fn on_search_key(&mut self, key: KeyEvent) {
-        if let Some(result) = self.results.get_mut(self.active) {
-            result.on_search_key(key);
-        }
-    }
-
-    fn on_grid_action(&mut self, action: Action, extend: bool) -> GridAction {
-        let vim = self.editor.keyboard() == KeyboardMode::Vim;
-        match self.results.get_mut(self.active) {
-            Some(result) => result.on_action(action, extend, vim),
-            None => GridAction::None,
-        }
     }
 }

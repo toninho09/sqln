@@ -15,11 +15,14 @@ use crate::connection::{CatalogState, Connection};
 use crate::exec::ConnectionId;
 use crate::filter_list::{holds_words, words_of};
 use crate::line_input::{Edit, LineInput};
+use crate::sql::hidden_schema;
 use crate::store::config::FolderRef;
 use crate::ui::text;
 
 pub const DEFAULT_WIDTH: u16 = 24;
 pub const MIN_WIDTH: u16 = 12;
+/// The console keeps this width when the navigator grows.
+pub const MIN_MAIN_WIDTH: u16 = 40;
 const PAGE_ROWS: isize = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -380,6 +383,9 @@ fn filtered_rows(connections: &[Connection], words: &[String]) -> Vec<Row> {
         };
         let first = rows.len();
         for (schema, schema_item) in catalog.schemas.iter().enumerate() {
+            if hidden_schema(item.dialect.language(), &schema_item.name) {
+                continue;
+            }
             let schema_name = schema_item.name.to_lowercase();
             let holds = |name: &str| holds_words(&[&name.to_lowercase(), &schema_name], words);
             let matches = schema_item
@@ -534,6 +540,9 @@ impl Navigator {
             return;
         };
         for (schema, schema_item) in catalog.schemas.iter().enumerate() {
+            if hidden_schema(item.dialect.language(), &schema_item.name) {
+                continue;
+            }
             rows.push(Row {
                 kind: RowKind::Schema,
                 schema,

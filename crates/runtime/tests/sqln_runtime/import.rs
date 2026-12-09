@@ -6,14 +6,16 @@ use std::time::{Duration, Instant};
 use sqln_connector::connector::sqlite::SqliteConnector;
 use sqln_core::clipboard::{base64, base64_bytes};
 use sqln_core::grid::{Budget, Row, Value};
-use sqln_exec::export::{Delimiter, ExportFormat, ExportOptions, ExportWriter, NullText};
 use sqln_exec::import::feed::{Feed, LotEnd};
 use sqln_exec::import::statement::{MAX_STATEMENT_BYTES, Target, TargetColumn, is_binary_type};
 use sqln_exec::import::{
     BadRow, Encoding, FileReader, FileRow, ImportFormat, ImportJob, ImportMode, ImportProgress,
     Input, Item, KEY_OBJECTS, PREVIEW_ROWS, ReadOptions, detect, log_path, probe, read_columns,
 };
-use sqln_runtime::exec::{ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings};
+use sqln_export::{Delimiter, ExportFormat, ExportOptions, ExportWriter, NullText};
+use sqln_runtime::exec::{
+    ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, SinkEvent,
+};
 use sqln_session::connector::sqlite::SqliteTarget;
 use sqln_sql::sql::Dialect;
 use sqln_testkit::next_event;
@@ -770,7 +772,7 @@ impl Harness {
         let mut rows = Vec::new();
         loop {
             match next_event(&mut self.events, deadline) {
-                ExecEvent::Rows { rows: batch, .. } => rows.extend(batch),
+                ExecEvent::Sink(SinkEvent::Rows { rows: batch, .. }) => rows.extend(batch),
                 ExecEvent::ExecutionFinished {
                     execution: id,
                     end,

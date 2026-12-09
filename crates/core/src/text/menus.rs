@@ -177,6 +177,12 @@ pub const ROW_TOPIC: &str = "Topic";
 pub const ROW_GROUP: &str = "Group";
 pub const ROW_COLLECTION: &str = "Collection";
 pub const ROW_INDEX: &str = "Index";
+pub const ROW_METRIC: &str = "Metric";
+pub const ROW_TARGET: &str = "Target";
+pub const ROW_RULE: &str = "Rule";
+pub const ROW_ALERT: &str = "Alert";
+pub const ROW_STREAM: &str = "Stream";
+pub const ROW_LABEL: &str = "Label";
 pub const ROW_CONSOLE: &str = "Console";
 
 /// Returns the palette row of a relation or a console: `Table: public.users — prod`.

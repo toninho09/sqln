@@ -9,15 +9,18 @@ mod databricks;
 mod duckdb;
 mod elasticsearch;
 mod kafka;
+mod loki;
 mod mongodb;
 mod mysql;
 mod postgres;
+mod prometheus;
 mod redis;
 mod sqlite;
 
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::plan::PlanSyntax;
+use crate::sql::window::Window;
 use crate::sql::{Dialect, Statement};
 
 /// The SQL family whose catalog reads, DDL, and data edits a dialect follows: the schema
@@ -101,7 +104,7 @@ impl Family {
 
 /// Returns the family of a dialect, or `None` for a source without these features.
 pub fn family(dialect: Dialect) -> Option<Family> {
-    features(dialect).family()
+    Some(features(dialect).catalog_sql()?.family())
 }
 
 /// The engine of a dialect, which names its mark in the icon set of a theme. A new
@@ -119,6 +122,10 @@ pub enum Engine {
     Mongodb,
     Elasticsearch,
     Cassandra,
+    /// Prometheus, over its HTTP API.
+    Prometheus,
+    /// Grafana Loki, over its HTTP API.
+    Loki,
 }
 
 /// How a dialect loads the rows of a file into a table.
@@ -168,20 +175,12 @@ pub struct Vocabulary {
 }
 
 /// The features of one dialect. It has no default methods, so a new dialect must decide
-/// each item.
+/// each item. The optional groups, `commands`, `catalog_sql`, and `time_range`, are one
+/// decision each.
 pub trait Features: Sync {
     fn vocabulary(&self) -> &'static Vocabulary;
-    /// The names of the catalog that complete the argument of a command word, or `None`
-    /// when the source does not complete command arguments.
-    fn command_argument(&self, command: &str, catalog: Option<&Catalog>) -> Option<Vec<String>>;
-    /// The completion of a command line with two or more words before the word at the
-    /// cursor, or `None` when the source has none.
-    fn command_line(
-        &self,
-        line: &str,
-        cursor: usize,
-        catalog: Option<&Catalog>,
-    ) -> Option<Completion>;
+    /// The completion of command lines, or `None` when the source has no line commands.
+    fn commands(&self) -> Option<&'static dyn Commands>;
     /// The completion of a SELECT statement of the command line, or `None` for a source
     /// without a SELECT subset.
     fn select_statement(
@@ -191,19 +190,13 @@ pub trait Features: Sync {
         cursor: usize,
         catalog: Option<&Catalog>,
     ) -> Option<Completion>;
-    /// The plan of a statement, or `None` when the source has no plan.
-    fn plan(&self) -> Option<&'static PlanSyntax>;
-    /// The column query and the key query of a diagram. `schema` is a literal already.
-    fn diagram_sql(&self, schema: &str) -> Option<[String; 2]>;
+    /// The catalog SQL of the dialect: the family, the plan, the diagram, and the AI
+    /// comments. `None` for a source without these features.
+    fn catalog_sql(&self) -> Option<&'static dyn CatalogSql>;
     /// The line of the AI system message that names the language.
     fn ai_language(&self) -> &'static str;
-    /// The query of the comments of a schema for AI metadata. `schema` is a literal
-    /// already.
-    fn ai_comments_sql(&self, schema: &str) -> Option<String>;
     /// The engine of the dialect, which names its mark in the icon set of a theme.
     fn engine(&self) -> Engine;
-    /// The family of the catalog reads, DDL, and data edits, or `None`.
-    fn family(&self) -> Option<Family>;
     /// The statement of an agent read with a bound that the agent did not write, or
     /// `None` when the statement keeps its text. A Kafka read without a bound examines
     /// the whole topic, so it gets `SCAN scan`.
@@ -213,6 +206,49 @@ pub trait Features: Sync {
     fn agent_name(&self) -> &'static str;
     /// How the import loads a file, or `None` for a source without an import.
     fn import(&self) -> Option<ImportStyle>;
+    /// The clause of the range bar of a time series result, or `None` for a source
+    /// without one.
+    fn time_range(&self) -> Option<&'static dyn TimeRange>;
+}
+
+/// The completion of the line commands of a source, such as the Kafka commands.
+pub trait Commands: Sync {
+    /// The names of the catalog that complete the argument of a command word, or `None`
+    /// when the command takes no catalog name.
+    fn command_argument(&self, command: &str, catalog: Option<&Catalog>) -> Option<Vec<String>>;
+    /// The completion of a command line with two or more words before the word at the
+    /// cursor.
+    fn command_line(&self, line: &str, cursor: usize, catalog: Option<&Catalog>) -> Completion;
+}
+
+/// The range bar of a time series language: the `OVER`, `STEP`, and `LIMIT` clauses of
+/// an expression. The interface builds the bar and the new statement from it.
+pub trait TimeRange: Sync {
+    /// The range, the step, and the limit of an expression, or `None` for a request or a
+    /// live query. The limit is `None` for a language without a `LIMIT` clause, and a
+    /// missing clause gives an empty text.
+    fn bar_text(&self, sql: &str) -> Option<(String, String, Option<String>)>;
+    /// The expression without its clauses, and its window. The error names the bad value.
+    fn expression(&self, text: &str) -> Result<(String, Option<Window>), String>;
+    /// Returns true when the text is an expression, not a request.
+    fn is_expression(&self, text: &str) -> bool;
+    /// The refusal of a statement that is not an expression.
+    fn read_only_text(&self) -> &'static str;
+    /// Returns true when an empty range keeps the `AT` time of the expression.
+    fn keeps_at(&self) -> bool;
+}
+
+/// The catalog SQL of a SQL dialect with catalog reads, DDL, and data edits.
+pub trait CatalogSql: Sync {
+    /// The family of the catalog reads, DDL, and data edits.
+    fn family(&self) -> Family;
+    /// The plan of a statement.
+    fn plan(&self) -> &'static PlanSyntax;
+    /// The column query and the key query of a diagram. `schema` is a literal already.
+    fn diagram_sql(&self, schema: &str) -> [String; 2];
+    /// The query of the comments of a schema for AI metadata, or `None` when the
+    /// database has no comment catalog. `schema` is a literal already.
+    fn ai_comments_sql(&self, schema: &str) -> Option<String>;
 }
 
 /// Returns the features of a dialect.
@@ -232,5 +268,7 @@ pub fn features(dialect: Dialect) -> &'static dyn Features {
         Dialect::Mongodb => &mongodb::Mongodb,
         Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
         Dialect::Cassandra => &cassandra::Cassandra,
+        Dialect::Prometheus => &prometheus::Prometheus,
+        Dialect::Loki => &loki::Loki,
     }
 }

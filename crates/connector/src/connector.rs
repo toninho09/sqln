@@ -31,6 +31,21 @@ pub mod duckdb {
     #[cfg(feature = "duckdb")]
     pub use sqln_duckdb::*;
     pub use sqln_session::connector::duckdb::*;
+
+    #[cfg(not(feature = "duckdb"))]
+    pub fn extension_installed(_extension: Extension) -> Result<bool, super::ConnectError> {
+        Err(unavailable())
+    }
+
+    #[cfg(not(feature = "duckdb"))]
+    pub fn install_extension(_extension: Extension) -> Result<(), super::ConnectError> {
+        Err(unavailable())
+    }
+
+    #[cfg(not(feature = "duckdb"))]
+    fn unavailable() -> super::ConnectError {
+        super::ConnectError::new("This build does not include DuckDB. Enable the duckdb feature.")
+    }
 }
 
 pub mod redis {
@@ -42,7 +57,7 @@ pub mod redis {
 pub mod kafka {
     #[cfg(feature = "kafka")]
     pub use sqln_kafka::*;
-    pub use sqln_session::connector::kafka::*;
+    pub use sqln_lang::kafka::*;
 }
 
 #[cfg(feature = "databricks")]
@@ -52,12 +67,12 @@ pub mod databricks {
 
 #[cfg(feature = "clickhouse")]
 pub mod clickhouse {
-    pub use sqln_clickhouse::*;
+    pub use sqln_http::clickhouse::*;
 }
 
 #[cfg(feature = "libsql")]
 pub mod libsql {
-    pub use sqln_libsql::*;
+    pub use sqln_http::libsql::*;
 }
 
 #[cfg(feature = "mongodb")]
@@ -67,12 +82,22 @@ pub mod mongodb {
 
 #[cfg(feature = "elasticsearch")]
 pub mod elasticsearch {
-    pub use sqln_elasticsearch::*;
+    pub use sqln_http::elasticsearch::*;
 }
 
 #[cfg(feature = "cassandra")]
 pub mod cassandra {
     pub use sqln_cassandra::*;
+}
+
+#[cfg(feature = "prometheus")]
+pub mod prometheus {
+    pub use sqln_http::prometheus::*;
+}
+
+#[cfg(feature = "loki")]
+pub mod loki {
+    pub use sqln_http::loki::*;
 }
 
 /// The connector of a source whose driver is not in this build. It keeps the dialect of
@@ -91,6 +116,11 @@ impl Unavailable {
             driver,
             feature,
         }
+    }
+
+    /// The connector of a network engine whose feature is not in this build.
+    pub fn network(engine: Engine) -> Self {
+        Self::new(engine.dialect(), engine.label(), engine.id())
     }
 
     /// The text of each connection attempt.
@@ -115,72 +145,46 @@ impl Connector for Unavailable {
 
 /// Opens the connector of a network address.
 pub fn network_connector(target: NetworkTarget) -> Arc<dyn Connector> {
+    install_languages();
     match target.engine {
         #[cfg(feature = "postgres")]
         Engine::Postgres => Arc::new(postgres::PostgresConnector::new(target)),
-        #[cfg(not(feature = "postgres"))]
-        Engine::Postgres => Arc::new(Unavailable::new(
-            Dialect::Postgres,
-            "PostgreSQL",
-            "postgres",
-        )),
         #[cfg(feature = "mysql")]
         Engine::MySql => Arc::new(mysql::MySqlConnector::new(target)),
-        #[cfg(not(feature = "mysql"))]
-        Engine::MySql => Arc::new(Unavailable::new(Dialect::MySql, "MySQL", "mysql")),
         #[cfg(feature = "redis")]
         Engine::Redis => Arc::new(redis::RedisConnector::new(target)),
-        #[cfg(not(feature = "redis"))]
-        Engine::Redis => Arc::new(Unavailable::new(Dialect::Redis, "Redis", "redis")),
         #[cfg(feature = "kafka")]
         Engine::Kafka => Arc::new(kafka::KafkaConnector::new(target)),
-        #[cfg(not(feature = "kafka"))]
-        Engine::Kafka => Arc::new(Unavailable::new(Dialect::Kafka, "Kafka", "kafka")),
         #[cfg(feature = "databricks")]
         Engine::Databricks => Arc::new(databricks::DatabricksConnector::new(target)),
-        #[cfg(not(feature = "databricks"))]
-        Engine::Databricks => Arc::new(Unavailable::new(
-            Dialect::Databricks,
-            "Databricks",
-            "databricks",
-        )),
         #[cfg(feature = "clickhouse")]
         Engine::ClickHouse => Arc::new(clickhouse::ClickHouseConnector::new(target)),
-        #[cfg(not(feature = "clickhouse"))]
-        Engine::ClickHouse => Arc::new(Unavailable::new(
-            Dialect::ClickHouse,
-            "ClickHouse",
-            "clickhouse",
-        )),
         #[cfg(feature = "libsql")]
         Engine::Libsql => Arc::new(libsql::LibsqlConnector::new(target)),
-        #[cfg(not(feature = "libsql"))]
-        Engine::Libsql => Arc::new(Unavailable::new(Dialect::Sqlite, "libSQL", "libsql")),
         #[cfg(feature = "mongodb")]
         Engine::Mongodb => Arc::new(mongodb::MongoConnector::new(target)),
-        #[cfg(not(feature = "mongodb"))]
-        Engine::Mongodb => Arc::new(Unavailable::new(Dialect::Mongodb, "MongoDB", "mongodb")),
         #[cfg(feature = "elasticsearch")]
         Engine::Elasticsearch => Arc::new(elasticsearch::ElasticConnector::new(target)),
-        #[cfg(not(feature = "elasticsearch"))]
-        Engine::Elasticsearch => Arc::new(Unavailable::new(
-            Dialect::Elasticsearch,
-            "Elasticsearch",
-            "elasticsearch",
-        )),
         #[cfg(feature = "cassandra")]
         Engine::Cassandra => Arc::new(cassandra::CassandraConnector::new(target)),
-        #[cfg(not(feature = "cassandra"))]
-        Engine::Cassandra => Arc::new(Unavailable::new(
-            Dialect::Cassandra,
-            "Cassandra",
-            "cassandra",
-        )),
+        #[cfg(feature = "prometheus")]
+        Engine::Prometheus => Arc::new(prometheus::PrometheusConnector::new(target)),
+        #[cfg(feature = "loki")]
+        Engine::Loki => Arc::new(loki::LokiConnector::new(target)),
+        #[allow(unreachable_patterns)]
+        engine => Arc::new(Unavailable::network(engine)),
     }
 }
 
 /// Opens the connector of a saved definition.
+/// Gives the rules of the languages that live in their own crates to `sqln-sql`. Each
+/// entry point that reads a console calls it; a second call does nothing.
+pub fn install_languages() {
+    sqln_lang::install();
+}
+
 pub fn open(definition: &Definition) -> Arc<dyn Connector> {
+    install_languages();
     match definition.resolved_source() {
         #[cfg(feature = "sqlite")]
         Source::Sqlite(target) => Arc::new(sqlite::SqliteConnector::new(target)),
@@ -228,6 +232,15 @@ mod tests {
         let message = connect_error(&connector);
         assert!(message.contains("no Kafka driver"), "{message}");
         assert!(message.contains("`kafka` feature"), "{message}");
+    }
+
+    #[test]
+    fn unavailable_network_engine_names_its_label_and_feature() {
+        let connector = Unavailable::network(Engine::Libsql);
+        assert_eq!(connector.dialect(), Dialect::Sqlite);
+        let message = connect_error(&connector);
+        assert!(message.contains("no libSQL/Turso driver"), "{message}");
+        assert!(message.contains("`libsql` feature"), "{message}");
     }
 
     #[cfg(not(feature = "sqlite"))]

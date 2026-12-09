@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::common::Drive as _;
 use crate::common::{key, shift, temp_db};
 use crossterm::event::{Event, KeyCode};
 use ratatui::Terminal;
@@ -27,6 +28,10 @@ struct Run {
 }
 
 impl Run {
+    fn press(&mut self, code: KeyCode) {
+        self.app.on_event(Event::Key(key(code)));
+    }
+
     /// Opens a file with three rows, through a definition that `change` can edit.
     fn new(name: &str, change: impl FnOnce(&mut Definition)) -> Self {
         let path = temp_db!(name);
@@ -67,10 +72,6 @@ impl Run {
         self.app.on_event(Event::Paste(sql.to_owned()));
     }
 
-    fn press(&mut self, code: KeyCode) {
-        self.app.on_event(Event::Key(key(code)));
-    }
-
     fn idle(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while self.app.console().is_busy() {
@@ -104,15 +105,6 @@ impl Run {
             .unwrap()
             .query_row("SELECT count(*) FROM t", [], |row| row.get(0))
             .unwrap()
-    }
-
-    fn screen(&mut self) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let rows = terminal.backend().buffer().content().chunks(100);
-        rows.map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n")
     }
 }
 
@@ -255,6 +247,7 @@ fn a_mysql_executable_comment_is_checked_as_the_server_runs_it() {
 
 #[test]
 fn a_mongodb_write_of_each_document_needs_the_question() {
+    sqln_testkit::install_languages();
     for text in [
         "db.a.deleteMany({})",
         "db.a.updateMany({}, {$set: {b: 1}})",
@@ -648,4 +641,10 @@ fn a_read_that_leaves_the_server_mode_unknown_stops_with_its_reason() {
     });
     assert_eq!(connector.statements().len(), 1);
     assert!(!app.console().is_busy());
+}
+
+impl crate::common::Drive for Run {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

@@ -2,6 +2,7 @@
 //! This crate never depends on the application coordination in `sqln`.
 
 pub mod browser;
+pub mod chart_view;
 pub mod compare_tab;
 pub mod console;
 pub mod diagram_tab;
@@ -16,19 +17,23 @@ pub mod import_form;
 pub mod navigator;
 pub mod palette;
 pub mod parameters;
+pub mod prompt;
 pub mod result;
 pub mod settings;
 pub mod tab_item;
 pub mod table;
 pub mod ui;
 
+pub(crate) use sqln_agent as agent;
 pub(crate) use sqln_core::{
-    catalog, clipboard, filter_list, find, grid, input, line_input, mark_list, message, text, wrap,
+    catalog, chart, clipboard, filter_list, find, grid, input, line_input, mark_list, message,
+    text, wrap,
 };
 pub(crate) use sqln_exec::{
-    agent, ai, arrange, command_log, compare, complete, connection, data_edit, diagram, dialect,
-    exec, export, import, plan,
+    ai, arrange, command_log, compare, complete, connection, data_edit, diagram, dialect, exec,
+    import, plan,
 };
+pub(crate) use sqln_export as export;
 pub(crate) use sqln_session::connector;
 pub(crate) use sqln_sql::{sql, structure};
 pub(crate) use sqln_store::{script_file, store};

@@ -1,18 +1,22 @@
-//! The rules of each dialect. Each dialect has one file here, and `Dialect::sql` is the
-//! only `match` that chooses it. Code outside this module reads these rules and does not
-//! compare `Dialect` values, so a new dialect needs only a new file and a new arm.
+//! The rules of each dialect. Each SQL dialect has one file here, and `Dialect::sql` is
+//! the only `match` that chooses it. Code outside this module reads these rules and does
+//! not compare `Dialect` values, so a new dialect needs only a new file and a new arm.
+//!
+//! The languages that are not SQL and live in their own crate (`sqln-lang`) give their
+//! rules through `register`. Until a crate registers them,
+//! `Dialect::sql` returns `Missing`, which treats each text as a change and as a secret.
 
 mod cassandra;
 mod clickhouse;
 mod databricks;
 mod duckdb;
-mod elasticsearch;
 mod kafka;
-mod mongodb;
 mod mysql;
 mod postgres;
 mod redis;
 mod sqlite;
+
+use std::sync::OnceLock;
 
 use super::Dialect;
 use super::parameters::Parameter;
@@ -105,6 +109,10 @@ pub enum Language {
     /// CQL of Cassandra and ScyllaDB. It uses the lexer of SQL, keeps a `BATCH` block as
     /// one statement, and has no `OFFSET`.
     Cql,
+    /// PromQL and the requests of the HTTP API of Prometheus.
+    Prometheus,
+    /// LogQL and the requests of the HTTP API of Loki.
+    Loki,
 }
 
 /// The behavior of one dialect. It has no default methods, so a new dialect must decide
@@ -129,6 +137,30 @@ pub trait SqlDialect: Sync {
     ) -> Option<String>;
     /// The statement of a session signal, or `None` when the source has no signals.
     fn signal_sql(&self, signal: SessionSignal, session: u64) -> Option<String>;
+    /// The rules of a language that is not SQL, Redis, or Kafka. `classify` and
+    /// `no_where` call them, so only the dialect file names the module of the language.
+    /// Returns true only for a command that is known to read.
+    fn is_known_read(&self, _sql: &str) -> bool {
+        false
+    }
+    /// Returns true for a command that can hold a secret.
+    fn is_secret(&self, _sql: &str) -> bool {
+        false
+    }
+    /// Returns true for a command that sends rows until the user stops it.
+    fn is_continuous(&self, _sql: &str) -> bool {
+        false
+    }
+    /// Returns true for a command that a production connection confirms. The default
+    /// confirms each command that is not a known read.
+    fn changes_state(&self, sql: &str) -> bool {
+        !self.is_known_read(sql)
+    }
+    /// Returns true for a change of each row, such as a MongoDB `deleteMany` with an
+    /// empty filter.
+    fn lacks_filter(&self, _sql: &str) -> bool {
+        false
+    }
 }
 
 impl Dialect {
@@ -146,9 +178,11 @@ impl Dialect {
             Dialect::Kafka => &kafka::Kafka,
             Dialect::Databricks => &databricks::Databricks,
             Dialect::ClickHouse => &clickhouse::ClickHouse,
-            Dialect::Mongodb => &mongodb::Mongodb,
-            Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
+            Dialect::Mongodb => registered(&MONGODB, &MISSING_MONGODB),
+            Dialect::Elasticsearch => registered(&ELASTICSEARCH, &MISSING_ELASTICSEARCH),
             Dialect::Cassandra => &cassandra::Cassandra,
+            Dialect::Prometheus => registered(&PROMETHEUS, &MISSING_PROMETHEUS),
+            Dialect::Loki => registered(&LOKI, &MISSING_LOKI),
         }
     }
 
@@ -165,7 +199,7 @@ impl Dialect {
 
 /// The rules of a SQL dialect without extra features. Each dialect file starts from this
 /// value and changes only its own differences.
-const BASE: Syntax = Syntax {
+pub const BASE: Syntax = Syntax {
     dash_comment_needs_space: false,
     hash_comment: false,
     slash_comment: false,
@@ -191,3 +225,80 @@ const BASE: Syntax = Syntax {
     executable_comment: false,
     settings_after_limit: false,
 };
+
+static MONGODB: OnceLock<&'static dyn SqlDialect> = OnceLock::new();
+static ELASTICSEARCH: OnceLock<&'static dyn SqlDialect> = OnceLock::new();
+static PROMETHEUS: OnceLock<&'static dyn SqlDialect> = OnceLock::new();
+static LOKI: OnceLock<&'static dyn SqlDialect> = OnceLock::new();
+
+static MISSING_MONGODB: Missing = Missing(Language::Mongodb);
+static MISSING_ELASTICSEARCH: Missing = Missing(Language::Elasticsearch);
+static MISSING_PROMETHEUS: Missing = Missing(Language::Prometheus);
+static MISSING_LOKI: Missing = Missing(Language::Loki);
+
+fn registered(
+    slot: &'static OnceLock<&'static dyn SqlDialect>,
+    missing: &'static Missing,
+) -> &'static dyn SqlDialect {
+    slot.get().copied().unwrap_or(missing)
+}
+
+/// Gives the rules of a language that lives in its own crate. The first registration of
+/// a dialect stays. It returns false for a dialect that this crate defines, or for a
+/// second registration.
+pub fn register(dialect: Dialect, rules: &'static dyn SqlDialect) -> bool {
+    let slot = match dialect {
+        Dialect::Mongodb => &MONGODB,
+        Dialect::Elasticsearch => &ELASTICSEARCH,
+        Dialect::Prometheus => &PROMETHEUS,
+        Dialect::Loki => &LOKI,
+        _ => return false,
+    };
+    slot.set(rules).is_ok()
+}
+
+/// The rules of a language whose crate did not register them. A text is never a known
+/// read, is always a secret, and always lacks a filter, so a missing registration never
+/// skips a confirmation or keeps a text in the history.
+struct Missing(Language);
+
+impl SqlDialect for Missing {
+    fn language(&self) -> Language {
+        self.0
+    }
+
+    fn syntax(&self) -> &'static Syntax {
+        &BASE
+    }
+
+    fn parser(&self) -> Option<&'static dyn sqlparser::dialect::Dialect> {
+        None
+    }
+
+    fn text_literal(&self, value: &str) -> String {
+        format!("'{}'", value.replace('\'', "''"))
+    }
+
+    fn parameter_marker(&self, _: usize, _: &mut Parameter) -> Result<String, String> {
+        Err(format!(
+            "The rules of the {:?} language are not loaded. Restart SQLN.",
+            self.0
+        ))
+    }
+
+    fn structure_sql(&self, _: Scope, _: &RelationRef, _: Section) -> Option<String> {
+        None
+    }
+
+    fn signal_sql(&self, _: SessionSignal, _: u64) -> Option<String> {
+        None
+    }
+
+    fn is_secret(&self, _: &str) -> bool {
+        true
+    }
+
+    fn lacks_filter(&self, _: &str) -> bool {
+        true
+    }
+}

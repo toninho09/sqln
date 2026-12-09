@@ -12,6 +12,10 @@ pub const COPY_FAILED: &str = "Copy failed.";
 
 pub const FIND_LABEL: &str = "Find:    ";
 pub const REPLACE_LABEL: &str = "Replace: ";
+/// The labels of the range bar of a Prometheus result.
+pub const RANGE_LABEL: &str = "Range: ";
+pub const STEP_LABEL: &str = " Step: ";
+pub const LIMIT_LABEL: &str = " Limit: ";
 pub const NO_MATCHES: &str = "no matches";
 
 pub fn pool_usage(busy: usize, limit: usize) -> String {

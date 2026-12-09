@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 
-use super::{Field, SettingsForm, next_choice};
+use super::{Field, SettingsForm};
 use crate::editor::KeyboardMode;
 use crate::input::{Action, Chord, Region};
 use crate::store::Scope;
 use crate::store::config::{self, KeyboardName, Preferences};
 use crate::ui::text;
+use sqln_core::cycle::next_choice;
 
 pub const FIELDS: &[Field] = &[
     Field::ShortcutMode,

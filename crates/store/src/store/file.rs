@@ -112,6 +112,8 @@ pub fn write_external_atomic(
             .open(&temporary)
             .map_err(failed)?;
         opened = true;
+        // The lock tells the cleanup of another instance that this file is in use.
+        let _ = file.try_lock();
         file.write_all(bytes).map_err(failed)?;
         file.set_permissions(permissions.clone()).map_err(failed)?;
         file.sync_all().map_err(failed)?;
@@ -174,6 +176,8 @@ fn write(path: &Path, bytes: &[u8], expect: Expect, private: bool) -> Result<u64
             file.set_permissions(old.permissions()).map_err(failed)?;
         }
         opened = true;
+        // The lock tells the cleanup of another instance that this file is in use.
+        let _ = file.try_lock();
         file.write_all(bytes).map_err(failed)?;
         file.sync_all().map_err(failed)?;
         drop(file);
@@ -186,25 +190,12 @@ fn write(path: &Path, bytes: &[u8], expect: Expect, private: bool) -> Result<u64
     result.map(|()| hash(bytes))
 }
 
-/// Removes the old temporary files of a folder.
+/// Removes the old temporary files of a folder that no writer holds. Another instance
+/// of the application can write in the same folder, so a locked file stays.
 pub fn remove_old_temporary_files(folder: &Path) {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().is_none_or(|extension| extension != "tmp") {
-            continue;
-        }
-        let age = entry
-            .metadata()
-            .and_then(|meta| meta.modified())
-            .ok()
-            .and_then(|time| SystemTime::now().duration_since(time).ok());
-        if age.is_some_and(|age| age >= OLD_TEMPORARY) {
-            let _ = fs::remove_file(path);
-        }
-    }
+    remove_unheld(folder, OLD_TEMPORARY, |path| {
+        path.extension().is_some_and(|extension| extension == "tmp")
+    });
 }
 
 /// Returns true when a name comes from `temporary_unique`.
@@ -225,12 +216,18 @@ fn is_unique_temporary(path: &Path) -> bool {
 /// locks its file, so a file without a lock comes from a process that stopped.
 /// A file younger than `min_age` stays, because its writer can still lock it.
 pub fn remove_orphan_temporaries(folder: &Path, min_age: Duration) {
+    remove_unheld(folder, min_age, is_unique_temporary);
+}
+
+/// Removes each file of a folder that `wanted` accepts, that waited `min_age` since its
+/// last change, and that no process locks.
+fn remove_unheld(folder: &Path, min_age: Duration, wanted: impl Fn(&Path) -> bool) {
     let Ok(entries) = fs::read_dir(folder) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if !is_unique_temporary(&path) {
+        if !wanted(&path) {
             continue;
         }
         let age = entry

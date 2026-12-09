@@ -1,6 +1,7 @@
 //! The suggestion list: keys, acceptance, refresh, and the wait for columns.
 
 use super::*;
+use sqln_core::cycle::step;
 
 impl SqlEditor {
     /// Handles a key for the open list. It returns false when other handlers must act.
@@ -33,11 +34,11 @@ impl SqlEditor {
                 true
             }
             KeyCode::Up if plain && total > 0 => {
-                list.selected = (list.selected + total - 1) % total;
+                list.selected = step(list.selected, total, false);
                 true
             }
             KeyCode::Down if plain && total > 0 => {
-                list.selected = (list.selected + 1) % total;
+                list.selected = step(list.selected, total, true);
                 true
             }
             _ => false,

@@ -1,0 +1,29 @@
+[package]
+name = "sqln-agent"
+description = "The local assistant protocol, its access policy, and its socket of SQLN"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sqln-lang.workspace = true
+sqln-core.workspace = true
+sqln-sql.workspace = true
+sqln-session.workspace = true
+bytes.workspace = true
+futures-util = { workspace = true, features = ["sink"] }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlparser.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[lints]
+workspace = true

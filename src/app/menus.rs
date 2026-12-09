@@ -368,11 +368,16 @@ impl App {
                     connection.is_some_and(|item| Explain::new(item.dialect, analyze).is_some());
                 !in_table && idle && plans
             }
+            Action::Stop if self.navigator_focused && self.url_copy_at_focus().is_some() => true,
             Action::Stop => match self.tabs.screen {
                 Screen::Compare(index) => self.tabs.compares[index].is_busy(),
                 Screen::Diagram(index) => self.tabs.diagrams[index].is_busy(),
                 Screen::Table(index) => self.tabs.tables[index].is_busy(),
-                Screen::Console => !idle || self.ai_explanation_running(console.id),
+                Screen::Console => {
+                    !idle
+                        || self.ai_explanation_running(console.id)
+                        || self.url_copy_at_focus().is_some()
+                }
             },
             Action::ToggleMode => !in_table && idle && transactions && !self.agent.owns(console.id),
             Action::Commit => {
@@ -530,6 +535,9 @@ impl App {
             let language = connection.dialect.language();
             let place = fit(&printable(&connection.name), PALETTE_CONNECTION).0;
             for schema in &catalog.schemas {
+                if crate::sql::hidden_schema(language, &schema.name) {
+                    continue;
+                }
                 for relation in &schema.relations {
                     let view = relation.kind == RelationKind::View;
                     let word = relation_word(language, &schema.name, view);
@@ -758,5 +766,13 @@ fn relation_word(language: Language, schema: &str, view: bool) -> &'static str {
         Language::Kafka => text::ROW_TOPIC,
         Language::Mongodb => text::ROW_COLLECTION,
         Language::Elasticsearch => text::ROW_INDEX,
+        Language::Prometheus if schema == sqln_lang::prometheus::TARGETS => text::ROW_TARGET,
+        Language::Prometheus if schema == sqln_lang::prometheus::RULES => text::ROW_RULE,
+        Language::Prometheus if schema == sqln_lang::prometheus::ALERTS => text::ROW_ALERT,
+        Language::Prometheus => text::ROW_METRIC,
+        Language::Loki if schema == sqln_lang::loki::RULES => text::ROW_RULE,
+        Language::Loki if schema == sqln_lang::loki::ALERTS => text::ROW_ALERT,
+        Language::Loki if schema == sqln_lang::loki::LABELS => text::ROW_LABEL,
+        Language::Loki => text::ROW_STREAM,
     }
 }

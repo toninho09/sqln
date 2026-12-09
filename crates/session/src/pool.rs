@@ -179,7 +179,10 @@ impl Lease {
         let Some(mut session) = self.session.take() else {
             return;
         };
-        if session.reset().await == ResetOutcome::Clean {
+        // A server that stops answering during the cleanup would keep the place busy, so
+        // the cleanup has the time limit of a connection, and the session closes after it.
+        let reset = timeout(self.inner.connect_timeout, session.reset()).await;
+        if reset == Ok(ResetOutcome::Clean) {
             let mut state = self.inner.lock();
             if state.generation != self.generation {
                 drop(state);

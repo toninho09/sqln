@@ -10,7 +10,6 @@ pub mod list;
 pub mod measure;
 pub mod modal;
 pub mod panel;
-pub mod prompt;
 pub mod style;
 
 pub use geometry::{

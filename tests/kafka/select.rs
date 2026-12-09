@@ -567,6 +567,7 @@ fn a_select_live_result_uses_custom_run_and_stop_keys_at_minimum_size() {
 #[test]
 fn select_and_consume_deliver_the_same_messages_and_scan_limits() {
     let Some(uri) = kafka_uri() else { return };
+    let _groups = GROUP_LIST.lock().unwrap_or_else(|e| e.into_inner());
     let topic = unique("select");
     create_topic(&uri, &topic, 2);
     produce(
@@ -769,6 +770,7 @@ fn projection_memory_failures_keep_the_session_and_do_not_send_partial_rows() {
 #[test]
 fn select_emit_changes_keeps_live_delivery_stop_and_session_reuse() {
     let Some(uri) = kafka_uri() else { return };
+    let _groups = GROUP_LIST.lock().unwrap_or_else(|e| e.into_inner());
     let topic = unique("select_live");
     create_topic(&uri, &topic, 1);
     produce(&uri, &topic, &[Out::new(0, "old", br#"{"id":1}"#)]);

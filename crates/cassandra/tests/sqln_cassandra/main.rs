@@ -5,50 +5,12 @@
 mod server;
 
 use std::net::TcpListener;
-use std::sync::Arc;
 
 use sqln_cassandra::CassandraConnector;
-use sqln_core::grid::{Budget, Row};
-use sqln_core::sink::{ResultSink, SinkEvent, StatementKey};
 use sqln_session::connector::target::parse_uri;
 use sqln_session::connector::{Connector, ErrorKind};
 use sqln_sql::sql::Dialect;
-use tokio::sync::mpsc::{Receiver, channel};
-
-pub(crate) fn new_sink(cap: usize) -> (ResultSink, Receiver<SinkEvent>) {
-    let (events, inbox) = channel(1024);
-    let key = StatementKey {
-        console: 1,
-        execution: 1,
-        index: 0,
-    };
-    (
-        ResultSink::new(key, events, Arc::new(Budget::new(1 << 30)), cap),
-        inbox,
-    )
-}
-
-/// Returns the columns, the types, and the rows that reached the sink.
-pub(crate) fn received(
-    inbox: &mut Receiver<SinkEvent>,
-) -> (Vec<String>, Vec<Option<String>>, Vec<Row>) {
-    let (mut columns, mut types, mut rows) = (Vec::new(), Vec::new(), Vec::new());
-    while let Ok(event) = inbox.try_recv() {
-        match event {
-            SinkEvent::Columns {
-                columns: names,
-                types: kinds,
-                ..
-            } => {
-                columns = names;
-                types = kinds;
-            }
-            SinkEvent::Rows { rows: batch, .. } => rows.extend(batch),
-            _ => {}
-        }
-    }
-    (columns, types, rows)
-}
+pub(crate) use sqln_testkit::sink::{new_sink, received_types as received};
 
 #[tokio::test]
 async fn a_closed_port_is_a_connection_failure_and_not_a_password_failure() {

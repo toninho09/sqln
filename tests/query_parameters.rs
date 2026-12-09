@@ -5,9 +5,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::common::Drive as _;
 use crate::common::{ctrl, key, temp_db};
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-use ratatui::{Terminal, backend::TestBackend};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::connector::sqlite::{SqliteConnector, SqliteTarget};
@@ -15,7 +15,9 @@ use sqln::connector::target::parse_uri;
 use sqln::connector::{Connector, network_connector};
 use sqln::console::Focus;
 use sqln::editor::KeyboardMode;
-use sqln::exec::{ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, StatementStatus};
+use sqln::exec::{
+    ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, SinkEvent, StatementStatus,
+};
 use sqln::grid::{Budget, Row, Value};
 use sqln::parameters::Panel;
 use sqln::sql::Dialect;
@@ -242,9 +244,6 @@ impl Screen {
         self.app.on_event(Event::Key(ctrl('w')));
         self.key(KeyCode::Char(c));
     }
-    fn paste(&mut self, text: &str) {
-        self.app.on_event(Event::Paste(text.into()));
-    }
     fn wait(&mut self, test: impl Fn(&App) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !test(&self.app) {
@@ -257,16 +256,7 @@ impl Screen {
         }
     }
     fn screen(&mut self, width: u16, height: u16) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        terminal
-            .backend()
-            .buffer()
-            .content()
-            .chunks(width as usize)
-            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n")
+        crate::common::screen_at(&mut self.app, width, height)
     }
 }
 
@@ -416,7 +406,7 @@ impl Harness {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             match next_event(&mut self.events, deadline) {
-                ExecEvent::Rows { rows, bytes, .. } => {
+                ExecEvent::Sink(SinkEvent::Rows { rows, bytes, .. }) => {
                     self.budget.release(bytes);
                     result.rows.extend(rows);
                 }
@@ -600,5 +590,11 @@ fn parameterized_scripts_keep_transactions_and_stop_after_errors() {
         );
         assert_eq!(rolled.rows[0].get(0), Some(Value::Number("0")));
         h.run(&[&format!("DROP TABLE {table}")], vec![], false);
+    }
+}
+
+impl crate::common::Drive for Screen {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
     }
 }

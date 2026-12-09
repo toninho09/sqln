@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 async-trait.workspace = true
 sqln-session.workspace = true
+sqln-lang.workspace = true
 sqln-sql.workspace = true
 sqln-store.workspace = true
 sqln-vault.workspace = true
@@ -20,10 +21,8 @@ sqln-duckdb = { workspace = true, optional = true }
 sqln-redis = { workspace = true, optional = true }
 sqln-kafka = { workspace = true, optional = true }
 sqln-databricks = { workspace = true, optional = true }
-sqln-clickhouse = { workspace = true, optional = true }
-sqln-libsql = { workspace = true, optional = true }
+sqln-http = { workspace = true, optional = true }
 sqln-mongodb = { workspace = true, optional = true }
-sqln-elasticsearch = { workspace = true, optional = true }
 sqln-cassandra = { workspace = true, optional = true }
 
 [dev-dependencies]
@@ -31,7 +30,8 @@ tokio.workspace = true
 
 [features]
 # Each feature adds one driver. A build without a driver keeps its saved connections, and
-# connecting to one explains that the build lacks the driver.
+# connecting to one explains that the build lacks the driver. The tests of this crate run
+# with all of them.
 default = [
     "postgres",
     "mysql",
@@ -45,6 +45,8 @@ default = [
     "mongodb",
     "elasticsearch",
     "cassandra",
+    "prometheus",
+    "loki",
 ]
 postgres = ["dep:sqln-postgres"]
 mysql = ["dep:sqln-mysql"]
@@ -53,11 +55,13 @@ duckdb = ["dep:sqln-duckdb"]
 redis = ["dep:sqln-redis"]
 kafka = ["dep:sqln-kafka"]
 databricks = ["dep:sqln-databricks"]
-clickhouse = ["dep:sqln-clickhouse"]
-libsql = ["dep:sqln-libsql"]
+clickhouse = ["dep:sqln-http", "sqln-http/clickhouse"]
+libsql = ["dep:sqln-http", "sqln-http/libsql"]
 mongodb = ["dep:sqln-mongodb"]
-elasticsearch = ["dep:sqln-elasticsearch"]
+elasticsearch = ["dep:sqln-http", "sqln-http/elasticsearch"]
 cassandra = ["dep:sqln-cassandra"]
+prometheus = ["dep:sqln-http", "sqln-http/prometheus"]
+loki = ["dep:sqln-http", "sqln-http/loki"]
 
 [lints]
 workspace = true

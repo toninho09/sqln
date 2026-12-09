@@ -1,9 +1,8 @@
 //! Screen drawing.
 
 pub mod agent;
-pub mod ai;
-pub mod auth;
 pub mod browser;
+pub mod chart;
 pub mod compare;
 pub mod conflicts;
 pub mod console;
@@ -17,10 +16,10 @@ pub mod icons;
 pub mod import;
 pub mod kit;
 pub mod messages;
-pub mod name;
 pub mod navigator;
 pub mod palette;
 pub mod parameters;
+pub mod prompt;
 pub mod review;
 pub mod schemes;
 pub mod searchbar;
@@ -47,7 +46,7 @@ pub use self::conflicts::{ConflictLayout, ConflictRowView, draw_conflicts};
 pub use self::console::{
     ConsoleLayout, MainTab, TabView, column_edge_at, draw_console, draw_dialog, draw_main_tabs,
     draw_overlay, draw_picker, draw_small_terminal, grid_cell_at, grid_row_number_at,
-    header_column_at, main_tab_label, run_badge, tab_at,
+    header_column_at, main_tab_at, main_tab_label, run_badge, tab_at,
 };
 use self::kit::list::viewport;
 use self::kit::style::{self, ListRow};
@@ -55,6 +54,7 @@ pub use self::table::{TableBar, TableControl, TableLayout, draw_table, section_a
 use self::theme::Theme;
 use crate::complete::{Suggestion, SuggestionKind};
 use crate::editor::{MarkState, SearchBar, SearchField, SqlEditor, SuggestionList, TAB_WIDTH};
+use crate::grid::printable;
 
 /// The columns of the gutter, without the digits: a space before the number, a space
 /// after it, the state mark, and a space before the text.
@@ -155,7 +155,7 @@ pub fn draw_editor(
     ])
     .areas(area);
     if let Some(warning) = warning {
-        let warning = crate::grid::printable(&warning);
+        let warning = printable(&warning);
         let warning = kit::measure::fit(&warning, warning_area.width.into()).0;
         frame.render_widget(Paragraph::new(warning).style(theme.error), warning_area);
     }
@@ -556,7 +556,7 @@ pub(crate) fn draw_waiting(
     note: &str,
     theme: &Theme,
 ) {
-    let note = format!(" {} ", crate::grid::printable(note));
+    let note = format!(" {} ", printable(note));
     let width = Span::raw(note.as_str()).width();
     draw_anchored_list(frame, (bounds, anchor), (1, None, width), theme, |_, _| {
         vec![Span::styled(note.as_str(), theme.hint)]
@@ -575,8 +575,8 @@ pub(crate) fn draw_suggestions(
         let detail = item
             .detail
             .as_deref()
-            .map_or(0, |text| Span::raw(text).width() + 2);
-        Span::raw(item.label.as_str()).width() + detail + 6
+            .map_or(0, |text| Span::raw(printable(text)).width() + 2);
+        Span::raw(printable(&item.label)).width() + detail + 6
     };
     let ai = crate::editor::ai_row_count(list.ai);
     let mut width = items.iter().map(row_width).max().unwrap_or_default();
@@ -619,10 +619,13 @@ pub(crate) fn draw_suggestions(
         };
         let mut spans = vec![
             Span::styled(format!(" {} ", kind_tag(item.kind)), detail_style),
-            Span::styled(item.label.as_str(), style),
+            Span::styled(printable(&item.label), style),
         ];
         if let Some(detail) = &item.detail {
-            spans.push(Span::styled(format!("  {detail}"), detail_style));
+            spans.push(Span::styled(
+                format!("  {}", printable(detail)),
+                detail_style,
+            ));
         }
         spans
     })

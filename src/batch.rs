@@ -6,6 +6,7 @@ mod check;
 mod describe;
 #[cfg(unix)]
 mod output;
+mod url;
 
 use std::io::{self, BufWriter, IsTerminal, Read, Write};
 use std::path::PathBuf;
@@ -24,7 +25,7 @@ use crate::connector::duckdb::{DuckdbTarget, file_source as duckdb_source};
 use crate::connector::sqlite::{SqliteTarget, file_source as sqlite_source};
 use crate::connector::target::{ConnectionOptions, OpenTarget, open_target};
 use crate::exec::{
-    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings,
+    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, SinkEvent,
     StatementStatus, StreamControl,
 };
 use crate::export::{Encoder, ExportFormat, ExportOptions};
@@ -46,6 +47,11 @@ pub struct Access {
     pub connection: Option<String>,
     pub scope: Option<Scope>,
     pub password_file: Option<PathBuf>,
+    /// The keys of the bucket of a data file on the network.
+    pub storage_key: Option<String>,
+    pub storage_key_file: Option<PathBuf>,
+    pub storage_region: Option<String>,
+    pub storage_endpoint: Option<String>,
     /// The connection options of the flags. A saved connection takes only `read_only`.
     pub connection_options: ConnectionOptions,
 }
@@ -148,9 +154,10 @@ fn resolve(access: &Access) -> Result<(Definition, Option<config::Stored>), Erro
         ),
         OpenTarget::Duckdb(text) => (
             Definition::duckdb(DuckdbTarget {
-                source: duckdb_source(&text),
+                source: duckdb_source(&text).map_err(Error::usage)?,
                 allow_create: false,
                 read_only: false,
+                storage: None,
             }),
             flags,
         ),
@@ -328,12 +335,18 @@ pub fn run(options: Options) -> Result<(), Error> {
     let statements = split(&options.sql, dialect)?;
     if options.single_transaction && dialect.is_command_line() {
         return Err(Error::usage(
-            "--single-transaction does not support Redis, Kafka, MongoDB, Elasticsearch, or Cassandra.",
+            crate::ui::text::SINGLE_TRANSACTION_UNSUPPORTED,
         ));
     }
     let risk = confirm_risk(&statements, dialect, &definition, options.yes)?;
     allow_create(&mut definition, options.yes)?;
     auth::authenticate(&mut definition, stored.as_ref(), &options.access)?;
+    let _copy = url::prepare(
+        &mut definition,
+        stored.as_ref(),
+        &options.access,
+        options.yes,
+    )?;
 
     let mut executor = Executor::new()?;
     let connection = executor.add(&definition, false);
@@ -599,12 +612,12 @@ fn drain(
             continue;
         }
         let written = match event {
-            ExecEvent::Columns { columns, .. } => sinks.start_set(&columns),
-            ExecEvent::Rows { key, rows, .. } => sinks.rows(key.index, &rows),
-            ExecEvent::ResultDone { key, rows, .. } => {
+            ExecEvent::Sink(SinkEvent::Columns { columns, .. }) => sinks.start_set(&columns),
+            ExecEvent::Sink(SinkEvent::Rows { key, rows, .. }) => sinks.rows(key.index, &rows),
+            ExecEvent::Sink(SinkEvent::ResultDone { key, rows, .. }) => {
                 sinks.returned(usize::from(numbered) * (key.index + 1), rows)
             }
-            ExecEvent::Notice { text, .. } => sinks.notice(&text),
+            ExecEvent::Sink(SinkEvent::Notice { text, .. }) => sinks.notice(&text),
             ExecEvent::StatementFinished {
                 key,
                 status,

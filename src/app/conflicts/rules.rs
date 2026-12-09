@@ -82,12 +82,7 @@ impl Conflicts {
     }
 
     fn step(&mut self, forward: bool) {
-        let positions = self.positions();
-        self.cursor = if forward {
-            (self.cursor + 1) % positions
-        } else {
-            (self.cursor + positions - 1) % positions
-        };
+        self.cursor = crate::cycle::step(self.cursor, self.positions(), forward);
     }
 
     pub(super) fn on_key(&mut self, key: KeyEvent, vim: bool) -> ConflictRequest {

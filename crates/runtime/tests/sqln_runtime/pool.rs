@@ -116,6 +116,17 @@ async fn a_failed_cleanup_discards_the_session() {
 }
 
 #[tokio::test]
+async fn a_cleanup_without_an_answer_frees_the_place() {
+    let fake = works();
+    fake.hang_reset();
+    let pool = pool(&fake, 1);
+    take(&pool).await.release().await;
+    assert_eq!(pool.usage(), (0, 1));
+    take(&pool).await;
+    assert_eq!(fake.opened(), 2);
+}
+
+#[tokio::test]
 async fn the_limit_holds_and_the_next_request_waits() {
     let fake = works();
     let pool = pool(&fake, 2);

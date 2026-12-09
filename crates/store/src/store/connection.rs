@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use super::Scope;
 use super::config::DEFAULT_CAP_IN_SQL;
-use crate::connector::duckdb::{DuckdbSource, DuckdbTarget};
+use crate::connector::duckdb::{DuckdbSource, DuckdbTarget, Storage};
 use crate::connector::sqlite::SqliteTarget;
 use crate::connector::target::{
-    Address, ConnectionOptions, Engine, NetworkTarget, OptionName, Tls,
+    Address, ConnectionOptions, Engine, NetworkTarget, OptionName, Secret, Tls,
 };
 use crate::grid::DEFAULT_LIMIT;
 
@@ -20,10 +20,6 @@ pub const DEFAULT_IDLE_SECONDS: u64 = 300;
 pub const DEFAULT_BUSY_SECONDS: u64 = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "The application keeps few definitions, and a box would change each use of the network target."
-)]
 pub enum Source {
     Sqlite(SqliteTarget),
     Duckdb(DuckdbTarget),
@@ -142,6 +138,7 @@ impl Definition {
                 .unwrap_or(path.as_os_str())
                 .to_string_lossy()
                 .into_owned(),
+            DuckdbSource::DataUrl(url) => url.file_name().to_owned(),
             DuckdbSource::Memory => ":memory:".to_owned(),
         };
         Self::new(name, Source::Duckdb(target))
@@ -299,6 +296,64 @@ impl Definition {
         }
     }
 
+    /// The credentials of the bucket of a data file at a URL.
+    pub fn storage(&self) -> Option<&Storage> {
+        match &self.source {
+            Source::Duckdb(target) if matches!(target.source, DuckdbSource::DataUrl(_)) => {
+                target.storage.as_ref()
+            }
+            _ => None,
+        }
+    }
+
+    /// True when the connection signs in: a network connection, or a DuckDB connection
+    /// that reads a bucket with keys.
+    pub fn has_credentials(&self) -> bool {
+        match &self.source {
+            Source::Network(_) => true,
+            Source::Duckdb(target) => matches!(
+                &target.source,
+                DuckdbSource::DataUrl(url) if url.scheme.is_bucket()
+            ),
+            Source::Sqlite(_) => false,
+        }
+    }
+
+    /// The password of the session, when the user typed one.
+    pub fn password(&self) -> Option<Secret> {
+        match &self.source {
+            Source::Network(target) => target.password.clone(),
+            Source::Duckdb(target) => target
+                .storage
+                .as_ref()
+                .and_then(|storage| storage.secret.clone()),
+            Source::Sqlite(_) => None,
+        }
+    }
+
+    /// Sets the password of the session. The configuration file never receives it.
+    pub fn set_password(&mut self, password: Option<Secret>) {
+        match &mut self.source {
+            Source::Network(target) => target.password = password,
+            Source::Duckdb(target) => {
+                let key = match &target.source {
+                    DuckdbSource::DataUrl(url) if url.scheme.is_bucket() => {
+                        url.access_key.clone().unwrap_or_default()
+                    }
+                    _ => return,
+                };
+                let storage = target.storage.get_or_insert_with(|| Storage {
+                    access_key: key,
+                    secret: None,
+                    region: None,
+                    endpoint: None,
+                });
+                storage.secret = password;
+            }
+            Source::Sqlite(_) => {}
+        }
+    }
+
     /// Writes the destination, without the password.
     pub fn summary(&self) -> String {
         match &self.source {
@@ -311,6 +366,19 @@ impl Definition {
             Source::Duckdb(target) => match &target.source {
                 DuckdbSource::File(path) => format!("DuckDB {}", path.display()),
                 DuckdbSource::Data(path) => format!("DuckDB view of {}", path.display()),
+                // The secret goes to the endpoint, which a project file can set.
+                DuckdbSource::DataUrl(url) => match target
+                    .storage
+                    .as_ref()
+                    .and_then(|storage| storage.endpoint.as_deref())
+                {
+                    Some(endpoint) => format!(
+                        "DuckDB view of {} via {}",
+                        url.url,
+                        crate::grid::printable(endpoint)
+                    ),
+                    None => format!("DuckDB view of {}", url.url),
+                },
                 DuckdbSource::Memory => "DuckDB :memory: (until disconnect)".to_owned(),
             },
             Source::Network(target) => {
@@ -374,7 +442,7 @@ impl Default for Settings {
             budget_bytes: DEFAULT_LIMIT,
             read_only: false,
             cap_in_sql: DEFAULT_CAP_IN_SQL,
-            max_scan: crate::connector::kafka::command::DEFAULT_SCAN,
+            max_scan: sqln_lang::kafka::command::DEFAULT_SCAN,
         }
     }
 }

@@ -7,7 +7,11 @@ mod grammar;
 mod items;
 pub(crate) mod kafka;
 pub mod keywords;
+pub(crate) mod loki;
 pub(crate) mod mongodb;
+pub(crate) mod prometheus;
+mod scan;
+mod selector;
 #[cfg(test)]
 mod tests;
 pub(crate) mod vocabulary;
@@ -156,7 +160,10 @@ fn suggest_command(
             keywords::starters(dialect).for_each(|word| builder.add_keyword(word));
         }
         [command] => {
-            let Some(names) = features(dialect).command_argument(command, catalog) else {
+            let Some(names) = features(dialect)
+                .commands()
+                .and_then(|commands| commands.command_argument(command, catalog))
+            else {
                 return empty;
             };
             for name in &names {
@@ -164,9 +171,9 @@ fn suggest_command(
             }
         }
         [_, _, ..] => {
-            return features(dialect)
-                .command_line(line, cursor, catalog)
-                .unwrap_or(empty);
+            return features(dialect).commands().map_or(empty, |commands| {
+                commands.command_line(line, cursor, catalog)
+            });
         }
         _ => return empty,
     }
@@ -333,6 +340,17 @@ impl Builder {
     }
 
     fn add_name(&mut self, name: &str, kind: SuggestionKind, detail: Option<&str>) {
+        let (dialect, quote) = (self.dialect, self.quote);
+        self.add_name_with(name, kind, detail, |name| quote_name(name, dialect, quote));
+    }
+
+    fn add_name_with(
+        &mut self,
+        name: &str,
+        kind: SuggestionKind,
+        detail: Option<&str>,
+        insert: impl FnOnce(&str) -> String,
+    ) {
         let Some(rank) = self.rank(name, true) else {
             return;
         };
@@ -340,7 +358,7 @@ impl Builder {
             rank,
             Suggestion {
                 label: name.to_owned(),
-                insert: quote_name(name, self.dialect, self.quote),
+                insert: insert(name),
                 kind,
                 detail: detail.map(str::to_owned),
                 cursor_offset: None,
@@ -376,7 +394,7 @@ impl Builder {
             Suggestion {
                 // A schema can hold any name, so the label shows no control characters.
                 label: crate::grid::printable(name),
-                insert: crate::connector::kafka::filter::path_name(name).into_owned(),
+                insert: sqln_lang::kafka::filter::path_name(name).into_owned(),
                 kind: SuggestionKind::Column,
                 detail: detail
                     .filter(|detail| !detail.is_empty())

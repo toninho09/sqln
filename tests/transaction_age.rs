@@ -31,16 +31,7 @@ fn the_age_has_whole_minutes_and_no_text_below_one_minute() {
 }
 
 fn screen(app: &mut App, width: u16) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(width, 30)).unwrap();
-    terminal.draw(|frame| app.draw(frame)).unwrap();
-    let rows = terminal
-        .backend()
-        .buffer()
-        .content()
-        .chunks(usize::from(width));
-    rows.map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
-        .collect::<Vec<_>>()
-        .join("\n")
+    crate::common::screen_at(app, width, 30)
 }
 
 fn app_in_transaction(name: &str) -> App {

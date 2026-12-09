@@ -14,12 +14,12 @@ use crate::connection::{Connection, TreeConsole};
 use crate::editor::SqlEditor;
 use crate::exec::{ConnectionId, ConsoleId};
 use crate::navigator::Row;
+use crate::prompt::{NamePrompt, NameTarget};
 use crate::script_file::ScriptFile;
 use crate::store::file::Expect;
 use crate::store::scripts::{self, ScriptEntry};
 use crate::store::workspace;
 use crate::store::{Root, Scope};
-use crate::ui::name::{NamePrompt, NameTarget};
 use crate::ui::text;
 
 impl App {

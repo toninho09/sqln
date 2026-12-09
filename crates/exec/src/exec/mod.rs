@@ -2,14 +2,14 @@
 //! runs them.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::catalog::{Catalog, ColumnNote, ForeignKey, RelationRef};
 use crate::command_log::{LogEvent, TraceContext, TraceEvent};
+use crate::connector::duckdb::Extension;
 use crate::connector::{ConnectError, Failure, Fix, StatementEnd, TransactionState};
 use crate::export::ExportWriter;
-use crate::grid::Row;
 use crate::import::ImportJob;
 pub use crate::progress::{ProgressSnapshot, ReadEnd, ReadMeter, ReadProgress, percent};
 pub use crate::sink::{
@@ -69,32 +69,8 @@ pub enum ExecEvent {
     StatementStarted {
         key: StatementKey,
     },
-    Columns {
-        key: StatementKey,
-        columns: Vec<String>,
-        /// The database type of each column. Empty when the connector gives no types.
-        types: Vec<Option<String>>,
-        /// The row cap of a live result: at the cap, the grid drops its oldest rows.
-        live: Option<usize>,
-        /// The counts of a read that the connector updates while it runs.
-        progress: Option<Arc<ReadProgress>>,
-    },
-    Rows {
-        key: StatementKey,
-        rows: Vec<Row>,
-        bytes: usize,
-    },
-    /// One result ended. A statement can send more than one result.
-    ResultDone {
-        key: StatementKey,
-        rows: usize,
-        limit: ReadLimit,
-    },
-    /// A notice or a warning of the database about a statement.
-    Notice {
-        key: StatementKey,
-        text: String,
-    },
+    /// What a connector sends about the results of a statement.
+    Sink(SinkEvent),
     /// The database received the statement with `LIMIT rows` at its end.
     LimitAdded {
         key: StatementKey,
@@ -169,9 +145,35 @@ pub enum ExecEvent {
         connection: ConnectionId,
         pool: u64,
     },
+    /// A session of the connection needs an extension of DuckDB that the computer did
+    /// not install. Nothing downloaded it. `size` is the size of the file when the server
+    /// of an `http` or `https` URL tells it.
+    ExtensionMissing {
+        connection: ConnectionId,
+        pool: u64,
+        extension: Extension,
+        /// The URL without its user information.
+        url: String,
+        size: Option<u64>,
+    },
+    /// A copy of the file at a URL of the connection grows.
+    UrlCopyProgress {
+        connection: ConnectionId,
+        pool: u64,
+        bytes: u64,
+        total: Option<u64>,
+    },
+    /// A copy of the file at a URL of the connection ended. `Ok` holds the path of the
+    /// copy.
+    UrlCopied {
+        connection: ConnectionId,
+        pool: u64,
+        result: Result<std::path::PathBuf, String>,
+    },
     /// The idle sessions of a connection closed.
     Disconnected {
         connection: ConnectionId,
+        pool: u64,
     },
     /// Idle sessions of a connection reached the idle limit and closed.
     IdleClosed {
@@ -181,26 +183,7 @@ pub enum ExecEvent {
 
 impl From<SinkEvent> for ExecEvent {
     fn from(event: SinkEvent) -> Self {
-        match event {
-            SinkEvent::Columns {
-                key,
-                columns,
-                types,
-                live,
-                progress,
-            } => ExecEvent::Columns {
-                key,
-                columns,
-                types,
-                live,
-                progress,
-            },
-            SinkEvent::Rows { key, rows, bytes } => ExecEvent::Rows { key, rows, bytes },
-            SinkEvent::ResultDone { key, rows, limit } => {
-                ExecEvent::ResultDone { key, rows, limit }
-            }
-            SinkEvent::Notice { key, text } => ExecEvent::Notice { key, text },
-        }
+        ExecEvent::Sink(event)
     }
 }
 
@@ -213,7 +196,7 @@ impl From<TraceEvent> for ExecEvent {
 impl SinkMessage for ExecEvent {
     fn unsent_bytes(&self) -> usize {
         match self {
-            ExecEvent::Rows { bytes, .. } => *bytes,
+            ExecEvent::Sink(SinkEvent::Rows { bytes, .. }) => *bytes,
             _ => 0,
         }
     }
@@ -231,17 +214,17 @@ impl ExecEvent {
             | ExecEvent::TransactionChanged { console, .. }
             | ExecEvent::TransactionFailed { console, .. } => Some(*console),
             ExecEvent::StatementStarted { key }
-            | ExecEvent::Columns { key, .. }
-            | ExecEvent::Rows { key, .. }
-            | ExecEvent::ResultDone { key, .. }
-            | ExecEvent::Notice { key, .. }
             | ExecEvent::LimitAdded { key, .. }
             | ExecEvent::ScanAdded { key, .. }
             | ExecEvent::StatementFinished { key, .. } => Some(key.console),
+            ExecEvent::Sink(event) => Some(event.key().console),
             ExecEvent::AgentMetadata { .. }
             | ExecEvent::CommandLog { .. }
             | ExecEvent::CatalogLoaded { .. }
             | ExecEvent::PasswordRefused { .. }
+            | ExecEvent::ExtensionMissing { .. }
+            | ExecEvent::UrlCopyProgress { .. }
+            | ExecEvent::UrlCopied { .. }
             | ExecEvent::ColumnsLoaded { .. }
             | ExecEvent::ConnectionTested { .. }
             | ExecEvent::DialectRead { .. }
@@ -261,13 +244,10 @@ impl ExecEvent {
             | ExecEvent::ConfirmClose { execution, .. }
             | ExecEvent::ExecutionFinished { execution, .. } => Some(*execution),
             ExecEvent::StatementStarted { key }
-            | ExecEvent::Columns { key, .. }
-            | ExecEvent::Rows { key, .. }
-            | ExecEvent::ResultDone { key, .. }
-            | ExecEvent::Notice { key, .. }
             | ExecEvent::LimitAdded { key, .. }
             | ExecEvent::ScanAdded { key, .. }
             | ExecEvent::StatementFinished { key, .. } => Some(key.execution),
+            ExecEvent::Sink(event) => Some(event.key().execution),
             _ => None,
         }
     }

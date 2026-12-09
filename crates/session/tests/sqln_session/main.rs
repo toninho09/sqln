@@ -3,6 +3,6 @@
 // before a connection. Each file in this
 // folder is a mod below; scripts/check-test-files.sh enforces it.
 
-mod kafka_properties;
+mod duckdb;
 mod target;
 mod tunnel;

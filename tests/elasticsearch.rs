@@ -1,5 +1,5 @@
 // An Elasticsearch console in the application, against a fake REST API. The connector
-// tests are in `sqln-elasticsearch`.
+// tests are in `sqln-http`.
 
 use std::cell::RefCell;
 use std::rc::Rc;

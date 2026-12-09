@@ -1,28 +1,35 @@
 //! The contract of the database connectors, the connection targets, and the parts of
 //! the drivers that need no driver library. The drivers live in their own crates.
 
+/// The HTTP API client of the servers with a JSON envelope, such as Prometheus and Loki.
+pub mod api;
 pub mod auto_tls;
 pub mod duckdb;
 pub mod fix;
 pub mod http;
-pub mod kafka;
 pub mod redis;
+pub mod rest;
+/// The grids of the JSON answers of samples and of REST requests.
+pub mod samples;
 pub mod sqlite;
 pub mod target;
 pub mod tls;
 pub mod tunnel;
-pub mod words;
+pub use sqln_core::words;
+pub mod worker;
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use self::duckdb::Extension;
+use self::target::Secret;
 use crate::catalog::{Catalog, ColumnNote, ForeignKey};
 use crate::sink::{ReadLimit, ResultSink};
 use crate::sql::Dialect;
 use crate::trace::TraceContext;
 
-pub use sqln_core::failure::{Failure, Fix};
+pub use sqln_core::failure::{ErrorKind, ExecError, Failure, Fix};
 
 /// The database notices that one statement keeps. A loop of notices must not fill the
 /// memory, so a later notice only adds to a count.
@@ -104,31 +111,6 @@ pub enum ResetOutcome {
     Discard,
 }
 
-/// The cause of a failure, read from the code of the driver and never from its text. The
-/// runtime uses it to decide what happens to the session. A driver that cannot tell
-/// leaves `Other`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ErrorKind {
-    /// The database refused the statement: syntax, an unknown name, or a wrong type.
-    Syntax,
-    /// The account lacks a privilege for the statement or the object.
-    Permission,
-    /// The database refused the account, its password, or a rule of access.
-    Auth,
-    /// The connection stopped or could not start. The session cannot run again.
-    Connection,
-    /// A time limit of the database or of the network ended the work.
-    Timeout,
-    /// A cancel request stopped the statement.
-    Canceled,
-    /// The database lacks memory, disk, connections, or another limit.
-    Resource,
-    /// The database or the connector does not support the request.
-    Unsupported,
-    #[default]
-    Other,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectError {
     pub message: String,
@@ -142,6 +124,19 @@ pub struct ConnectError {
     pub tls_refused: Option<TlsRefusal>,
     /// The configuration that can correct the failure, read from a code or a setting.
     pub fix: Option<Fix>,
+    /// The extension of DuckDB that the connection needs, and the URL that needs it.
+    /// The computer did not install the extension, and nothing downloaded it.
+    pub extension_missing: Option<ExtensionMissing>,
+}
+
+/// The extension of DuckDB that a connection needs, and the URL of the data file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtensionMissing {
+    pub extension: Extension,
+    /// The URL without its user information.
+    pub url: String,
+    /// The URL with its user information, for the request of its size. Debug hides it.
+    pub source: Option<Secret>,
 }
 
 /// Why the server refused the TLS mode of a connection attempt.
@@ -162,6 +157,7 @@ impl ConnectError {
             kind: ErrorKind::Other,
             tls_refused: None,
             fix: None,
+            extension_missing: None,
         }
     }
 
@@ -172,7 +168,35 @@ impl ConnectError {
             kind: ErrorKind::Auth,
             tls_refused: None,
             fix: None,
+            extension_missing: None,
         }
+    }
+
+    /// The connection needs an extension of DuckDB that the computer did not install.
+    pub fn missing_extension(extension: Extension, url: impl Into<String>) -> Self {
+        let url = url.into();
+        Self {
+            message: sqln_core::text::extension_missing(extension.name(), &url),
+            password_refused: false,
+            kind: ErrorKind::Other,
+            tls_refused: None,
+            fix: None,
+            extension_missing: Some(ExtensionMissing {
+                extension,
+                url,
+                source: None,
+            }),
+        }
+    }
+
+    /// Keeps the URL with its user information for the size request of a missing
+    /// extension. The message and `url` stay without it.
+    #[must_use]
+    pub fn extension_source(mut self, source: Secret) -> Self {
+        if let Some(missing) = &mut self.extension_missing {
+            missing.source = Some(source);
+        }
+        self
     }
 
     #[must_use]
@@ -196,66 +220,6 @@ impl ConnectError {
 
 impl From<ConnectError> for Failure {
     fn from(error: ConnectError) -> Self {
-        Failure::new(error.message, error.fix)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExecError {
-    pub message: String,
-    /// Byte offset of the error in the statement, when the database reports it.
-    pub offset: Option<usize>,
-    pub kind: ErrorKind,
-    /// The configuration that can correct the failure, read from a code or a setting.
-    pub fix: Option<Fix>,
-}
-
-impl std::fmt::Display for ExecError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl ExecError {
-    pub fn new(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-            offset: None,
-            kind: ErrorKind::Other,
-            fix: None,
-        }
-    }
-
-    pub fn with_kind(kind: ErrorKind, message: impl Into<String>) -> Self {
-        Self::new(message).kind(kind)
-    }
-
-    #[must_use]
-    pub fn kind(mut self, kind: ErrorKind) -> Self {
-        self.kind = kind;
-        self
-    }
-
-    #[must_use]
-    pub fn at(mut self, offset: Option<usize>) -> Self {
-        self.offset = offset;
-        self
-    }
-
-    #[must_use]
-    pub fn fix(mut self, fix: Option<Fix>) -> Self {
-        self.fix = fix;
-        self
-    }
-
-    /// Returns true when the session of this error cannot run another statement.
-    pub fn closes_session(&self) -> bool {
-        self.kind == ErrorKind::Connection
-    }
-}
-
-impl From<ExecError> for Failure {
-    fn from(error: ExecError) -> Self {
         Failure::new(error.message, error.fix)
     }
 }
@@ -349,44 +313,10 @@ pub trait Connector: Send + Sync {
     async fn release(&self) {}
 }
 
+/// The reads of the catalog: schemas, relations, columns, and keys. Each session
+/// implements it, and a source without notes or keys keeps the defaults.
 #[async_trait]
-pub trait Session: Send {
-    fn set_trace_context(&mut self, _trace: Option<TraceContext>) {}
-    fn canceller(&self) -> Arc<dyn Canceller>;
-    async fn apply_context(&mut self, context: &SessionContext) -> Result<(), ExecError>;
-    /// Runs one statement. The future must stay active after a cancellation,
-    /// so that the session reads the answer of the database. It calls `check_stop` just
-    /// before it sends the statement.
-    async fn run(&mut self, sql: &str, sink: ResultSink) -> Result<StatementEnd, ExecError>;
-    /// Runs native scalar bindings. A source must explicitly implement this path.
-    async fn run_parameters(
-        &mut self,
-        sql: &str,
-        parameters: &[crate::sql::parameters::Parameter],
-        sink: ResultSink,
-    ) -> Result<StatementEnd, ExecError> {
-        if parameters.is_empty() {
-            self.run(sql, sink).await
-        } else {
-            Err(ExecError::new(
-                "This connector does not support query parameters.",
-            ))
-        }
-    }
-    /// Takes the items of the last statement that the server refused one by one, as the
-    /// documents of an Elasticsearch `_bulk`: the place of each item in the batch, and
-    /// the reason. The other items of that statement are saved. A source without batch
-    /// items keeps this default.
-    fn take_rejected(&mut self) -> Vec<(usize, String)> {
-        Vec::new()
-    }
-    async fn transaction_state(&mut self) -> TransactionState;
-    async fn control(&mut self, command: TransactionCommand) -> Result<(), ExecError>;
-    async fn reset(&mut self) -> ResetOutcome;
-    /// Returns false when the connection of an idle session stopped.
-    async fn is_alive(&mut self) -> bool {
-        true
-    }
+pub trait CatalogRead: Send {
     /// Reads schemas and relations, without their columns.
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError>;
     /// Reads the catalog of the schemas of the list and of the current schema. An empty
@@ -435,5 +365,55 @@ pub trait Session: Send {
         _relation: &str,
     ) -> Result<Vec<ForeignKey>, ExecError> {
         Ok(Vec::new())
+    }
+}
+
+#[async_trait]
+pub trait Session: CatalogRead {
+    fn set_trace_context(&mut self, _trace: Option<TraceContext>) {}
+    fn canceller(&self) -> Arc<dyn Canceller>;
+    async fn apply_context(&mut self, context: &SessionContext) -> Result<(), ExecError>;
+    /// Runs one statement. The future must stay active after a cancellation,
+    /// so that the session reads the answer of the database. It calls `check_stop` just
+    /// before it sends the statement.
+    async fn run(&mut self, sql: &str, sink: ResultSink) -> Result<StatementEnd, ExecError>;
+    /// Runs native scalar bindings. A source must explicitly implement this path.
+    async fn run_parameters(
+        &mut self,
+        sql: &str,
+        parameters: &[crate::sql::parameters::Parameter],
+        sink: ResultSink,
+    ) -> Result<StatementEnd, ExecError> {
+        if parameters.is_empty() {
+            self.run(sql, sink).await
+        } else {
+            Err(ExecError::new(
+                "This connector does not support query parameters.",
+            ))
+        }
+    }
+    /// Takes the items of the last statement that the server refused one by one, as the
+    /// documents of an Elasticsearch `_bulk`: the place of each item in the batch, and
+    /// the reason. The other items of that statement are saved. A source without batch
+    /// items keeps this default.
+    fn take_rejected(&mut self) -> Vec<(usize, String)> {
+        Vec::new()
+    }
+    /// A source without transactions keeps this default.
+    async fn transaction_state(&mut self) -> TransactionState {
+        TransactionState::None
+    }
+    /// A source without transactions keeps this default, which refuses each command. A
+    /// source that has another way to group statements gives it in its own refusal.
+    async fn control(&mut self, _command: TransactionCommand) -> Result<(), ExecError> {
+        Err(ExecError::with_kind(
+            ErrorKind::Unsupported,
+            crate::text::NO_TRANSACTIONS,
+        ))
+    }
+    async fn reset(&mut self) -> ResetOutcome;
+    /// Returns false when the connection of an idle session stopped.
+    async fn is_alive(&mut self) -> bool {
+        true
     }
 }

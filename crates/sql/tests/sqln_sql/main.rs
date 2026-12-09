@@ -3,9 +3,9 @@
 // in this folder is a mod below; scripts/check-test-files.sh enforces it.
 
 mod cql;
-mod elasticsearch;
+mod languages;
 mod literals;
-mod mongodb;
 mod properties;
+mod read_only;
 mod sql_statements;
 mod structure;

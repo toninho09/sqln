@@ -16,6 +16,8 @@ pub const HINT_TREE_FILTER: &[HintPart] = &[
 ];
 pub const HINT_GRID_SEARCH: &[HintPart] =
     &[("Enter", "next"), ("Up/Down", "move"), ("Esc", "close")];
+/// The keys of the range bar of a Prometheus result.
+pub const HINT_RANGE_BAR: &[HintPart] = &[("Enter", "run"), ("Tab", "field"), ("Esc", "grid")];
 /// The effect of `Enter` and of `Tab` when the key does not accept a suggestion.
 pub const LIST_EDITOR_KEYS: (HintPart, HintPart) = (("Enter", "new line"), ("Tab", "indent"));
 pub const LIST_FILTER_KEYS: (HintPart, HintPart) = (("Enter", "apply"), ("Tab", "next field"));

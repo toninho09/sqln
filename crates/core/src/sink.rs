@@ -5,6 +5,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use crate::grid::SavedRow;
+use crate::message::MessageLevel;
 
 pub type ConnectionId = u64;
 pub type ConsoleId = u64;
@@ -70,6 +71,8 @@ pub enum SinkEvent {
         live: Option<usize>,
         /// The counts of a read that the connector updates while it runs.
         progress: Option<Arc<ReadProgress>>,
+        /// What the connector knows of the chart of the result.
+        chart: Option<crate::chart::ChartHint>,
     },
     Rows {
         key: StatementKey,
@@ -83,7 +86,23 @@ pub enum SinkEvent {
         limit: ReadLimit,
     },
     /// A notice or a warning of the database about a statement.
-    Notice { key: StatementKey, text: String },
+    Notice {
+        key: StatementKey,
+        level: MessageLevel,
+        text: String,
+    },
+}
+
+impl SinkEvent {
+    /// Returns the statement of the event.
+    pub fn key(&self) -> StatementKey {
+        match self {
+            SinkEvent::Columns { key, .. }
+            | SinkEvent::Rows { key, .. }
+            | SinkEvent::ResultDone { key, .. }
+            | SinkEvent::Notice { key, .. } => *key,
+        }
+    }
 }
 
 /// The message of a channel that receives the events of a sink.
@@ -159,6 +178,8 @@ pub struct ResultSink {
     capture: Option<Capture>,
     /// The counts that the connector updates while it reads.
     progress: Option<Arc<ReadProgress>>,
+    /// The chart hint of the next result. Each result takes it.
+    chart: Option<crate::chart::ChartHint>,
 }
 
 /// The rows of a batch that nobody received leave the budget.
@@ -193,6 +214,7 @@ impl ResultSink {
             live: None,
             capture: None,
             progress: None,
+            chart: None,
         }
     }
 
@@ -211,6 +233,11 @@ impl ResultSink {
 
     /// Sends the counts of the read to the screen with the columns of the next result.
     /// Call it before `set_columns`.
+    /// Gives the chart hint of the next result, before its columns.
+    pub fn set_chart_hint(&mut self, hint: Option<crate::chart::ChartHint>) {
+        self.chart = hint;
+    }
+
     pub fn track(&mut self, progress: Arc<ReadProgress>) {
         self.progress = Some(progress);
     }
@@ -318,6 +345,7 @@ impl ResultSink {
         types: Vec<Option<String>>,
     ) -> Option<SinkEvent> {
         self.open = true;
+        let chart = self.chart.take();
         if let Some(capture) = &self.capture {
             capture
                 .lock()
@@ -335,6 +363,7 @@ impl ResultSink {
             types,
             live: self.live,
             progress: self.progress.clone(),
+            chart,
         })
     }
 
@@ -402,9 +431,16 @@ impl ResultSink {
     pub async fn notices(&mut self, texts: Vec<String>, more: usize) {
         let more = (more > 0).then(|| text::more_notices(more));
         for text in texts.into_iter().chain(more) {
-            let key = self.key;
-            self.events.send(SinkEvent::Notice { key, text }).await;
+            self.notice(MessageLevel::Warning, text).await;
         }
+    }
+
+    /// Sends one notice with the level of the server message.
+    pub async fn notice(&mut self, level: MessageLevel, text: String) {
+        let key = self.key;
+        self.events
+            .send(SinkEvent::Notice { key, level, text })
+            .await;
     }
 
     /// Sends the waiting rows and closes the open result.

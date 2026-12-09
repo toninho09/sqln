@@ -55,7 +55,7 @@ impl App {
         let long = self
             .tab_run(id)
             .is_some_and(|(_, run)| run.rings_after(Duration::from_secs(seconds)));
-        self.bell |= seconds > 0 && long;
+        self.notice.bell |= seconds > 0 && long;
     }
 
     fn console_name(&mut self, id: ConsoleId) -> String {
@@ -299,6 +299,7 @@ impl App {
             DialogAction::SqlFileWriteClose(console) => self.write_close_external(console),
             DialogAction::SqlFileDiscardClose(console) => self.discard_close_external(console),
             DialogAction::Dismiss => {}
+            DialogAction::CancelUrlFile => self.cancel_url_file(),
             DialogAction::CancelClose(id) => {
                 self.cancel_save_close(id);
                 self.exiting = false;
@@ -307,6 +308,9 @@ impl App {
                 }
             }
             DialogAction::CreateDatabase => self.create_database(),
+            DialogAction::DownloadExtension => self.download_extension(),
+            DialogAction::CopyUrl => self.copy_url_file(false),
+            DialogAction::CopyUrlConfirmed => self.copy_url_file(true),
             DialogAction::CreateFormFile => self.create_form_file(),
             DialogAction::StopAndClose(id) => {
                 if let Some(index) = self.console_index(id) {

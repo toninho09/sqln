@@ -95,12 +95,7 @@ fn each_mode_has_its_own_panel_keys() {
 fn the_grid_has_the_keys_of_the_table_view_in_both_modes() {
     for mode in [KeyboardMode::Conventional, KeyboardMode::Vim] {
         let map = Keymap::new(mode);
-        let keys = [
-            ("f", Action::GridFocusFilter),
-            ("o", Action::GridFocusOrder),
-            ("s", Action::GridSortColumn),
-            ("m", Action::GridLoadMore),
-        ];
+        let keys = [("s", Action::GridSortColumn), ("m", Action::GridLoadMore)];
         for (text, action) in keys {
             assert_eq!(
                 map.lookup(Region::Grid, chord(text)),
@@ -109,6 +104,22 @@ fn the_grid_has_the_keys_of_the_table_view_in_both_modes() {
             );
             assert!(action.is_table_only());
             assert!(action.on_grid(Grid::Table));
+        }
+    }
+    // The keys of the filter fields exist in the table and in a Prometheus result.
+    for (text, action) in [
+        ("f", Action::GridFocusFilter),
+        ("o", Action::GridFocusOrder),
+    ] {
+        for mode in [KeyboardMode::Conventional, KeyboardMode::Vim] {
+            let map = Keymap::new(mode);
+            assert_eq!(
+                map.lookup(Region::Grid, chord(text)),
+                Lookup::Action(action),
+                "{text}"
+            );
+            assert!(action.edits_a_field() && !action.is_table_only());
+            assert!(action.on_grid(Grid::Table) && action.on_grid(Grid::Console));
         }
     }
     assert!(Action::GridCloseResult.on_grid(Grid::Console));

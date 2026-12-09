@@ -22,11 +22,39 @@ Press `Enter` on a table or view in the explorer.
 
 Use a unique `ORDER BY` for stable pages. Without it, pages can repeat or skip rows.
 
+`+` on a cell adds a filter for its value to the `WHERE` field. `-` removes the rows with that value.
+
+![Table tab with the filter of the value of a cell](images/column-filter.png)
+
+`Ctrl+F` searches the loaded rows and highlights each match. `Enter` goes to the next one.
+
+![Find bar of a grid with its matches highlighted](images/grid-find.png)
+
+`F` lists the foreign keys of the current row. `Enter` opens the row of the referenced table.
+
+![List of the foreign keys of the orders table](images/follow-key.png)
+
+### Generate SQL
+
+Press `g` on a table or a view in the explorer. The list offers a `SELECT` with the columns, and `INSERT`, `UPDATE`, `DELETE`, or DDL by the capabilities of the connection.
+The text goes to the cursor of the console of the connection. Nothing runs.
+
+![Generate SQL list on the orders table](images/generate-sql.png)
+
 ### Structure
 
 `i` opens the structure tab: columns, indexes, foreign keys, and, on PostgreSQL and MySQL, statistics.
 
 ![Structure tab with the columns of the orders table](images/table-structure.png)
+
+### Compare tables
+
+`c` on a table in the explorer, or `Ctrl+W v` in a table tab, opens the compare dialog. Choose **Data** or a structure kind, the source and the target, and select **Compare**.
+For data, the tab lists the differences. `S` opens the sync script in a new console, `Y` copies it, and `R` reads both sides again. Nothing runs.
+
+![Compare dialog with a source and a target table](images/compare-dialog.png)
+
+See [Compare](../README.md#compare) for the fields of the dialog and the keys of the tab.
 
 ### ER diagram
 
@@ -49,6 +77,10 @@ See [ER diagrams](../README.md#er-diagrams) for the keys.
 
 ![Row window with one column per line](images/row-view.png)
 
+A JSON value opens formatted by default (**Format JSON** in Settings). `f` in its window switches between the formatted and the raw text.
+
+![Value window with a formatted JSON value](images/value-json.png)
+
 ### Copy as
 
 ![Copy as menu with five formats](images/copy-as.png)
@@ -61,7 +93,7 @@ See [ER diagrams](../README.md#er-diagrams) for the keys.
 | SQL INSERT | A console result writes `table_name`. Replace it. |
 | `IN (...)` list | One column. `NULL` stays out. |
 
-Redis, Kafka, MongoDB, and Elasticsearch offer CSV, JSON, and Markdown only.
+Redis, Kafka, MongoDB, Elasticsearch, Cassandra/ScyllaDB, Prometheus, and Loki offer CSV, JSON, and Markdown only.
 
 ## Edit table values
 
@@ -89,6 +121,8 @@ Views, console results, binary values, key columns, identities, and generated co
 
    ![Review window with the update and delete statements](images/review-changes.png)
 
+   ![Table tab with a new empty row and Apply changes in the button row](images/new-row.png)
+
 4. Press `F2` to apply. All changes run in one transaction.
 
 Rules:
@@ -110,10 +144,14 @@ These keys use only the loaded rows. They run no new query.
 | `p` | Profile of the current column |
 | `b` | Bar or line chart of two numeric columns |
 | `D` | Compare with another result tab of the console |
+| `V` | Switch between the grid and the chart view of a console result |
+| `B` | Choose the type and the columns of the chart view |
 
 ![Column profile with counts, minimum, maximum, and a histogram](images/column-profile.png)
 
 ![Text bar chart of order totals](images/bar-chart.png)
+
+![Chart view of a console result with one line per order status](images/chart-view.png)
 
 See [Analyze loaded results](../README.md#analyze-loaded-results) for the rules.
 

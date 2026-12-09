@@ -1,4 +1,4 @@
-target/
+/target/
 .DS_Store
 book/book/
 book/src/*
@@ -12,3 +12,5 @@ test.sql
 .commandcode
 ignore
 pi-warden.md
+.junie
+__pycache__/

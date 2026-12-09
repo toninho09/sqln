@@ -12,9 +12,9 @@ use crate::import::{
     ImportMode, ImportProgress, Item, Probe, ReadOptions, log_path,
 };
 use crate::line_input::LineInput;
-use crate::settings::{next_choice, next_optional};
 use crate::sql::Dialect;
 use crate::text;
+use sqln_core::cycle::{clamp_step, dialog_stops, next_choice, next_optional};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
@@ -288,10 +288,11 @@ impl ImportForm {
     }
 
     fn stops(&self) -> Vec<Field> {
-        let mut stops = vec![Field::Sections];
-        stops.extend(self.fields());
-        stops.extend([Field::Import, Field::Cancel]);
-        stops
+        dialog_stops(
+            [Field::Sections],
+            self.fields(),
+            [Field::Import, Field::Cancel],
+        )
     }
 
     fn move_focus(&mut self, forward: bool) {
@@ -307,30 +308,15 @@ impl ImportForm {
     }
 
     fn step_list(&mut self, forward: bool) {
-        let last = self.table.columns.len().saturating_sub(1);
-        self.column = if forward {
-            (self.column + 1).min(last)
-        } else {
-            self.column.saturating_sub(1)
-        };
+        self.column = clamp_step(self.column, self.table.columns.len(), forward);
     }
 
     fn scroll_rows(&mut self, forward: bool) {
-        let last = self.rows().len().saturating_sub(1);
-        self.preview.0 = if forward {
-            (self.preview.0 + 1).min(last)
-        } else {
-            self.preview.0.saturating_sub(1)
-        };
+        self.preview.0 = clamp_step(self.preview.0, self.rows().len(), forward);
     }
 
     fn scroll_columns(&mut self, forward: bool) {
-        let last = self.mapped().len().saturating_sub(1);
-        self.preview.1 = if forward {
-            (self.preview.1 + 1).min(last)
-        } else {
-            self.preview.1.saturating_sub(1)
-        };
+        self.preview.1 = clamp_step(self.preview.1, self.mapped().len(), forward);
     }
 
     /// `Up` and `Down` open another section from the sidebar, and move the focus elsewhere.

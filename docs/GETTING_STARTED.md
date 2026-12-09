@@ -52,6 +52,8 @@ SQLN opens a console. The welcome text shows the main keys. It disappears when y
 `Ctrl+W e` means: press `Ctrl+W`, release it, then press `e`.
 A menu shows the second keys. `Esc` cancels it.
 
+![Menu of the Ctrl+W prefix, with the commands of the editor](images/panel-commands.png)
+
 | You want to | Press |
 |---|---|
 | Move to another panel | `Ctrl+W` then `h`, `j`, `k`, `l`, or an arrow |
@@ -74,6 +76,10 @@ The command palette finds commands, tables of loaded catalogs, saved consoles, a
 1. Press `Ctrl+W h` to focus the explorer.
 2. Press `Right` on the connection to expand it. SQLN connects at this moment.
 3. Move to `main` and press `Right`.
+
+To find a table in a long list, press `/`, type a part of its name, and press `Enter` on the result.
+
+![Explorer filtered by the text `cust`](images/explorer-filter.png)
 
 ## 5. Run a query
 
@@ -129,6 +135,18 @@ Suggestions open while you type. `Tab` accepts one.
 Press `e` in a grid. Choose a format and a file, then select **Export**.
 
 ![Export window with the format list and the output options](images/export-dialog.png)
+
+## 9. Run without the interface
+
+The same database answers a command from a script or another program:
+
+```sh
+sqln ./store.db --execute "SELECT status, count(*) FROM orders GROUP BY status" --output csv
+```
+
+![Terminal with the command and its CSV result](images/cli-execute.png)
+
+See [Command line](CLI.md) for the other commands.
 
 ## Where to go next
 

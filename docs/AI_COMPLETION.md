@@ -15,6 +15,8 @@ The fields live in **Settings > Autocomplete**, on one page. Choose Global or Pr
 6. Select **Test** to check the endpoint, if you want.
 7. Select **Save** in Settings. The save writes a new vault key to the system vault.
 
+![The Autocomplete section of Settings](images/settings-autocomplete.png)
+
 **Max simultaneous** holds the most AI answers that wait at once in one console, counting ghosts that show and requests that run. The range is 1 to 9 and the default is 3.
 **Context tokens**, **Output tokens**, and **Timeout seconds** bound the request.
 **Reasoning effort** chooses None, Low, Medium, or High for models that think. The request carries `reasoning_effort` with that value. **Disabled** sends no field, so the endpoint uses its default; **None** sends `reasoning_effort: "none"`, the explicit request that the model does not think.
@@ -38,17 +40,22 @@ MCP settings remain independent.
 
 Vault keys belong to their scope and endpoint. A custom project provider needs a key for that scope.
 A failed vault operation offers retry or a key that stays only in the current session. SQLN never stores an API key in `config.json` or its plaintext database-credential file.
-SQLN never stores an API key in `config.json` or its plaintext database-credential file.
 
 ## Complete SQL
 
 1. Position the cursor.
 2. Open autocomplete with `Ctrl+Space`.
 3. Press `Up` from the first local suggestion to select **Complete with AI…**.
+
+   ![The suggestion list with the two AI rows](images/ai-list.png)
 4. Press the configured acceptance key: Tab, Enter, or both.
-5. Approve the connection and endpoint when SQLN requests consent.
+5. Approve the connection and endpoint when SQLN requests consent. The question names the connection, the endpoint, and the credential; it starts on **Cancel**.
+
+   ![The consent dialog](images/ai-consent.png)
 6. Review the ghost text in the editor.
 7. Press `Tab` to accept the ghost at the line of the cursor, or `Esc` to reject it.
+
+   ![A ghost answer below the statement](images/ai-completion.png)
 
 To say what the completion must do, select **Complete with AI with a request…**, the row above the plain AI row:
 
@@ -89,6 +96,10 @@ SQL execution has its own Stop command.
 Only an edit of the requested line, the end of the console session, or a disabled provider discards a request, as the [inline review](UI.md#inline-review) section describes. An edit of the requested line stops the request at once; the application does not wait for an answer that cannot show.
 A response does not take focus from another dialog.
 
+The `F1` guide lists these keys with their commands. `Tab` moves to its next page.
+
+![Help guide on the AI topic](images/help-ai.png)
+
 ## Explain an error or a plan
 
 The same provider also explains two things that the database gives:
@@ -96,7 +107,7 @@ The same provider also explains two things that the database gives:
 - **The last error of a console.** `Ctrl+W M` sends the newest failed statement of its current connection association and its error text. A connection change keeps earlier errors visible but excludes them from explanations. Returning to that connection does not enable earlier errors again.
 - **The plan on screen.** `Ctrl+W T` sends the statement and the plan tree that the grid shows, without the `EXPLAIN` prefix.
 
-Both commands also live in the command palette and the `Ctrl+W` menu when available. The error command needs a failed command; the plan command needs a plan on screen. Both require AI enabled and a configured provider. Custom shortcuts determine the keys shown in the menu. The answer shows in a text window: `Esc` closes it, `Up` and `Down` scroll it, and `Ctrl+C` copies it. An answer waits while another window or input prompt is open. The open window keeps its text, selection, and search. Closing that window permits the answer to show. Active editor and grid searches, parameter fields, and the navigator filter also delay the answer. They keep their text, cursor, and selection. `Esc` first closes the active input instead of cancelling the explanation. The answer never enters the editor and never runs.
+Both commands also live in the command palette and the `Ctrl+W` menu when available. The error command needs a failed command; the plan command needs a plan on screen. Both require AI enabled and a configured provider. Custom shortcuts determine the keys shown in the menu. The answer shows in a text window: `Esc` closes it, `Up` and `Down` scroll it, and `Ctrl+C` copies it. An answer waits while another window or input prompt is open. The open window keeps its text, selection, and search. Closing that window permits the answer to show. Active editor and grid searches, parameter fields, and the explorer filter also delay the answer. They keep their text, cursor, and selection. `Esc` first closes the active input instead of cancelling the explanation. The answer never enters the editor and never runs.
 
 Rules:
 
@@ -137,8 +148,8 @@ Each request starts with one system message: the common rules, then the language
 
 - The common rules tell the model to write only the text at the cursor, without Markdown, to use only the names of the metadata, and to write names and enum values with the case of the metadata.
 - A SQL dialect adds one line: its name and its identifier quotes.
-- Kafka adds the Kafka syntax guide in `crates/session/src/connector/kafka/guide.md`: the SELECT clauses, the commands, the paths, the functions, and the forms that SQLN refuses. A test parses each example of the guide.
-- MongoDB, Elasticsearch, and Cassandra add their guides in `crates/sql/src/sql/mongodb/guide.md`, `crates/sql/src/sql/elasticsearch/guide.md`, and `crates/sql/src/sql/cql/guide.md`.
+- Kafka adds the Kafka syntax guide in `crates/lang/src/kafka/guide.md`: the SELECT clauses, the commands, the paths, the functions, and the forms that SQLN refuses. A test parses each example of the guide.
+- MongoDB, Elasticsearch, Cassandra, Prometheus, and Loki add their guides in `crates/lang/src/mongodb/guide.md`, `crates/lang/src/elasticsearch/guide.md`, `crates/sql/src/sql/cql/guide.md`, `crates/lang/src/prometheus/guide.md`, and `crates/lang/src/loki/guide.md`.
 
 The system message of one dialect never changes, so it keeps the prompt cache of the provider.
 Its size comes out of the metadata budget. A test keeps the Kafka and the Cassandra system messages at 8 KiB or less.

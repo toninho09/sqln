@@ -25,18 +25,17 @@ use crate::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 use crate::connector::fix::network_fix;
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
-    Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Fix, Namespace,
-    ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
-    check_stop, describe,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Fix,
+    Namespace, ResetOutcome, Session, SessionContext, StatementEnd, check_stop, describe,
 };
 use crate::grid::{RowWriter, Value as Cell};
 use crate::sink::{Flow, ResultSink};
 use crate::sql::Dialect;
-use crate::sql::mongodb::{
-    self as shell, Command, DOCUMENT_COLUMN, Output, Target, VALUE_COLUMN, is_read,
-};
 use crate::text;
 use crate::trace::{self, TraceContext};
+use sqln_lang::mongodb::{
+    self as shell, Command, DOCUMENT_COLUMN, Output, Target, VALUE_COLUMN, is_read,
+};
 
 pub use convert::{document as bson_document, json};
 
@@ -637,17 +636,6 @@ impl Session for MongoSession {
         })
     }
 
-    async fn transaction_state(&mut self) -> TransactionState {
-        TransactionState::None
-    }
-
-    async fn control(&mut self, _command: TransactionCommand) -> Result<(), ExecError> {
-        Err(ExecError::with_kind(
-            ErrorKind::Unsupported,
-            text::MONGODB_NO_TRANSACTIONS,
-        ))
-    }
-
     /// A session holds no server state, so a cleanup only returns to the database of the
     /// connection.
     async fn reset(&mut self) -> ResetOutcome {
@@ -655,7 +643,10 @@ impl Session for MongoSession {
         self.read_only = false;
         ResetOutcome::Clean
     }
+}
 
+#[async_trait]
+impl CatalogRead for MongoSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         self.read_catalog_of(&[]).await
     }

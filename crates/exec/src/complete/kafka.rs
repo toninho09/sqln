@@ -2,10 +2,10 @@
 
 use super::{Builder, Completion, keywords};
 use crate::catalog::{Catalog, Columns, Relation, RelationRef};
-use crate::connector::kafka::command::{Token, TokenKind};
-use crate::connector::kafka::filter::{Segment, parse_path};
-use crate::connector::kafka::{MESSAGE_COLUMNS, TOPICS, command, filter};
 use crate::sql::Dialect;
+use sqln_lang::kafka::command::{Token, TokenKind};
+use sqln_lang::kafka::filter::{Segment, parse_path};
+use sqln_lang::kafka::{MESSAGE_COLUMNS, TOPICS, command, filter};
 
 /// The words of `CASE` and `INTERVAL`, in the columns and in the filter.
 const EXPRESSION_WORDS: [&str; 5] = ["CASE", "WHEN", "THEN", "ELSE", "INTERVAL"];

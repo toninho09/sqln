@@ -6,13 +6,14 @@ use ratatui::{Terminal, backend::TestBackend};
 use sqln_core::catalog::RelationRef;
 use sqln_core::text;
 use sqln_exec::connection::Source;
+use sqln_session::connector::target::SourceKind;
 use sqln_session::connector::target::{Address, Engine};
 use sqln_sql::sql::Dialect;
 use sqln_sql::sql::cql::parse_page;
 use sqln_testkit::Fixture;
 use sqln_testkit::key;
 use sqln_ui::editor::KeyboardMode;
-use sqln_ui::form::{ConnectionForm, Field, Kind};
+use sqln_ui::form::{ConnectionForm, Field};
 use sqln_ui::table::page_sql;
 use sqln_ui::ui::theme::Theme;
 
@@ -22,7 +23,7 @@ fn cassandra_form() -> ConnectionForm {
 
 fn form_with(host: &str, keyspace: &str) -> ConnectionForm {
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Cassandra;
+    form.kind = SourceKind::Cassandra;
     for (field, value) in [
         (Field::Name, "cluster"),
         (Field::Host, host),
@@ -52,10 +53,10 @@ fn draw(form: &ConnectionForm) -> String {
 #[test]
 fn the_type_choice_puts_cassandra_after_elasticsearch() {
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Elasticsearch;
+    form.kind = SourceKind::Elasticsearch;
     form.focus_on(Field::Kind);
     form.on_key(key(KeyCode::Right), false);
-    assert_eq!(form.kind, Kind::Cassandra);
+    assert_eq!(form.kind, SourceKind::Cassandra);
     assert!(draw(&form).contains(text::VALUE_CASSANDRA));
 }
 

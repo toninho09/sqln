@@ -5,6 +5,8 @@ This guide shows how to work with Elasticsearch and OpenSearch in SQLN. One conn
 ## Contents
 
 - [Connect](#connect)
+- [Configure the connection](#configure-the-connection)
+- [Connection texts and options](#connection-texts-and-options)
 - [Explore the indices](#explore-the-indices)
 - [Write requests](#write-requests)
 - [Write SQL](#write-sql)
@@ -14,6 +16,7 @@ This guide shows how to work with Elasticsearch and OpenSearch in SQLN. One conn
 - [Read-only connections](#read-only-connections)
 - [Stop a request](#stop-a-request)
 - [AI completion and MCP](#ai-completion-and-mcp)
+- [Troubleshooting](#troubleshooting)
 - [Limits](#limits)
 
 ## Connect
@@ -32,13 +35,89 @@ sqln 'elasticsearch://elastic@?cloud_id=my-deployment:dXMtZWFzdC0x...'
 - SQLN reads `GET /` at each connection. The answer tells the product, which chooses the SQL endpoint. An account without the `monitor` privilege cannot read `GET /`; SQLN then sends `SELECT 1` to the OpenSearch SQL endpoint. When it answers, SQL statements use it. Otherwise they use the Elasticsearch endpoint. A note tells which one.
 - SQLN supports Elasticsearch 8 and newer, and OpenSearch 2 and newer. An older version connects with a note.
 
-In the connection form, choose **Elasticsearch/OpenSearch** in **Type**. **Cloud ID** hides **Host** and **Port**. **Sign in with** chooses **User and password** or **API key**; **API key** hides **User**.
-
 TLS uses the rules of the other HTTP connections: without a TLS choice, a local address uses no TLS, and a remote address uses verified TLS. SQLN does not try again without TLS.
+
+## Configure the connection
+
+In the explorer, press `a` to add a connection, then choose **Elasticsearch/OpenSearch** in **Type**. The form has the sections **General**, **Address**, **Credentials**, **Security**, and **Options**.
+
+![General section of a new Elasticsearch connection with the Elasticsearch type and a name](images/elasticsearch-form-general.png)
+
+| Field | Value | Notes |
+|---|---|---|
+| **Type** | Elasticsearch/OpenSearch | The icon in the explorer is `es`. |
+| **Name** | Any name, such as `search-prod` | Unique in its scope. |
+| **Folder** | Optional | Groups connections in the explorer. |
+| **Scope** | Project or Global | A project connection is saved in `.sqln/config.json`. |
+
+The **Address** section holds the server or a Cloud ID:
+
+![Address section with the host and port of an Elasticsearch server](images/elasticsearch-form-address.png)
+
+| Field | Default | Notes |
+|---|---|---|
+| **Cloud ID** | Empty | The Cloud ID of an Elastic Cloud deployment. It gives the host and the port, and it hides **Host** and **Port**. It always uses TLS. |
+| **Host or socket** | Empty | The host name or IP address. Leave it empty when you use a Cloud ID. |
+| **Port** | 9200 | The HTTP port of the server. |
+
+The **Credentials** section chooses how SQLN authenticates:
+
+![Credentials section with an API key](images/elasticsearch-form-credentials.png)
+
+| Field | Notes |
+|---|---|
+| **Sign in with** | **User and password** (default) or **API key**. |
+| **User** | The user of HTTP Basic authentication. It hides with an API key. |
+| **Password** | The password, or the encoded API key. |
+| **Credential** | **Session only** keeps the secret in memory. **System vault** saves it in the Keychain or Secret Service. |
+
+- Use **API key** with the encoded key, which the server sends in `Authorization: ApiKey`. It hides **User**, because an API key needs no user.
+- A server without security needs neither a user nor an API key.
+
+The **Security** section holds the TLS files. The **Options** section holds the shared settings:
+
+| Field | Default | Notes |
+|---|---|---|
+| **Pool limit** | 5 | The number of HTTP connections. |
+| **Read only** | Off | Runs only the read list. See [Read-only connections](#read-only-connections). |
+| **Production** | Off | Asks before each statement outside the read list. |
+
+## Connection texts and options
+
+The command line and the URI entry of the form accept the same connection text:
+
+```text
+elasticsearch://elastic:secret@search.example.com:9200
+opensearch://admin:secret@search.example.com:9200
+elasticsearch://:<api-key>@search.example.com?auth=apikey
+elasticsearch://elastic@?cloud_id=my-deployment:dXMtZWFzdC0x...
+```
+
+| Part | Values |
+|---|---|
+| Scheme | `elasticsearch` or `opensearch`. They open the same type. |
+| User and password | Optional. The password is percent-encoded. |
+| Host and port | The HTTP address. The default port is 9200. A Cloud ID text has no host. |
+| `auth` | `apikey` reads the password as an API key. |
+| `cloud_id` | The Cloud ID of an Elastic Cloud deployment. It replaces the host and the port, and it always uses TLS. |
+
+`config.json` keeps the settings under the connection:
+
+| Key | Meaning |
+|---|---|
+| `host`, `port`, `username` | The server and the user. |
+| `elasticAuth` | `basic` or `apikey`. |
+| `cloudId` | The Cloud ID. It wins over `host` and `port`. |
+
+The secret stays in the vault. **Cloud ID** and **Host** are exclusive: a text cannot hold both.
 
 ## Explore the indices
 
-The explorer shows one schema, `indices`, with the indices, the aliases, and the data streams in alphabetical order. An alias and a data stream show as views. The hidden indices, the system indices, and the backing indices of a data stream start with a dot, and they stay out of the list. A request can still read them.
+The explorer shows one schema, `indices`:
+
+![Explorer with the indices alias, a data stream, and the schema of Elasticsearch](images/elasticsearch-explorer.png)
+
+The list holds the indices, the aliases, and the data streams in alphabetical order. An alias and a data stream show as views. The hidden indices, the system indices, and the backing indices of a data stream start with a dot, and they stay out of the list. A request can still read them.
 
 The structure tab of an index shows its fields (`_mapping`), with the sub-fields such as `name.keyword`. The structure of the connection shows `_cat/indices`. A structure has one page.
 
@@ -81,6 +160,14 @@ SELECT status, COUNT(*) AS orders FROM orders GROUP BY status;
 - ES|QL (`POST /_query`) and PPL (`POST /_plugins/_ppl`) run as requests.
 
 ## Results
+
+A `_search` request shows `_index`, `_id`, and `_source`:
+
+![A search grid with the _index, _id, and _source columns](images/elasticsearch-search.png)
+
+An SQL statement shows the columns and the rows of the answer, which the `_sql` endpoint of Elasticsearch or the `_plugins/_sql` endpoint of OpenSearch returns:
+
+![A SQL grid with a status column and an orders count](images/elasticsearch-sql.png)
 
 - A search shows `_index`, `_id`, and `_source`. `_source` is JSON on one line, with the fields in the order of the server.
 - Aggregations come in one more row, with `aggregations` in `_id` and their JSON in `_source`.
@@ -132,6 +219,18 @@ Each request carries `X-Opaque-Id: sqln-<uuid>`. **Stop** finds the task of the 
 The AI completion and the MCP agents get a short guide of this syntax (`syntax.Elasticsearch` of `get_context`). Without full access, an agent runs only the reads of the list above.
 
 Without the interface, `sqln help elasticsearch` prints the same guide, `sqln describe <target>` lists the indices, and `sqln describe <target> <index>` writes the sections of the index.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `The server refused the user, the password, or the API key.` | Check the secret and **Sign in with**. An API key must be the encoded key, and the choice must be **API key**. |
+| `The Cloud ID is not valid.` | Copy the Cloud ID again from the Elastic Cloud console, with its `name:base64` form. |
+| `Use a Cloud ID or a host, not both.` | Clear **Host** when you set a **Cloud ID**; the Cloud ID gives the host. |
+| `The server answered with HTTP status 404.` | The path of a request is wrong. Use the Kibana console form, and check the endpoint against the version of the server. |
+| `This is the first page, and the answer has more rows.` | A `POST /_sql` request shows one page. Write the SQL without the request prefix to read all the rows with the cursor. |
+| `Use a filter or an order to reach the hits after the first 10,000.` | The pages stop at `index.max_result_window`. Add a filter or an order, or raise the setting. |
+| `Write the order in Order, such as created:desc,_id.` | A click on a column does not sort an index tab, which shows `_source` as one column. |
 
 ## Limits
 

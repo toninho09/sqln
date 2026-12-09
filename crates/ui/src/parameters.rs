@@ -1,5 +1,6 @@
 //! Per-console parameter fields. Values stay in memory and never change editor text.
 
+use sqln_core::cycle::step;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
@@ -222,13 +223,12 @@ impl Panel {
             return;
         }
         match key.code {
-            KeyCode::Tab => {
-                let next = (self.selected * 3 + self.column + 1) % (count * 3);
-                self.selected = next / 3;
-                self.column = next % 3;
-            }
-            KeyCode::BackTab => {
-                let next = (self.selected * 3 + self.column + count * 3 - 1) % (count * 3);
+            KeyCode::Tab | KeyCode::BackTab => {
+                let next = step(
+                    self.selected * 3 + self.column,
+                    count * 3,
+                    key.code == KeyCode::Tab,
+                );
                 self.selected = next / 3;
                 self.column = next % 3;
             }

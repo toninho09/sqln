@@ -4,40 +4,10 @@
 
 mod server;
 
-use std::sync::Arc;
-
 use mongodb::bson::{Bson, doc};
-use sqln_core::grid::{Budget, Row};
-use sqln_core::sink::{ResultSink, SinkEvent, StatementKey};
+use sqln_lang::mongodb::{Value, parse_value};
 use sqln_mongodb::{bson_document, json};
-use sqln_sql::sql::mongodb::{Value, parse_value};
-use tokio::sync::mpsc::{Receiver, channel};
-
-pub(crate) fn new_sink(cap: usize) -> (ResultSink, Receiver<SinkEvent>) {
-    let (events, inbox) = channel(1024);
-    let key = StatementKey {
-        console: 1,
-        execution: 1,
-        index: 0,
-    };
-    (
-        ResultSink::new(key, events, Arc::new(Budget::new(1 << 30)), cap),
-        inbox,
-    )
-}
-
-/// Returns the columns and the rows that reached the sink.
-pub(crate) fn received(inbox: &mut Receiver<SinkEvent>) -> (Vec<String>, Vec<Row>) {
-    let (mut columns, mut rows) = (Vec::new(), Vec::new());
-    while let Ok(event) = inbox.try_recv() {
-        match event {
-            SinkEvent::Columns { columns: names, .. } => columns = names,
-            SinkEvent::Rows { rows: batch, .. } => rows.extend(batch),
-            _ => {}
-        }
-    }
-    (columns, rows)
-}
+pub(crate) use sqln_testkit::sink::{new_sink, received};
 
 fn converted(text: &str) -> mongodb::bson::Document {
     let Value::Document(fields) = parse_value(text).unwrap() else {

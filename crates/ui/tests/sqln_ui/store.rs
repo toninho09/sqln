@@ -4,8 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use sqln_exec::connection::Source;
+use sqln_session::connector::target::SourceKind;
 use sqln_session::connector::target::{Address, Tls};
-use sqln_store::store::config::{self, Change, ConnectionEntry, CredentialName, KindName};
+use sqln_store::store::config::{self, Change, ConnectionEntry, CredentialName};
 use sqln_store::store::file::{self, Expect, WriteError};
 use sqln_store::store::scripts::{self, LineEnding, ScriptMeta};
 use sqln_store::store::workspace::{self, EditorState, Position};
@@ -204,6 +205,22 @@ fn old_temporary_files_go_and_recent_ones_stay() {
     assert!(!dir.join("old.json.tmp").exists());
     assert!(dir.join("new.json.tmp").exists());
     assert!(dir.join("keep.json").exists());
+}
+
+#[test]
+fn an_old_temporary_file_that_a_writer_holds_stays() {
+    let dir = temp_dir!("held-tmp");
+    let path = dir.join("held.json.tmp");
+    fs::write(&path, "x").unwrap();
+    let held = fs::File::options().write(true).open(&path).unwrap();
+    held.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3_600))
+        .unwrap();
+    held.lock().unwrap();
+    file::remove_old_temporary_files(&dir);
+    assert!(path.exists(), "another instance still writes it");
+    drop(held);
+    file::remove_old_temporary_files(&dir);
+    assert!(!path.exists());
 }
 
 #[test]
@@ -832,7 +849,7 @@ fn a_definition_round_trips_through_an_entry_without_the_password() {
     sqlite.theme = Some(config::ThemeName::TokyoNight);
     sqlite.icon = Some(config::ConnectionIcon::Snowflake);
     let entry = config::to_entry("id-1", &sqlite);
-    assert_eq!(entry.kind, KindName::Sqlite);
+    assert_eq!(entry.kind, SourceKind::Sqlite);
     let themed = serde_json::to_string(&entry).unwrap();
     assert!(themed.contains("\"theme\":\"tokyo-night\""), "{themed}");
     assert!(themed.contains("\"icon\":\"snowflake\""), "{themed}");
@@ -862,6 +879,7 @@ fn a_definition_round_trips_through_an_entry_without_the_password() {
         databricks: Default::default(),
         mongodb: Default::default(),
         elastic: Default::default(),
+        http: Default::default(),
         local_port: None,
     };
     let mut definition = Definition::new("remote", Source::Network(network));
@@ -913,6 +931,7 @@ fn automatic_tls_is_an_entry_without_a_tls_object() {
         databricks: Default::default(),
         mongodb: Default::default(),
         elastic: Default::default(),
+        http: Default::default(),
         local_port: None,
     };
     let definition = Definition::new("auto", Source::Network(network));
@@ -936,7 +955,7 @@ fn a_databricks_definition_keeps_its_warehouse_and_catalog_in_the_entry() {
     target.password = Some(Secret::new("dapi-secret"));
     let definition = Definition::new("lake", Source::Network(target));
     let entry = config::to_entry("id-3", &definition);
-    assert_eq!(entry.kind, KindName::Databricks);
+    assert_eq!(entry.kind, SourceKind::Databricks);
     let text = serde_json::to_string(&entry).unwrap();
     assert!(!text.contains("dapi-secret"), "{text}");
     assert!(text.contains("\"kind\":\"databricks\""), "{text}");

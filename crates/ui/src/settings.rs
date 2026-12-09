@@ -2,6 +2,7 @@
 //! before the save.
 
 use crossterm::event::{KeyCode, KeyEvent};
+use sqln_core::cycle::{dialog_stops, next_choice, next_optional};
 
 use crate::ai::{Credential, Provider, Reasoning};
 use crate::editor::DEFAULT_UNDO_LIMIT;
@@ -12,9 +13,10 @@ pub mod themes;
 use crate::line_input::LineInput;
 use crate::store::Scope;
 use crate::store::config::{
-    AgentAccess, AgentDefault, DEFAULT_BELL_AFTER_SECONDS, DEFAULT_CAP_IN_SQL, DEFAULT_FORMAT_JSON,
-    DEFAULT_MCP, DEFAULT_MCP_REMEMBER_CLIENTS, DEFAULT_QUERY_HISTORY, DEFAULT_REOPEN_TABS,
-    DEFAULT_SHOW_SYSTEM_COMMANDS, ExplorerSide, KeyboardName, Keymaps, Preferences, ThemeName,
+    AgentAccess, AgentDefault, DEFAULT_BELL_AFTER_SECONDS, DEFAULT_CAP_IN_SQL,
+    DEFAULT_CHART_AUTO_OPEN, DEFAULT_FORMAT_JSON, DEFAULT_MCP, DEFAULT_MCP_REMEMBER_CLIENTS,
+    DEFAULT_QUERY_HISTORY, DEFAULT_REOPEN_TABS, DEFAULT_SHOW_SYSTEM_COMMANDS, ExplorerSide,
+    KeyboardName, Keymaps, Preferences, ThemeName,
 };
 use crate::ui::text;
 use crate::ui::theme::ThemeCatalog;
@@ -22,179 +24,10 @@ use shortcuts::Shortcuts;
 use std::collections::HashSet;
 use themes::Themes;
 
+mod fields;
+pub use self::fields::*;
+
 const MEBIBYTE: usize = 1024 * 1024;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Field {
-    /// The sidebar. It is one place of the focus.
-    Sections,
-    Scope,
-    Keyboard,
-    PageSize,
-    RowCap,
-    /// The `SCAN` that a Kafka read without its own `SCAN` gets.
-    MaxScan,
-    /// The messages and the bytes of one batch of a Kafka read.
-    BatchMessages,
-    BatchBytes,
-    CapInSql,
-    Budget,
-    ReopenTabs,
-    QueryHistory,
-    BellAfter,
-    FormatJson,
-    ShowSystemCommands,
-    SuggestionKeys,
-    UndoLimit,
-    Theme,
-    ExplorerSide,
-    Themes,
-    ThemeNew,
-    ThemeEdit,
-    ThemeDelete,
-    ThemeName,
-    ThemeBase,
-    ThemeColors,
-    ThemeDone,
-    ThemeBack,
-    Mcp,
-    McpDefault,
-    McpMax,
-    McpRemember,
-    AiEnabled,
-    AiProfile,
-    AiModel,
-    AiEndpoint,
-    AiSource,
-    AiPath,
-    AiKey,
-    AiContext,
-    AiOutput,
-    AiTimeout,
-    AiReasoning,
-    AiSimultaneous,
-    AiTest,
-    ShortcutMode,
-    ShortcutCommands,
-    ShortcutBack,
-    ShortcutBinding,
-    ShortcutFinish,
-    ShortcutRecord,
-    ShortcutRemove,
-    ShortcutRestore,
-    ShortcutOk,
-    ShortcutCancel,
-    Save,
-    Cancel,
-}
-
-/// One group of the sidebar.
-pub struct Section {
-    pub title: &'static str,
-    pub fields: &'static [Field],
-    /// Text below the fields. It takes no focus.
-    pub help: Option<&'static str>,
-}
-
-/// The sidebar. To add a group, add a row here.
-pub const SECTIONS: [Section; 7] = [
-    Section {
-        title: text::SECTION_GENERAL,
-        fields: &[
-            Field::Keyboard,
-            Field::ReopenTabs,
-            Field::QueryHistory,
-            Field::BellAfter,
-        ],
-        help: None,
-    },
-    Section {
-        title: text::SECTION_EDITOR,
-        fields: &[Field::SuggestionKeys, Field::UndoLimit],
-        help: None,
-    },
-    Section {
-        title: text::SECTION_RESULTS,
-        fields: &[
-            Field::PageSize,
-            Field::RowCap,
-            Field::CapInSql,
-            Field::MaxScan,
-            Field::BatchMessages,
-            Field::BatchBytes,
-            Field::Budget,
-            Field::FormatJson,
-            Field::ShowSystemCommands,
-        ],
-        help: None,
-    },
-    Section {
-        title: text::SECTION_APPEARANCE,
-        fields: themes::FIELDS,
-        help: Some(text::HELP_THEMES),
-    },
-    Section {
-        title: text::SECTION_MCP,
-        fields: &[
-            Field::Mcp,
-            Field::McpDefault,
-            Field::McpMax,
-            Field::McpRemember,
-        ],
-        help: Some(text::HELP_MCP),
-    },
-    Section {
-        title: text::SECTION_AUTOCOMPLETE,
-        fields: &[
-            Field::AiEnabled,
-            Field::AiProfile,
-            Field::AiModel,
-            Field::AiEndpoint,
-            Field::AiSource,
-            Field::AiPath,
-            Field::AiKey,
-            Field::AiContext,
-            Field::AiOutput,
-            Field::AiTimeout,
-            Field::AiReasoning,
-            Field::AiSimultaneous,
-            Field::AiTest,
-        ],
-        help: None,
-    },
-    Section {
-        title: text::SECTION_SHORTCUTS,
-        fields: shortcuts::FIELDS,
-        help: None,
-    },
-];
-
-/// Lists the fields that hold a value, with the index of their section. The buttons and
-/// the lists of the themes and of the shortcuts are not in the list.
-pub fn value_fields() -> impl Iterator<Item = (usize, Field)> {
-    SECTIONS.iter().enumerate().flat_map(|(section, item)| {
-        item.fields
-            .iter()
-            .filter(|field| {
-                !matches!(
-                    field,
-                    Field::Themes
-                        | Field::ThemeNew
-                        | Field::ThemeEdit
-                        | Field::ThemeDelete
-                        | Field::AiTest
-                        | Field::ShortcutCommands
-                        | Field::ShortcutBinding
-                        | Field::ShortcutFinish
-                        | Field::ShortcutRecord
-                        | Field::ShortcutRemove
-                        | Field::ShortcutRestore
-                        | Field::ShortcutBack
-                )
-            })
-            .map(move |field| (section, *field))
-    })
-}
 
 pub enum SettingsRequest {
     AiTest,
@@ -319,6 +152,7 @@ struct Draft {
     reopen_tabs: Option<bool>,
     query_history: Option<bool>,
     format_json: Option<bool>,
+    chart_auto_open: Option<bool>,
     show_system_commands: Option<bool>,
     suggestion_keys: Option<SuggestionKeys>,
     theme: Option<ThemeName>,
@@ -362,6 +196,7 @@ impl Draft {
             reopen_tabs: preferences.reopen_tabs,
             query_history: preferences.query_history,
             format_json: preferences.format_json,
+            chart_auto_open: preferences.chart_auto_open,
             show_system_commands: preferences.show_system_commands,
             suggestion_keys: preferences.suggestion_keys,
             theme: preferences.theme.clone(),
@@ -390,28 +225,6 @@ pub struct SettingsForm {
     project: Option<Preferences>,
     global_draft: Draft,
     project_draft: Option<Draft>,
-}
-
-/// Returns the value after `value` in a list of choices.
-pub fn next_choice<T: Clone + PartialEq>(order: &[T], value: T, forward: bool) -> T {
-    let index = order.iter().position(|item| *item == value).unwrap_or(0);
-    let next = if forward {
-        index + 1
-    } else {
-        index + order.len() - 1
-    };
-    order[next % order.len()].clone()
-}
-
-/// Returns the value after `value` in a list that starts with no value.
-pub fn next_optional<T: Clone + PartialEq>(
-    values: &[T],
-    value: Option<T>,
-    forward: bool,
-) -> Option<T> {
-    let mut order: Vec<Option<T>> = vec![None];
-    order.extend(values.iter().cloned().map(Some));
-    next_choice(&order, value, forward)
 }
 
 /// Returns the value after a choice among no value, `true`, and `false`.
@@ -530,6 +343,10 @@ impl SettingsForm {
 
     pub fn format_json(&self) -> Option<bool> {
         self.draft().format_json
+    }
+
+    pub fn chart_auto_open(&self) -> Option<bool> {
+        self.draft().chart_auto_open
     }
 
     pub fn show_system_commands(&self) -> Option<bool> {
@@ -671,6 +488,9 @@ impl SettingsForm {
             Field::FormatJson => global
                 .format_json
                 .map(|value| text::on_off(value).to_owned()),
+            Field::ChartAutoOpen => global
+                .chart_auto_open
+                .map(|value| text::on_off(value).to_owned()),
             Field::SuggestionKeys => global
                 .suggestion_keys
                 .map(|keys| text::suggestion_keys_name(keys).to_owned()),
@@ -712,6 +532,9 @@ impl SettingsForm {
             _ if field == Field::FormatJson => {
                 text::default_value(text::on_off(DEFAULT_FORMAT_JSON))
             }
+            _ if field == Field::ChartAutoOpen => {
+                text::default_value(text::on_off(DEFAULT_CHART_AUTO_OPEN))
+            }
             _ if field == Field::CapInSql => text::default_value(text::on_off(DEFAULT_CAP_IN_SQL)),
             _ if field == Field::BellAfter => {
                 text::default_value(&DEFAULT_BELL_AFTER_SECONDS.to_string())
@@ -749,10 +572,8 @@ impl SettingsForm {
         if self.themes.is_editing() {
             return self.theme_stops().to_vec();
         }
-        let mut stops = vec![Field::Sections];
-        if self.has_project() {
-            stops.push(Field::Scope);
-        }
+        let lead =
+            std::iter::once(Field::Sections).chain(self.has_project().then_some(Field::Scope));
         let fields = SECTIONS[self.section].fields;
         let fields = if fields.contains(&Field::ShortcutCommands) {
             self.shortcut_stops()
@@ -761,9 +582,7 @@ impl SettingsForm {
         } else {
             fields
         };
-        stops.extend_from_slice(fields);
-        stops.extend([Field::Save, Field::Cancel]);
-        stops
+        dialog_stops(lead, fields.iter().copied(), [Field::Save, Field::Cancel])
     }
 
     fn move_focus(&mut self, forward: bool) {
@@ -811,6 +630,9 @@ impl SettingsForm {
             }
             Field::FormatJson => {
                 self.draft_mut().format_json = next_bool(self.draft().format_json, forward);
+            }
+            Field::ChartAutoOpen => {
+                self.draft_mut().chart_auto_open = next_bool(self.draft().chart_auto_open, forward);
             }
             Field::CapInSql => {
                 self.draft_mut().cap_in_sql = next_bool(self.draft().cap_in_sql, forward);
@@ -1175,6 +997,7 @@ impl SettingsForm {
         preferences.reopen_tabs = draft.reopen_tabs;
         preferences.query_history = draft.query_history;
         preferences.format_json = draft.format_json;
+        preferences.chart_auto_open = draft.chart_auto_open;
         preferences.show_system_commands = draft.show_system_commands;
         preferences.cap_in_sql = draft.cap_in_sql;
         preferences.suggestion_keys = draft.suggestion_keys;

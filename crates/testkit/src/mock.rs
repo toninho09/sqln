@@ -10,8 +10,8 @@ use futures_util::future::BoxFuture;
 use sqln_core::catalog::{Catalog, ColumnNote};
 use sqln_core::sink::ResultSink;
 use sqln_session::connector::{
-    Canceller, Capabilities, ConnectError, Connector, ExecError, ResetOutcome, Session,
-    SessionContext, StatementEnd, TransactionCommand, TransactionState,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ExecError, ResetOutcome,
+    Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
 };
 use sqln_sql::sql::Dialect;
 
@@ -36,6 +36,9 @@ pub enum Connect {
     Works,
     /// The attempt fails with this reason.
     Refuses(String),
+    /// The attempt fails because a DuckDB extension is missing, as a data file on the
+    /// network needs. The application asks before it downloads the extension.
+    NeedsExtension(sqln_session::connector::duckdb::Extension, String),
     /// The attempt never ends.
     Hangs,
 }
@@ -65,6 +68,8 @@ struct Inner {
     commit_error: Mutex<Option<String>>,
     /// A catalog read that never answers, as a server that stops answering.
     catalog_hangs: std::sync::atomic::AtomicBool,
+    /// A cleanup that never ends, as a server that stops answering.
+    reset_hangs: std::sync::atomic::AtomicBool,
     /// A state probe that cannot answer, as a server that stops answering after a statement.
     state_unknown: std::sync::atomic::AtomicBool,
 }
@@ -98,6 +103,7 @@ impl MockConnector {
             columns: Mutex::new(Vec::new()),
             commit_error: Mutex::new(None),
             catalog_hangs: std::sync::atomic::AtomicBool::new(false),
+            reset_hangs: std::sync::atomic::AtomicBool::new(false),
             state_unknown: std::sync::atomic::AtomicBool::new(false),
         }))
     }
@@ -124,6 +130,11 @@ impl MockConnector {
     /// Sets the answer of a reset.
     pub fn on_reset(&self, reset: ResetOutcome) {
         *self.0.reset.lock().unwrap() = reset;
+    }
+
+    /// Makes the cleanup of each session wait forever.
+    pub fn hang_reset(&self) {
+        self.0.reset_hangs.store(true, Ordering::SeqCst);
     }
 
     /// Makes each `COMMIT` fail with this message after the end of the transaction.
@@ -187,6 +198,19 @@ impl Connector for MockConnector {
         match connect {
             Connect::Hangs => return std::future::pending().await,
             Connect::Refuses(reason) => return Err(ConnectError::new(reason)),
+            Connect::NeedsExtension(extension, url) => {
+                // As the DuckDB driver: the error shows the URL without its user
+                // information and keeps the full URL for the size request.
+                return Err(
+                    match sqln_session::connector::duckdb::DataUrl::parse(&url) {
+                        Ok(data) => ConnectError::missing_extension(extension, &data.url)
+                            .extension_source(sqln_session::connector::target::Secret::new(
+                                data.text(),
+                            )),
+                        Err(_) => ConnectError::missing_extension(extension, &url),
+                    },
+                );
+            }
             Connect::Works => {}
         }
         if let Some(dialect) = self.0.server_dialect.lock().unwrap().take() {
@@ -243,9 +267,15 @@ impl Session for MockSession {
     }
 
     async fn reset(&mut self) -> ResetOutcome {
+        if self.inner.reset_hangs.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
         *self.inner.reset.lock().unwrap()
     }
+}
 
+#[async_trait]
+impl CatalogRead for MockSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         if self.inner.catalog_hangs.load(Ordering::SeqCst) {
             std::future::pending::<()>().await;

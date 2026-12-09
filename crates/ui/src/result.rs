@@ -1,5 +1,6 @@
 //! A result grid with its cursor and its search. A console result and a table share it.
 
+use sqln_core::cycle::next_choice;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
@@ -70,6 +71,41 @@ pub struct ResultTab {
     /// The last counts of a finished read with a meter, such as a Kafka read: the
     /// messages scanned and matched, and the reason that ended the read.
     pub read: Option<ProgressSnapshot>,
+    /// The fields of a new read of a PromQL or a LogQL expression. Only the result of
+    /// such an expression has one.
+    pub range: Option<RangeBar>,
+    /// What the connector knows of the chart of the result.
+    pub chart_hint: Option<crate::chart::ChartHint>,
+    /// The chart of the result. The tab shows it in place of the grid while it is set.
+    pub chart: Option<crate::chart_view::ChartView>,
+    /// The chart columns that the user chose. A new chart of the tab uses them.
+    pub chart_spec: Option<crate::chart::ChartSpec>,
+}
+
+/// The fields of the range bar of a Prometheus or a Loki result. `Enter` runs the
+/// expression again with the selected range, step, and limit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RangeBar {
+    /// The range, such as `6h` or `A..B`. Empty uses the default window or Loki's `AT`.
+    pub range: String,
+    /// The step, such as `1m`. Empty lets the connector pick the step.
+    pub step: String,
+    /// The limit of the lines of a log query, such as `1000`. Empty lets the server pick
+    /// the limit. `None` hides the field.
+    pub limit: Option<String>,
+    pub focus: RangeFocus,
+    /// The dialect of the statement, which gives the grammar of the clause.
+    pub dialect: crate::sql::Dialect,
+}
+
+/// The field of the range bar that has the focus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RangeFocus {
+    #[default]
+    None,
+    Range,
+    Step,
+    Limit,
 }
 
 /// The action of a key in the results panel.
@@ -124,6 +160,36 @@ pub struct RowWindow {
     pub indent: usize,
 }
 
+/// Returns the text of the field of the range bar that has the focus.
+fn range_field(bar: &mut RangeBar) -> &mut String {
+    match bar.focus {
+        RangeFocus::Step => &mut bar.step,
+        RangeFocus::Limit => bar.limit.get_or_insert_with(String::new),
+        RangeFocus::None | RangeFocus::Range => &mut bar.range,
+    }
+}
+
+impl RangeBar {
+    /// Returns the fields of the bar in the order of `Tab`. A bar without a limit field
+    /// skips `Limit`.
+    fn fields(&self) -> Vec<RangeFocus> {
+        let mut fields = vec![RangeFocus::Range, RangeFocus::Step];
+        if self.limit.is_some() {
+            fields.push(RangeFocus::Limit);
+        }
+        fields
+    }
+
+    /// The clause of a read in the summary of its result, such as `over 1h · step 1m`
+    /// or `over 1h · limit 100`. An empty text leaves its part out.
+    pub fn summary(&self) -> String {
+        match &self.limit {
+            Some(limit) => text::loki_window(&self.range, &self.step, limit),
+            None => text::prometheus_window(&self.range, &self.step),
+        }
+    }
+}
+
 impl ResultTab {
     pub fn new(number: usize, columns: Vec<String>) -> Self {
         Self {
@@ -145,6 +211,55 @@ impl ResultTab {
             dropped: 0,
             progress: None,
             read: None,
+            range: None,
+            chart_hint: None,
+            chart: None,
+            chart_spec: None,
+        }
+    }
+
+    /// Shows the chart in place of the grid, or the grid in place of the chart.
+    pub fn toggle_chart(&mut self) {
+        self.chart = match self.chart {
+            Some(_) => None,
+            None => Some(self.new_chart()),
+        };
+    }
+
+    /// Shows the chart with chosen columns.
+    pub fn show_chart(&mut self, spec: crate::chart::ChartSpec) {
+        self.chart_spec = Some(spec.clone());
+        self.chart = Some(crate::chart_view::ChartView::with_spec(
+            &self.table,
+            Ok(spec),
+        ));
+    }
+
+    fn new_chart(&self) -> crate::chart_view::ChartView {
+        match &self.chart_spec {
+            Some(spec) => crate::chart_view::ChartView::with_spec(&self.table, Ok(spec.clone())),
+            None => crate::chart_view::ChartView::new(&self.table, self.chart_hint.as_ref()),
+        }
+    }
+
+    /// The chart columns in use: the chosen ones, else the suggested ones.
+    pub fn chart_columns(&self) -> Option<crate::chart::ChartSpec> {
+        self.chart_spec
+            .clone()
+            .or_else(|| crate::chart::ChartSpec::detect(&self.table, self.chart_hint.as_ref()).ok())
+    }
+
+    /// Returns true when the chart has rows to read.
+    pub fn chart_has_work(&self) -> bool {
+        self.chart
+            .as_ref()
+            .is_some_and(|chart| chart.has_work(&self.table))
+    }
+
+    /// Reads the rows of the chart until the deadline.
+    pub fn continue_chart(&mut self, budget: &Arc<crate::grid::Budget>, deadline: Instant) {
+        if let Some(chart) = &mut self.chart {
+            chart.step(&self.table, budget, deadline);
         }
     }
 
@@ -328,6 +443,126 @@ impl ResultTab {
         }
     }
 
+    /// Returns true when a field of the range bar has the focus.
+    pub fn range_focused(&self) -> bool {
+        self.range
+            .as_ref()
+            .is_some_and(|bar| bar.focus != RangeFocus::None)
+    }
+
+    /// Gives the focus to a field of the range bar: `step` selects the step field.
+    /// It returns false when the result has no range bar.
+    pub fn focus_range(&mut self, step: bool) -> bool {
+        let Some(bar) = &mut self.range else {
+            return false;
+        };
+        bar.focus = if step {
+            RangeFocus::Step
+        } else {
+            RangeFocus::Range
+        };
+        true
+    }
+
+    /// Builds a new statement from the range bar. An empty Loki range keeps the original
+    /// `AT` time. An error names the bad value.
+    pub fn range_statement(&self) -> Result<String, String> {
+        let bar = self
+            .range
+            .as_ref()
+            .ok_or_else(|| "This result has no range bar.".to_owned())?;
+        let clause = crate::dialect::features(bar.dialect)
+            .time_range()
+            .ok_or_else(|| "This result has no range bar.".to_owned())?;
+        let refused = clause.read_only_text();
+        if !clause.is_expression(&self.source.sql) {
+            return Err(refused.to_owned());
+        }
+        let (expression, window) = clause.expression(&self.source.sql)?;
+        // Parentheses keep the expression in its language when it looks like a request
+        // line.
+        let mut statement = if clause.is_expression(&expression) {
+            expression
+        } else {
+            format!("({expression}\n)")
+        };
+        let range = bar.range.trim();
+        let at = match window {
+            Some(crate::sql::window::Window::At(time)) if clause.keeps_at() && range.is_empty() => {
+                crate::sql::window::rfc3339(time)
+            }
+            _ => String::new(),
+        };
+        let clauses = [
+            ("OVER", range),
+            ("AT", at.as_str()),
+            ("STEP", bar.step.trim()),
+            ("LIMIT", bar.limit.as_deref().unwrap_or_default().trim()),
+        ];
+        let mut separator = if crate::sql::tokenize(&statement, bar.dialect)
+            .last()
+            .is_some_and(|token| token.kind == crate::sql::TokenKind::Comment)
+        {
+            '\n'
+        } else {
+            ' '
+        };
+        for (clause, value) in clauses.into_iter().filter(|(_, value)| !value.is_empty()) {
+            if value.contains(|c: char| c.is_whitespace() || c == '#') {
+                return Err(format!(
+                    "Enter one value for {clause}, without spaces or comments."
+                ));
+            }
+            statement.push(separator);
+            statement.push_str(clause);
+            statement.push(' ');
+            statement.push_str(value);
+            separator = ' ';
+        }
+        clause.expression(&statement)?;
+        if !clause.is_expression(&statement) {
+            return Err(refused.to_owned());
+        }
+        Ok(statement)
+    }
+
+    /// Writes pasted text in the field of the range bar that has the focus. It returns
+    /// false without a focused field.
+    pub fn paste_in_range(&mut self, text: &str) -> bool {
+        match &mut self.range {
+            Some(bar) if bar.focus != RangeFocus::None => {
+                range_field(bar).push_str(text);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Applies a key to the range bar. `Some` holds the statement of a new read that
+    /// `Enter` asks for, or the reason that refuses it. `None` is a key for another
+    /// part of the screen.
+    pub fn on_range_key(&mut self, key: KeyEvent) -> Option<Result<String, String>> {
+        let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
+        if !self.range_focused() {
+            return None;
+        }
+        let bar = self.range.as_mut()?;
+        match key.code {
+            KeyCode::Enter => return Some(self.range_statement()),
+            KeyCode::Tab | KeyCode::BackTab => {
+                let forward = key.code == KeyCode::Tab;
+                bar.focus = next_choice(&bar.fields(), bar.focus, forward);
+            }
+            KeyCode::Esc => bar.focus = RangeFocus::None,
+            KeyCode::Backspace => {
+                range_field(bar).pop();
+            }
+            KeyCode::Char(c) if plain => range_field(bar).push(c),
+            _ => return None,
+        }
+        None
+    }
+
     /// Applies a key to the search bar.
     pub fn on_search_key(&mut self, key: KeyEvent) {
         let Some(search) = &mut self.search else {
@@ -357,6 +592,13 @@ impl ResultTab {
 
     /// Applies an action of the grid region. `extend` moves the end of the selection.
     pub fn on_action(&mut self, action: Action, extend: bool, vim: bool) -> GridAction {
+        if let Some(chart) = &mut self.chart {
+            return match (action, chart.on_action(action)) {
+                (Action::GridCloseResult, _) => GridAction::CloseResult,
+                (_, crate::chart_view::ChartAction::Copy(text)) => GridAction::Copy(text),
+                (_, crate::chart_view::ChartAction::None) => GridAction::None,
+            };
+        }
         let table = &mut self.table;
         let view = &mut self.view;
         let extend = extend || (vim && view.anchor.is_some());

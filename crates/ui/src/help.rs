@@ -2,6 +2,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
+use sqln_core::cycle::step;
 
 use crate::line_input::LineInput;
 use crate::ui::text;
@@ -233,11 +234,7 @@ impl Help {
                 let count = self.page_count();
                 let previous =
                     key.code == KeyCode::BackTab || key.modifiers.contains(KeyModifiers::SHIFT);
-                self.open_page(if previous {
-                    (self.page + count - 1) % count
-                } else {
-                    (self.page + 1) % count
-                });
+                self.open_page(step(self.page, count, !previous));
             }
             _ => {
                 let before = self.input.text().to_owned();

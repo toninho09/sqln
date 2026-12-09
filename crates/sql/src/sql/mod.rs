@@ -1,24 +1,26 @@
 //! SQL text analysis. This module accepts incomplete text and never fails.
 
 mod classify;
+pub mod clause;
 pub mod cql;
 pub mod diagnostics;
 pub mod dialect;
-pub mod elasticsearch;
-mod format;
+pub mod format;
 mod lexer;
 pub mod literal;
-pub mod mongodb;
 mod no_where;
 pub mod parameters;
+pub mod request;
 mod risk;
 mod statement;
 mod subquery;
+pub mod window;
 
 pub use classify::{
-    changes_state, changes_without_result, counts_rows, first_keyword, is_continuous,
-    is_known_kafka_read, is_known_read, is_known_redis_read, is_plain_read, is_secret,
-    reads_or_writes_stdio, removes_prepared_statements, with_row_limit,
+    TransactionControl, changes_state, changes_without_result, counts_rows, first_keyword,
+    is_continuous, is_known_kafka_read, is_known_read, is_known_redis_read, is_plain_read,
+    is_secret, reads_or_writes_stdio, removes_prepared_statements, transaction_control,
+    with_row_limit,
 };
 pub use format::format_statement;
 pub use lexer::{Lexer, Token, TokenKind, tokenize};
@@ -54,10 +56,14 @@ pub enum Dialect {
     Elasticsearch,
     /// CQL of Cassandra and ScyllaDB.
     Cassandra,
+    /// Prometheus: PromQL and the requests of its HTTP API.
+    Prometheus,
+    /// Grafana Loki: LogQL and the requests of its HTTP API. This text is not SQL.
+    Loki,
 }
 
 impl Dialect {
-    pub const ALL: [Dialect; 11] = [
+    pub const ALL: [Dialect; 13] = [
         Dialect::Postgres,
         Dialect::MySql,
         Dialect::Sqlite,
@@ -69,6 +75,8 @@ impl Dialect {
         Dialect::Mongodb,
         Dialect::Elasticsearch,
         Dialect::Cassandra,
+        Dialect::Prometheus,
+        Dialect::Loki,
     ];
 
     /// Returns the name of the dialect on the command line.
@@ -88,6 +96,8 @@ impl Dialect {
             Dialect::Mongodb => "mongodb",
             Dialect::Elasticsearch => "elasticsearch",
             Dialect::Cassandra => "cassandra",
+            Dialect::Prometheus => "prometheus",
+            Dialect::Loki => "loki",
         }
     }
 
@@ -120,14 +130,25 @@ impl Dialect {
     /// Returns true for a source with native commands instead of SQL. Redis and Kafka
     /// use `#` line comments, and Kafka also accepts SELECT, without the relational SQL
     /// features. MongoDB uses its shell subset. Elasticsearch takes REST requests, and its
-    /// SQL statements have their own rules in `sql::elasticsearch`. CQL looks like SQL,
+    /// SQL statements have their own rules in `sqln-lang`. CQL looks like SQL,
     /// but it has no joins, subqueries, or `OFFSET`.
     pub fn is_command_line(self) -> bool {
         self.language() != dialect::Language::Sql
     }
 }
 
-/// Shares parser dialect selection between assistant policy and local syntax checks.
+/// The schema of the Prometheus explorer that holds the labels.
+pub const PROMETHEUS_LABELS: &str = "labels";
+
+/// Returns true when the explorer of a source hides a schema, such as the labels that
+/// only the completion of Prometheus reads.
+pub fn hidden_schema(language: dialect::Language, schema: &str) -> bool {
+    match language {
+        dialect::Language::Prometheus => schema == PROMETHEUS_LABELS,
+        _ => false,
+    }
+}
+
 pub fn parser_dialect(dialect: Dialect) -> Option<&'static dyn sqlparser::dialect::Dialect> {
     dialect.sql().parser()
 }

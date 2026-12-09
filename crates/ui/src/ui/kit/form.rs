@@ -114,6 +114,7 @@ pub fn draw_row(
         width: label_width,
         ..area
     };
+    let name = super::measure::fit_label(name, usize::from(label_width));
     frame.render_widget(Paragraph::new(name).style(label_style), label_area);
 
     let start = area.x + LEFT + label_width;

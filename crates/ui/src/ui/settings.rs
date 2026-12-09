@@ -69,6 +69,7 @@ pub fn label(field: Field) -> &'static str {
         Field::QueryHistory => text::FIELD_QUERY_HISTORY,
         Field::BellAfter => text::FIELD_BELL_AFTER,
         Field::FormatJson => text::FIELD_FORMAT_JSON,
+        Field::ChartAutoOpen => text::FIELD_CHART_AUTO_OPEN,
         Field::ShowSystemCommands => text::FIELD_SHOW_SYSTEM_COMMANDS,
         Field::SuggestionKeys => text::FIELD_SUGGESTION_KEYS,
         Field::UndoLimit => text::FIELD_UNDO_LIMIT,
@@ -144,6 +145,10 @@ fn choice(form: &SettingsForm, field: Field) -> String {
             |value| text::on_off(value).to_owned(),
         ),
         Field::FormatJson => form.format_json().map_or_else(
+            || form.inherited(field),
+            |value| text::on_off(value).to_owned(),
+        ),
+        Field::ChartAutoOpen => form.chart_auto_open().map_or_else(
             || form.inherited(field),
             |value| text::on_off(value).to_owned(),
         ),

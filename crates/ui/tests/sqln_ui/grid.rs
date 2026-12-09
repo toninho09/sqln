@@ -6,7 +6,7 @@ use sqln_core::grid::json::{FORMAT_LIMIT, pretty};
 use sqln_core::grid::{
     Budget, GridView, Reservation, ResultTable, Row, RowSearch, RowWriter, Value,
 };
-use sqln_exec::exec::{ExecEvent, Flow, ResultSink, StatementKey};
+use sqln_exec::exec::{ExecEvent, Flow, ResultSink, SinkEvent, StatementKey};
 use sqln_ui::result::ResultTab;
 use sqln_ui::ui::wrap::{Content, WrappedText};
 
@@ -96,6 +96,24 @@ fn row_number_targets_use_the_visible_rows_and_ignore_headers_and_empty_space() 
     }
     result.table.rows.clear();
     assert_eq!(grid_row_number_at(&result, area, 7, 4), None);
+}
+
+#[test]
+fn the_scroll_bar_column_is_out_of_every_grid_target() {
+    use ratatui::layout::Rect;
+    use sqln_ui::ui::{column_edge_at, grid_cell_at, header_column_at};
+
+    let mut result = ResultTab::new(1, vec!["a".into()]);
+    result.table.append(vec![row(&["a"])], 0);
+    result.table.set_width(0, 100);
+    // The column fills the body, so its end is the scroll bar column, the last one.
+    let area = Rect::new(0, 0, 20, 5);
+    assert_eq!(grid_cell_at(&result, area, 18, 1), Some((0, 0)));
+    assert_eq!(grid_cell_at(&result, area, 19, 1), None);
+    assert_eq!(header_column_at(&result, area, 18, 0), Some(0));
+    assert_eq!(header_column_at(&result, area, 19, 0), None);
+    // The edge stays there, so a drag can narrow the column.
+    assert_eq!(column_edge_at(&result, area, 19, 0), Some(0));
 }
 
 #[test]
@@ -1008,7 +1026,7 @@ fn a_sink_sends_the_column_types_only_when_the_connector_gives_them() {
     };
     let mut sink = ResultSink::new(key, events, budget, 1000);
     let types = |inbox: &mut tokio::sync::mpsc::Receiver<ExecEvent>| match inbox.try_recv() {
-        Ok(ExecEvent::Columns { types, .. }) => types,
+        Ok(ExecEvent::Sink(SinkEvent::Columns { types, .. })) => types,
         other => panic!("{other:?}"),
     };
     sink.set_typed_columns_blocking(vec!["a".to_owned()], Vec::new());

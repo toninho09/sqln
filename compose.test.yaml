@@ -149,6 +149,36 @@ services:
       timeout: 5s
       retries: 120
 
+  # HTTP interface without authentication. The server reads its own metrics, so
+  # the tests see samples without another target.
+  prometheus:
+    image: prom/prometheus:v3.13.5
+    command: ["--config.file=/etc/prometheus/prometheus.yml"]
+    ports:
+      - "127.0.0.1:19090:9090"
+    volumes:
+      - ./scripts/test-db/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      interval: 1s
+      timeout: 3s
+      retries: 120
+
+  # Loki without authentication. It keeps its data in the container. The image is
+  # distroless: its busybox wget reads the readiness of the server.
+  loki:
+    image: grafana/loki:3.5.1
+    command: ["-config.file=/etc/loki/loki.yml"]
+    ports:
+      - "127.0.0.1:13100:3100"
+    volumes:
+      - ./scripts/test-db/loki.yml:/etc/loki/loki.yml:ro
+    healthcheck:
+      test: ["CMD", "/busybox/wget", "-q", "-O", "/dev/null", "http://localhost:3100/ready"]
+      interval: 1s
+      timeout: 3s
+      retries: 120
+
   # Cassandra without authentication. A small heap keeps the memory of the stack low.
   # The driver opens its pool at the address that a node gives, so each node gives
   # 127.0.0.1, the address of its port on the host.
@@ -328,6 +358,65 @@ services:
       test: ["CMD-SHELL", "curl -sf --cacert config/certs/ca.crt -u elastic:spike 'https://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=1s'"]
       interval: 2s
       timeout: 5s
+      retries: 120
+
+  # Prometheus with TLS on HTTP. The certificates must be in the config folder.
+  prometheus-tls:
+    profiles: [tls]
+    image: prom/prometheus:v3.13.5
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.config.file=/etc/prometheus/web.yml
+    ports:
+      - "127.0.0.1:19443:9090"
+    volumes:
+      - ./scripts/test-db/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./scripts/test-db/prometheus-tls-web.yml:/etc/prometheus/web.yml:ro
+      - ./.test-certs:/etc/prometheus/certs:ro
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - --no-check-certificate
+        - -O
+        - /dev/null
+        - https://localhost:9090/-/ready
+      interval: 1s
+      timeout: 3s
+      retries: 120
+
+  # Loki with TLS on HTTP. The certificates must be in the config folder. Its
+  # readiness is the health of loki-tls-probe: the wget of the image is BusyBox
+  # 1.36, and its TLS handshake with the server fails.
+  loki-tls:
+    profiles: [tls]
+    image: grafana/loki:3.5.1
+    command: ["-config.file=/etc/loki/loki-tls.yml"]
+    ports:
+      - "127.0.0.1:13443:3100"
+    volumes:
+      - ./scripts/test-db/loki-tls.yml:/etc/loki/loki-tls.yml:ro
+      - ./.test-certs:/etc/loki/certs:ro
+
+  # Asks the readiness of Loki with TLS. The wget of this BusyBox speaks TLS.
+  loki-tls-probe:
+    profiles: [tls]
+    image: busybox:1.37.0
+    command: ["sleep", "infinity"]
+    depends_on:
+      - loki-tls
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - --no-check-certificate
+        - -O
+        - /dev/null
+        - https://loki-tls:3100/ready
+      interval: 1s
+      timeout: 3s
       retries: 120
 
   # MongoDB reads the server certificate and its key from one PEM file.

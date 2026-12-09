@@ -108,3 +108,88 @@ impl std::fmt::Display for Failure {
         f.write_str(&self.message)
     }
 }
+
+/// The cause of a failure, read from the code of the driver and never from its text. The
+/// runtime uses it to decide what happens to the session. A driver that cannot tell
+/// leaves `Other`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ErrorKind {
+    /// The database refused the statement: syntax, an unknown name, or a wrong type.
+    Syntax,
+    /// The account lacks a privilege for the statement or the object.
+    Permission,
+    /// The database refused the account, its password, or a rule of access.
+    Auth,
+    /// The connection stopped or could not start. The session cannot run again.
+    Connection,
+    /// A time limit of the database or of the network ended the work.
+    Timeout,
+    /// A cancel request stopped the statement.
+    Canceled,
+    /// The database lacks memory, disk, connections, or another limit.
+    Resource,
+    /// The database or the connector does not support the request.
+    Unsupported,
+    #[default]
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExecError {
+    pub message: String,
+    /// Byte offset of the error in the statement, when the database reports it.
+    pub offset: Option<usize>,
+    pub kind: ErrorKind,
+    /// The configuration that can correct the failure, read from a code or a setting.
+    pub fix: Option<Fix>,
+}
+
+impl std::fmt::Display for ExecError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl ExecError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            offset: None,
+            kind: ErrorKind::Other,
+            fix: None,
+        }
+    }
+
+    pub fn with_kind(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self::new(message).kind(kind)
+    }
+
+    #[must_use]
+    pub fn kind(mut self, kind: ErrorKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    #[must_use]
+    pub fn at(mut self, offset: Option<usize>) -> Self {
+        self.offset = offset;
+        self
+    }
+
+    #[must_use]
+    pub fn fix(mut self, fix: Option<Fix>) -> Self {
+        self.fix = fix;
+        self
+    }
+
+    /// Returns true when the session of this error cannot run another statement.
+    pub fn closes_session(&self) -> bool {
+        self.kind == ErrorKind::Connection
+    }
+}
+
+impl From<ExecError> for Failure {
+    fn from(error: ExecError) -> Self {
+        Failure::new(error.message, error.fix)
+    }
+}

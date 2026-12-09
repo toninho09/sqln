@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.7.0"
+version = "0.7.1"
 edition = "2024"
 # The oldest Rust that reads this manifest. Cargo 1.98 refuses it.
 rust-version = "1.99"
@@ -22,6 +22,9 @@ todo = "deny"
 sqln-core = { path = "crates/core" }
 sqln-sql = { path = "crates/sql" }
 sqln-session = { path = "crates/session" }
+sqln-agent = { path = "crates/agent" }
+sqln-lang = { path = "crates/lang" }
+sqln-export = { path = "crates/export" }
 sqln-vault = { path = "crates/vault" }
 sqln-postgres = { path = "crates/postgres" }
 sqln-mysql = { path = "crates/mysql" }
@@ -30,10 +33,8 @@ sqln-duckdb = { path = "crates/duckdb" }
 sqln-redis = { path = "crates/redis" }
 sqln-kafka = { path = "crates/kafka" }
 sqln-databricks = { path = "crates/databricks" }
-sqln-clickhouse = { path = "crates/clickhouse" }
-sqln-libsql = { path = "crates/libsql" }
+sqln-http = { path = "crates/http", default-features = false }
 sqln-mongodb = { path = "crates/mongodb" }
-sqln-elasticsearch = { path = "crates/elasticsearch" }
 sqln-cassandra = { path = "crates/cassandra" }
 sqln-connector = { path = "crates/connector" }
 sqln-store = { path = "crates/store" }
@@ -82,10 +83,11 @@ rustls-native-certs = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 socket2 = "0.6"
-tokio = { version = "1.54", features = ["rt-multi-thread", "sync", "time", "macros", "net", "io-util", "process"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "sync", "time", "macros", "net", "io-util", "process", "fs"] }
 tokio-postgres = "0.7.18"
 tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["ring"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-tungstenite = { version = "0.30", default-features = false }
 tokio-util = { version = "0.7", features = ["rt", "codec"] }
 unicode-segmentation = "1.13.3"
 unicode-width = "0.2.3"
@@ -117,11 +119,14 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
+sqln-lang.workspace = true
 sqln-core.workspace = true
 sqln-sql.workspace = true
 sqln-connector = { workspace = true, default-features = false }
 sqln-store.workspace = true
 sqln-exec.workspace = true
+sqln-agent.workspace = true
+sqln-export.workspace = true
 sqln-runtime.workspace = true
 sqln-ui.workspace = true
 base64.workspace = true
@@ -157,6 +162,8 @@ default = [
     "mongodb",
     "elasticsearch",
     "cassandra",
+    "prometheus",
+    "loki",
 ]
 postgres = ["sqln-connector/postgres"]
 mysql = ["sqln-connector/mysql"]
@@ -170,6 +177,8 @@ libsql = ["sqln-connector/libsql"]
 mongodb = ["sqln-connector/mongodb"]
 elasticsearch = ["sqln-connector/elasticsearch"]
 cassandra = ["sqln-connector/cassandra"]
+prometheus = ["sqln-connector/prometheus"]
+loki = ["sqln-connector/loki"]
 
 [target.'cfg(unix)'.dependencies]
 signal-hook.workspace = true
@@ -177,7 +186,7 @@ rustix.workspace = true
 
 [dev-dependencies]
 sqln-store = { workspace = true, features = ["test-support"] }
-sqln-testkit = { workspace = true, features = ["mock", "editor", "http", "stop", "run"] }
+sqln-testkit = { workspace = true, features = ["mock", "editor", "http", "stop", "run", "screen"] }
 async-trait.workspace = true
 duckdb.workspace = true
 futures-util.workspace = true

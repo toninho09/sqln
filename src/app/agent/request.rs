@@ -8,74 +8,9 @@ impl App {
         use Operation::*;
         let session = &request.session;
         if matches!(request.operation, RequestAccess {}) {
-            if !self.agent.sessions.contains_key(session) {
-                self.agent
-                    .sessions
-                    .retain(|_, session| !session.alive.is_cancelled());
-                if self.agent.sessions.len() >= 64 {
-                    return Err(Error::new(
-                        "ui_busy",
-                        "Too many assistant sessions are pending. Review them in SQLN.",
-                    ));
-                }
-                // A remembered client keeps the choice of the user. Other clients get the
-                // default access. Both stay at or below the maximum.
-                let settings = self.agent.settings;
-                let remembered = self.agent.remembered.get(&request.client).copied();
-                let default = settings.default_access.access();
-                let granted = remembered
-                    .or(default)
-                    .map(|level| level.min(settings.max_access));
-                self.agent.sessions.insert(
-                    session.clone(),
-                    Session {
-                        client: request.client.clone(),
-                        state: if granted.is_some() {
-                            "authorized"
-                        } else {
-                            "pending"
-                        },
-                        alive: request.alive.clone(),
-                        requested: Instant::now(),
-                        level: granted.unwrap_or(Level::Propose),
-                        guides_sent: Vec::new(),
-                    },
-                );
-                if let Some(level) = granted {
-                    self.ensure_agent_tabs();
-                    let client = self.agent.client(session);
-                    let notice = if remembered.is_some() {
-                        crate::ui::text::agent_remembered(&client, level.choice())
-                    } else {
-                        crate::ui::text::agent_default_access(&client, level.choice())
-                    };
-                    self.agent_notice(session, None, notice);
-                    self.refresh_tree_consoles();
-                } else {
-                    // A new request rings once, so the user sees it in another window.
-                    self.bell = true;
-                }
-            }
-            return Ok(self.agent_access(session));
+            return self.agent_request_access(request);
         }
-        let Some(level) = self
-            .agent
-            .level(session)
-            .filter(|_| !request.alive.is_cancelled())
-        else {
-            return Err(Error::new(
-                "access_required",
-                "Call request_access and ask the user to approve this session in SQLN.",
-            ));
-        };
-        if !request.operation.is_inspection()
-            && (self.modal_is_open() || self.exiting || self.config_blocked())
-        {
-            return Err(Error::new(
-                "ui_busy",
-                "SQLN has an open dialog or blocked configuration. Resolve it before starting this operation.",
-            ));
-        }
+        let level = self.agent_admit(request)?;
         match &request.operation {
             RequestAccess {} => unreachable!(),
             GetContext {
@@ -112,24 +47,13 @@ impl App {
                 generation,
                 row,
                 column,
-            } => match (row, column) {
-                (None, None) => {
-                    self.agent_result(tab_id, *result, *offset, *limit, generation.as_deref())
-                }
-                (Some(row), Some(column)) => {
-                    let generation = generation.as_deref().ok_or_else(|| {
-                        Error::new(
-                            "generation_required",
-                            "Use the generation from the result page.",
-                        )
-                    })?;
-                    self.agent_cell(tab_id, *result, *row, *column, generation, *offset)
-                }
-                _ => Err(Error::new(
-                    "invalid_request",
-                    "Send both row and column to read a cell, or neither to read rows.",
-                )),
-            },
+            } => self.agent_read_result(
+                tab_id,
+                *result,
+                (*offset, *limit),
+                generation.as_deref(),
+                (*row, *column),
+            ),
             Query {
                 connection_id,
                 schema,
@@ -197,38 +121,14 @@ impl App {
                 object,
                 er_diagram,
                 refresh,
-            } => {
-                let connection = id(connection_id)?;
-                let given = schema.as_deref();
-                let schema = || {
-                    given.ok_or_else(|| {
-                        Error::new(
-                            "schema_required",
-                            "Send the schema. Read the schema names with describe and no object.",
-                        )
-                    })
-                };
-                if *er_diagram {
-                    let table = object.as_ref().map(|object| object.name.as_str());
-                    self.agent_diagram(session, connection, schema()?, table)
-                } else if let Some(object) = object {
-                    // A topic has no schema of its own: Kafka lists topics under `topics`.
-                    let schema = match object.kind {
-                        agent::DdlKind::Topic => crate::connector::kafka::TOPICS,
-                        _ => schema()?,
-                    };
-                    self.agent_ddl(
-                        session,
-                        connection,
-                        schema,
-                        &object.name,
-                        object.kind.as_str(),
-                        object.identity.as_deref(),
-                    )
-                } else {
-                    self.agent_catalog(session, connection, *refresh, given)
-                }
-            }
+            } => self.agent_describe(
+                session,
+                id(connection_id)?,
+                schema.as_deref(),
+                object.as_ref(),
+                *er_diagram,
+                *refresh,
+            ),
             Compare {
                 kind,
                 source,
@@ -248,6 +148,153 @@ impl App {
                 artifact_offset,
                 rows,
             } => self.agent_job(session, job_id, *cancel, *artifact_offset, *rows),
+        }
+    }
+
+    /// Registers a new session. A remembered client or the default access authorizes it
+    /// at once; otherwise the user reviews it.
+    fn agent_request_access(&mut self, request: &Envelope) -> Reply {
+        let session = &request.session;
+        if !self.agent.sessions.contains_key(session) {
+            self.agent
+                .sessions
+                .retain(|_, session| !session.alive.is_cancelled());
+            if self.agent.sessions.len() >= 64 {
+                return Err(Error::new(
+                    "ui_busy",
+                    "Too many assistant sessions are pending. Review them in SQLN.",
+                ));
+            }
+            // A remembered client keeps the choice of the user. Other clients get the
+            // default access. Both stay at or below the maximum.
+            let settings = self.agent.settings;
+            let remembered = self.agent.remembered.get(&request.client).copied();
+            let default = settings.default_access.access();
+            let granted = remembered
+                .or(default)
+                .map(|level| level.min(settings.max_access));
+            self.agent.sessions.insert(
+                session.clone(),
+                Session {
+                    client: request.client.clone(),
+                    state: if granted.is_some() {
+                        "authorized"
+                    } else {
+                        "pending"
+                    },
+                    alive: request.alive.clone(),
+                    requested: Instant::now(),
+                    level: granted.unwrap_or(Level::Propose),
+                    guides_sent: Vec::new(),
+                },
+            );
+            if let Some(level) = granted {
+                self.ensure_agent_tabs();
+                let client = self.agent.client(session);
+                let notice = if remembered.is_some() {
+                    crate::ui::text::agent_remembered(&client, level.choice())
+                } else {
+                    crate::ui::text::agent_default_access(&client, level.choice())
+                };
+                self.agent_notice(session, None, notice);
+                self.refresh_tree_consoles();
+            } else {
+                // A new request rings once, so the user sees it in another window.
+                self.notice.bell = true;
+            }
+        }
+        Ok(self.agent_access(session))
+    }
+
+    /// Returns the access level of the session. An operation that changes the state
+    /// needs the interface free.
+    fn agent_admit(&mut self, request: &Envelope) -> Result<Level, Error> {
+        let session = &request.session;
+        let Some(level) = self
+            .agent
+            .level(session)
+            .filter(|_| !request.alive.is_cancelled())
+        else {
+            return Err(Error::new(
+                "access_required",
+                "Call request_access and ask the user to approve this session in SQLN.",
+            ));
+        };
+        if !request.operation.is_inspection()
+            && (self.modal_is_open() || self.exiting || self.config_blocked())
+        {
+            return Err(Error::new(
+                "ui_busy",
+                "SQLN has an open dialog or blocked configuration. Resolve it before starting this operation.",
+            ));
+        }
+        Ok(level)
+    }
+
+    /// Reads a page of result rows, or a block of one cell with both `row` and `column`.
+    fn agent_read_result(
+        &mut self,
+        tab_id: &str,
+        result: usize,
+        (offset, limit): (usize, usize),
+        generation: Option<&str>,
+        cell: (Option<usize>, Option<usize>),
+    ) -> Reply {
+        match cell {
+            (None, None) => self.agent_result(tab_id, result, offset, limit, generation),
+            (Some(row), Some(column)) => {
+                let generation = generation.ok_or_else(|| {
+                    Error::new(
+                        "generation_required",
+                        "Use the generation from the result page.",
+                    )
+                })?;
+                self.agent_cell(tab_id, result, row, column, generation, offset)
+            }
+            _ => Err(Error::new(
+                "invalid_request",
+                "Send both row and column to read a cell, or neither to read rows.",
+            )),
+        }
+    }
+
+    /// Reads an ER diagram, the DDL of one object, or the catalog of a connection.
+    fn agent_describe(
+        &mut self,
+        session: &str,
+        connection: u64,
+        given: Option<&str>,
+        object: Option<&agent::Object>,
+        er_diagram: bool,
+        refresh: bool,
+    ) -> Reply {
+        let schema = || {
+            given.ok_or_else(|| {
+                Error::new(
+                    "schema_required",
+                    "Send the schema. Read the schema names with describe and no object.",
+                )
+            })
+        };
+        if er_diagram {
+            let table = object.map(|object| object.name.as_str());
+            self.agent_diagram(session, connection, schema()?, table)
+        } else if let Some(object) = object {
+            // A topic has no schema of its own: Kafka lists topics under `topics`.
+            let schema = match object.kind {
+                agent::DdlKind::Topic => crate::connector::kafka::TOPICS,
+                _ => schema()?,
+            };
+            self.agent_ddl(
+                session,
+                connection,
+                schema,
+                &object.name,
+                object.kind.as_str(),
+                object.identity.as_deref(),
+            )
+        } else {
+            self.agent_catalog(session, connection, refresh, given)
         }
     }
 
@@ -293,6 +340,8 @@ impl App {
                 Language::Mongodb => crate::ui::text::AGENT_MONGODB_GUIDE_SENT,
                 Language::Elasticsearch => crate::ui::text::AGENT_ELASTIC_GUIDE_SENT,
                 Language::Cql => crate::ui::text::AGENT_CASSANDRA_GUIDE_SENT,
+                Language::Prometheus => crate::ui::text::AGENT_PROMETHEUS_GUIDE_SENT,
+                Language::Loki => crate::ui::text::AGENT_LOKI_GUIDE_SENT,
             };
             Some((dialect, crate::cli::guide(dialect.language())?, sent))
         });

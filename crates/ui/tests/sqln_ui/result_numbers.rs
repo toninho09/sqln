@@ -6,7 +6,9 @@ use crossterm::event::KeyCode;
 use edtui::Index2;
 use sqln_core::clipboard::MemoryClipboard;
 use sqln_core::grid::{Budget, Reservation, Row, Value};
-use sqln_exec::exec::{ExecEvent, ExecutionEnd, ReadLimit, StatementKey, StatementStatus};
+use sqln_exec::exec::{
+    ExecEvent, ExecutionEnd, ReadLimit, SinkEvent, StatementKey, StatementStatus,
+};
 use sqln_exec::plan::Explain;
 use sqln_session::connector::StatementEnd;
 use sqln_sql::sql::Dialect;
@@ -54,23 +56,24 @@ fn grid(console: &mut Console, budget: &Budget, key: StatementKey, column: &str,
         panic!("the row must fit")
     };
     let events = [
-        ExecEvent::Columns {
+        ExecEvent::Sink(SinkEvent::Columns {
             key,
             columns: vec![column.into()],
             types: Vec::new(),
             live: None,
             progress: None,
-        },
-        ExecEvent::Rows {
+            chart: None,
+        }),
+        ExecEvent::Sink(SinkEvent::Rows {
             key,
             rows: vec![row],
             bytes,
-        },
-        ExecEvent::ResultDone {
+        }),
+        ExecEvent::Sink(SinkEvent::ResultDone {
             key,
             rows: 1,
             limit: ReadLimit::None,
-        },
+        }),
     ];
     for event in events {
         console.on_event(event, budget);
@@ -248,13 +251,14 @@ fn events_of_an_old_execution_make_no_tab() {
     run_one(&mut console, &budget, 1, 0, "first");
     console.begin_execution(2, &plan(&[1]), &budget);
     console.on_event(
-        ExecEvent::Columns {
+        ExecEvent::Sink(SinkEvent::Columns {
             key: key(1, 0),
             columns: vec!["late".into()],
             types: Vec::new(),
             live: None,
             progress: None,
-        },
+            chart: None,
+        }),
         &budget,
     );
     finish_statement(&mut console, &budget, key(1, 0), StatementStatus::Success);

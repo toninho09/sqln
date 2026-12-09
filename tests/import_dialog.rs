@@ -5,12 +5,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use crate::common::{ctrl, key, select_row, shift, temp_db, temp_dir};
-use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
-use ratatui::Terminal;
-use ratatui::backend::TestBackend;
+use crate::common::Drive as _;
+use crate::common::{ctrl, select_row, shift, temp_db, temp_dir};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::connection::Definition;
@@ -54,32 +51,10 @@ impl Fixture {
         }
     }
 
-    fn press(&mut self, event: KeyEvent) {
-        self.app.on_event(Event::Key(event));
-    }
-
-    fn code(&mut self, code: KeyCode) {
-        self.press(key(code));
-    }
-
     fn write(&mut self, text: &str) {
         for c in text.chars() {
             self.code(KeyCode::Char(c));
         }
-    }
-
-    fn screen_at(&mut self, width: u16, height: u16) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..buffer.area.height)
-            .map(|y| {
-                let row: String = (0..buffer.area.width)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect();
-                row.trim_end().to_owned() + "\n"
-            })
-            .collect()
     }
 
     fn screen(&mut self) -> String {
@@ -732,4 +707,10 @@ fn a_new_file_keeps_a_log_path_from_the_browser() {
     f.choose(&second);
     f.click_text("Options");
     assert!(f.sees("logs/first-errors-"), "{}", f.screen());
+}
+
+impl crate::common::Drive for Fixture {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

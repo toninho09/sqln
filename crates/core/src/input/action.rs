@@ -128,6 +128,9 @@ pub enum Action {
     GridOpenRow,
     GridProfile,
     GridChart,
+    GridView,
+    ChartColumns,
+    ChartServerCount,
     GridComparePrevious,
     GridFind,
     GridNarrow,
@@ -248,6 +251,13 @@ impl Action {
     /// console do not have.
     pub fn is_table_only(self) -> bool {
         self.on_grid(Grid::Table) && !self.on_grid(Grid::Console)
+    }
+
+    /// Returns true for a key that edits the filter fields of a grid: the WHERE and
+    /// ORDER BY fields of a table, or the range bar of a Prometheus result. The help
+    /// shows it only when its field exists.
+    pub fn edits_a_field(self) -> bool {
+        matches!(self, Action::GridFocusFilter | Action::GridFocusOrder)
     }
 
     /// Returns true for a move that Shift changes into a selection.

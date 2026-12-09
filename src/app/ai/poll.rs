@@ -61,165 +61,169 @@ impl App {
                 break;
             };
             changed = true;
-            match event {
-                ai::schema::Event::Waiting(id, generation) => {
-                    if let Some(run) = self
-                        .ai
-                        .runs
-                        .iter_mut()
-                        .find(|r| r.connection == id && r.generation == generation)
-                    {
-                        run.message = "Waiting for connection";
-                    }
-                }
-                ai::schema::Event::Reading(id, generation) => {
-                    if let Some(run) = self
-                        .ai
-                        .runs
-                        .iter_mut()
-                        .find(|r| r.connection == id && r.generation == generation)
-                    {
-                        run.message = "Reading schema";
-                    }
-                }
-                ai::schema::Event::Loaded(id, generation, result) => {
-                    if let Some(cache) = self
-                        .ai
-                        .caches
-                        .get_mut(&id)
-                        .filter(|c| c.generation == generation && !c.cancel.is_cancelled())
-                    {
-                        cache.loading = false;
-                        match result {
-                            Ok(snapshot) => {
-                                cache.snapshot = Some(snapshot);
-                                cache.warmed = true;
-                            }
-                            Err(error) => {
-                                self.status = Some(error);
-                                let dead: Vec<u64> = self
-                                    .ai
-                                    .runs
-                                    .iter()
-                                    .filter(|r| r.connection == id)
-                                    .map(|r| r.id)
-                                    .collect();
-                                for run in dead {
-                                    self.cancel_ai_id(run);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            self.on_ai_schema_event(event);
         }
         for _ in 0..8 {
             let Ok(work) = self.ai.receiver.try_recv() else {
                 break;
             };
             changed = true;
-            match work {
-                Work::Consent(id, result) if self.ai.runs.iter().any(|r| r.id == id) => {
-                    match result {
-                        Ok(approved) => self.ai_consent_ready(id, approved),
-                        Err(e) => {
-                            self.cancel_ai();
-                            self.status = Some(e);
-                        }
-                    }
-                }
-                Work::Approved(id, result) if self.ai.runs.iter().any(|r| r.id == id) => {
-                    match result {
-                        Ok(()) => {
-                            if let Some(run) = self.ai.runs.iter().find(|r| r.id == id) {
-                                let destination = run.destination.clone();
-                                self.ai.approved.push(destination);
-                            }
-                            self.ai_consent_ready(id, true);
-                        }
-                        Err(e) => {
-                            self.cancel_ai_id(id);
-                            self.status = Some(e);
-                        }
-                    }
-                }
-                Work::Key(id, result) if self.ai.runs.iter().any(|r| r.id == id) => match result {
-                    Ok(key) => self.send_ai(id, key),
-                    Err(e) => self.show_dialog(
-                        "AI credential unavailable",
-                        e,
-                        vec![
-                            ("Cancel", DialogAction::AiCancel(id)),
-                            ("Retry", DialogAction::AiRetry(id)),
-                            ("Session key", DialogAction::AiSession(id)),
-                        ],
-                    ),
-                },
-                Work::Done(id, result) if self.ai.runs.iter().any(|r| r.id == id) => match result {
-                    Ok(completed) => {
-                        if let Some(run) = self
-                            .ai
-                            .runs
-                            .iter_mut()
-                            .find(|run| run.id == id && matches!(run.kind, RunKind::Explain(_)))
-                        {
-                            run.completed = Some(completed);
-                            run.message = "Answer ready";
-                        } else {
-                            self.show_ai_proposal(id, completed);
-                            self.cancel_ai_id(id);
-                        }
-                    }
-                    Err(e) => {
-                        self.cancel_ai_id(id);
-                        self.status = Some(e);
-                    }
-                },
-                Work::Form(token, result) if token == self.ai.form_token => {
-                    if let Some(form) = &mut self.modals.settings_form {
-                        form.ai_busy = false;
-                    }
-                    match result {
-                        Ok(()) => {
-                            if let Some((preferences, scope, ..)) = self.ai.pending_save.take() {
-                                self.write_settings(preferences, scope);
-                            }
-                        }
-                        Err(e) => {
-                            self.show_dialog(
-                                "Cannot save the API key",
-                                e,
-                                vec![
-                                    ("Cancel", DialogAction::Dismiss),
-                                    ("Retry", DialogAction::AiFormRetry),
-                                    ("Use in this session", DialogAction::AiFormSession),
-                                ],
-                            );
-                        }
-                    }
-                }
-                Work::Test(token, result) if token == self.ai.form_token => {
-                    if let Some(form) = &mut self.modals.settings_form {
-                        form.ai_busy = false;
-                    }
-                    match result {
-                        Ok(()) => {
-                            self.status = Some(
-                                "The endpoint accepts the connection. This test sends no SQL or schema."
-                                    .into(),
-                            );
-                        }
-                        Err(e) => {
-                            if let Some(form) = &mut self.modals.settings_form {
-                                form.note = Some(e);
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
+            self.on_ai_work(work);
         }
         self.continue_ai();
         self.show_ready_ai_explanation() || changed
+    }
+
+    /// Applies an event of a schema read for the AI completion.
+    fn on_ai_schema_event(&mut self, event: ai::schema::Event) {
+        match event {
+            ai::schema::Event::Waiting(id, generation) => {
+                self.set_ai_run_message(id, generation, "Waiting for connection");
+            }
+            ai::schema::Event::Reading(id, generation) => {
+                self.set_ai_run_message(id, generation, "Reading schema");
+            }
+            ai::schema::Event::Loaded(id, generation, result) => {
+                if let Some(cache) = self
+                    .ai
+                    .caches
+                    .get_mut(&id)
+                    .filter(|c| c.generation == generation && !c.cancel.is_cancelled())
+                {
+                    cache.loading = false;
+                    match result {
+                        Ok(snapshot) => {
+                            cache.snapshot = Some(snapshot);
+                            cache.warmed = true;
+                        }
+                        Err(error) => {
+                            self.status = Some(error);
+                            let dead: Vec<u64> = self
+                                .ai
+                                .runs
+                                .iter()
+                                .filter(|r| r.connection == id)
+                                .map(|r| r.id)
+                                .collect();
+                            for run in dead {
+                                self.cancel_ai_id(run);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn set_ai_run_message(&mut self, connection: u64, generation: u64, message: &'static str) {
+        if let Some(run) = self
+            .ai
+            .runs
+            .iter_mut()
+            .find(|r| r.connection == connection && r.generation == generation)
+        {
+            run.message = message;
+        }
+    }
+
+    /// Applies the answer of a background AI step. An answer of a run that ended, or of
+    /// an older settings form, changes nothing.
+    fn on_ai_work(&mut self, work: Work) {
+        match work {
+            Work::Consent(id, result) if self.ai.runs.iter().any(|r| r.id == id) => match result {
+                Ok(approved) => self.ai_consent_ready(id, approved),
+                Err(e) => {
+                    self.cancel_ai();
+                    self.status = Some(e);
+                }
+            },
+            Work::Approved(id, result) if self.ai.runs.iter().any(|r| r.id == id) => match result {
+                Ok(()) => {
+                    if let Some(run) = self.ai.runs.iter().find(|r| r.id == id) {
+                        let destination = run.destination.clone();
+                        self.ai.approved.push(destination);
+                    }
+                    self.ai_consent_ready(id, true);
+                }
+                Err(e) => {
+                    self.cancel_ai_id(id);
+                    self.status = Some(e);
+                }
+            },
+            Work::Key(id, result) if self.ai.runs.iter().any(|r| r.id == id) => match result {
+                Ok(key) => self.send_ai(id, key),
+                Err(e) => self.show_dialog(
+                    "AI credential unavailable",
+                    e,
+                    vec![
+                        ("Cancel", DialogAction::AiCancel(id)),
+                        ("Retry", DialogAction::AiRetry(id)),
+                        ("Session key", DialogAction::AiSession(id)),
+                    ],
+                ),
+            },
+            Work::Done(id, result) if self.ai.runs.iter().any(|r| r.id == id) => match result {
+                Ok(completed) => {
+                    if let Some(run) = self
+                        .ai
+                        .runs
+                        .iter_mut()
+                        .find(|run| run.id == id && matches!(run.kind, RunKind::Explain(_)))
+                    {
+                        run.completed = Some(completed);
+                        run.message = "Answer ready";
+                    } else {
+                        self.show_ai_proposal(id, completed);
+                        self.cancel_ai_id(id);
+                    }
+                }
+                Err(e) => {
+                    self.cancel_ai_id(id);
+                    self.status = Some(e);
+                }
+            },
+            Work::Form(token, result) if token == self.ai.form_token => {
+                if let Some(form) = &mut self.modals.settings_form {
+                    form.ai_busy = false;
+                }
+                match result {
+                    Ok(()) => {
+                        if let Some((preferences, scope, ..)) = self.ai.pending_save.take() {
+                            self.write_settings(preferences, scope);
+                        }
+                    }
+                    Err(e) => {
+                        self.show_dialog(
+                            "Cannot save the API key",
+                            e,
+                            vec![
+                                ("Cancel", DialogAction::Dismiss),
+                                ("Retry", DialogAction::AiFormRetry),
+                                ("Use in this session", DialogAction::AiFormSession),
+                            ],
+                        );
+                    }
+                }
+            }
+            Work::Test(token, result) if token == self.ai.form_token => {
+                if let Some(form) = &mut self.modals.settings_form {
+                    form.ai_busy = false;
+                }
+                match result {
+                    Ok(()) => {
+                        self.status = Some(
+                            "The endpoint accepts the connection. This test sends no SQL or schema."
+                                .into(),
+                        );
+                    }
+                    Err(e) => {
+                        if let Some(form) = &mut self.modals.settings_form {
+                            form.note = Some(e);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 }

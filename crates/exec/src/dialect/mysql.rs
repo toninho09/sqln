@@ -1,6 +1,6 @@
 //! The completion words of MySQL.
 
-use super::{Engine, Family, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Family, Features, ImportStyle, TimeRange, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, STARTERS};
@@ -152,12 +152,12 @@ impl Features for MySql {
         &VOCABULARY
     }
 
-    fn command_argument(&self, _: &str, _: Option<&Catalog>) -> Option<Vec<String>> {
+    fn commands(&self) -> Option<&'static dyn Commands> {
         None
     }
 
-    fn command_line(&self, _: &str, _: usize, _: Option<&Catalog>) -> Option<Completion> {
-        None
+    fn catalog_sql(&self) -> Option<&'static dyn CatalogSql> {
+        Some(&MySql)
     }
 
     fn select_statement(
@@ -170,30 +170,12 @@ impl Features for MySql {
         None
     }
 
-    fn plan(&self) -> Option<&'static PlanSyntax> {
-        Some(&PLAN)
-    }
-
-    fn diagram_sql(&self, schema: &str) -> Option<[String; 2]> {
-        Some([mysql_columns(schema), mysql_keys(schema)])
-    }
-
     fn ai_language(&self) -> &'static str {
         "Write MySQL SQL. Quote an identifier with backticks only when it needs quotes."
     }
 
-    fn ai_comments_sql(&self, literal: &str) -> Option<String> {
-        Some(format!(
-            "SELECT TABLE_NAME AS relation,COLUMN_NAME AS column_name,COLUMN_COMMENT AS comment FROM information_schema.COLUMNS WHERE TABLE_SCHEMA={literal} UNION ALL SELECT TABLE_NAME,NULL,TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA={literal}"
-        ))
-    }
-
     fn engine(&self) -> Engine {
         Engine::MySql
-    }
-
-    fn family(&self) -> Option<Family> {
-        Some(Family::MySql)
     }
 
     fn default_bound(&self, _: &str, _: u64) -> Option<String> {
@@ -206,5 +188,29 @@ impl Features for MySql {
 
     fn import(&self) -> Option<ImportStyle> {
         Some(ImportStyle::Rows)
+    }
+
+    fn time_range(&self) -> Option<&'static dyn TimeRange> {
+        None
+    }
+}
+
+impl CatalogSql for MySql {
+    fn family(&self) -> Family {
+        Family::MySql
+    }
+
+    fn plan(&self) -> &'static PlanSyntax {
+        &PLAN
+    }
+
+    fn diagram_sql(&self, schema: &str) -> [String; 2] {
+        [mysql_columns(schema), mysql_keys(schema)]
+    }
+
+    fn ai_comments_sql(&self, literal: &str) -> Option<String> {
+        Some(format!(
+            "SELECT TABLE_NAME AS relation,COLUMN_NAME AS column_name,COLUMN_COMMENT AS comment FROM information_schema.COLUMNS WHERE TABLE_SCHEMA={literal} UNION ALL SELECT TABLE_NAME,NULL,TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA={literal}"
+        ))
     }
 }

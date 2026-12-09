@@ -58,7 +58,7 @@ impl Explain {
     /// Returns `None` for a source without this plan. With `analyze`, the database runs
     /// the statement. SQLite cannot do this, and Redis has no plan.
     pub fn new(dialect: Dialect, analyze: bool) -> Option<Self> {
-        let plan = features(dialect).plan()?;
+        let plan = features(dialect).catalog_sql()?.plan();
         let prefix = if analyze { plan.analyze? } else { plan.explain };
         Some(Self { dialect, prefix })
     }
@@ -119,7 +119,7 @@ struct Column {
 /// text that this module cannot read.
 pub fn plan_view(dialect: Dialect, raw: &ResultTable) -> Option<PlanView> {
     let first_cell = || raw.rows.first()?.get(0).map(Value::full_text);
-    let reading = match features(dialect).plan()?.format {
+    let reading = match features(dialect).catalog_sql()?.plan().format {
         PlanFormat::PostgresJson => read_postgres(&first_cell()?)?,
         PlanFormat::MySqlTree => read_mysql(&first_cell()?)?,
         PlanFormat::SqliteRows => read_sqlite(raw)?,

@@ -6,8 +6,6 @@ use std::time::{Duration, Instant};
 
 use crate::common::{ctrl, key, open_table, prefix_page, shift, temp_db};
 use crossterm::event::{Event, KeyCode};
-use ratatui::Terminal;
-use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
 use sqln::catalog::{Columns, ForeignKey, Relation, RelationRef};
 use sqln::clipboard::MemoryClipboard;
@@ -130,12 +128,7 @@ impl Fixture {
     }
 
     fn screen(&mut self) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let rows = terminal.backend().buffer().content().chunks(120);
-        rows.map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n")
+        crate::common::screen_at(&mut self.app, 120, 30)
     }
 
     fn table_columns(&self, name: &str) -> Columns {

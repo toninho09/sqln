@@ -73,6 +73,11 @@ struct Cli {
     continue_on_error: bool,
     yes: bool,
     password_file: Option<PathBuf>,
+    /// The keys of the bucket of a data file on the network.
+    storage_key: Option<String>,
+    storage_key_file: Option<PathBuf>,
+    storage_region: Option<String>,
+    storage_endpoint: Option<String>,
     /// The connection options of the flags. They need a target. A saved connection
     /// takes only `--read-only`.
     connection_options: ConnectionOptions,
@@ -219,6 +224,30 @@ fn options(mut args: impl Iterator<Item = String>, mode: Mode) -> Result<Command
                     return Err("Use --password-file only once.".into());
                 }
             }
+            "--storage-key" => {
+                let key = args.next().ok_or("--storage-key needs an access key.")?;
+                if cli.storage_key.replace(key).is_some() {
+                    return Err("Use --storage-key only once.".into());
+                }
+            }
+            "--storage-key-file" => {
+                let path = PathBuf::from(args.next().ok_or("--storage-key-file needs a file.")?);
+                if cli.storage_key_file.replace(path).is_some() {
+                    return Err("Use --storage-key-file only once.".into());
+                }
+            }
+            "--storage-region" => {
+                let region = args.next().ok_or("--storage-region needs a name.")?;
+                if cli.storage_region.replace(region).is_some() {
+                    return Err("Use --storage-region only once.".into());
+                }
+            }
+            "--storage-endpoint" => {
+                let url = args.next().ok_or("--storage-endpoint needs a URL.")?;
+                if cli.storage_endpoint.replace(url).is_some() {
+                    return Err("Use --storage-endpoint only once.".into());
+                }
+            }
             "--dialect" => {
                 let name = args.next().unwrap_or_default();
                 cli.dialect =
@@ -341,11 +370,15 @@ fn check(cli: &mut Cli, mut words: Vec<String>) -> Result<(), String> {
             if cli.output.is_some()
                 || cli.yes
                 || cli.password_file.is_some()
+                || cli.storage_key.is_some()
+                || cli.storage_key_file.is_some()
+                || cli.storage_region.is_some()
+                || cli.storage_endpoint.is_some()
                 || cli.single_transaction
                 || cli.continue_on_error
             {
                 return Err(
-                    "--output, --yes, --password-file, --single-transaction, and --continue-on-error need --execute."
+                    "--output, --yes, --password-file, --storage-key, --storage-key-file, --storage-region, --storage-endpoint, --single-transaction, and --continue-on-error need --execute."
                         .into(),
                 );
             }
@@ -408,9 +441,10 @@ fn open(options: &mut Options, target: &str, flags: ConnectionOptions) -> Result
         }
         OpenTarget::Duckdb(text) => {
             let target = DuckdbTarget {
-                source: duckdb_source(&text),
+                source: duckdb_source(&text)?,
                 allow_create: true,
                 read_only: false,
+                storage: None,
             };
             if flags.read_only == Some(true) && !target.is_memory() && !target.source_exists() {
                 return Err(text::READ_ONLY_NO_FILE.to_owned());
@@ -430,12 +464,10 @@ fn open(options: &mut Options, target: &str, flags: ConnectionOptions) -> Result
                 unreachable!("The definition holds a network target.");
             };
             let terminal = stdin().is_terminal();
-            if target.password.is_none() && target.engine.needs_password() && terminal {
-                let prompt = if target.engine.uses_token() {
-                    text::token_prompt(target.engine.label())
-                } else {
-                    text::password_prompt(&target.user)
-                };
+            if target.password.is_none() && target.needs_password() && terminal {
+                let prompt = target
+                    .secret_prompt()
+                    .unwrap_or_else(|| text::password_prompt(&target.user));
                 target.password = read_password(&prompt).map_err(|error| error.to_string())?;
             }
             if let Some(registry) = target.kafka.registry.as_mut()
@@ -575,6 +607,10 @@ fn without_interface(cli: Cli) -> ExitCode {
         connection: cli.connection,
         scope: cli.scope,
         password_file: cli.password_file,
+        storage_key: cli.storage_key,
+        storage_key_file: cli.storage_key_file,
+        storage_region: cli.storage_region,
+        storage_endpoint: cli.storage_endpoint,
         connection_options: cli.connection_options,
     };
     let result = match cli.mode {
@@ -621,6 +657,7 @@ fn without_interface(cli: Cli) -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    sqln_connector::connector::install_languages();
     match parse(std::env::args().skip(1)) {
         Ok(Command::Mcp) => {
             if let Err(error) = sqln::mcp::run() {

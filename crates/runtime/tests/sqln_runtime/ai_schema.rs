@@ -6,7 +6,8 @@ use sqln_connector::connector::{
 };
 use sqln_core::grid::Budget;
 use sqln_exec::ai::{Snapshot, schema::Event};
-use sqln_runtime::exec::{ExecEvent, ExecutionEnd, Manager, RunOptions, Settings};
+use sqln_runtime::exec::{ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, SinkEvent};
+use sqln_testkit::http::{HttpServer, request_line};
 use sqln_testkit::next_event;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
@@ -31,7 +32,7 @@ fn run(
                 assert_eq!(end, ExecutionEnd::Completed);
                 return;
             }
-            ExecEvent::Rows { bytes, .. } => {
+            ExecEvent::Sink(SinkEvent::Rows { bytes, .. }) => {
                 assert_eq!(bytes, 0);
             }
             _ => {}
@@ -78,6 +79,38 @@ fn sqlite_snapshot_has_views_keys_indexes_and_definitions_without_records() {
     drop(snapshot);
     manager.shutdown();
 }
+#[test]
+fn prometheus_snapshot_excludes_internal_labels() {
+    let server = HttpServer::start(
+        |request| {
+            let data = match request_line(request).1 {
+                "/api/v1/status/buildinfo" => r#"{"version":"3.13.5"}"#,
+                "/api/v1/label/__name__/values" => r#"["up"]"#,
+                "/api/v1/labels" => r#"["instance"]"#,
+                _ => "{}",
+            };
+            (
+                200,
+                format!(r#"{{"status":"success","data":{data}}}"#).into_bytes(),
+            )
+        },
+        Duration::ZERO,
+    );
+    let target = parse_uri(&format!("prometheus://127.0.0.1:{}", server.port)).unwrap();
+    let (mut manager, _events) = Manager::new(Arc::new(Budget::new(64 * 1024 * 1024))).unwrap();
+    let connection = manager.add_connection(network_connector(target), Settings::default());
+    let snapshot = read(&manager, connection, Vec::new());
+    assert!(snapshot.objects.iter().any(|object| object.name == "up"));
+    assert!(
+        snapshot
+            .objects
+            .iter()
+            .all(|object| object.schema != "labels")
+    );
+    drop(snapshot);
+    manager.shutdown();
+}
+
 fn network_schema(variable: &str) {
     let Ok(uri) = std::env::var(variable) else {
         eprintln!("skipped: {variable} is not set");

@@ -13,9 +13,9 @@ use serde_json::{Map, Value as Json};
 
 use super::registry::{Parsed, main_file};
 use crate::catalog::ColumnNote;
-use crate::connector::kafka::filter::path_name;
 use crate::sql::Dialect;
 use crate::sql::literal::text_literal;
+use sqln_lang::kafka::filter::path_name;
 
 /// The most steps after the root in one path.
 const DEPTH_LIMIT: usize = 10;
@@ -459,7 +459,7 @@ impl<'a> JsonSchema<'a> {
 mod tests {
     use super::super::registry::parse;
     use super::*;
-    use crate::connector::kafka::filter::parse_path;
+    use sqln_lang::kafka::filter::parse_path;
 
     fn of(kind: &str, schema: &str, references: &[(String, String)]) -> Vec<String> {
         paths("value", &parse(kind, schema, references).unwrap()).0
@@ -742,9 +742,7 @@ mod tests {
             assert_eq!(root, "value");
             assert_eq!(
                 segments,
-                [crate::connector::kafka::filter::Segment::Name(
-                    name.to_owned()
-                )],
+                [sqln_lang::kafka::filter::Segment::Name(name.to_owned())],
                 "{path}"
             );
         }

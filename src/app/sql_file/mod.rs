@@ -184,7 +184,7 @@ impl App {
             Ok(()) => self.status = Some(text::SAVED.to_owned()),
             Err(Trouble::Failed(message)) => {
                 self.status = Some(text::save_failed(&name, &message));
-                self.status_shown = None;
+                self.notice.shown = None;
             }
             Err(problem) => self.ask_external_conflict(id, &problem),
         }
@@ -293,7 +293,7 @@ impl App {
                 // The quit stops with the close, as after Cancel.
                 self.exiting = false;
                 self.status = Some(text::save_failed(&name, &message));
-                self.status_shown = None;
+                self.notice.shown = None;
             }
             // `Expect::Any` accepts any content, so the other troubles cannot happen.
             Err(problem) => self.ask_external_conflict(id, &problem),
@@ -345,7 +345,7 @@ impl App {
                 // The quit stops with the close, as after Cancel.
                 self.exiting = false;
                 self.status = Some(text::save_failed(&name, &message));
-                self.status_shown = None;
+                self.notice.shown = None;
             }
             Err(problem) => self.ask_external_conflict(id, &problem),
         }

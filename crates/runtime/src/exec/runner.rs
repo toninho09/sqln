@@ -13,8 +13,8 @@ use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
 use super::{
-    Binding, Command, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ResultSink, RunRequest,
-    Settings, StatementKey, StatementStatus, StreamControl, context,
+    AgentRun, Binding, Command, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ResultSink,
+    RunOptions, RunRequest, Settings, StatementKey, StatementStatus, StreamControl, context,
 };
 use crate::command_log::TraceContext;
 use crate::connector::{
@@ -58,6 +58,25 @@ impl Waited {
 }
 
 /// How one statement runs: the row cap, the file of an export, and the time limit.
+/// What an admitted run keeps until its end.
+struct Admission {
+    /// The reservation of an agent run. Dropping it ends the reservation.
+    _hold: Option<crate::agent::Hold>,
+    agent_run: bool,
+    agent_read_only: bool,
+}
+
+/// One statement ready to run.
+struct Prepared {
+    sink: ResultSink,
+    /// The text with the added row limit or scan bound.
+    sql: Option<String>,
+    bound: Option<crate::sql::parameters::BoundSql>,
+    time_limit: Option<Duration>,
+    stream: bool,
+    live: bool,
+}
+
 struct Delivery {
     cap: usize,
     export: Option<ExportWriter>,
@@ -233,44 +252,12 @@ impl ConsoleTask {
             statements,
             options,
         } = request;
-        if let Some(message) =
-            continuous_refusal(&statements, self.binding.pool.dialect(), options.live)
-        {
-            self.finish(execution, ExecutionEnd::Refused, Some(message.into()))
-                .await;
+        let Some(admission) = self
+            .admit(execution, &statements, options.live, agent)
+            .await
+        else {
             return;
-        }
-        let _agent_hold;
-        let agent_run = agent.is_some();
-        let agent_read_only = agent.as_ref().is_some_and(|agent| agent.read_only);
-        if let Some(agent) = agent {
-            _agent_hold = match agent.reservation {
-                Ok(hold) => Some(hold),
-                Err(error) => {
-                    self.finish(execution, ExecutionEnd::Refused, Some(error.message.into()))
-                        .await;
-                    return;
-                }
-            };
-            self.cancellation = agent.cancel;
-            if self.held.is_some() || self.transaction != TransactionState::None {
-                self.finish(
-                    execution,
-                    ExecutionEnd::Refused,
-                    Some(
-                        "An agent cannot use an open or unknown transaction. Use its own console."
-                            .into(),
-                    ),
-                )
-                .await;
-                return;
-            }
-            // The application validates agent SQL on a blocking worker before it queues the run.
-            // Full access removes only this agent restriction, never the connection's own.
-            self.settings.read_only |= agent.read_only;
-        } else {
-            _agent_hold = None;
-        }
+        };
         self.trace = trace;
         let console = self.console;
         self.emit(ExecEvent::Queued { console, execution }).await;
@@ -280,32 +267,19 @@ impl ConsoleTask {
             // The interface leaves an unknown state only after an event.
             self.set_transaction(TransactionState::None).await;
         }
-        let Some(mut lease) = self.acquire(execution, commands).await else {
+        let Some(lease) = self.acquire(execution, commands).await else {
             return;
         };
         self.emit(ExecEvent::Started { console, execution }).await;
-
-        // A reserved session has this context, and a failed transaction refuses `SET`.
-        let context = context(&self.settings, options.schema, options.only_schema);
-        let cap = options.row_cap.unwrap_or(self.settings.row_cap);
-        let export = options.export;
-        let untimed = options.untimed;
-        if !reserved && let Err(error) = lease.session().apply_context(&context).await {
-            self.finish(execution, ExecutionEnd::Failed, Some(error.into()))
-                .await;
-            self.keep_or_release(lease).await;
+        let Some(lease) = self
+            .prepare_session(execution, lease, reserved, &options)
+            .await
+        else {
             return;
-        }
-        if options.manual && self.transaction == TransactionState::None {
-            if let Err(error) = lease.session().control(TransactionCommand::Begin).await {
-                self.finish(execution, ExecutionEnd::Failed, Some(error.into()))
-                    .await;
-                self.keep_or_release(lease).await;
-                return;
-            }
-            self.set_transaction(TransactionState::Open).await;
-        }
+        };
 
+        let cap = options.row_cap.unwrap_or(self.settings.row_cap);
+        let export = options.export.clone();
         let mut end = ExecutionEnd::Completed;
         let mut lease = Some(lease);
         // A stop arrives once, so it stays for the remaining statements, also after an
@@ -339,7 +313,7 @@ impl ConsoleTask {
                 export: export.clone(),
                 stream: options.stream,
                 // An export ends with the user. It has no time limit.
-                timed: export.is_none() && !untimed,
+                timed: export.is_none() && !options.untimed,
                 capture: None,
                 parameters: options.parameters.clone(),
                 live: options.live && is_continuous(sql, self.binding.pool.dialect()),
@@ -355,30 +329,9 @@ impl ConsoleTask {
                 _ => (None, None),
             };
             let (status, statement_end) = statement_status(waited, reason);
-            let fix = self.statement_fix(&status, fix, agent_read_only);
-            if closed {
-                lease = None;
-                if self.transaction != TransactionState::None {
-                    self.set_transaction(TransactionState::Unknown).await;
-                }
-            } else if let Some(active) = lease.as_mut() {
-                active.session().set_trace_context(self.trace.clone());
-                let state = active.session().transaction_state().await;
-                self.observe_transaction(state).await;
-                if state == TransactionState::Unknown {
-                    lease = None;
-                }
-            }
-            end = match (&status, reason) {
-                (StatementStatus::Unknown, _) => ExecutionEnd::ConnectionClosed,
-                (StatementStatus::Error(_), _) => ExecutionEnd::Failed,
-                (StatementStatus::Timeout, _) => ExecutionEnd::TimedOut,
-                (StatementStatus::Stopped, _) | (_, Some(StopReason::User)) => {
-                    ExecutionEnd::Stopped
-                }
-                (_, Some(StopReason::Timeout)) => ExecutionEnd::TimedOut,
-                _ => end,
-            };
+            let fix = self.statement_fix(&status, fix, admission.agent_read_only);
+            self.observe_session(&mut lease, closed).await;
+            end = script_end(&status, reason, end);
             // Only an unknown state drops an open session after a statement that ended.
             if lease.is_none() && end == ExecutionEnd::Completed && index + 1 < statements.len() {
                 end = ExecutionEnd::ConnectionClosed;
@@ -398,27 +351,14 @@ impl ConsoleTask {
             state_lost.then(|| Failure::from(crate::text::SESSION_STATE_LOST));
         // A noninteractive run cannot leave a transaction open. A batch that holds
         // the transaction ends it with its own COMMIT or ROLLBACK statement.
-        if (agent_run || (options.stream && !options.hold_transaction))
-            && let Some(active) = lease.as_mut()
-            && active.session().transaction_state().await != TransactionState::None
+        if (admission.agent_run || (options.stream && !options.hold_transaction))
+            && let Some(rolled_back) = self
+                .roll_back_left_open(&mut lease, admission.agent_run)
+                .await
         {
-            message = Some(Failure::from(if agent_run {
-                crate::text::AGENT_ROLLED_BACK
-            } else {
-                "The statement leaves an open transaction. SQLN rolls it back."
-            }));
+            message = Some(rolled_back);
             if end == ExecutionEnd::Completed {
                 end = ExecutionEnd::Failed;
-            }
-            if active
-                .session()
-                .control(TransactionCommand::Rollback)
-                .await
-                .is_err()
-            {
-                // Closing the session ends its transaction.
-                lease = None;
-                self.observe_transaction(TransactionState::None).await;
             }
         }
         if let Some(lease) = lease {
@@ -429,6 +369,133 @@ impl ConsoleTask {
             let _ = tokio::task::spawn_blocking(move || export.seal()).await;
         }
         self.finish(execution, end, message).await;
+    }
+
+    /// Refuses a run that cannot start, and applies the limits of an agent run.
+    /// Returns `None` after it reports the refusal.
+    async fn admit(
+        &mut self,
+        execution: ExecutionId,
+        statements: &[String],
+        live: bool,
+        agent: Option<AgentRun>,
+    ) -> Option<Admission> {
+        if let Some(message) = continuous_refusal(statements, self.binding.pool.dialect(), live) {
+            self.finish(execution, ExecutionEnd::Refused, Some(message.into()))
+                .await;
+            return None;
+        }
+        let Some(agent) = agent else {
+            return Some(Admission {
+                _hold: None,
+                agent_run: false,
+                agent_read_only: false,
+            });
+        };
+        let hold = match agent.reservation {
+            Ok(hold) => hold,
+            Err(error) => {
+                self.finish(execution, ExecutionEnd::Refused, Some(error.message.into()))
+                    .await;
+                return None;
+            }
+        };
+        self.cancellation = agent.cancel;
+        if self.held.is_some() || self.transaction != TransactionState::None {
+            self.finish(
+                execution,
+                ExecutionEnd::Refused,
+                Some(
+                    "An agent cannot use an open or unknown transaction. Use its own console."
+                        .into(),
+                ),
+            )
+            .await;
+            return None;
+        }
+        // The application validates agent SQL on a blocking worker before it queues the run.
+        // Full access removes only this agent restriction, never the connection's own.
+        self.settings.read_only |= agent.read_only;
+        Some(Admission {
+            _hold: Some(hold),
+            agent_run: true,
+            agent_read_only: agent.read_only,
+        })
+    }
+
+    /// Applies the context to a new session, and opens the transaction of a manual run.
+    /// Returns `None` after it reports the failure.
+    async fn prepare_session(
+        &mut self,
+        execution: ExecutionId,
+        mut lease: Lease,
+        reserved: bool,
+        options: &RunOptions,
+    ) -> Option<Lease> {
+        // A reserved session has this context, and a failed transaction refuses `SET`.
+        let context = context(&self.settings, options.schema.clone(), options.only_schema);
+        if !reserved && let Err(error) = lease.session().apply_context(&context).await {
+            self.finish(execution, ExecutionEnd::Failed, Some(error.into()))
+                .await;
+            self.keep_or_release(lease).await;
+            return None;
+        }
+        if options.manual && self.transaction == TransactionState::None {
+            if let Err(error) = lease.session().control(TransactionCommand::Begin).await {
+                self.finish(execution, ExecutionEnd::Failed, Some(error.into()))
+                    .await;
+                self.keep_or_release(lease).await;
+                return None;
+            }
+            self.set_transaction(TransactionState::Open).await;
+        }
+        Some(lease)
+    }
+
+    /// Reads the transaction state after a statement. A closed session or an unknown
+    /// state drops the lease.
+    async fn observe_session(&mut self, lease: &mut Option<Lease>, closed: bool) {
+        if closed {
+            *lease = None;
+            if self.transaction != TransactionState::None {
+                self.set_transaction(TransactionState::Unknown).await;
+            }
+        } else if let Some(active) = lease.as_mut() {
+            active.session().set_trace_context(self.trace.clone());
+            let state = active.session().transaction_state().await;
+            self.observe_transaction(state).await;
+            if state == TransactionState::Unknown {
+                *lease = None;
+            }
+        }
+    }
+
+    /// Rolls back a transaction that a noninteractive run left open. Returns the message
+    /// of the run when a transaction was open.
+    async fn roll_back_left_open(
+        &mut self,
+        lease: &mut Option<Lease>,
+        agent_run: bool,
+    ) -> Option<Failure> {
+        let active = lease.as_mut()?;
+        if active.session().transaction_state().await == TransactionState::None {
+            return None;
+        }
+        if active
+            .session()
+            .control(TransactionCommand::Rollback)
+            .await
+            .is_err()
+        {
+            // Closing the session ends its transaction.
+            *lease = None;
+            self.observe_transaction(TransactionState::None).await;
+        }
+        Some(Failure::from(if agent_run {
+            crate::text::AGENT_ROLLED_BACK
+        } else {
+            "The statement leaves an open transaction. SQLN rolls it back."
+        }))
     }
 
     /// Reads the waiting commands. Each console accepts only one execution.
@@ -519,16 +586,14 @@ impl ConsoleTask {
         }
     }
 
-    /// Waits for one statement, with its time limit and the stop request.
-    /// The `run` future stays active after a cancellation, so the session reads the answer.
-    async fn run_statement(
+    /// Builds the sink of one statement, and adds the row limit, the scan bound, and the
+    /// parameters to its text.
+    async fn prepare_statement(
         &mut self,
         key: StatementKey,
-        lease: &mut Lease,
         sql: &str,
         delivery: Delivery,
-        commands: &mut UnboundedReceiver<Command>,
-    ) -> (Waited, Option<StopReason>) {
+    ) -> Result<Prepared, ExecError> {
         let Delivery {
             cap,
             export,
@@ -571,25 +636,57 @@ impl ConsoleTask {
         if scanned.is_some() {
             self.emit(ExecEvent::ScanAdded { key, scan }).await;
         }
-        // An error in the added clause points to the end of the text of the user.
-        let user_end = sql.len();
-        let sql = limited.as_deref().or(scanned.as_deref()).unwrap_or(sql);
+        let rewritten = limited.or(scanned);
+        let text = rewritten.as_deref().unwrap_or(sql);
         let bound = if parameters.is_empty() {
             None
         } else {
-            match crate::sql::parameters::bind(sql, self.binding.pool.dialect(), &parameters) {
-                Ok(bound) => Some(bound),
-                Err(message) => {
-                    return (
-                        Waited::Finished {
-                            result: Err(ExecError::new(message)),
-                            reusable: true,
-                        },
-                        None,
-                    );
-                }
+            let dialect = self.binding.pool.dialect();
+            Some(crate::sql::parameters::bind(text, dialect, &parameters).map_err(ExecError::new)?)
+        };
+        Ok(Prepared {
+            sink,
+            sql: rewritten,
+            bound,
+            time_limit,
+            stream,
+            live,
+        })
+    }
+
+    /// Waits for one statement, with its time limit and the stop request.
+    /// The `run` future stays active after a cancellation, so the session reads the answer.
+    async fn run_statement(
+        &mut self,
+        key: StatementKey,
+        lease: &mut Lease,
+        sql: &str,
+        delivery: Delivery,
+        commands: &mut UnboundedReceiver<Command>,
+    ) -> (Waited, Option<StopReason>) {
+        let Prepared {
+            sink,
+            sql: rewritten,
+            bound,
+            time_limit,
+            stream,
+            live,
+        } = match self.prepare_statement(key, sql, delivery).await {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                let result = Err(error);
+                return (
+                    Waited::Finished {
+                        result,
+                        reusable: true,
+                    },
+                    None,
+                );
             }
         };
+        // An error in the added clause points to the end of the text of the user.
+        let user_end = sql.len();
+        let sql = rewritten.as_deref().unwrap_or(sql);
         let stopping = sink.stop_token();
         let session = lease.session();
         let trace = self.trace.as_ref().map(|trace| {
@@ -681,8 +778,13 @@ impl ConsoleTask {
                     self.emit(ExecEvent::ConfirmClose { console, execution }).await;
                 }
                 command = commands.recv(), if inbox_open => match command {
-                    Some(Command::ConfirmClose(true)) => return (Waited::Closed, reason),
-                    Some(Command::ConfirmClose(false)) => declined = true,
+                    // An answer counts only after this statement asked: the dialog of
+                    // an earlier statement of the console must not close this one.
+                    Some(Command::ConfirmClose(true)) if asked => {
+                        return (Waited::Closed, reason);
+                    }
+                    Some(Command::ConfirmClose(false)) if asked => declined = true,
+                    Some(Command::ConfirmClose(_)) => {}
                     Some(Command::Stop | Command::Close) | None => {
                         inbox_open = command.is_some();
                         if reason.is_none() {
@@ -757,6 +859,22 @@ async fn settle(request: Option<JoinHandle<Result<(), String>>>, limit: Duration
 
 /// Returns the reason to refuse a run with a continuous statement: it must be the last
 /// statement, and only a console accepts it.
+/// The end of a script after one statement.
+fn script_end(
+    status: &StatementStatus,
+    reason: Option<StopReason>,
+    end: ExecutionEnd,
+) -> ExecutionEnd {
+    match (status, reason) {
+        (StatementStatus::Unknown, _) => ExecutionEnd::ConnectionClosed,
+        (StatementStatus::Error(_), _) => ExecutionEnd::Failed,
+        (StatementStatus::Timeout, _) => ExecutionEnd::TimedOut,
+        (StatementStatus::Stopped, _) | (_, Some(StopReason::User)) => ExecutionEnd::Stopped,
+        (_, Some(StopReason::Timeout)) => ExecutionEnd::TimedOut,
+        _ => end,
+    }
+}
+
 fn continuous_refusal(
     statements: &[String],
     dialect: crate::sql::Dialect,

@@ -1,11 +1,10 @@
 //! The completion words of Databricks SQL.
 
-use super::{Engine, Family, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, TimeRange, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, STARTERS};
 use crate::complete::vocabulary::COMMON_FUNCTIONS;
-use crate::plan::PlanSyntax;
 use crate::sql::Statement;
 
 pub struct Databricks;
@@ -73,11 +72,7 @@ impl Features for Databricks {
         &VOCABULARY
     }
 
-    fn command_argument(&self, _: &str, _: Option<&Catalog>) -> Option<Vec<String>> {
-        None
-    }
-
-    fn command_line(&self, _: &str, _: usize, _: Option<&Catalog>) -> Option<Completion> {
+    fn commands(&self) -> Option<&'static dyn Commands> {
         None
     }
 
@@ -91,11 +86,7 @@ impl Features for Databricks {
         None
     }
 
-    fn plan(&self) -> Option<&'static PlanSyntax> {
-        None
-    }
-
-    fn diagram_sql(&self, _: &str) -> Option<[String; 2]> {
+    fn catalog_sql(&self) -> Option<&'static dyn CatalogSql> {
         None
     }
 
@@ -104,16 +95,8 @@ impl Features for Databricks {
          with backticks only when it needs quotes."
     }
 
-    fn ai_comments_sql(&self, _: &str) -> Option<String> {
-        None
-    }
-
     fn engine(&self) -> Engine {
         Engine::Databricks
-    }
-
-    fn family(&self) -> Option<Family> {
-        None
     }
 
     fn default_bound(&self, _: &str, _: u64) -> Option<String> {
@@ -126,5 +109,9 @@ impl Features for Databricks {
 
     fn import(&self) -> Option<ImportStyle> {
         Some(ImportStyle::Rows)
+    }
+
+    fn time_range(&self) -> Option<&'static dyn TimeRange> {
+        None
     }
 }

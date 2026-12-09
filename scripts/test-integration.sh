@@ -2,8 +2,9 @@
 # Run the database tests with the Docker databases, one group at a time.
 # Usage: scripts/test-integration.sh [--tls] [group ...]
 #        scripts/test-integration.sh --running
+#        scripts/test-integration.sh --plan
 #
-# Groups: sql, redis, kafka, http, mongodb, search, cql. Without a group, all groups run.
+# Groups: sql, redis, kafka, http, mongodb, search, metrics, logs, cql. Without a group, all groups run.
 # The script builds the tests before it starts a database. Each group starts
 # only its services, runs only the tests that use them, and removes the services
 # with their volumes.
@@ -14,13 +15,13 @@
 # than the full TLS stack.
 # With --running, the script runs the plan of all groups one time and starts no
 # service. The caller starts all services first. With SQLN_TEST_TLS=1, no test can
-# skip. The CI uses this form.
+# skip. The CI runs the groups one at a time with --tls.
 # The tests without a database are not in a group: make test runs them.
 # When you add a database test, add its target or module to plan(). A new TLS
 # service goes in tls_services().
 
 compose="docker compose -f compose.test.yaml"
-all_groups="sql redis kafka http mongodb search cql"
+all_groups="sql redis kafka http mongodb search metrics logs cql"
 
 services() {
   case "$1" in
@@ -30,6 +31,8 @@ services() {
     http) echo "clickhouse libsql" ;;
     mongodb) echo "mongodb" ;;
     search) echo "elasticsearch opensearch" ;;
+    metrics) echo "prometheus" ;;
+    logs) echo "loki" ;;
     cql) echo "cassandra scylla" ;;
   esac
 }
@@ -41,6 +44,8 @@ tls_services() {
     redis) echo "redis-tls" ;;
     mongodb) echo "mongodb-tls" ;;
     search) echo "elasticsearch-tls" ;;
+    metrics) echo "prometheus-tls" ;;
+    logs) echo "loki-tls loki-tls-probe" ;;
     cql) echo "scylla-tls" ;;
   esac
 }
@@ -54,6 +59,8 @@ vars() {
     http) echo "SQLN_TEST_CLICKHOUSE SQLN_TEST_LIBSQL" ;;
     mongodb) echo "SQLN_TEST_MONGODB" ;;
     search) echo "SQLN_TEST_ELASTICSEARCH SQLN_TEST_OPENSEARCH" ;;
+    metrics) echo "SQLN_TEST_PROMETHEUS SQLN_PROMETHEUS_TLS_PORT" ;;
+    logs) echo "SQLN_TEST_LOKI SQLN_LOKI_TLS_PORT" ;;
     cql) echo "SQLN_TEST_CASSANDRA SQLN_TEST_SCYLLA" ;;
   esac
 }
@@ -69,10 +76,14 @@ plan() {
       "sqln_runtime ai_schema::" ;;
     redis) printf '%s\n' "sqln redis:: agent::" ;;
     kafka) printf '%s\n' "sqln kafka:: ai_explain::" ;;
-    http) printf '%s\n' "sqln data_edit_exec::" "sqln_clickhouse" "sqln_libsql" ;;
+    http) printf '%s\n' "sqln data_edit_exec::" "sqln_http clickhouse::" "sqln_http libsql::" ;;
     mongodb) printf '%s\n' "sqln_mongodb" "sqln_runtime ai_schema::mongodb" ;;
-    search) printf '%s\n' "sqln_elasticsearch" ;;
-    cql) printf '%s\n' "sqln_cassandra" "sqln batch::cassandra_describe" \
+    search) printf '%s\n' "sqln_http elasticsearch::" ;;
+    metrics) printf '%s\n' "sqln_http prometheus::" "sqln_lang prometheus::" \
+      "sqln_exec prometheus::" "sqln_ui prometheus::" "sqln prometheus::" ;;
+    logs) printf '%s\n' "sqln_http loki::" "sqln_lang loki::" \
+      "sqln_exec loki::" "sqln_ui loki::" "sqln loki::" ;;
+    cql) printf '%s\n' "sqln_cassandra" "sqln batch::sources::cassandra_describe" \
       "sqln_runtime ai_schema::cassandra" ;;
   esac
 }
@@ -93,6 +104,13 @@ full_plan() {
     }
   '
 }
+
+# --plan prints the plan of all groups and runs nothing. make test and make check read
+# it to check each filter without a database.
+if [ "$1" = "--plan" ]; then
+  full_plan
+  exit 0
+fi
 
 if [ "$1" = "--running" ]; then
   . scripts/test-env.sh

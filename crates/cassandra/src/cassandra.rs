@@ -22,9 +22,9 @@ use self::errors::{connect_error, exec_error};
 use crate::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 use crate::connector::target::{Address, NetworkTarget, Tls};
 use crate::connector::{
-    Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Fix, Namespace,
-    ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
-    check_stop, tls,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Fix,
+    Namespace, ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, check_stop,
+    tls,
 };
 use crate::grid::RowWriter;
 use crate::sink::{Flow, ResultSink};
@@ -383,10 +383,6 @@ impl Session for CassandraSession {
         })
     }
 
-    async fn transaction_state(&mut self) -> TransactionState {
-        TransactionState::None
-    }
-
     async fn control(&mut self, _: TransactionCommand) -> Result<(), ExecError> {
         Err(ExecError::with_kind(
             ErrorKind::Unsupported,
@@ -407,7 +403,10 @@ impl Session for CassandraSession {
             (None, Some(_)) => ResetOutcome::Discard,
         }
     }
+}
 
+#[async_trait]
+impl CatalogRead for CassandraSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         let current = self.keyspace();
         let visible = |name: &str| !is_system(name) || current.as_deref() == Some(name);

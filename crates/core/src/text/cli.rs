@@ -21,6 +21,10 @@ pub const OPTIONS: &[&str] = &[
     "--continue-on-error",
     "--yes",
     "--password-file",
+    "--storage-key",
+    "--storage-key-file",
+    "--storage-region",
+    "--storage-endpoint",
     "--log",
     "--dialect",
 ];
@@ -36,9 +40,9 @@ pub const COMMANDS: [&str; 6] = [
     "version",
 ];
 
-/// The topics of `sqln help <topic>`. The last four are the guides of the query
-/// languages of SQLN.
-pub const HELP_TOPICS: [&str; 9] = [
+/// The topics of `sqln help <topic>`. The last six are the guides of the query
+/// languages of SQLN: Kafka, MongoDB, Elasticsearch, Cassandra, Prometheus, and Loki.
+pub const HELP_TOPICS: [&str; 11] = [
     "describe",
     "execute",
     "connections",
@@ -48,6 +52,8 @@ pub const HELP_TOPICS: [&str; 9] = [
     "mongodb",
     "elasticsearch",
     "cassandra",
+    "prometheus",
+    "loki",
 ];
 
 pub const HELP: &str = "\
@@ -74,7 +80,7 @@ Commands:
                          instance and approve access in its terminal interface.
   help [topic]          Show this text, or a topic: describe, execute,
                          connections, completions, mcp, kafka, mongodb,
-                         elasticsearch, or cassandra.
+                         elasticsearch, cassandra, prometheus, or loki.
   version               Show the version.
 
 Target:
@@ -103,14 +109,24 @@ Options:
   --ddl                 Write the DDL of one object with describe.
   --single-transaction  Run the whole script in one transaction that rolls
                          back on any failure. Redis, Kafka, MongoDB,
-                         Elasticsearch, and Cassandra have no support.
+                         Elasticsearch, Cassandra, Prometheus, and Loki have
+                         no support.
   --continue-on-error   Keep running after a failed instruction and report
                          every failure. The exit code still marks a failure.
-  --yes                 Authorize protected execution and database creation.
+  --yes                 Authorize protected execution, database creation,
+                        and DuckDB extension downloads and file copies.
                          Without it, SQLN asks on the terminal. Trust stays separate.
   --password-file <file> Read the password of a command without the interface.
                          Otherwise use SQLN_PASSWORD, then a saved credential,
                          then a terminal question.
+  --storage-key <id>    Give the access key of an s3, gs, or azure data file.
+  --storage-key-file <file>
+                         Read the secret key of the bucket. Next come
+                         SQLN_PASSWORD, a saved credential, and a terminal question.
+  --storage-region <name>
+                         Set the region of an s3 or gs data file.
+  --storage-endpoint <url>
+                         Set the endpoint of an s3, gs, or azure data file.
   --log <file>           Write a log of events, without SQL or values.
   -h, --help             Show this text. After a command, show its topic.
   -V, --version          Show the version.
@@ -140,8 +156,9 @@ Connection options (they need a target and last for this session):
 
 Development options:
   --dialect <name>       Use postgres, mysql, sqlite, duckdb, redis, kafka,
-                         databricks, clickhouse, mongodb, elasticsearch, or
-                         cassandra for a console without a connection.
+                         databricks, clickhouse, mongodb, elasticsearch,
+                         cassandra, prometheus, or loki for a console
+                         without a connection.
 
 Examples:
   sqln app.db --execute \"SELECT * FROM users\" --output json
@@ -154,9 +171,10 @@ Scripts and agents:
   Without a terminal, SQLN refuses each question. A saved network connection
   asks for trust one time, and --yes does not give it. Run
   sqln connections test <name> in a terminal before a script or CI uses it.
-  Kafka, MongoDB, Elasticsearch, and Cassandra have their own query language.
-  Read it with sqln help kafka, sqln help mongodb, sqln help elasticsearch, or
-  sqln help cassandra.
+  Kafka, MongoDB, Elasticsearch, Cassandra, Prometheus, and Loki have their
+  own query language. Read it with sqln help kafka, sqln help mongodb, sqln
+  help elasticsearch, sqln help cassandra, sqln help prometheus, or sqln help
+  loki.
 
 Environment:
   SQLN_PASSWORD         The password of a command without the interface, after
@@ -191,6 +209,13 @@ gives its fields. Redis and MongoDB have no structure.
   --project <folder>     Use the project in this folder.
   --password-file <file> Read the password. Next come SQLN_PASSWORD, a saved
                          credential, and a terminal question.
+  --storage-key <id>    Give the access key of an s3, gs, or azure data file.
+  --storage-key-file <file>
+                         Read the secret key of the bucket, with the same rules.
+  --storage-region <name>
+                         Set the region of an s3 or gs data file.
+  --storage-endpoint <url>
+                         Set the endpoint of an s3, gs, or azure data file.
   --log <file>           Write a log of events, without SQL or values.
 
 describe opens a read-only session and creates no file. It uses the password and
@@ -224,6 +249,13 @@ instructions run in order on one session.
   --yes                  Authorize a protected execution and a missing database.
   --password-file <file> Read the password. Next come SQLN_PASSWORD, a saved
                          credential, and a terminal question.
+  --storage-key <id>    Give the access key of an s3, gs, or azure data file.
+  --storage-key-file <file>
+                         Read the secret key of the bucket, with the same rules.
+  --storage-region <name>
+                         Set the region of an s3 or gs data file.
+  --storage-endpoint <url>
+                         Set the endpoint of an s3, gs, or azure data file.
 
 Examples:
   sqln app.db --execute \"SELECT * FROM users\" --output json
@@ -319,3 +351,6 @@ pub fn help_unknown_topic(topic: &str) -> String {
         HELP_TOPICS.join(", ")
     )
 }
+
+/// The refusal of `--single-transaction` for a language that is not SQL.
+pub const SINGLE_TRANSACTION_UNSUPPORTED: &str = "--single-transaction does not support Redis, Kafka, MongoDB, Elasticsearch, Cassandra, Prometheus, or Loki.";

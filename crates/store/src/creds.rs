@@ -20,29 +20,69 @@ pub use crate::vault::{SystemVault, VaultError, vault_error};
 const SERVICE: &str = "sqln";
 const PLAIN_VERSION: u32 = 1;
 
-/// The destination and transport context, without a password or a display name.
+/// The destination and transport context of a network connection, without a password
+/// or a display name.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Destination {
+pub struct NetworkDestination {
     engine: Engine,
     address: Address,
     user: String,
     tls: Tls,
 }
 
+/// The bucket that a DuckDB connection reads with keys. The secret key stays in the vault.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StorageDestination {
+    scheme: String,
+    host: String,
+    access_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    endpoint: Option<String>,
+}
+
+/// Where a credential goes. The two shapes have no key in common, so each file keeps
+/// the shape that it had.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Destination {
+    Network(NetworkDestination),
+    Storage(StorageDestination),
+}
+
 impl Destination {
     pub fn of(definition: &Definition) -> Option<Self> {
-        let Source::Network(target) = &definition.source else {
-            return None;
-        };
-        Some(Self {
-            engine: target.engine,
-            address: target.address.clone(),
-            user: target.user.clone(),
-            // The automatic mode keeps the identity of its first attempt, so a saved
-            // password stays valid after this mode arrived.
-            tls: target.first_tls(),
-        })
+        match &definition.source {
+            Source::Network(target) => Some(Self::Network(NetworkDestination {
+                engine: target.engine,
+                address: target.address.clone(),
+                user: target.user.clone(),
+                // The automatic mode keeps the identity of its first attempt, so a saved
+                // password stays valid after this mode arrived.
+                tls: target.first_tls(),
+            })),
+            Source::Duckdb(target) => {
+                let crate::connector::duckdb::DuckdbSource::DataUrl(url) = &target.source else {
+                    return None;
+                };
+                url.scheme.is_bucket().then(|| {
+                    // The keys of the form or of the flags win over the user information of
+                    // the URL, so the identity follows the key in use.
+                    let access_key = target.storage_access_key().unwrap_or_default().to_owned();
+                    Self::Storage(StorageDestination {
+                        scheme: url.scheme.name().to_owned(),
+                        host: url.host.clone(),
+                        access_key,
+                        endpoint: target
+                            .storage
+                            .as_ref()
+                            .and_then(|storage| storage.endpoint.clone()),
+                    })
+                })
+            }
+            _ => None,
+        }
     }
 }
 
@@ -82,28 +122,35 @@ impl Identity {
             Scope::Global => "global",
             Scope::Project => "project",
         };
-        let engine = match self.destination.engine {
-            Engine::Postgres => "postgres",
-            Engine::MySql => "mysql",
-            Engine::Redis => "redis",
-            Engine::Kafka => "kafka",
-            Engine::Databricks => "databricks",
-            Engine::ClickHouse => "clickhouse",
-            Engine::Libsql => "libsql",
-            Engine::Mongodb => "mongodb",
-            Engine::Elasticsearch => "elasticsearch",
-            Engine::Cassandra => "cassandra",
-        };
-        let address =
-            serde_json::to_string(&self.destination.address).map_err(|_| VaultError::Failed)?;
-        let tls = serde_json::to_string(&self.destination.tls).map_err(|_| VaultError::Failed)?;
-        Ok(format!(
-            "{scope}/{}/{engine}/{}/{}/{}",
-            escape(&self.connection_id),
-            escape(&address),
-            escape(&self.destination.user),
-            escape(&tls),
-        ))
+        let id = escape(&self.connection_id);
+        match &self.destination {
+            Destination::Network(destination) => {
+                let engine = destination.engine.id();
+                let address =
+                    serde_json::to_string(&destination.address).map_err(|_| VaultError::Failed)?;
+                let tls =
+                    serde_json::to_string(&destination.tls).map_err(|_| VaultError::Failed)?;
+                Ok(format!(
+                    "{scope}/{id}/{engine}/{}/{}/{}",
+                    escape(&address),
+                    escape(&destination.user),
+                    escape(&tls),
+                ))
+            }
+            Destination::Storage(destination) => {
+                let mut account = format!(
+                    "{scope}/{id}/duckdb/{}/{}/{}",
+                    escape(&destination.scheme),
+                    escape(&destination.host),
+                    escape(&destination.access_key),
+                );
+                if let Some(endpoint) = &destination.endpoint {
+                    account.push('/');
+                    account.push_str(&escape(endpoint));
+                }
+                Ok(account)
+            }
+        }
     }
 }
 
@@ -437,6 +484,7 @@ mod tests {
                 databricks: Default::default(),
                 mongodb: Default::default(),
                 elastic: Default::default(),
+                http: Default::default(),
                 local_port: None,
             }),
         );

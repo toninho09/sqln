@@ -1,6 +1,6 @@
 //! The completion words of PostgreSQL. DuckDB shares most of them.
 
-use super::{Engine, Family, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Family, Features, ImportStyle, TimeRange, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, STARTERS};
@@ -123,12 +123,12 @@ impl Features for Postgres {
         &VOCABULARY
     }
 
-    fn command_argument(&self, _: &str, _: Option<&Catalog>) -> Option<Vec<String>> {
+    fn commands(&self) -> Option<&'static dyn Commands> {
         None
     }
 
-    fn command_line(&self, _: &str, _: usize, _: Option<&Catalog>) -> Option<Completion> {
-        None
+    fn catalog_sql(&self) -> Option<&'static dyn CatalogSql> {
+        Some(&Postgres)
     }
 
     fn select_statement(
@@ -141,30 +141,12 @@ impl Features for Postgres {
         None
     }
 
-    fn plan(&self) -> Option<&'static PlanSyntax> {
-        Some(&PLAN)
-    }
-
-    fn diagram_sql(&self, schema: &str) -> Option<[String; 2]> {
-        Some([postgres_columns(schema), postgres_keys(schema)])
-    }
-
     fn ai_language(&self) -> &'static str {
         "Write PostgreSQL SQL. Quote an identifier with double quotes only when it needs quotes."
     }
 
-    fn ai_comments_sql(&self, literal: &str) -> Option<String> {
-        Some(format!(
-            "SELECT c.relname::text AS relation, a.attname::text AS column_name, pg_catalog.col_description(c.oid,a.attnum) AS comment FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped WHERE n.nspname={literal} AND c.relkind IN ('r','p','f','v','m') UNION ALL SELECT c.relname::text,NULL::text,pg_catalog.obj_description(c.oid,'pg_class') FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname={literal} AND c.relkind IN ('r','p','f','v','m')"
-        ))
-    }
-
     fn engine(&self) -> Engine {
         Engine::Postgres
-    }
-
-    fn family(&self) -> Option<Family> {
-        Some(Family::Postgres)
     }
 
     fn default_bound(&self, _: &str, _: u64) -> Option<String> {
@@ -177,5 +159,29 @@ impl Features for Postgres {
 
     fn import(&self) -> Option<ImportStyle> {
         Some(ImportStyle::Rows)
+    }
+
+    fn time_range(&self) -> Option<&'static dyn TimeRange> {
+        None
+    }
+}
+
+impl CatalogSql for Postgres {
+    fn family(&self) -> Family {
+        Family::Postgres
+    }
+
+    fn plan(&self) -> &'static PlanSyntax {
+        &PLAN
+    }
+
+    fn diagram_sql(&self, schema: &str) -> [String; 2] {
+        [postgres_columns(schema), postgres_keys(schema)]
+    }
+
+    fn ai_comments_sql(&self, literal: &str) -> Option<String> {
+        Some(format!(
+            "SELECT c.relname::text AS relation, a.attname::text AS column_name, pg_catalog.col_description(c.oid,a.attnum) AS comment FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped WHERE n.nspname={literal} AND c.relkind IN ('r','p','f','v','m') UNION ALL SELECT c.relname::text,NULL::text,pg_catalog.obj_description(c.oid,'pg_class') FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname={literal} AND c.relkind IN ('r','p','f','v','m')"
+        ))
     }
 }

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use sqln_core::grid::{Row, Value};
 use sqln_exec::command_log::LogEvent;
 use sqln_exec::exec::{
-    ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, ReadProgress, StatementStatus,
+    ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, ReadProgress, SinkEvent, StatementStatus,
 };
 use sqln_session::connector::{Fix, TransactionState};
 
@@ -50,22 +50,24 @@ impl Run {
                     event: LogEvent::Started { text, .. },
                     ..
                 } => run.commands.push(text),
-                ExecEvent::Columns {
+                ExecEvent::Sink(SinkEvent::Columns {
                     columns,
                     types,
                     progress,
                     ..
-                } => {
+                }) => {
                     run.columns.push(columns);
                     run.types.push(types);
                     run.progress = run.progress.take().or(progress);
                 }
-                ExecEvent::Rows { rows, bytes, .. } => {
+                ExecEvent::Sink(SinkEvent::Rows { rows, bytes, .. }) => {
                     run.rows.extend(rows);
                     run.bytes += bytes;
                 }
-                ExecEvent::ResultDone { rows, limit, .. } => run.results.push((rows, limit)),
-                ExecEvent::Notice { text, .. } => run.notices.push(text),
+                ExecEvent::Sink(SinkEvent::ResultDone { rows, limit, .. }) => {
+                    run.results.push((rows, limit))
+                }
+                ExecEvent::Sink(SinkEvent::Notice { text, .. }) => run.notices.push(text),
                 ExecEvent::LimitAdded { rows, .. } => run.added_limits.push(rows),
                 ExecEvent::StatementFinished {
                     status,

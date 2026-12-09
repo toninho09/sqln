@@ -725,7 +725,7 @@ pub(super) const DEFAULTS: &[Item] = &[
         &["f"],
         &[],
     )
-    .only(Grids::TABLE),
+    .only(Grids::RESULTS),
     both(
         Action::GridFocusOrder,
         Region::Grid,
@@ -733,7 +733,7 @@ pub(super) const DEFAULTS: &[Item] = &[
         &["o"],
         &[],
     )
-    .only(Grids::TABLE),
+    .only(Grids::RESULTS),
     both(
         Action::GridSortColumn,
         Region::Grid,
@@ -875,6 +875,23 @@ pub(super) const DEFAULTS: &[Item] = &[
         &[],
     ),
     both(Action::GridChart, Region::Grid, "gridChart", &["b"], &[]),
+    both(Action::GridView, Region::Grid, "gridView", &["V"], &[]).only(Grids::CONSOLE),
+    both(
+        Action::ChartColumns,
+        Region::Grid,
+        "chartColumns",
+        &["B"],
+        &[],
+    )
+    .only(Grids::CONSOLE),
+    both(
+        Action::ChartServerCount,
+        Region::Grid,
+        "chartServerCount",
+        &[],
+        &[],
+    )
+    .only(Grids::CONSOLE),
     both(
         Action::GridComparePrevious,
         Region::Grid,

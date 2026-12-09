@@ -5,7 +5,8 @@ use super::App;
 use super::auth::Use;
 use crate::definition::{Target, definition_sql, definition_text};
 use crate::exec::{
-    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, RunOptions, StatementStatus,
+    ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, RunOptions, SinkEvent,
+    StatementStatus,
 };
 use crate::grid::Row as GridRow;
 use crate::navigator::{Row, RowKind};
@@ -164,7 +165,7 @@ impl App {
         let read = &mut self.background.definitions[index];
         let current = event.execution().is_some() && event.execution() == read.execution;
         match event {
-            ExecEvent::Rows { key, rows, bytes } => {
+            ExecEvent::Sink(SinkEvent::Rows { key, rows, bytes }) => {
                 // The text is small, and the console holds it, so the rows leave the budget.
                 self.budget.release(*bytes);
                 if current {

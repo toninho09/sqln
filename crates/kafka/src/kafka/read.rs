@@ -83,7 +83,7 @@ impl KafkaSession {
     /// expression has to run. Each message comes back with its row, or without one when
     /// it does not match. A stop or a failure ends the batch: the messages before it
     /// keep their rows, and the error comes last.
-    pub(super) async fn message_rows(
+    async fn message_rows(
         batch: Vec<Raw>,
         filter: Option<Arc<Filter>>,
         projection: Option<Arc<command::Projection>>,
@@ -152,7 +152,7 @@ impl KafkaSession {
         result
     }
 
-    pub(super) fn registry_notice(&self, notices: &mut Notices) {
+    fn registry_notice(&self, notices: &mut Notices) {
         if let Some(message) = &self.registry_error {
             notices.add(text::kafka_registry_unavailable(message));
         }

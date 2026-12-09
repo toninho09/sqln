@@ -12,11 +12,13 @@ use sqln::catalog::{Catalog, RelationRef};
 use sqln::connector::sqlite::{SqliteConnector, SqliteTarget};
 use sqln::connector::target::parse_uri;
 use sqln::connector::{
-    Canceller, ConnectError, Connector, ExecError, ResetOutcome, Session, SessionContext,
-    StatementEnd, TransactionCommand, TransactionState, network_connector,
+    Canceller, CatalogRead, ConnectError, Connector, ExecError, ResetOutcome, Session,
+    SessionContext, StatementEnd, TransactionCommand, TransactionState, network_connector,
 };
 use sqln::data_edit::{Change, Failure, Job, Metadata, Outcome, Patch, SavedRow};
-use sqln::exec::{ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, StatementStatus};
+use sqln::exec::{
+    ExecEvent, ExecutionEnd, Manager, RunOptions, Settings, SinkEvent, StatementStatus,
+};
 use sqln::grid::{Budget, Row, Value};
 use sqln::sql::Dialect;
 use sqln::ui::text;
@@ -61,9 +63,9 @@ impl Harness {
         let mut rows = Vec::new();
         loop {
             match self.next() {
-                ExecEvent::Rows {
+                ExecEvent::Sink(SinkEvent::Rows {
                     rows: found, bytes, ..
-                } => {
+                }) => {
                     self.budget.release(bytes);
                     rows.extend(found);
                 }
@@ -95,7 +97,7 @@ impl Harness {
                 ExecEvent::ExecutionFinished {
                     execution: done, ..
                 } if done == execution => return result.expect("an edit outcome"),
-                ExecEvent::Rows { bytes, .. } => {
+                ExecEvent::Sink(SinkEvent::Rows { bytes, .. }) => {
                     self.budget.release(bytes);
                     panic!("private rows reach the interface");
                 }
@@ -413,9 +415,14 @@ impl Session for FaultSession {
     async fn reset(&mut self) -> ResetOutcome {
         self.inner.reset().await
     }
+}
+
+#[async_trait]
+impl CatalogRead for FaultSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         self.inner.read_catalog().await
     }
+
     async fn read_columns(
         &mut self,
         schema: &str,

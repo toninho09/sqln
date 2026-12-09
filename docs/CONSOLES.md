@@ -19,6 +19,8 @@ SQLN saves its text automatically.
 A connection change keeps the text, cursor, and Messages history. It clears the results and the schema choice.
 SQLN refuses the change during an execution or an open transaction.
 
+![Question for the new name of the console](images/rename-console.png)
+
 A script without a connection cannot run. Attach it to a connection first.
 
 ## Write SQL
@@ -26,12 +28,16 @@ A script without a connection cannot run. Attach it to a connection first.
 The editor has two modes. Conventional mode is the default. Select Vim mode in [Settings](SETTINGS.md#general).
 See [Editor keys](../README.md#editor) for both modes.
 
+![Editor in Vim mode, with NORMAL in the status line](images/vim-mode.png)
+
 | Task | Key |
 |---|---|
 | Open suggestions | `Ctrl+Space` |
 | Format the selection or the statement | `Ctrl+W f` |
 | Comment or uncomment lines | `Ctrl+W /` |
 | Find and replace | `Ctrl+F`, then `Tab` |
+
+![Find and replace bar of the editor](images/editor-find.png)
 
 Formatting changes only line breaks and spaces. One undo reverts it.
 
@@ -61,6 +67,8 @@ A statement error, timeout, or stop ends the rest of the script.
 
 The **Messages** tab shows the commands, the results, the notices, and each added `LIMIT`.
 SQLN keeps that history in memory while the console is open.
+
+![Console after a script whose second statement failed](images/run-error.png)
 
 ### Tab badges
 
@@ -142,6 +150,8 @@ See [Query plans](../README.md#query-plans) for the support of each database.
 | Commit | `Ctrl+W C` |
 | Roll back | `Ctrl+W R` |
 
+![Console in manual mode with an open transaction](images/manual-transaction.png)
+
 **Commit and roll back act at once, without a question.**
 Closing a console with an open transaction asks you to commit, roll back, or cancel.
 The status line shows the age of an open transaction after 1 minute. It uses the error color after 5 minutes.
@@ -150,6 +160,8 @@ See [Transactions and execution](../README.md#transactions-and-execution) for th
 ## Repeat a run
 
 Run **Auto-refresh** from the palette. Choose Off, 1s, 2s, 5s, 10s, 30s, or 60s. **Cancel** and `Esc` keep the current choice.
+![Auto-refresh window with its interval choices](images/auto-refresh.png)
+
 It repeats only reads. It turns off after a failure, a connection change, or in manual mode.
 
 ## Saved consoles and SQL files

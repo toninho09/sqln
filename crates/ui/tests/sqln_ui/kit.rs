@@ -7,6 +7,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use sqln_ui::ui::kit::buttons::{self, ButtonState, RowOptions};
 use sqln_ui::ui::kit::geometry::{centered, fitted, list_rows, modal_width, short_modal_width};
+use sqln_ui::ui::kit::measure::fit_label;
 use sqln_ui::ui::theme::Theme;
 
 #[test]
@@ -360,4 +361,17 @@ fn a_picker_marks_its_selection_with_the_list_style() {
     }
     let (x, y) = place.unwrap();
     assert_eq!(buffer[(x, y)].bg, theme.list_selected.bg.unwrap());
+}
+
+#[test]
+fn a_long_label_ends_with_a_mark() {
+    assert_eq!(fit_label("Page size", 16), "Page size");
+    assert_eq!(fit_label("Remember clients", 16), "Remember clients");
+    assert_eq!(
+        fit_label("Open time series as charts", 16),
+        "Open time serie…"
+    );
+    // A wide character counts two columns, and the cut does not split it.
+    assert_eq!(fit_label("表表表表表表表表", 8), "表表表…");
+    assert_eq!(fit_label("Label", 0), "");
 }

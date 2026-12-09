@@ -13,6 +13,7 @@ use crate::ui::text;
 pub fn test_connection(access: Access) -> Result<(), Error> {
     let (mut definition, stored) = resolve(&access)?;
     auth::authenticate(&mut definition, stored.as_ref(), &access)?;
+    let _copy = super::url::prepare(&mut definition, stored.as_ref(), &access, false)?;
     let mut executor = Executor::new()?;
     crate::log::event("connections test started");
     executor.manager.test_connection(

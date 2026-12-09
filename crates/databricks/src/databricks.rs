@@ -15,9 +15,8 @@ use self::api::{Answer, Api, ExternalLink, State};
 use crate::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
-    Canceller, Capabilities, ConnectError, Connector, ErrorKind, ExecError, Namespace,
-    ResetOutcome, Session, SessionContext, StatementEnd, TransactionCommand, TransactionState,
-    check_stop,
+    Canceller, Capabilities, CatalogRead, ConnectError, Connector, ErrorKind, ExecError, Namespace,
+    ResetOutcome, Session, SessionContext, StatementEnd, check_stop,
 };
 use crate::sink::{Flow, ResultSink};
 use crate::sql::{Dialect, changes_state, quote_literal};
@@ -384,24 +383,16 @@ impl Session for DatabricksSession {
         })
     }
 
-    async fn transaction_state(&mut self) -> TransactionState {
-        TransactionState::None
-    }
-
-    async fn control(&mut self, _: TransactionCommand) -> Result<(), ExecError> {
-        Err(ExecError::with_kind(
-            ErrorKind::Unsupported,
-            text::DATABRICKS_NO_TRANSACTIONS,
-        ))
-    }
-
     async fn reset(&mut self) -> ResetOutcome {
         self.catalog.clone_from(&self.start_catalog);
         self.schema = None;
         self.read_only = false;
         ResetOutcome::Clean
     }
+}
 
+#[async_trait]
+impl CatalogRead for DatabricksSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         self.read_catalog_of(&[]).await
     }

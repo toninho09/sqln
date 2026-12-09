@@ -58,7 +58,7 @@ fn password(
     stored: Option<&config::Stored>,
     access: &Access,
 ) -> Result<(), Error> {
-    if !matches!(definition.source, Source::Network(_)) {
+    if !definition.has_credentials() {
         return Ok(());
     }
     let identity = stored.and_then(|stored| {
@@ -102,7 +102,7 @@ fn password(
         }
     }
     let Source::Network(target) = &mut definition.source else {
-        unreachable!()
+        return Ok(());
     };
     let explicit = if let Some(path) = &access.password_file {
         let mut text = Zeroizing::new(std::fs::read_to_string(path)
@@ -153,16 +153,12 @@ fn password(
     }
     // Password-free authentication remains available, including local PostgreSQL sessions.
     let terminal = controlling_terminal();
-    // A Kafka user always authenticates with SASL, so it always needs a password.
+    // A Kafka user always authenticates with SASL.
     let sasl = target.engine == crate::connector::target::Engine::Kafka && !target.user.is_empty();
-    if let Some(mut terminal) =
-        terminal.filter(|_| target.engine.needs_password() || reference || sasl)
-    {
-        let prompt = if target.engine.uses_token() {
-            crate::ui::text::token_prompt(target.engine.label())
-        } else {
-            format!("Password for {}: ", printable(&target.user))
-        };
+    if let Some(mut terminal) = terminal.filter(|_| target.needs_password() || reference || sasl) {
+        let prompt = target
+            .secret_prompt()
+            .unwrap_or_else(|| format!("Password for {}: ", printable(&target.user)));
         target.password = crate::terminal::read_password_to(&prompt, &mut terminal)?;
     } else if reference {
         return Err(Error::failed(

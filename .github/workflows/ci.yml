@@ -78,7 +78,7 @@ jobs:
         run: |
           cargo test -p sqln-connector --no-default-features --quiet
           cargo check -p sqln --lib --bin sqln --no-default-features --quiet
-          for feature in postgres mysql sqlite duckdb redis kafka databricks clickhouse libsql mongodb elasticsearch cassandra; do
+          for feature in postgres mysql sqlite duckdb redis kafka databricks clickhouse libsql mongodb elasticsearch cassandra prometheus loki; do
             cargo check -p sqln --lib --bin sqln --no-default-features --features "$feature" --quiet
           done
 
@@ -136,22 +136,7 @@ jobs:
         shell: bash
         run: rm -rf target/duckdb-sources target/*/duckdb-sources
 
-      - name: Create disposable TLS certificates
-        run: scripts/test-certs.sh
-
-      - name: Start test databases and TLS endpoints
-        run: docker compose -f compose.test.yaml --profile tls up -d --wait --wait-timeout 180
-
+      # Each group starts only its services, with their TLS endpoints, runs its
+      # tests, and removes the services with their volumes.
       - name: Run database integration tests
-        shell: bash
-        env:
-          SQLN_TEST_TLS: "1"
-        run: scripts/test-integration.sh --running
-
-      - name: Show database logs on failure
-        if: failure()
-        run: docker compose -f compose.test.yaml --profile tls logs --no-color --tail 200
-
-      - name: Stop test databases
-        if: always()
-        run: docker compose -f compose.test.yaml --profile tls down --volumes --remove-orphans
+        run: make test-integration TLS=1

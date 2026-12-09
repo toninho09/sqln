@@ -1,7 +1,7 @@
 //! The CQL completion and the read rule of the agents.
 
+use sqln_agent::policy::validate;
 use sqln_core::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
-use sqln_exec::agent::policy::validate;
 use sqln_exec::complete::suggest;
 use sqln_exec::dialect::features;
 use sqln_sql::sql::Dialect;
@@ -56,7 +56,7 @@ fn a_cql_statement_completes_as_sql_with_the_words_of_cql() {
             "{sql}"
         );
     }
-    assert!(features(Dialect::Cassandra).plan().is_none());
+    assert!(features(Dialect::Cassandra).catalog_sql().is_none());
     assert!(features(Dialect::Cassandra).import().is_none());
 }
 

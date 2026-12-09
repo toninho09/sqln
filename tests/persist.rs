@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::common::Drive as _;
 use crate::common::{ctrl, key, shift, temp_dir};
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -145,20 +146,6 @@ impl Session {
         }
     }
 
-    fn press(&mut self, event: crossterm::event::KeyEvent) {
-        self.app.on_event(Event::Key(event));
-        self.finish_saves();
-    }
-
-    fn code(&mut self, code: KeyCode) {
-        self.press(key(code));
-    }
-
-    fn prefix(&mut self, c: char) {
-        self.press(ctrl('w'));
-        self.code(KeyCode::Char(c));
-    }
-
     fn write(&mut self, text: &str) {
         self.app.on_event(Event::Paste(text.to_owned()));
     }
@@ -184,20 +171,6 @@ impl Session {
         self.write(text);
         self.wait(0);
         self.wait(500);
-    }
-
-    fn screen(&mut self) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..buffer.area.height)
-            .map(|y| {
-                let row: String = (0..buffer.area.width)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect();
-                row.trim_end().to_owned() + "\n"
-            })
-            .collect()
     }
 
     fn assert_sees(&mut self, text: &str) {
@@ -270,6 +243,34 @@ impl Session {
         self.code(KeyCode::Tab);
     }
 
+    /// Moves the focus of the settings with `Tab` to a field of the open section, or to
+    /// a button. The count of the fields between does not matter.
+    fn tab_to_setting(&mut self, field: sqln::settings::Field) {
+        self.move_to_setting(KeyCode::Tab, field);
+    }
+
+    /// Moves the focus of the settings back with `Shift+Tab` to a field or a button.
+    fn back_tab_to_setting(&mut self, field: sqln::settings::Field) {
+        self.move_to_setting(KeyCode::BackTab, field);
+    }
+
+    fn move_to_setting(&mut self, key: KeyCode, field: sqln::settings::Field) {
+        for _ in 0..40 {
+            let form = self.app.settings_form().expect("the settings are open");
+            if form.focus == field {
+                return;
+            }
+            self.code(key);
+        }
+        panic!("{field:?} takes no focus:\n{}", self.screen());
+    }
+
+    /// Moves the focus of the settings to Save, and presses `Enter`.
+    fn save_settings(&mut self) {
+        self.tab_to_setting(sqln::settings::Field::Save);
+        self.code(KeyCode::Enter);
+    }
+
     fn names(&self) -> Vec<String> {
         self.app
             .consoles()
@@ -308,7 +309,7 @@ impl Session {
     fn fill_sqlite_form(&mut self, name: &str, file: &str) {
         self.prefix('h');
         self.code(KeyCode::Char('a'));
-        crate::common::select_form_kind(&mut self.app, sqln::form::Kind::Sqlite);
+        crate::common::select_form_kind(&mut self.app, sqln::connector::target::SourceKind::Sqlite);
         self.focus_form(Field::Name);
         for letter in name.chars() {
             self.code(KeyCode::Char(letter));
@@ -459,4 +460,15 @@ fn save_theme_file(store: &Store, id: &str, name: &str) {
     use sqln::store::themes;
     use sqln::ui::schemes;
     themes::save(&store.global, id, name, &schemes::GRUVBOX.to_colors(), None).unwrap();
+}
+
+impl crate::common::Drive for Session {
+    fn press(&mut self, event: crossterm::event::KeyEvent) {
+        self.app.on_event(Event::Key(event));
+        self.finish_saves();
+    }
+
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

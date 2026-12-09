@@ -2,12 +2,12 @@
 use super::{Manager, ResultSink, StatementKey};
 use crate::ai::schema::{Builder, Event, kafka_snapshot};
 use crate::catalog::RelationRef;
-use crate::connector::kafka::TOPICS;
 use crate::connector::{Session, SessionContext};
 use crate::grid::Budget;
 use crate::sink::Captured;
 use crate::sql::dialect::Language;
 use crate::structure::{Scope, Section, structure_sql};
+use sqln_lang::kafka::TOPICS;
 use std::sync::{Arc, Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 
@@ -75,7 +75,8 @@ impl Manager {
                 let dialect=binding.pool.dialect();
                 let read=async {
                     lease.session().apply_context(&SessionContext {read_only:true,..Default::default()}).await.map_err(|_| "Cannot prepare the metadata session.")?;
-                    let catalog=lease.session().read_catalog_of(&schemas).await.map_err(|_| "Cannot read the catalog. Check access and refresh.")?;
+                    let mut catalog=lease.session().read_catalog_of(&schemas).await.map_err(|_| "Cannot read the catalog. Check access and refresh.")?;
+                    catalog.schemas.retain(|schema| !crate::sql::hidden_schema(dialect.language(), &schema.name));
                     if dialect.language()==Language::Kafka {
                         let mut fields=Vec::new();
                         for topic in topics.iter().filter(|topic| catalog.relation(Some(TOPICS),topic).is_some()) {

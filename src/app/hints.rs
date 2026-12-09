@@ -4,17 +4,11 @@
 //! screen shows. A command stays out of a list when its key does nothing in that state.
 
 use super::App;
-use super::modal::Modal;
-use crate::compare::form as compare_form;
 use crate::compare_tab::CompareTab;
 use crate::console::Focus;
 use crate::diagram_tab::DiagramTab;
-use crate::export_form;
-use crate::form::{Field, FieldStyle};
-use crate::import_form;
 use crate::input::{Action, Chord, Lookup, Region};
 use crate::navigator::{Navigator, RowKind};
-use crate::settings;
 use crate::table::{TableFocus, TableTab};
 use crate::ui::kit::feedback::{HintItem, fit_hints, hint_text};
 use crate::ui::text;
@@ -107,93 +101,6 @@ impl App {
         self.top_modal().and_then(|modal| self.modal_hint(modal))
     }
 
-    /// Returns the commands of a window over the screen.
-    fn modal_hint(&self, modal: Modal) -> Option<&'static [text::HintPart]> {
-        match modal {
-            Modal::Dialog => Some(text::HINT_DIALOG),
-            Modal::Password => Some(text::AUTH_PASSWORD_HINT),
-            Modal::Conflicts => Some(text::HINT_CONFLICTS),
-            Modal::Palette => Some(text::HINT_PALETTE),
-            Modal::History => Some(text::HINT_HISTORY),
-            Modal::Rename => Some(text::HINT_NAME),
-            Modal::Browser => Some(text::HINT_BROWSER),
-            Modal::Settings => self.modals.settings_form.as_ref().map(settings_hint),
-            Modal::Export => self
-                .modals
-                .export_form
-                .as_ref()
-                .map(|form| match form.focus {
-                    export_form::Field::Formats => text::HINT_EXPORT_FORMATS,
-                    export_form::Field::File => text::HINT_FORM_PATH,
-                    export_form::Field::Export | export_form::Field::Cancel => {
-                        text::HINT_FORM_BUTTON
-                    }
-                    field if form.input(field).is_some() => text::HINT_FORM_TEXT,
-                    _ => text::HINT_FORM,
-                }),
-            Modal::Compare => self
-                .modals
-                .compare_form
-                .as_ref()
-                .map(|form| match form.focus {
-                    _ if form.list_shown() => text::HINT_FORM_LIST,
-                    compare_form::Field::Compare | compare_form::Field::Cancel => {
-                        text::HINT_FORM_BUTTON
-                    }
-                    compare_form::Field::SourceTable | compare_form::Field::TargetTable => {
-                        text::HINT_FORM_TEXT
-                    }
-                    _ => text::HINT_FORM,
-                }),
-            Modal::Import => self
-                .modals
-                .import_form
-                .as_ref()
-                .map(|form| match form.focus {
-                    import_form::Field::Sections => text::HINT_IMPORT_SECTIONS,
-                    field if field.is_path() => text::HINT_FORM_PATH,
-                    import_form::Field::Columns => text::HINT_IMPORT_COLUMNS,
-                    import_form::Field::Preview => text::HINT_IMPORT_PREVIEW,
-                    import_form::Field::Import | import_form::Field::Cancel => {
-                        text::HINT_FORM_BUTTON
-                    }
-                    field if form.input(field).is_some() => text::HINT_FORM_TEXT,
-                    _ => text::HINT_FORM,
-                }),
-            Modal::Picker => Some(if self.picker_script().is_some() {
-                text::HINT_PICKER
-            } else {
-                text::HINT_CHOOSE
-            }),
-            Modal::Help => Some(text::HINT_HELP),
-            Modal::Overlay => self.modals.overlay.as_ref().map(|overlay| {
-                if overlay.contents.search().is_some() {
-                    text::HINT_OVERLAY_SEARCH
-                } else if overlay.other.is_some() {
-                    text::HINT_OVERLAY_JSON
-                } else if overlay.row.is_some() {
-                    text::HINT_OVERLAY_ROW
-                } else {
-                    text::HINT_OVERLAY
-                }
-            }),
-            Modal::Form => self
-                .modals
-                .form
-                .as_ref()
-                .map(|form| match form.focus.style() {
-                    _ if form.schema_list.is_some() => text::HINT_MARK_LIST,
-                    _ if form.focus.is_path() => text::HINT_FORM_PATH,
-                    _ if form.focus == Field::Schemas => text::HINT_FORM_SCHEMAS,
-                    FieldStyle::Text | FieldStyle::Secret => text::HINT_FORM_TEXT,
-                    FieldStyle::Button => text::HINT_FORM_BUTTON,
-                    FieldStyle::Choice | FieldStyle::Flag => text::HINT_FORM,
-                }),
-            // The cell edit has its own commands in its window.
-            Modal::Edit => None,
-        }
-    }
-
     fn with_commands(&self, mut items: Vec<HintItem>) -> Vec<HintItem> {
         let extras = [
             (Action::ContextCommands, "panel"),
@@ -260,7 +167,7 @@ impl App {
     }
 
     fn list_hint(&self, others: (text::HintPart, text::HintPart)) -> Vec<HintItem> {
-        HintItem::of(&text::hint_list(self.suggestion_keys, others))
+        HintItem::of(&text::hint_list(self.preferences.suggestion_keys, others))
     }
 
     /// The commands that end a run or a transaction. They lead the row of a console,
@@ -291,6 +198,8 @@ impl App {
         if console.focus == Focus::Results {
             return if console.search_is_open() {
                 HintItem::of(text::HINT_GRID_SEARCH)
+            } else if console.range_focused() {
+                HintItem::of(text::HINT_RANGE_BAR)
             } else {
                 self.results_hint()
             };
@@ -387,8 +296,19 @@ impl App {
 
     fn results_hint(&self) -> Vec<HintItem> {
         let mut commands = self.ending_commands().to_vec();
+        let range = self.console().range_bar_shown();
         commands.extend([
             (Action::GridClearSelection, "clear selection", true),
+            (
+                Action::GridFocusFilter,
+                "range",
+                range && self.command_available(Action::GridFocusFilter),
+            ),
+            (
+                Action::GridFocusOrder,
+                "step",
+                range && self.command_available(Action::GridFocusOrder),
+            ),
             (Action::GridCopy, "copy", true),
             (Action::GridOpenValue, "value", true),
             (Action::GridFind, "find", true),
@@ -404,6 +324,9 @@ impl App {
             (Action::GridWiden, "widen", true),
             (Action::GridAutoWidth, "auto width", true),
             (Action::GridProfile, "profile", true),
+            (Action::GridView, "chart view", true),
+            (Action::ChartColumns, "chart columns", true),
+            (Action::ChartServerCount, "count on server", true),
             (Action::GridChart, "chart", true),
             (Action::GridComparePrevious, "compare", true),
             (Action::GridCloseResult, "close result", true),
@@ -613,32 +536,5 @@ impl App {
             ),
         ]);
         self.hints_when(&commands)
-    }
-}
-
-/// Returns the commands of the settings window.
-fn settings_hint(form: &settings::SettingsForm) -> &'static [text::HintPart] {
-    if form.shortcuts.is_recording() {
-        return if form.shortcuts.mouse_confirm {
-            text::HINT_RECORD_MOUSE
-        } else {
-            text::HINT_RECORD_KEYS
-        };
-    }
-    if form.shortcuts.is_editing()
-        && settings::SECTIONS[form.section]
-            .fields
-            .contains(&settings::Field::ShortcutCommands)
-    {
-        return text::HINT_SHORTCUT_EDIT;
-    }
-    match form.focus {
-        settings::Field::ShortcutCommands => text::HINT_SHORTCUT_COMMANDS,
-        settings::Field::Themes => text::HINT_THEME_LIST,
-        settings::Field::ThemeColors => text::HINT_THEME_COLORS,
-        settings::Field::Sections => text::HINT_SETTINGS_SECTIONS,
-        settings::Field::Save | settings::Field::Cancel => text::HINT_FORM_BUTTON,
-        field if form.input(field).is_some() => text::HINT_SETTINGS_TEXT,
-        _ => text::HINT_FORM,
     }
 }

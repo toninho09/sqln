@@ -10,10 +10,10 @@ use prost_reflect::DescriptorPool;
 use serde_json::Value as Json;
 use tokio::sync::Mutex;
 
-use crate::connector::kafka::registry_account as account;
 use crate::connector::target::{Registry, Secret, TlsFiles};
 use crate::connector::tls;
 use crate::text;
+use sqln_lang::kafka::registry_account as account;
 
 /// The largest answer of the registry.
 const RESPONSE_LIMIT: usize = 4 * 1024 * 1024;

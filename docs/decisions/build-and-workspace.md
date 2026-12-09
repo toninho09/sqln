@@ -2,6 +2,17 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Integration tests one group at a time in the CI — 2026-12-08
+
+The CI started all the services with their TLS endpoints at the same time, and `loki-tls` never became healthy: the wget of the Loki image is BusyBox 1.36, and its TLS handshake with the server fails. The user asked to run the tests of each group in sequence, as `make test-integration` does on the computer of a developer.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Order of the groups in the CI | `make test-integration TLS=1`: each group starts only its services with their TLS endpoints, runs its tests, and removes the services with their volumes | All the services at the same time, then `--running` | User choice. The full stack failed, and one group needs less memory |
+| Readiness of Loki with TLS | The health of `loki-tls-probe`, a container of `busybox:1.37.0` whose wget asks `/ready` of `loki-tls` over TLS | A newer image of Loki; a wait in the script | The newer images have no shell and no busybox, so they need the probe too, and they change the server under test. A probe belongs to the stack: `up --wait` waits for it |
+
+Implementation notes: `--running` stays for a run on services that the caller starts. The integration job has one step, and the script prints the last 50 lines of the logs of a group that does not start.
+
 ## Screenshot generator in the repository — 2026-12-03
 
 The user asks to keep the generator of the documentation images, so that an agent can run it again.
@@ -77,7 +88,7 @@ A review found database tests that the CI never ran, and tests that skipped with
 | Filters and skips | The integration script and the CI fail when a filter matches no test, or when a database test skips | A green run with skipped tests | User choice |
 | Read list of Elasticsearch | A test with both real servers sends each `POST` path of the read list with bodies that write | Only tests without a server | User choice. A server can read a path in another way than SQLN |
 
-Implementation notes: `plan()` in `scripts/test-integration.sh` is the only list of the database tests, and the CI runs it with `--running`. A group allows the skips of the variables that it leaves out. The test of the read list also writes without the read rule, to prove that it sees a write.
+Implementation notes: `plan()` in `scripts/test-integration.sh` is the only list of the database tests, and the CI runs it with `make test-integration TLS=1`. A group allows the skips of the variables that it leaves out. The test of the read list also writes without the read rule, to prove that it sees a write.
 
 ## Release profile and global allocator — 2026-11-20
 

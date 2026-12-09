@@ -8,35 +8,26 @@ use ratatui::widgets::{Block, Paragraph};
 
 use super::modal::Modal;
 use super::tables::Screen;
-use super::{App, MIN_HEIGHT, MIN_WIDTH, Overlay, TALL_HEIGHT};
+use super::{App, MIN_HEIGHT, MIN_WIDTH, TALL_HEIGHT};
 use crate::connection::Connection;
 use crate::connector::Namespace;
 use crate::console::{Focus, Phase};
 use crate::grid::printable;
 use crate::input::Region;
+use crate::navigator::MIN_MAIN_WIDTH;
 use crate::store::config::ExplorerSide;
 use crate::table::TableFocus;
-use crate::ui::browser::draw_browser;
-use crate::ui::compare::{draw_compare, draw_compare_form};
+use crate::ui::compare::draw_compare;
 use crate::ui::console::BarData;
 use crate::ui::diagram::{DiagramBar, draw_diagram};
-use crate::ui::export::draw_export;
-use crate::ui::form::draw_form;
-use crate::ui::help::draw_help;
-use crate::ui::history::draw_history;
-use crate::ui::import::draw_import;
 use crate::ui::kit::feedback::hint_line;
 use crate::ui::kit::panel::{draw_panel_title, draw_rule};
-use crate::ui::name::draw_name;
 use crate::ui::navigator::draw_navigator;
-use crate::ui::palette::draw_palette;
-use crate::ui::settings::draw_settings;
 use crate::ui::statusline::{StatusData, StatusPanel, draw_statusline, run_time};
 use crate::ui::welcome::draw_welcome;
 use crate::ui::which_key::draw_which_key;
 use crate::ui::{
-    ConflictRowView, ConsoleLayout, TableBar, draw_conflicts, draw_console, draw_dialog,
-    draw_main_tabs, draw_overlay, draw_picker, draw_small_terminal, draw_table, text,
+    ConsoleLayout, TableBar, draw_console, draw_main_tabs, draw_small_terminal, draw_table, text,
 };
 
 impl App {
@@ -108,8 +99,8 @@ impl App {
         let width = self
             .navigator
             .width
-            .min(body.width.saturating_sub(super::mouse::MIN_MAIN_WIDTH));
-        let [side, divider, main] = match self.explorer_side {
+            .min(body.width.saturating_sub(MIN_MAIN_WIDTH));
+        let [side, divider, main] = match self.preferences.explorer_side {
             ExplorerSide::Left => {
                 let [side, divider, main] = Layout::horizontal([
                     Constraint::Length(width),
@@ -181,7 +172,7 @@ impl App {
             transactions,
             title: tall,
             welcome: self.welcome(),
-            show_system_commands: self.show_system_commands,
+            show_system_commands: self.preferences.show_system_commands,
             agent: self.agent_tab_without_sql(self.tabs.consoles[self.tabs.active].id),
             agent_sql: self.agent.owns(self.tabs.consoles[self.tabs.active].id),
             agent_access: self
@@ -551,136 +542,10 @@ impl App {
         // The windows are drawn from the bottom to the top. The AI prompts are under the
         // question dialog.
         for modal in Modal::ALL.into_iter().rev() {
-            if modal == Modal::Dialog {
+            if modal.ai_under {
                 self.draw_ai_prompts(frame);
             }
             self.draw_modal(frame, modal);
-        }
-    }
-
-    /// Draws a window over the screen when it is open.
-    pub(super) fn draw_modal(&mut self, frame: &mut Frame, modal: Modal) {
-        match modal {
-            Modal::Form => {
-                if let Some(form) = &self.modals.form {
-                    self.layout.form = draw_form(frame, form, &self.theme);
-                }
-            }
-            Modal::Picker => {
-                if let Some(picker) = &self.modals.picker {
-                    let items: Vec<&str> = picker.items.iter().map(String::as_str).collect();
-                    self.layout.picker = draw_picker(
-                        frame,
-                        &picker.title,
-                        &items,
-                        picker.cursor,
-                        picker.loading,
-                        &self.theme,
-                    );
-                }
-            }
-            Modal::Conflicts => {
-                if let Some(conflicts) = &self.modals.conflicts {
-                    let rows: Vec<ConflictRowView> = conflicts
-                        .rows
-                        .iter()
-                        .map(|row| ConflictRowView {
-                            name: &row.name,
-                            removed: row.removed,
-                            choice: row.choice.map(|choice| row.options()[choice]),
-                        })
-                        .collect();
-                    self.layout.conflicts =
-                        draw_conflicts(frame, &rows, conflicts.cursor, conflicts.note, &self.theme);
-                }
-            }
-            Modal::Overlay => {
-                if let Some(overlay) = &mut self.modals.overlay {
-                    let Overlay {
-                        title,
-                        contents,
-                        footer,
-                        scroll,
-                        ..
-                    } = overlay;
-                    *scroll = draw_overlay(frame, title, contents, footer, *scroll, &self.theme);
-                    self.layout.overlay = crate::ui::console::overlay_text_area(
-                        frame.area(),
-                        contents.search().is_some(),
-                    );
-                }
-            }
-            Modal::Help => {
-                if let Some(help) = &mut self.modals.help {
-                    draw_help(frame, help, &self.theme);
-                }
-            }
-            Modal::Palette => {
-                if let Some(palette) = &self.modals.palette {
-                    self.layout.palette = draw_palette(frame, palette, &self.theme);
-                }
-            }
-            Modal::History => {
-                if let Some(list) = &self.modals.history {
-                    self.layout.history = draw_history(frame, list, &self.theme);
-                }
-            }
-            Modal::Settings => {
-                if let Some(form) = &self.modals.settings_form {
-                    self.layout.settings = draw_settings(frame, form, &self.theme);
-                }
-            }
-            Modal::Export => {
-                if let Some(form) = &self.modals.export_form {
-                    self.layout.export = draw_export(frame, form, &self.theme);
-                }
-            }
-            Modal::Edit => {
-                if let Some(form) = &mut self.modals.edit_form {
-                    self.layout.edit = crate::ui::data_edit::draw_edit(frame, form, &self.theme);
-                }
-            }
-            Modal::Import => {
-                if let Some(form) = &self.modals.import_form {
-                    self.layout.import = draw_import(frame, form, &self.theme);
-                }
-            }
-            Modal::Compare => {
-                if let Some(form) = &self.modals.compare_form {
-                    self.layout.compare_form = draw_compare_form(frame, form, &self.theme);
-                }
-            }
-            Modal::Browser => {
-                if let Some(browser) = &self.modals.browser {
-                    self.layout.browser = draw_browser(frame, browser, &self.theme);
-                }
-            }
-            Modal::Rename => {
-                if let Some(prompt) = &self.modals.rename {
-                    draw_name(frame, prompt, &self.theme);
-                }
-            }
-            Modal::Password => {
-                if let Some(prompt) = &self.auth.prompt {
-                    self.layout.password =
-                        crate::ui::auth::draw_password(frame, prompt, &self.theme);
-                }
-            }
-            Modal::Dialog => {
-                if let Some(dialog) = self.modals.dialogs.front() {
-                    let labels: Vec<&str> =
-                        dialog.options.iter().map(|(label, _)| *label).collect();
-                    let (options, row) = draw_dialog(
-                        frame,
-                        &dialog.title,
-                        &dialog.body,
-                        &labels,
-                        dialog.focus,
-                        &self.theme,
-                    );
-                    self.layout.dialog = (options, row, dialog.serial);
-                }
-            }
         }
     }
 }

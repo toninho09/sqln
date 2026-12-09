@@ -120,7 +120,7 @@ pub fn kafka_snapshot(
     fields: &[TopicFields],
     budget: &Arc<Budget>,
 ) -> Result<Snapshot, String> {
-    use crate::connector::kafka::{GROUPS, TOPICS};
+    use sqln_lang::kafka::{GROUPS, TOPICS};
     let mut objects = Vec::new();
     for schema in &catalog.schemas {
         let kind = match schema.name.as_str() {
@@ -133,7 +133,7 @@ pub fn kafka_snapshot(
                 .iter()
                 .find(|(topic, ..)| schema.name == TOPICS && topic == &relation.name);
             let metadata = paths.map_or_else(Vec::new, |(_, paths, notes)| {
-                crate::connector::kafka::field_json(paths, notes)
+                sqln_lang::kafka::field_json(paths, notes)
                     .into_iter()
                     .map(|values| json!({"section": "columns", "values": values}))
                     .collect()
@@ -153,5 +153,6 @@ pub fn kafka_snapshot(
 /// Comments supplement existing structural readers. SQLite has no comment catalog.
 pub fn comments_sql(dialect: Dialect, schema: &str) -> Option<String> {
     crate::dialect::features(dialect)
+        .catalog_sql()?
         .ai_comments_sql(&crate::structure::name_literal(schema, dialect))
 }

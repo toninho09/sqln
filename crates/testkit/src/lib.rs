@@ -1,8 +1,9 @@
 //! Shared helpers for the integration tests of the workspace crates: key events,
 //! temporary paths, a temporary folder that removes itself (`TempDir`), a fixed catalog, a fake connector (`mock`), an editor fixture
 //! (`editor`), a fake HTTP server (`http`), the waits for an event (`events`), the
-//! result of an execution (`run`), the contract of a stop before the start (`stop`),
-//! and a stand-in for the command before a connection.
+//! result of an execution (`run`), the contract of a stop before the start (`stop`), a result sink and its readers (`sink`),
+//! `install_languages` for a test that reads the rules of MongoDB, Elasticsearch, Loki, or
+//! Prometheus without an `App`, and a stand-in for the command before a connection.
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Test code: a panic is a failure.
 
 #[cfg(feature = "events")]
@@ -16,6 +17,8 @@ pub mod http;
 pub mod mock;
 #[cfg(feature = "run")]
 mod run;
+#[cfg(feature = "sink")]
+pub mod sink;
 #[cfg(feature = "stop")]
 pub mod stop;
 
@@ -33,6 +36,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use sqln_core::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
+
+/// Gives `sqln-sql` the rules of the languages that live in their own crates. It calls the
+/// same `install` as `sqln_connector::connector::install_languages`, which an `App` or a
+/// connector calls. A test that reads those rules without them calls this; until then no
+/// text is a known read. A second call does nothing.
+pub fn install_languages() {
+    sqln_lang::install();
+}
 
 /// A fixed catalog for a test without a database.
 pub fn sample_catalog() -> Catalog {
@@ -100,10 +111,32 @@ pub fn ctrl(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
 }
 
+/// Returns the rows of a drawn buffer, each without its trailing spaces.
+#[cfg(feature = "screen")]
+pub fn buffer_rows(buffer: &ratatui::buffer::Buffer) -> Vec<String> {
+    let width = usize::from(buffer.area.width).max(1);
+    buffer
+        .content
+        .chunks(width)
+        .map(|row| {
+            let text: String = row.iter().map(|cell| cell.symbol()).collect();
+            text.trim_end().to_owned()
+        })
+        .collect()
+}
+
+/// Returns the text of a drawn buffer: its rows without trailing spaces, one per line.
+#[cfg(feature = "screen")]
+pub fn buffer_text(buffer: &ratatui::buffer::Buffer) -> String {
+    buffer_rows(buffer).join("\n")
+}
+
 /// Returns the path of a database of one test. The file may exist.
 ///
-/// The macro reads `CARGO_TARGET_TMPDIR` and `module_path!()` where it is called,
-/// so each test module has its own folder in one test binary.
+/// The macro reads `CARGO_TARGET_TMPDIR` and `module_path!()` where it is called.
+/// Each root module of a test binary has its own folder, such as `sqln/ai` for
+/// `sqln::ai::context`, so a test keeps its paths when it moves to another file of
+/// that module. The names of one root module must differ.
 #[macro_export]
 macro_rules! temp_db_path {
     ($name:expr) => {
@@ -181,9 +214,11 @@ pub fn dir_in(tmp: &str, module: &str, name: &str) -> PathBuf {
     path
 }
 
-/// Returns the folder of a test module, such as `sqln/app` for `sqln::app`.
+/// Returns the folder of the root module of a test, such as `sqln/app` for
+/// `sqln::app::tabs`: the crate and the first module.
 fn module_dir(tmp: &str, module: &str) -> PathBuf {
     module
         .split("::")
+        .take(2)
         .fold(PathBuf::from(tmp), |path, part| path.join(part))
 }

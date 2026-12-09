@@ -14,6 +14,19 @@ For a first session, see [Getting started](GETTING_STARTED.md).
 
 ## Commands and options
 
+Run SQLN without arguments to open the interface. With a command, it prints the answer and ends:
+
+```sh
+sqln store.db --execute "SELECT status, count(*) AS n FROM orders GROUP BY status" --output csv
+```
+
+![Terminal with the command and its CSV result](images/cli-execute.png)
+
+`sqln help <topic>` explains one command, such as `execute`, `describe`, or `connections`.
+
+![Terminal with the help of the execute command](images/cli-help.png)
+
+
 ```text
 sqln [options] [target]
 sqln <target> --execute <SQL> [--output csv|json]
@@ -27,7 +40,7 @@ sqln version
 ```
 
 `target` is one SQLite file path, one DuckDB target with the `duckdb:` scheme, one data file, or one connection URI. SQLN asks before creating a missing database file.
-Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `redis`, `rediss`, `valkey`, `valkeys`, `kafka`, `kafkas`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `mongodb+srv`, `elasticsearch`, `opensearch`, `cassandra`, and `scylladb`.
+Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `redis`, `rediss`, `valkey`, `valkeys`, `kafka`, `kafkas`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `mongodb+srv`, `elasticsearch`, `opensearch`, `cassandra`, `scylladb`, `prometheus`, and `loki`.
 
 | Option | Purpose |
 |---|---|
@@ -41,16 +54,20 @@ Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `red
 | `--ddl` | Write the DDL of one object with `describe` |
 | `--single-transaction` | Run the whole script in one transaction that rolls back on any failure |
 | `--continue-on-error` | Keep running after a failed instruction and report every failure |
-| `--yes` | Authorize protected execution and missing database creation; it does not authorize trust |
+| `--yes` | Authorize protected execution, missing database creation, and a DuckDB extension download or file copy. It does not authorize trust. |
+| `--storage-key <id>` | Set the access key for a DuckDB bucket URL. |
+| `--storage-key-file <file>` | Read the secret key from a file. |
+| `--storage-region <name>` | Set the region for S3 or Google Cloud Storage. |
+| `--storage-endpoint <url>` | Set the storage endpoint. |
 | `--password-file <file>` | Read the password of a command without the interface from a UTF-8 file |
 | `--log <file>` | Write the event log |
 | `-h`, `--help` | Show command-line help; after a command, show its topic |
 | `-V`, `--version` | Show the version |
-| `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `mongodb`, `elasticsearch`, or `cassandra` for an unconnected console; development option |
+| `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, or `loki` for an unconnected console; development option |
 
 `sqln help` prints the command-line help, and `sqln <command> --help` prints the topic of a command.
 `sqln help [topic]` prints the topic `describe`, `execute`, `connections`, `completions`, or `mcp`.
-`sqln help kafka`, `sqln help mongodb`, `sqln help elasticsearch`, and `sqln help cassandra` print the syntax guide of that query language, so a script or an agent can read it.
+`sqln help kafka`, `sqln help mongodb`, `sqln help elasticsearch`, `sqln help cassandra`, `sqln help prometheus`, and `sqln help loki` print the syntax guide of that query language, so a script or an agent can read it.
 An invalid command line prints the reason and the line `Run sqln --help for the usage.`
 A start of the interface without a terminal fails and names the commands that need none.
 
@@ -65,7 +82,15 @@ ClickHouse uses its HTTP interface. The default port is 8123; ClickHouse Cloud u
 For Turso, type the database token in the **Token** field of the form. A connection text has no database path, because each libSQL database has its own URL. A local `sqld` runs without a token, for example `libsql://127.0.0.1:8080`.
 MongoDB uses port 27017. The path is the start database of the consoles, `test` without a path, and also the authentication database without `authSource`. Write one host: for a replica set, add `replicaSet=<name>`, or use `mongodb+srv://`, which uses TLS unless the text has `tls=false`. The connection text also accepts `authSource`, `authMechanism`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, `directConnection`, and `tls=true|false`. The **SRV record** field of the form is the `+srv` form.
 Elasticsearch and OpenSearch use port 9200, with `elasticsearch://` or `opensearch://`. A user is optional. `auth=apikey` reads the password as an API key, and `cloud_id=<id>` gives the host of an Elastic Cloud deployment, always with TLS.
+Prometheus uses port 9090, with `prometheus://`. A user is optional. `auth=bearer` sends the password as a bearer token, `auth=header` sends it as the full `Authorization` value, and `header=<Name>: <value>` adds one more header. Prometheus has no database, no transactions, and no parameters.
+
+Grafana Loki uses `loki://` and port 3100. It uses the same HTTP authentication options as Prometheus.
+Loki has no database, no transactions, and no parameters. `TAIL` needs an interactive console.
 Cassandra and ScyllaDB use port 9042, with `cassandra://` or `scylladb://`. A user is optional. The path is the keyspace of the consoles, and it keeps the case that you write. SQLN uses each node of the cluster.
+
+Open a data URL with `sqln 'duckdb:https://example.com/sales.parquet'`. The `duckdb:` prefix is required. See [Data URLs](CONNECTIONS.md#data-urls) for the supported schemes and formats.
+
+In batch mode, SQLN asks before it downloads a missing extension. For HTTP and HTTPS, it asks before it copies the file if the download fails. Use `--yes` with `--execute` to authorize both. If the server reports a size, SQLN stops the copy above that size or 1 GiB, whichever is larger. For a bucket, give the access key with `--storage-key`. S3 and Google Cloud Storage also accept the access key before `@` in the URL. SQLN reads the secret from `--storage-key-file`, `--password-file`, `SQLN_PASSWORD`, a saved credential, or the terminal, in that order. An access key or endpoint override does not reuse a saved secret.
 
 ## Options of a target
 
@@ -99,7 +124,7 @@ Set each option in the URI or in its flag, not in both. The options need a targe
 The exception is `--read-only`: `sqln --connection production --read-only` keeps that connection read-only for this start, and saves nothing. The form shows the saved value.
 With `--registry-user`, SQLN asks for the Schema Registry password on the terminal.
 The URI field of the connection form refuses these parameters; use the form fields there.
-To save a connection, start `sqln` and add it through the navigator.
+To save a connection, start `sqln` and add it through the explorer.
 
 ## Saved connections and shell completions
 
@@ -140,6 +165,9 @@ sqln describe app.db users --output json
 sqln describe -c shop --schema public
 sqln describe -c shop users --ddl
 ```
+
+![Terminal with the columns, indexes, and foreign keys of a table](images/cli-describe.png)
+
 
 `sqln describe` without an object writes one row for each relation and object, with the columns `schema`, `name`, `kind`, and `detail`.
 A saved connection with visible schemas gives those schemas and the current schema. `--schema` reads one schema.
@@ -184,13 +212,13 @@ Execution streams all rows, without the grid cap or an added `LIMIT`. The connec
 On Unix, the statement deadline stays active through the final output flush, including blocked output after the query returns.
 Notices and affected-row messages on standard error also stop after cancellation or timeout.
 The default stops the script at the first failed instruction. `--continue-on-error` runs the rest and reports every failure with its number.
-`--single-transaction` opens one transaction, commits when every instruction succeeds, and rolls back on any failure or signal; Redis, Kafka, MongoDB, Elasticsearch, and Cassandra refuse the flag.
+`--single-transaction` opens one transaction, commits when every instruction succeeds, and rolls back on any failure or signal; Redis, Kafka, MongoDB, Elasticsearch, Cassandra, Prometheus, and Loki refuse the flag.
 SQLN finishes and flushes result output before the final `COMMIT`; a failure during that flush triggers rollback.
 Output can reach the consumer before `COMMIT`, even when `COMMIT` later fails. A successful flush does not guarantee consumer storage.
 A script that ends its own transaction makes the final `COMMIT` fail. On PostgreSQL, a failure inside the transaction can make later instructions fail with the server message.
 An instruction outside `--single-transaction` that leaves a transaction open fails and SQLN rolls it back.
 
-Without `--yes`, protected execution and missing database creation need a terminal confirmation. The default answer is No.
+Without `--yes`, protected execution, database creation, extension downloads, and file copies need a terminal confirmation. The default answer is No.
 The question uses the controlling terminal, so redirected input and output stay separate.
 Without a terminal, SQLN refuses the operation and reports the required authorization.
 `--yes` does not remove read-only or TLS protection. Trust for a saved network connection remains a separate terminal confirmation.

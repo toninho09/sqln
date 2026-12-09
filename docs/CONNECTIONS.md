@@ -18,6 +18,8 @@ For the command line, see [Command line](CLI.md#connection-texts).
 
 Removing a connection keeps its scripts on disk. Find them in **Scripts without a connection**.
 
+![Menu of the commands of the explorer on a connection](images/explorer-commands.png)
+
 ## The connection form
 
 The sections are on the left. The fields of the section are on the right.
@@ -45,7 +47,7 @@ Select **Disconnect** to change the other fields.
 
 | Field | Default | Rules |
 |---|---|---|
-| **Type** | PostgreSQL | PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, DuckDB, or Kafka. |
+| **Type** | PostgreSQL | PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, Prometheus, Grafana Loki, DuckDB, or Kafka. |
 | **Name** | Empty | Required. Unique in its scope. Letter case does not make names different. |
 | **Folder** | Empty | Optional. Groups connections in the explorer. No space at the start or end. No control characters. |
 | **Scope** | Project, when a project is open | **Project** saves in `.sqln/config.json`. **Global** saves in your user folder. The field shows only for a new connection with a project. |
@@ -75,7 +77,7 @@ Other rules:
 
 - A MongoDB database name has 1 to 63 characters, without spaces and without `/ \ . " $ * < > : | ?`.
 - A MongoDB connection has one host. For a replica set, add `replicaSet=<name>`, or use **SRV record**.
-- Kafka, libSQL, and Elasticsearch have no **Database** field.
+- Kafka, libSQL, Elasticsearch, Prometheus, and Loki have no **Database** field.
 - If a SQLite file does not exist, **Save** asks before it creates the file.
 
 ### Default ports
@@ -90,8 +92,25 @@ Other rules:
 | MongoDB | 27017 | No |
 | Elasticsearch/OpenSearch | 9200 | No |
 | Cassandra/ScyllaDB | 9042 | No |
+| Prometheus | 9090 | No |
+| Grafana Loki | 3100 | No |
 | Databricks | 443 | No. It uses a token. |
 | libSQL/Turso | 443 | No. It uses a token. |
+
+## Data URLs
+
+Select **DuckDB** and enter the URL in **File**. The supported formats are CSV, TSV, JSON, JSONL, NDJSON, and Parquet. The text formats also accept `.gz` or `.zst`. Parquet does not accept outer compression.
+
+| Scheme | Extension | Credentials |
+|---|---|---|
+| `http`, `https` | `httpfs` | Optional `user:password@` in the URL. SQLN saves the full URL in `file`. |
+| `s3`, `gs` | `httpfs` | Access key, Secret key, Region, and Endpoint. |
+| `azure`, `abfs`, `abfss` | `azure` | Access key is the account name. Secret key is the account key. Endpoint is optional. |
+| `hf` | `httpfs` | Public datasets only. |
+
+For a public bucket, leave the storage fields empty. To set storage fields, enter an access key. For bucket credentials, select **System vault** to keep the secret key after the session. The `storage` object holds `accessKey`, `region`, and `endpoint`. The connection's `credential` field selects how to store the secret key. SQLN does not write the secret key to `storage`.
+
+SQLN asks to download the extension only if it is missing. For HTTP and HTTPS, **Copy the file** uses a temporary copy instead. In the explorer, **Stop** cancels the copy of the selected connection. In a console, **Stop** cancels the copy of that connection when the console is idle. Disconnect to remove the copy and return to the URL. SQLN asks again when the size is unknown or above 1 GiB. If you confirm a copy of unknown size, SQLN copies until the server finishes or you stop it.
 
 ## Credentials
 
@@ -100,6 +119,7 @@ Other rules:
 | Field | Applies to | Rules |
 |---|---|---|
 | **Sign in with** | Elasticsearch/OpenSearch | **User and password** (default) or **API key**. With an API key, **User** hides. |
+| **Sign in with** | Prometheus and Loki | **User and password** (default), **Bearer token**, or **Authorization header**. With a token or a header value, **User** hides, and **Password** holds the secret. The separate **Header** field accepts an optional `Name: value` in all three modes. |
 | **User** | All types except Databricks and libSQL | Required for PostgreSQL, MySQL, and ClickHouse. |
 | **Password** | Network types | Named **Token** for Databricks and libSQL, and **API key** with that sign-in. |
 | **SASL** | Kafka | `PLAIN`, `SCRAM-SHA-256`, or `SCRAM-SHA-512` (default). Applies with a user. |
@@ -189,9 +209,10 @@ See [Settings](SETTINGS.md#files-and-folders) for the file location.
 
 | Key | Meaning |
 |---|---|
-| `id`, `name`, `kind` | Identity. `kind` is `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `elasticsearch`, or `cassandra`. |
+| `id`, `name`, `kind` | Identity. `kind` is `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, or `loki`. |
 | `host`, `port`, `database`, `username` | Network address and user. |
-| `file` | SQLite or DuckDB file. |
+| `file` | SQLite or DuckDB file, or a DuckDB data URL. |
+| `storage` | Optional bucket settings for a DuckDB data URL. |
 | `credential` | `none`, `session`, `vault`, or `globalPlainText` (global file only). |
 | `tls` | `mode` (`verify` or `disabled`), `caFile`, `clientCert`, `clientKey`. No object means automatic. |
 | `pool.maxConnections` | Pool limit. |
@@ -203,6 +224,8 @@ See [Settings](SETTINGS.md#files-and-folders) for the file location.
 | `warehouse` | Databricks only, and required there. |
 | `srv`, `mongodbOptions` | MongoDB only. Options: `authSource`, `authMechanism`, `replicaSet`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, `directConnection`. |
 | `elasticAuth` (`basic`, `apiKey`), `cloudId` | Elasticsearch only. |
+| `promAuth` (`basic`, `bearer`, `header`), `promHeader` | Prometheus only. |
+| `lokiAuth` (`basic`, `bearer`, `header`), `lokiHeader` | Loki only. |
 | `preConnect` | Command before the connection. |
 
 A password never goes into this file.

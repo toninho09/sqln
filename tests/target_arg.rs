@@ -7,10 +7,8 @@ use std::process::{Command, Output};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use crate::common::{key, temp_db, temp_dir};
+use crate::common::{key, screen, temp_db, temp_dir};
 use crossterm::event::{Event, KeyCode};
-use ratatui::Terminal;
-use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::connection::{Definition, Source};
@@ -66,15 +64,6 @@ fn app_with(options: Options) -> App {
 
 fn press(app: &mut App, code: KeyCode) {
     app.on_event(Event::Key(key(code)));
-}
-
-fn screen(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-    terminal.draw(|frame| app.draw(frame)).unwrap();
-    let rows = terminal.backend().buffer().content().chunks(100);
-    rows.map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// A global folder whose configuration names one saved SQLite connection.
@@ -153,7 +142,11 @@ fn a_text_with_a_scheme_is_a_uri() {
 fn a_uri_with_an_unknown_scheme_stops_the_start() {
     let output = sqln(&["oracle://host/name"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(stderr_of(&output).contains("The scheme must be"));
+    let stderr = stderr_of(&output);
+    assert!(stderr.contains("The scheme must be"));
+    // Every scheme the target parser accepts must appear in the error, or the
+    // user cannot learn that `prometheus://` and `loki://` are valid.
+    assert!(stderr.contains("cassandra, scylladb, prometheus, or loki"));
 }
 
 #[test]

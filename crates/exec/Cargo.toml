@@ -8,28 +8,23 @@ license.workspace = true
 publish = false
 
 [dependencies]
+sqln-lang.workspace = true
 sqln-core.workspace = true
 sqln-sql.workspace = true
 sqln-session.workspace = true
 sqln-store.workspace = true
-bytes.workspace = true
+sqln-agent.workspace = true
+sqln-export.workspace = true
 chrono.workspace = true
 crossterm.workspace = true
-futures-util = { workspace = true, features = ["sink"] }
 reqwest.workspace = true
 rustls.workspace = true
-schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sqlparser.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 unicode-width.workspace = true
-uuid.workspace = true
 zeroize.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-rustix.workspace = true
 
 [dev-dependencies]
 sqln-testkit = { workspace = true, features = ["mock"] }

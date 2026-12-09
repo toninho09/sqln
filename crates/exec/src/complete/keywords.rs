@@ -1,7 +1,7 @@
-use crate::connector::kafka::filter;
 use crate::dialect::features;
 use crate::sql::Dialect;
 use crate::sql::dialect::Language;
+use sqln_lang::kafka::filter;
 
 pub(crate) const COMMON: &[&str] = &[
     "ADD",

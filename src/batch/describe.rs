@@ -37,6 +37,7 @@ pub fn describe(access: Access, request: Describe) -> Result<(), Error> {
         return Err(Error::usage(text::DESCRIBE_NO_STRUCTURE));
     }
     auth::authenticate(&mut definition, stored.as_ref(), &access)?;
+    let _copy = super::url::prepare(&mut definition, stored.as_ref(), &access, false)?;
     let mut executor = Executor::new()?;
     let connection = executor.add(&definition, true);
     crate::log::event("describe started");
@@ -60,12 +61,15 @@ fn read(
         None => definition.schemas.clone(),
     };
     executor.manager.load_catalog(connection, 0, schemas);
-    let catalog = executor
+    let mut catalog = executor
         .answer(|event| match event {
             ExecEvent::CatalogLoaded { catalog, .. } => Some(catalog),
             _ => None,
         })?
         .map_err(Error::failed)?;
+    catalog
+        .schemas
+        .retain(|schema| !crate::sql::hidden_schema(dialect.language(), &schema.name));
     if let Some(schema) = &request.schema
         && catalog.schema(schema).is_none()
     {

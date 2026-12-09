@@ -4583,9 +4583,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -4795,7 +4795,7 @@ dependencies = [
 
 [[package]]
 name = "sqln"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4815,9 +4815,12 @@ dependencies = [
  "schemars",
  "serde_json",
  "signal-hook",
+ "sqln-agent",
  "sqln-connector",
  "sqln-core",
  "sqln-exec",
+ "sqln-export",
+ "sqln-lang",
  "sqln-runtime",
  "sqln-sql",
  "sqln-store",
@@ -4831,8 +4834,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqln-agent"
+version = "0.7.1"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "rustix",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sqln-core",
+ "sqln-lang",
+ "sqln-session",
+ "sqln-sql",
+ "sqlparser",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
 name = "sqln-cassandra"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4848,31 +4871,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "sqln-clickhouse"
-version = "0.7.0"
-dependencies = [
- "async-trait",
- "reqwest",
- "sqln-core",
- "sqln-session",
- "sqln-sql",
- "sqln-testkit",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "sqln-connector"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "async-trait",
  "sqln-cassandra",
- "sqln-clickhouse",
  "sqln-databricks",
  "sqln-duckdb",
- "sqln-elasticsearch",
+ "sqln-http",
  "sqln-kafka",
- "sqln-libsql",
+ "sqln-lang",
  "sqln-mongodb",
  "sqln-mysql",
  "sqln-postgres",
@@ -4887,10 +4895,11 @@ dependencies = [
 
 [[package]]
 name = "sqln-core"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "arboard",
  "base64 0.23.1",
+ "chrono",
  "crossterm",
  "edtui",
  "serde",
@@ -4903,7 +4912,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-databricks"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "arrow-array",
  "arrow-cast",
@@ -4922,7 +4931,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-duckdb"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "async-trait",
  "duckdb",
@@ -4933,54 +4942,68 @@ dependencies = [
 ]
 
 [[package]]
-name = "sqln-elasticsearch"
-version = "0.7.0"
-dependencies = [
- "async-trait",
- "base64 0.23.1",
- "reqwest",
- "serde",
- "serde_json",
- "sqln-core",
- "sqln-session",
- "sqln-sql",
- "sqln-testkit",
- "tokio",
- "tokio-util",
- "uuid",
-]
-
-[[package]]
 name = "sqln-exec"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
- "bytes",
  "chrono",
  "crossterm",
- "futures-util",
  "reqwest",
  "rusqlite",
- "rustix",
  "rustls",
- "schemars",
  "serde",
  "serde_json",
+ "sqln-agent",
  "sqln-core",
+ "sqln-export",
+ "sqln-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-store",
  "sqln-testkit",
- "sqlparser",
  "tokio",
  "tokio-util",
  "unicode-width 0.2.3",
- "uuid",
  "zeroize",
 ]
 
 [[package]]
+name = "sqln-export"
+version = "0.7.1"
+dependencies = [
+ "chrono",
+ "rustix",
+ "serde_json",
+ "sqln-core",
+ "sqln-sql",
+ "sqln-store",
+ "sqln-testkit",
+]
+
+[[package]]
+name = "sqln-http"
+version = "0.7.1"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqln-core",
+ "sqln-lang",
+ "sqln-session",
+ "sqln-sql",
+ "sqln-testkit",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
 name = "sqln-kafka"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "apache-avro",
  "async-trait",
@@ -4991,6 +5014,7 @@ dependencies = [
  "reqwest",
  "serde_json",
  "sqln-core",
+ "sqln-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-testkit",
@@ -5000,31 +5024,30 @@ dependencies = [
 ]
 
 [[package]]
-name = "sqln-libsql"
-version = "0.7.0"
+name = "sqln-lang"
+version = "0.7.1"
 dependencies = [
- "async-trait",
- "base64 0.23.1",
- "reqwest",
- "serde",
+ "chrono",
+ "proptest",
+ "regex",
  "serde_json",
  "sqln-core",
- "sqln-session",
  "sqln-sql",
- "sqln-testkit",
+ "sqlparser",
  "tokio",
  "tokio-util",
 ]
 
 [[package]]
 name = "sqln-mongodb"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
  "futures-util",
  "mongodb",
  "sqln-core",
+ "sqln-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-testkit",
@@ -5034,7 +5057,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-mysql"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "async-trait",
  "mysql_async",
@@ -5048,7 +5071,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-postgres"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -5066,7 +5089,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-redis"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5081,14 +5104,18 @@ dependencies = [
 
 [[package]]
 name = "sqln-runtime"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "futures-util",
  "rusqlite",
+ "rustix",
  "serde_json",
+ "sqln-agent",
  "sqln-connector",
  "sqln-core",
  "sqln-exec",
+ "sqln-export",
+ "sqln-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-testkit",
@@ -5099,14 +5126,12 @@ dependencies = [
 
 [[package]]
 name = "sqln-session"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
- "chrono",
  "futures-util",
  "proptest",
- "regex",
  "reqwest",
  "rustix",
  "rustls",
@@ -5124,18 +5149,20 @@ dependencies = [
 
 [[package]]
 name = "sqln-sql"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
+ "chrono",
  "proptest",
  "rusqlite",
  "serde_json",
  "sqln-core",
+ "sqln-lang",
  "sqlparser",
 ]
 
 [[package]]
 name = "sqln-sqlite"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "async-trait",
  "rusqlite",
@@ -5147,7 +5174,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-store"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "apple-native-keyring-store",
  "keyring-core",
@@ -5156,6 +5183,7 @@ dependencies = [
  "serde_json",
  "similar",
  "sqln-core",
+ "sqln-lang",
  "sqln-session",
  "sqln-testkit",
  "sqln-vault",
@@ -5166,13 +5194,15 @@ dependencies = [
 
 [[package]]
 name = "sqln-testkit"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "async-trait",
  "crossterm",
  "futures-util",
+ "ratatui",
  "sqln-core",
  "sqln-exec",
+ "sqln-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-ui",
@@ -5181,15 +5211,18 @@ dependencies = [
 
 [[package]]
 name = "sqln-ui"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "crossterm",
  "edtui",
  "ratatui",
  "serde_json",
  "similar",
+ "sqln-agent",
  "sqln-core",
  "sqln-exec",
+ "sqln-export",
+ "sqln-lang",
  "sqln-session",
  "sqln-sql",
  "sqln-store",
@@ -5203,7 +5236,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-vault"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "apple-native-keyring-store",
  "keyring-core",
@@ -5734,6 +5767,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio-tungstenite"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17a073bfed563fa236697a068031408a93cd9522e08abf9933ead3e73411bd71"
+dependencies = [
+ "futures-util",
+ "log",
+ "tokio",
+ "tungstenite",
+]
+
+[[package]]
 name = "tokio-util"
 version = "0.7.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5860,6 +5905,22 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+
+[[package]]
+name = "tungstenite"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e48ac77174b19c110a50ab2128b24215ac9cb40e0e12e093fb602d175c569d22"
+dependencies = [
+ "bytes",
+ "data-encoding",
+ "http",
+ "httparse",
+ "log",
+ "rand 0.10.4",
+ "sha1 0.11.0",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "twox-hash"

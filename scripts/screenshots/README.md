@@ -13,11 +13,33 @@ make screenshots S="table console"
 |---|---|
 | `home` | `home` |
 | `console` | `query-console`, `command-palette`, `query-plan`, `export-dialog`, `row-view`, `copy-as` |
+| `chart_view` | `chart-view` |
+| `loki_tail` | `loki-tail` at 80×24 |
 | `editor` | `autocomplete`, `parameters`, `confirm-no-where`, `history`, `help` |
 | `table` | `table-*`, `value-editor`, `pending-edits`, `review-changes`, `er-diagram`, `column-profile`, `bar-chart` |
+| `table_tools` | `explorer-commands`, `explorer-filter`, `generate-sql`, `grid-find`, `follow-key`, `column-filter`, `new-row`, `compare-dialog` |
+| `commands` | `panel-commands`, `editor-commands`, `editor-find`, `rename-console`, `auto-refresh`, `manual-transaction`, `run-error`, `vim-mode`, `value-json` |
+| `ai_completion` | `ai-list`, `ai-consent`, `ai-completion`, with the local fixture `ai_fixture.py` |
+| `command_line` | `cli-help`, `cli-describe`, `cli-execute`, without the interface |
+| `help_pages` | `help-kafka`, `help-prometheus`, `help-ai`, `help-mcp`: the topics of the `F1` guide, with no server |
 | `import_file` | `import-*` |
 | `settings` | `settings-*` |
 | `connection_form` | `connection-*` |
+| `prometheus` | `prometheus-explorer`, `prometheus-range`, `prometheus-range-bar`, `prometheus-bar`, `prometheus-rest` |
+| `loki` | `loki-explorer`, `loki-logs`, `loki-volume`, `loki-metric`, `trust-dialog` |
+| `loki_server_count` | `loki-server-count` |
+| `prometheus_form` | `prometheus-form-*` |
+| `loki_form` | `loki-form-*` |
+| `elasticsearch` | `elasticsearch-explorer`, `elasticsearch-search`, `elasticsearch-sql` |
+| `elasticsearch_form` | `elasticsearch-form-*` |
+| `mongodb` | `mongodb-explorer`, `mongodb-find`, `mongodb-aggregate`, `mongodb-table`, `mongodb-where`: a local server that answers the wire protocol of MongoDB (`mongodb_fixture.py`) |
+| `mongodb_form` | `mongodb-form-*` |
+| `cassandra_form` | `cassandra-form-*` |
+| `kafka_form` | `kafka-form-*` |
+| `redis` | `redis-explorer`, `redis-grid`, `redis-live`: a local server that answers the RESP protocol (`redis_fixture.py`) |
+| `cassandra` | `cassandra-grid`: the CQL grid of the `demo` keyspace of the Cassandra service |
+| `kafka` | `kafka-grid`: a finite read of the `orders` topic of the Kafka service |
+| `mcp` | `mcp-access`: the access card of an MCP request, with a local MCP client |
 
 The command does these steps:
 
@@ -28,18 +50,22 @@ The command does these steps:
 5. It writes sheets with the images side by side into `target/screenshots/sheets`.
 6. It prints the list of the images that changed.
 
-Each start of SQLN uses a new folder in `target/screenshots/work`, with a SQLite project from `seed.sql` and an empty home folder. Your configuration does not change.
+Each start of SQLN uses a new folder in `target/screenshots/work` and an empty home folder. Your configuration does not change.
+Most scenarios use a SQLite project from `seed.sql`. The Prometheus, Loki, Elasticsearch, Redis, and MongoDB scenarios use a local fixture that serves fixed answers, and the form scenarios use no server. The Cassandra and Kafka scenarios use the Docker services of `compose.test.yaml`; start them with `docker compose -f compose.test.yaml up -d cassandra kafka` before the run.
+The scenarios of the command line run SQLN without the interface in a shell that prints the command line first. The process ends, so their scenarios wait for the end of the output, not for a quiet screen.
 
 ## Requirements
 
-- macOS. The script uses the system fonts for some symbols.
-- The font **JetBrainsMonoNL Nerd Font Mono** in `~/Library/Fonts`.
+- macOS or Linux.
+- The font **JetBrainsMonoNL Nerd Font Mono**, regular and bold. The script looks for it in `~/Library/Fonts`, `~/.local/share/fonts`, `~/.fonts`, and `/usr/share/fonts`, at any depth. `SCREENSHOT_FONT_DIR` names another folder, which comes first.
+- Fonts for the symbols that the main font does not have. On macOS, the system fonts have them. On Linux, the script uses DejaVu Sans Mono and Noto Sans Mono, Symbols, Symbols 2, and Math when they exist. `SCREENSHOT_OTHER_FONTS` replaces that list with font paths separated by `:`.
 - `python3` with the `venv` module.
 - A network connection for the first run, to install the Python packages.
 
 ## Check the result
 
 The longest scenario sets the time of a run. A file changes only when its screen changes.
+Other symbol fonts draw some symbols with other pixels, so a run on Linux can change images whose screen is the same. Keep the images of one system, or check each changed image.
 For that, `CLOCK` in `terminal.py` replaces the run durations and the dates of export file names with fixed texts.
 A new version changes `home.png`.
 
@@ -56,7 +82,7 @@ If a scenario fails, the command prints the text that it waits for and the scree
 2. Call `t.shot(name, expect)`. The command waits for the text `expect`, then for a screen that does not change.
    Make `expect` a text that shows only after the keys have their effect.
    When a later key needs the result of a slow action, such as a run or a connection, call `t.until(text)` first.
-   Do not add a fixed pause.
+   Do not add a fixed pause. For a live screen with a clock, use `quiet=False` and wait for the live result text.
 3. Add a new function to `SCENARIOS`, and its row to the table of scenarios.
 4. If the screen shows another text that changes with the clock, add it to `CLOCK`.
 5. Link the image in a document. Remove an image from `docs/images` when no scenario writes it.
@@ -65,4 +91,34 @@ Do not type a full path of your computer in a scenario. It shows in the image.
 
 ## Limits
 
-No image shows server sessions, lock waits, or schema compare. These screens need a database server.
+No image shows a server session, a lock wait, the result of a data compare, or a schema compare. These screens need a database server.
+The compare image shows its dialog on one SQLite project only.
+Kafka and Cassandra have no local fixture: their guides show the connection forms, and Kafka also the topic of the guide. The screens of their results need a server.
+
+## MongoDB server
+
+`mongodb_server()` of `mongodb_fixture.py` answers the wire protocol of MongoDB without a server. Each server starts with a copy of the `shop` database of the file, with the collections `customers` and `orders`. A write changes that copy until the scenario closes the server.
+
+| The server answers | With |
+|---|---|
+| The handshake and the heartbeats | `hello`, `isMaster`, `ping` |
+| The catalog | `listDatabases`, `listCollections`, `listIndexes`, `dbStats` |
+| A read | `find` with `filter`, `sort`, `skip`, `limit`, and `projection`; `aggregate`; `count`; `distinct` |
+| A write | `insert`, `update`, `delete`, `createIndexes`, `dropIndexes`, `create`, `drop`, `dropDatabase` |
+
+A filter takes an equality, the operators `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$regex` with `$options`, `$all`, `$size`, `$elemMatch`, `$mod`, and `$not`, written as `/pattern/flags` or as `{$regex: …}`, and the joins `$and`, `$or`, and `$nor`. A pipeline takes the stages `$match`, `$group` with `$sum`, `$avg`, `$min`, and `$max`, `$sort`, `$skip`, `$limit`, `$count`, and `$project`. An update takes `$set`, `$unset`, `$inc`, `$mul`, and `$rename`, as operators or as a pipeline, and a document that replaces the whole document.
+
+A command, an operator, a stage, or an update without an answer gets `CommandNotFound`, so an image never shows a wrong result. To find the command that the driver sends, set `SQLN_MONGODB_LOG` to a file: the server writes each command there. For example, `db.orders.countDocuments({status: "paid"})` sends an `aggregate` with `$match` and `$group`, not a `count`.
+
+```python
+with mongodb_server() as port:
+    connection = {"name": "shop", "kind": "mongodb", "host": "127.0.0.1", "port": port, "database": "shop"}
+    with sqln(painter, connection=connection) as t:
+        trust_destination(t, "Consoles")
+        t.key("down", "down", "right")
+        t.until("orders")
+        t.shot("mongodb-explorer", "document")
+```
+
+The images of `docs/MONGODB.md` use this server. To change the data of a new image, add it to `COLLECTIONS` of the fixture, then run `make screenshots S=mongodb`.
+After a full run, the command fails when a document does not show an image, and when no scenario writes one.

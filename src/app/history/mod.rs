@@ -7,11 +7,13 @@ use crossterm::event::KeyEvent;
 mod rules;
 
 use super::App;
+use super::effects::Effect;
 use super::scripts::age;
 use crate::connection::Connection;
 use crate::exec::{StatementKey, StatementStatus};
 use crate::filter_list::ListRequest;
 use crate::history::{HistoryRow, history_list};
+use crate::sql::Dialect;
 use crate::store::history::{self, Entry, LOAD_LIMIT};
 use crate::ui::text;
 
@@ -23,6 +25,32 @@ pub(super) struct HistoryLog {
     last: Option<(String, String)>,
     /// True after a failed write, so the warning shows once.
     failed: bool,
+}
+
+impl HistoryLog {
+    /// Keeps an entry for the next write, unless `rules::worth_noting` leaves it out.
+    fn note(&mut self, entry: Entry, dialect: Dialect) {
+        if !rules::worth_noting(&entry.sql, dialect, &entry.connection, self.last.as_ref()) {
+            return;
+        }
+        history::push_line(&mut self.pending, &entry);
+        self.last = Some((entry.connection, entry.sql));
+    }
+
+    /// Gives the waiting lines to `append`. The first failure gives a warning; the next
+    /// ones stay silent, and a failed write never stops a run.
+    fn write<E: std::fmt::Display>(
+        &mut self,
+        append: impl FnOnce(&[u8]) -> Result<(), E>,
+    ) -> Option<Effect> {
+        if self.pending.is_empty() {
+            return None;
+        }
+        let lines = std::mem::take(&mut self.pending);
+        let error = append(&lines).err()?;
+        (!std::mem::replace(&mut self.failed, true))
+            .then(|| Effect::Status(text::history_failed(&error.to_string())))
+    }
 }
 
 impl App {
@@ -66,21 +94,18 @@ impl App {
         let Some(persist) = &mut self.persist else {
             return;
         };
-        let log = &mut persist.history;
-        if !rules::worth_noting(&sql, dialect, &id, log.last.as_ref()) {
-            return;
-        }
         let at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |time| time.as_secs());
-        let entry = Entry {
-            at,
-            connection: id,
-            ok,
-            sql,
-        };
-        history::push_line(&mut log.pending, &entry);
-        log.last = Some((entry.connection, entry.sql));
+        persist.history.note(
+            Entry {
+                at,
+                connection: id,
+                ok,
+                sql,
+            },
+            dialect,
+        );
     }
 
     /// Writes the notes of this frame. A failed write never stops a run.
@@ -88,15 +113,10 @@ impl App {
         let Some(persist) = &mut self.persist else {
             return;
         };
-        if persist.history.pending.is_empty() {
-            return;
-        }
-        let lines = std::mem::take(&mut persist.history.pending);
-        if let Err(error) = history::append(&persist.store.global, &lines)
-            && !std::mem::replace(&mut persist.history.failed, true)
-        {
-            self.status = Some(text::history_failed(&error.to_string()));
-        }
+        let effect = persist
+            .history
+            .write(|lines| history::append(&persist.store.global, lines));
+        self.apply(effect);
     }
 
     pub(super) fn open_history(&mut self) {
@@ -145,5 +165,43 @@ impl App {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(sql: &str) -> Entry {
+        Entry {
+            at: 1,
+            connection: "db".to_owned(),
+            ok: true,
+            sql: sql.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_repetition_is_noted_once_and_a_failed_write_warns_once() {
+        let mut log = HistoryLog::default();
+        log.note(entry("SELECT 1"), Dialect::Postgres);
+        log.note(entry("SELECT 1"), Dialect::Postgres);
+        let mut written = Vec::new();
+        assert_eq!(
+            log.write(|lines| {
+                written = lines.to_vec();
+                Ok::<_, String>(())
+            }),
+            None
+        );
+        assert_eq!(written.iter().filter(|byte| **byte == b'\n').count(), 1);
+        assert_eq!(log.write(|_| Err("never called")), None);
+        log.note(entry("SELECT 2"), Dialect::Postgres);
+        assert!(matches!(
+            log.write(|_| Err("disk full")),
+            Some(Effect::Status(_))
+        ));
+        log.note(entry("SELECT 3"), Dialect::Postgres);
+        assert_eq!(log.write(|_| Err("disk full")), None);
     }
 }

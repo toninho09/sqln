@@ -84,7 +84,9 @@ impl<'a> Lexer<'a> {
 
         match self.language {
             Language::Mongodb => return self.read_mongodb_token(start),
-            Language::Elasticsearch => return self.read_elasticsearch_token(start),
+            Language::Elasticsearch | Language::Prometheus | Language::Loki => {
+                return self.read_request_token(start);
+            }
             Language::Redis | Language::Kafka => return self.read_command_token(start),
             Language::Sql | Language::Cql => {}
         }
@@ -210,7 +212,7 @@ impl<'a> Lexer<'a> {
     /// Reads a token of an Elasticsearch console: the path of a request line as one
     /// string, `"""` texts, JSON strings that end at the line end, SQL strings, and the
     /// comments `#`, `//`, `--`, and `/* */`.
-    fn read_elasticsearch_token(&self, start: usize) -> (TokenKind, usize, bool) {
+    fn read_request_token(&self, start: usize) -> (TokenKind, usize, bool) {
         let bytes = self.sql.as_bytes();
         if let Some(end) = self.request_path_end(start) {
             return (TokenKind::String, end, true);
@@ -233,12 +235,17 @@ impl<'a> Lexer<'a> {
             return (TokenKind::Comment, end, closed);
         }
         match bytes[start] {
+            b'`' if self.language == Language::Loki => match self.sql[start + 1..].find('`') {
+                Some(offset) => (TokenKind::String, start + offset + 2, true),
+                None => (TokenKind::String, bytes.len(), false),
+            },
             b'"' => {
                 let (end, closed) = skip_quoted(&bytes[..line_end], start, b'"', true);
                 (TokenKind::String, end, closed)
             }
             b'\'' => {
-                let (end, closed) = skip_quoted(bytes, start, b'\'', false);
+                let backslash = matches!(self.language, Language::Prometheus | Language::Loki);
+                let (end, closed) = skip_quoted(bytes, start, b'\'', backslash);
                 let end = if closed {
                     end
                 } else {
@@ -258,7 +265,7 @@ impl<'a> Lexer<'a> {
         let mut end = self.line_end(start);
         while end < bytes.len() {
             let next = skip_line(bytes, end + 1);
-            if super::elasticsearch::request_line(&self.sql[end + 1..next]).is_some() {
+            if super::request::request_line(&self.sql[end + 1..next]).is_some() {
                 break;
             }
             end = next;
@@ -278,7 +285,7 @@ impl<'a> Lexer<'a> {
             return None;
         }
         let line_end = self.line_end(start);
-        super::elasticsearch::request_line(&self.sql[previous.start()..line_end])?;
+        super::request::request_line(&self.sql[previous.start()..line_end])?;
         let end = self.sql[start..line_end]
             .find(|c: char| c.is_ascii_whitespace())
             .map_or(line_end, |offset| start + offset);
@@ -289,8 +296,21 @@ impl<'a> Lexer<'a> {
         starts_line(self.sql, start)
     }
 
+    /// PostgreSQL continues a word with `$`, so `a$$b$` is one name and opens no quote.
     fn after_word(&self, start: usize) -> bool {
-        start > 0 && is_word_byte(self.sql.as_bytes()[start - 1])
+        let bytes = self.sql.as_bytes();
+        let mut before = start;
+        while before > 0 && bytes[before - 1] == b'$' {
+            before -= 1;
+        }
+        // The `$` of a token before, such as the end of `$$a$$`, continues no word.
+        if let Some(previous) = self
+            .previous
+            .filter(|token| token.kind == TokenKind::String)
+        {
+            before = before.max(previous.end().min(start));
+        }
+        before > 0 && is_word_byte(bytes[before - 1])
     }
 
     /// Returns true for the PostgreSQL form `E'text'`.

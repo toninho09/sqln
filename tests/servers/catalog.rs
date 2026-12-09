@@ -172,7 +172,7 @@ fn read_ddl(h: &mut Harness, dialect: Dialect, target: &DdlTarget) -> String {
     let mut results: Vec<Vec<Row>> = Vec::new();
     loop {
         match h.next() {
-            ExecEvent::Rows { key, rows, bytes } if key.execution == execution => {
+            ExecEvent::Sink(SinkEvent::Rows { key, rows, bytes }) if key.execution == execution => {
                 h.budget.release(bytes);
                 if results.len() <= key.index {
                     results.resize_with(key.index + 1, Vec::new);

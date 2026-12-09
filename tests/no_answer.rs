@@ -8,17 +8,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::common::wait_event;
-use crate::common::{ctrl, key};
+use crate::common::{ctrl, key, screen};
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode};
-use ratatui::Terminal;
-use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
 use sqln::catalog::Catalog;
 use sqln::clipboard::MemoryClipboard;
 use sqln::connector::{
-    Canceller, ConnectError, Connector, ExecError, ResetOutcome, Session, SessionContext,
-    StatementEnd, TransactionCommand, TransactionState,
+    Canceller, CatalogRead, ConnectError, Connector, ExecError, ResetOutcome, Session,
+    SessionContext, StatementEnd, TransactionCommand, TransactionState,
 };
 use sqln::exec::{
     ExecEvent, ExecutionEnd, Flow, Manager, ResultSink, RunOptions, Settings, StatementStatus,
@@ -153,7 +151,10 @@ impl Session for FakeSession {
     async fn is_alive(&mut self) -> bool {
         !self.0.dead.load(Ordering::SeqCst)
     }
+}
 
+#[async_trait]
+impl CatalogRead for FakeSession {
     async fn read_catalog(&mut self) -> Result<Catalog, ExecError> {
         Ok(Catalog::default())
     }
@@ -363,6 +364,30 @@ fn with_a_transaction_the_close_needs_a_confirmation() {
 }
 
 #[test]
+fn an_answer_that_this_statement_did_not_ask_for_keeps_the_session() {
+    // The dialog of an earlier statement can stay open while the next one runs.
+    let _serial = serial();
+    let fake = Fake::new();
+    fake.answer_cancel.store(true, Ordering::SeqCst);
+    let mut h = harness(&fake);
+    fake.hang.store(false, Ordering::SeqCst);
+    fake.set_transaction(TransactionState::Open);
+    h.start(&["BEGIN"]);
+    h.finish();
+
+    fake.hang.store(true, Ordering::SeqCst);
+    h.start(&["UPDATE slow"]);
+    h.wait_running(2);
+    h.manager.confirm_close(h.console, true);
+    std::thread::sleep(GRACE * 2);
+    h.manager.stop(h.console);
+    let (statuses, end, _, _) = h.finish();
+    assert_eq!(statuses, [StatementStatus::Stopped]);
+    assert_eq!(end, ExecutionEnd::Stopped);
+    assert_eq!(fake.opened.load(Ordering::SeqCst), 1, "the session stays");
+}
+
+#[test]
 fn a_stop_after_keep_waiting_asks_again() {
     let _serial = serial();
     let fake = Fake::new();
@@ -450,20 +475,6 @@ fn app(fake: &Arc<Fake>) -> App {
     };
     let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));
     App::new(options, clipboard, Theme::plain())
-}
-
-fn screen(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-    terminal.draw(|frame| app.draw(frame)).unwrap();
-    let buffer = terminal.backend().buffer().clone();
-    (0..30)
-        .map(|y| {
-            (0..100)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect::<String>()
-                + "\n"
-        })
-        .collect()
 }
 
 fn pump_until(app: &mut App, wanted: &str) {

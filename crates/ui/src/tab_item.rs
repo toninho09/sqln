@@ -129,3 +129,8 @@ impl TabItem for CompareTab {
         compare::tab_label(self, theme)
     }
 }
+
+/// Returns the label, the phase, and the run of a tab, for the tab row.
+pub fn item_view<'a>(item: &'a dyn TabItem, theme: &Theme) -> (String, Phase, &'a RunClock) {
+    (item.label(theme), item.phase(), item.run())
+}
