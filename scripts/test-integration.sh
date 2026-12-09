@@ -2,6 +2,7 @@
 # Run the database tests with the Docker databases, one group at a time.
 # Usage: scripts/test-integration.sh [--tls] [group ...]
 #        scripts/test-integration.sh --running
+#        scripts/test-integration.sh --plan
 #
 # Groups: sql, redis, kafka, http, mongodb, search, metrics, logs, cql. Without a group, all groups run.
 # The script builds the tests before it starts a database. Each group starts
@@ -82,7 +83,7 @@ plan() {
       "sqln_exec prometheus::" "sqln_ui prometheus::" "sqln prometheus::" ;;
     logs) printf '%s\n' "sqln_http loki::" "sqln_lang loki::" \
       "sqln_exec loki::" "sqln_ui loki::" "sqln loki::" ;;
-    cql) printf '%s\n' "sqln_cassandra" "sqln batch::cassandra_describe" \
+    cql) printf '%s\n' "sqln_cassandra" "sqln batch::sources::cassandra_describe" \
       "sqln_runtime ai_schema::cassandra" ;;
   esac
 }
@@ -103,6 +104,13 @@ full_plan() {
     }
   '
 }
+
+# --plan prints the plan of all groups and runs nothing. make test and make check read
+# it to check each filter without a database.
+if [ "$1" = "--plan" ]; then
+  full_plan
+  exit 0
+fi
 
 if [ "$1" = "--running" ]; then
   . scripts/test-env.sh

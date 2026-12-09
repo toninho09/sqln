@@ -38,7 +38,7 @@ fn editor_catalog<'a>(
 
 impl App {
     pub(super) fn vim(&self) -> bool {
-        self.keyboard == KeyboardMode::Vim
+        self.preferences.keyboard == KeyboardMode::Vim
     }
 
     /// Returns the panel that receives keys, without a text field.
@@ -635,7 +635,7 @@ impl App {
     /// Returns the focus key toward the side of the explorer. The other focus key
     /// leaves the explorer.
     pub(super) fn explorer_entry(&self) -> Action {
-        match self.explorer_side {
+        match self.preferences.explorer_side {
             ExplorerSide::Left => Action::FocusLeft,
             ExplorerSide::Right => Action::FocusRight,
         }

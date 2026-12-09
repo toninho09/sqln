@@ -7,10 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::common::mock;
-use crate::common::{ctrl, key};
+use crate::common::{ctrl, key, screen};
 use crossterm::event::{Event, KeyCode};
-use ratatui::Terminal;
-use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::connector::{ExecError, StatementEnd};
@@ -76,15 +74,6 @@ fn run(app: &mut App, sql: &str) {
         std::thread::sleep(Duration::from_millis(1));
     }
     app.drain_events();
-}
-
-fn screen(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-    terminal.draw(|frame| app.draw(frame)).unwrap();
-    let rows = terminal.backend().buffer().content().chunks(100);
-    rows.map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 #[test]

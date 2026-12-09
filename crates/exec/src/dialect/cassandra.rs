@@ -1,7 +1,7 @@
 //! The completion words of CQL. CQL is a command-line dialect, but each statement
 //! completes as SQL, with these words.
 
-use super::{CatalogSql, Commands, Engine, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, TimeRange, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::sql::cql::GUIDE;
@@ -193,6 +193,10 @@ impl Features for Cassandra {
     }
 
     fn import(&self) -> Option<ImportStyle> {
+        None
+    }
+
+    fn time_range(&self) -> Option<&'static dyn TimeRange> {
         None
     }
 }

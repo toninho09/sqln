@@ -30,12 +30,12 @@ export SQLN_LOKI_TLS_PORT=13443
 export SQLN_TEST_CASSANDRA='cassandra://127.0.0.1:19042'
 export SQLN_TEST_SCYLLA='scylladb://cassandra:cassandra@127.0.0.1:19043'
 export SQLN_SCYLLA_TLS_PORT=19044
-# tests/redis.rs uses these connection texts.
+# tests/redis.rs and tests/redis/ use these connection texts.
 export SQLN_TEST_REDIS='redis://:spike@127.0.0.1:63799/0'
 export SQLN_TEST_REDIS_OPEN='redis://127.0.0.1:63801/0'
 export SQLN_TEST_VALKEY='valkey://:spike@127.0.0.1:63800/0'
 export SQLN_REDIS_TLS_PORT=63802
-# tests/kafka.rs uses these connection texts and the registry URL.
+# tests/kafka.rs and tests/kafka/ use these connection texts and the registry URL.
 export SQLN_TEST_KAFKA='kafka://127.0.0.1:19092'
 export SQLN_TEST_KAFKA_SASL='kafka://spike@127.0.0.1:19094?sasl=plain'
 export SQLN_TEST_SCHEMA_REGISTRY='http://127.0.0.1:18081'

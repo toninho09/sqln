@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::common::Drive as _;
 use crate::common::{ctrl, key, select_row, temp_db};
 use crossterm::event::{Event, KeyCode};
 use ratatui::Terminal;
@@ -89,6 +90,10 @@ struct Tree {
 }
 
 impl Tree {
+    fn press(&mut self, code: KeyCode) {
+        self.app.on_event(Event::Key(key(code)));
+    }
+
     fn new(name: &str) -> Self {
         let path = temp_db!(name);
         rusqlite::Connection::open(&path)
@@ -112,21 +117,8 @@ impl Tree {
         }
     }
 
-    fn press(&mut self, code: KeyCode) {
-        self.app.on_event(Event::Key(key(code)));
-    }
-
     fn select(&mut self, kinds: &[RowKind], name: &str) {
         select_row(&mut self.app, 0, kinds, name);
-    }
-
-    fn screen(&mut self) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let rows = terminal.backend().buffer().content().chunks(100);
-        rows.map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n")
     }
 
     fn text(&self) -> String {
@@ -327,4 +319,10 @@ fn a_redis_key_has_no_template_and_keeps_its_copy() {
     assert!(!screen.contains("Generate SQL"));
     app.on_event(Event::Key(key(KeyCode::Char('y'))));
     assert_eq!(clipboard.borrow_mut().paste().as_deref(), Some("cache"));
+}
+
+impl crate::common::Drive for Tree {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

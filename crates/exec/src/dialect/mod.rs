@@ -20,6 +20,7 @@ mod sqlite;
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::plan::PlanSyntax;
+use crate::sql::window::Window;
 use crate::sql::{Dialect, Statement};
 
 /// The SQL family whose catalog reads, DDL, and data edits a dialect follows: the schema
@@ -174,7 +175,8 @@ pub struct Vocabulary {
 }
 
 /// The features of one dialect. It has no default methods, so a new dialect must decide
-/// each item. The optional groups, `commands` and `catalog_sql`, are one decision each.
+/// each item. The optional groups, `commands`, `catalog_sql`, and `time_range`, are one
+/// decision each.
 pub trait Features: Sync {
     fn vocabulary(&self) -> &'static Vocabulary;
     /// The completion of command lines, or `None` when the source has no line commands.
@@ -204,6 +206,9 @@ pub trait Features: Sync {
     fn agent_name(&self) -> &'static str;
     /// How the import loads a file, or `None` for a source without an import.
     fn import(&self) -> Option<ImportStyle>;
+    /// The clause of the range bar of a time series result, or `None` for a source
+    /// without one.
+    fn time_range(&self) -> Option<&'static dyn TimeRange>;
 }
 
 /// The completion of the line commands of a source, such as the Kafka commands.
@@ -214,6 +219,23 @@ pub trait Commands: Sync {
     /// The completion of a command line with two or more words before the word at the
     /// cursor.
     fn command_line(&self, line: &str, cursor: usize, catalog: Option<&Catalog>) -> Completion;
+}
+
+/// The range bar of a time series language: the `OVER`, `STEP`, and `LIMIT` clauses of
+/// an expression. The interface builds the bar and the new statement from it.
+pub trait TimeRange: Sync {
+    /// The range, the step, and the limit of an expression, or `None` for a request or a
+    /// live query. The limit is `None` for a language without a `LIMIT` clause, and a
+    /// missing clause gives an empty text.
+    fn bar_text(&self, sql: &str) -> Option<(String, String, Option<String>)>;
+    /// The expression without its clauses, and its window. The error names the bad value.
+    fn expression(&self, text: &str) -> Result<(String, Option<Window>), String>;
+    /// Returns true when the text is an expression, not a request.
+    fn is_expression(&self, text: &str) -> bool;
+    /// The refusal of a statement that is not an expression.
+    fn read_only_text(&self) -> &'static str;
+    /// Returns true when an empty range keeps the `AT` time of the expression.
+    fn keeps_at(&self) -> bool;
 }
 
 /// The catalog SQL of a SQL dialect with catalog reads, DDL, and data edits.

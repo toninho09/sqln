@@ -3,13 +3,14 @@
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::connection::Source;
+use sqln::connector::target::SourceKind;
 use sqln::connector::target::{Engine, Secret};
-use sqln::form::{ConnectionForm, Field, Kind};
+use sqln::form::{ConnectionForm, Field};
 use sqln::ui::theme::Theme;
 
 fn databricks_form() -> ConnectionForm {
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Databricks;
+    form.kind = SourceKind::Databricks;
     for (field, text) in [
         (Field::Name, "lake"),
         (Field::Host, "adb-1.azuredatabricks.net"),
@@ -96,7 +97,7 @@ fn the_form_refuses_a_databricks_connection_without_a_valid_warehouse() {
 #[test]
 fn the_connection_text_of_databricks_fills_the_form() {
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Databricks;
+    form.kind = SourceKind::Databricks;
     form.use_uri = true;
     form.focus_on(Field::Name);
     form.on_paste("lake");

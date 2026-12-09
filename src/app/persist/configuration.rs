@@ -63,16 +63,16 @@ impl App {
             self.settings.budget_bytes = bytes;
             self.budget.set_limit(bytes);
         }
-        self.undo_limit = config.undo_limit_bytes;
+        self.preferences.undo_limit = config.undo_limit_bytes;
         for console in &mut self.tabs.consoles {
             console.editor.set_undo_limit(config.undo_limit_bytes);
         }
         self.input.pending_key = None;
         self.input.command_page = None;
         self.keymap = config.keymap;
-        self.suggestion_keys = config.suggestion_keys;
-        self.explorer_side = config.explorer_side;
-        self.show_system_commands = config.show_system_commands;
+        self.preferences.suggestion_keys = config.suggestion_keys;
+        self.preferences.explorer_side = config.explorer_side;
+        self.preferences.show_system_commands = config.show_system_commands;
         if let Some(persist) = &mut self.persist {
             persist.query_history = config.query_history;
             persist.format_json = config.format_json;
@@ -82,7 +82,7 @@ impl App {
         self.choices.export = config.export;
         self.choices.import = config.import;
         self.appearance.choices = (config.theme, config.icons);
-        if config.keyboard != self.keyboard {
+        if config.keyboard != self.preferences.keyboard {
             self.set_keyboard(config.keyboard);
         }
         self.apply_connections(config.connections);
@@ -91,7 +91,7 @@ impl App {
     }
 
     pub(in crate::app) fn set_keyboard(&mut self, keyboard: KeyboardMode) {
-        self.keyboard = keyboard;
+        self.preferences.keyboard = keyboard;
         for console in &mut self.tabs.consoles {
             console.editor.set_keyboard(keyboard);
         }

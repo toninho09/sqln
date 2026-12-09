@@ -5,7 +5,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use crate::common::{ctrl, key, temp_db};
+use crate::common::Drive as _;
+use crate::common::{ctrl, temp_db};
 use crossterm::event::{Event, KeyCode};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -47,10 +48,6 @@ impl Screen {
 
     fn conventional(name: &str) -> Self {
         Self::new(name, KeyboardMode::Conventional)
-    }
-
-    fn code(&mut self, code: KeyCode) {
-        self.app.on_event(Event::Key(key(code)));
     }
 
     fn prefix(&mut self, letter: char) {
@@ -684,4 +681,10 @@ fn the_row_command_needs_rows() {
     s.prefix('j');
     let row = s.hints_at(200);
     assert!(row.contains("r row"), "{row}");
+}
+
+impl crate::common::Drive for Screen {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

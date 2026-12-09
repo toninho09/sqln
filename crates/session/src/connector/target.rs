@@ -12,10 +12,12 @@ use crate::sql::Dialect;
 use crate::text;
 
 mod engine_options;
+mod kind;
 mod options;
 mod uri;
 
 pub use engine_options::*;
+pub use kind::SourceKind;
 pub use options::*;
 pub use uri::*;
 

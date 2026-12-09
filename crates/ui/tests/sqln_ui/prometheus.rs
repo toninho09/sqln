@@ -6,13 +6,14 @@ use sqln_core::catalog::RelationRef;
 use sqln_core::grid::Budget;
 use sqln_core::text;
 use sqln_exec::connection::{Definition, Source};
+use sqln_session::connector::target::SourceKind;
 use sqln_session::connector::target::{
     Address, Engine, HttpAuth, HttpOptions, NetworkTarget, parse_uri,
 };
 use sqln_sql::sql::Dialect;
 use sqln_sql::structure::{Scope, Structure};
 use sqln_testkit::key;
-use sqln_ui::form::{ConnectionForm, Field, Kind};
+use sqln_ui::form::{ConnectionForm, Field};
 use sqln_ui::result::{RangeBar, RangeFocus, ResultTab};
 use sqln_ui::table::TableTab;
 
@@ -25,7 +26,7 @@ fn network(definition: &Definition) -> &NetworkTarget {
 
 fn prometheus_form() -> ConnectionForm {
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Prometheus;
+    form.kind = SourceKind::Prometheus;
     form.focus_on(Field::Name);
     form.on_paste("metrics");
     form.focus_on(Field::Host);
@@ -43,10 +44,10 @@ fn target_item() -> RelationRef {
 #[test]
 fn the_type_choice_puts_prometheus_after_cassandra() {
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Cassandra;
+    form.kind = SourceKind::Cassandra;
     form.focus_on(Field::Kind);
     form.on_key(key(KeyCode::Right), false);
-    assert_eq!(form.kind, Kind::Prometheus);
+    assert_eq!(form.kind, SourceKind::Prometheus);
 }
 
 #[test]
@@ -128,7 +129,7 @@ fn an_edit_keeps_the_auth_choice_and_the_header_of_the_connection_text() {
     .unwrap();
     let mut form =
         ConnectionForm::editing(1, &Definition::new("m", Source::Network(target)), false);
-    assert_eq!(form.kind, Kind::Prometheus);
+    assert_eq!(form.kind, SourceKind::Prometheus);
     assert!(form.fields().contains(&Field::Header));
     let definition = form.definition().unwrap();
     assert_eq!(network(&definition).http.auth, HttpAuth::Bearer);

@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::common::Drive as _;
 use crate::common::{ctrl, key, open_table, temp_db};
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
-use ratatui::{Terminal, backend::TestBackend};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::editor::KeyboardMode;
@@ -23,6 +23,10 @@ struct Screen {
 }
 
 impl Screen {
+    fn press(&mut self, code: KeyCode) {
+        self.app.on_event(Event::Key(key(code)));
+    }
+
     fn new(
         name: &str,
         mode: KeyboardMode,
@@ -59,18 +63,12 @@ impl Screen {
         }
     }
 
-    fn press(&mut self, code: KeyCode) {
-        self.app.on_event(Event::Key(key(code)));
-    }
     fn control(&mut self, c: char) {
         self.app.on_event(Event::Key(ctrl(c)));
     }
     fn prefix(&mut self, c: char) {
         self.control('w');
         self.press(KeyCode::Char(c));
-    }
-    fn paste(&mut self, text: &str) {
-        self.app.on_event(Event::Paste(text.to_owned()));
     }
 
     fn run(&mut self, sql: &str) {
@@ -109,16 +107,7 @@ impl Screen {
     }
 
     fn draw(&mut self, width: u16, height: u16) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        terminal
-            .backend()
-            .buffer()
-            .content()
-            .chunks(usize::from(width))
-            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n")
+        crate::common::screen_at(&mut self.app, width, height)
     }
 
     fn copy_report(&mut self) -> String {
@@ -543,4 +532,10 @@ fn a_result_without_numbers_explains_that_no_chart_fits() {
         screen.contains("No chart: the result has no numeric"),
         "{screen}"
     );
+}
+
+impl crate::common::Drive for Screen {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

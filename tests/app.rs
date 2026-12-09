@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::common::Drive as _;
 use crate::common::{ctrl, key, shift, temp_db};
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -77,10 +78,6 @@ impl Fixture {
         Self::with(name, KeyboardMode::Conventional, Settings::default(), "")
     }
 
-    fn press(&mut self, event: KeyEvent) {
-        self.app.on_event(Event::Key(event));
-    }
-
     fn wheel(&mut self, kind: MouseEventKind, column: u16, row: u16) {
         self.app.on_event(Event::Mouse(MouseEvent {
             kind,
@@ -98,19 +95,8 @@ impl Fixture {
         fixture
     }
 
-    fn prefix(&mut self, c: char) {
-        self.press(ctrl('w'));
-        self.press(key(KeyCode::Char(c)));
-    }
-
     fn write(&mut self, text: &str) {
         self.app.on_event(Event::Paste(text.to_owned()));
-    }
-
-    fn type_text(&mut self, text: &str) {
-        for c in text.chars() {
-            self.press(key(KeyCode::Char(c)));
-        }
     }
 
     fn pump_until(&mut self, condition: impl Fn(&mut Self) -> bool) {
@@ -376,3 +362,9 @@ impl Fixture {
 }
 
 const JSON_FORMATTED: &str = "{\n  \"b\": 1,\n  \"a\": [\n    2\n  ]\n}";
+
+impl crate::common::Drive for Fixture {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
+}

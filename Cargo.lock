@@ -5199,6 +5199,7 @@ dependencies = [
  "async-trait",
  "crossterm",
  "futures-util",
+ "ratatui",
  "sqln-core",
  "sqln-exec",
  "sqln-lang",

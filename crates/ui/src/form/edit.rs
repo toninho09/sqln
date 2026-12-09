@@ -43,22 +43,7 @@ impl ConnectionForm {
     pub(super) fn change(&mut self, forward: bool) {
         match self.focus {
             Field::Kind => {
-                let order = [
-                    Kind::Postgres,
-                    Kind::MySql,
-                    Kind::Databricks,
-                    Kind::ClickHouse,
-                    Kind::Sqlite,
-                    Kind::Libsql,
-                    Kind::Redis,
-                    Kind::Mongodb,
-                    Kind::Elasticsearch,
-                    Kind::Cassandra,
-                    Kind::Prometheus,
-                    Kind::Loki,
-                    Kind::Duckdb,
-                    Kind::Kafka,
-                ];
+                let order = SourceKind::FORM_ORDER;
                 let index = order
                     .iter()
                     .position(|kind| *kind == self.kind)
@@ -165,7 +150,7 @@ impl ConnectionForm {
             }
             return;
         }
-        if self.focus == Field::File && self.kind == Kind::Duckdb {
+        if self.focus == Field::File && self.kind == SourceKind::Duckdb {
             // A pasted target, such as `duckdb:https://host/a.csv`, keeps its address only.
             if let Some(rest) = text.strip_prefix("duckdb:") {
                 self.insert(rest);

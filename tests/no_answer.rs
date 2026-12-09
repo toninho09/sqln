@@ -8,11 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::common::wait_event;
-use crate::common::{ctrl, key};
+use crate::common::{ctrl, key, screen};
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode};
-use ratatui::Terminal;
-use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
 use sqln::catalog::Catalog;
 use sqln::clipboard::MemoryClipboard;
@@ -477,20 +475,6 @@ fn app(fake: &Arc<Fake>) -> App {
     };
     let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));
     App::new(options, clipboard, Theme::plain())
-}
-
-fn screen(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-    terminal.draw(|frame| app.draw(frame)).unwrap();
-    let buffer = terminal.backend().buffer().clone();
-    (0..30)
-        .map(|y| {
-            (0..100)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect::<String>()
-                + "\n"
-        })
-        .collect()
 }
 
 fn pump_until(app: &mut App, wanted: &str) {

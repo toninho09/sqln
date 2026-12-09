@@ -125,25 +125,15 @@ impl App {
         };
         // The refusal names the language of the console, whether the text is not an
         // expression or it writes.
-        let (expression, refused) = match self
+        let range = self
             .dialect_of(connection)
-            .map(crate::sql::Dialect::language)
-        {
-            Some(crate::sql::dialect::Language::Loki) => (
-                matches!(
-                    sqln_lang::loki::parse_statement(&plan.statements[0]),
-                    Ok(sqln_lang::elasticsearch::Statement::Sql(_))
-                ),
-                text::LOKI_RANGE_READ_ONLY,
+            .and_then(|dialect| crate::dialect::features(dialect).time_range());
+        let (expression, refused) = match range {
+            Some(range) => (
+                range.is_expression(&plan.statements[0]),
+                range.read_only_text(),
             ),
-            Some(crate::sql::dialect::Language::Prometheus) => (
-                matches!(
-                    sqln_lang::prometheus::parse_statement(&plan.statements[0]),
-                    Ok(sqln_lang::elasticsearch::Statement::Sql(_))
-                ),
-                text::PROMETHEUS_RANGE_READ_ONLY,
-            ),
-            _ => (false, text::PROMETHEUS_RANGE_READ_ONLY),
+            None => (false, text::PROMETHEUS_RANGE_READ_ONLY),
         };
         if !expression {
             self.status = Some(refused.to_owned());

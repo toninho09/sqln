@@ -4,8 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use sqln_exec::connection::Source;
+use sqln_session::connector::target::SourceKind;
 use sqln_session::connector::target::{Address, Tls};
-use sqln_store::store::config::{self, Change, ConnectionEntry, CredentialName, KindName};
+use sqln_store::store::config::{self, Change, ConnectionEntry, CredentialName};
 use sqln_store::store::file::{self, Expect, WriteError};
 use sqln_store::store::scripts::{self, LineEnding, ScriptMeta};
 use sqln_store::store::workspace::{self, EditorState, Position};
@@ -848,7 +849,7 @@ fn a_definition_round_trips_through_an_entry_without_the_password() {
     sqlite.theme = Some(config::ThemeName::TokyoNight);
     sqlite.icon = Some(config::ConnectionIcon::Snowflake);
     let entry = config::to_entry("id-1", &sqlite);
-    assert_eq!(entry.kind, KindName::Sqlite);
+    assert_eq!(entry.kind, SourceKind::Sqlite);
     let themed = serde_json::to_string(&entry).unwrap();
     assert!(themed.contains("\"theme\":\"tokyo-night\""), "{themed}");
     assert!(themed.contains("\"icon\":\"snowflake\""), "{themed}");
@@ -954,7 +955,7 @@ fn a_databricks_definition_keeps_its_warehouse_and_catalog_in_the_entry() {
     target.password = Some(Secret::new("dapi-secret"));
     let definition = Definition::new("lake", Source::Network(target));
     let entry = config::to_entry("id-3", &definition);
-    assert_eq!(entry.kind, KindName::Databricks);
+    assert_eq!(entry.kind, SourceKind::Databricks);
     let text = serde_json::to_string(&entry).unwrap();
     assert!(!text.contains("dapi-secret"), "{text}");
     assert!(text.contains("\"kind\":\"databricks\""), "{text}");

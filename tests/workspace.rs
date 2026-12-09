@@ -19,8 +19,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::common::Drive as _;
 use crate::common::sample_catalog;
-use crate::common::{ctrl, key, temp_db};
+use crate::common::{ctrl, temp_db};
 use async_trait::async_trait;
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -33,6 +34,7 @@ use sqln::catalog::Catalog;
 use sqln::clipboard::{Clipboard, CopyOutcome, MemoryClipboard};
 use sqln::connection::{CatalogState, Definition, Source};
 use sqln::connector::sqlite::SqliteTarget;
+use sqln::connector::target::SourceKind;
 use sqln::connector::target::{
     Address, ClientCertificate, NetworkTarget, Tls, TlsFiles, parse_uri,
 };
@@ -43,7 +45,7 @@ use sqln::connector::{
 use sqln::console::Focus;
 use sqln::editor::KeyboardMode;
 use sqln::exec::{ResultSink, Settings};
-use sqln::form::{ConnectionForm, Field, Kind};
+use sqln::form::{ConnectionForm, Field};
 use sqln::sql::Dialect;
 use sqln::store::config::ExplorerSide;
 use sqln::ui::theme::Theme;
@@ -92,25 +94,6 @@ impl Fixture {
 
     fn new(name: &str, setup: &str) -> Self {
         Self::open(vec![database(name, setup)], KeyboardMode::Conventional)
-    }
-
-    fn press(&mut self, event: KeyEvent) {
-        self.app.on_event(Event::Key(event));
-    }
-
-    fn code(&mut self, code: KeyCode) {
-        self.press(key(code));
-    }
-
-    fn prefix(&mut self, c: char) {
-        self.press(ctrl('w'));
-        self.code(KeyCode::Char(c));
-    }
-
-    fn type_text(&mut self, text: &str) {
-        for c in text.chars() {
-            self.code(KeyCode::Char(c));
-        }
     }
 
     fn write(&mut self, text: &str) {
@@ -250,7 +233,7 @@ impl Fixture {
     fn fill_sqlite(&mut self, name: &str, path: &Path) {
         self.navigator();
         self.code(KeyCode::Char('a'));
-        crate::common::select_form_kind(&mut self.app, Kind::Sqlite);
+        crate::common::select_form_kind(&mut self.app, SourceKind::Sqlite);
         self.focus_form(Field::Name);
         self.type_text(name);
         self.focus_form(Field::File);
@@ -509,5 +492,11 @@ impl Fixture {
             .iter()
             .map(|console| console.name.as_str())
             .collect()
+    }
+}
+
+impl crate::common::Drive for Fixture {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
     }
 }

@@ -508,7 +508,7 @@ impl App {
             Some(Drag::Navigator) => {
                 let body = self.layout.body;
                 let limit = body.width.saturating_sub(MIN_MAIN_WIDTH);
-                let width = match self.explorer_side {
+                let width = match self.preferences.explorer_side {
                     ExplorerSide::Left => mouse.column.saturating_sub(body.x),
                     // The divider is the column before the explorer.
                     ExplorerSide::Right => {

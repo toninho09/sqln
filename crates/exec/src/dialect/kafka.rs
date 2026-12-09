@@ -1,7 +1,7 @@
 //! Kafka line commands and the SELECT subset. `complete::kafka` adds the words that
 //! depend on the position.
 
-use super::{CatalogSql, Commands, Engine, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, TimeRange, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{KAFKA_CLAUSES, KAFKA_COMMANDS, KAFKA_SELECT_WORDS};
@@ -71,6 +71,10 @@ impl Features for Kafka {
     }
 
     fn import(&self) -> Option<ImportStyle> {
+        None
+    }
+
+    fn time_range(&self) -> Option<&'static dyn TimeRange> {
         None
     }
 }

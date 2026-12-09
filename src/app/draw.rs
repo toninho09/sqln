@@ -100,7 +100,7 @@ impl App {
             .navigator
             .width
             .min(body.width.saturating_sub(MIN_MAIN_WIDTH));
-        let [side, divider, main] = match self.explorer_side {
+        let [side, divider, main] = match self.preferences.explorer_side {
             ExplorerSide::Left => {
                 let [side, divider, main] = Layout::horizontal([
                     Constraint::Length(width),
@@ -172,7 +172,7 @@ impl App {
             transactions,
             title: tall,
             welcome: self.welcome(),
-            show_system_commands: self.show_system_commands,
+            show_system_commands: self.preferences.show_system_commands,
             agent: self.agent_tab_without_sql(self.tabs.consoles[self.tabs.active].id),
             agent_sql: self.agent.owns(self.tabs.consoles[self.tabs.active].id),
             agent_access: self

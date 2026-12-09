@@ -143,13 +143,13 @@ fn validate_common(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> 
 fn validate_file_entry(entry: &ConnectionEntry) -> Result<(), String> {
     if !non_empty(entry.file.as_ref()) {
         return Err(match entry.kind {
-            KindName::Duckdb => "A DuckDB connection needs a file.".to_owned(),
+            SourceKind::Duckdb => "A DuckDB connection needs a file.".to_owned(),
             _ => "A SQLite connection needs a file.".to_owned(),
         });
     }
     let duckdb_source =
         || crate::connector::duckdb::file_source(entry.file.as_deref().unwrap_or_default());
-    if entry.kind == KindName::Duckdb
+    if entry.kind == SourceKind::Duckdb
         && let Err(reason) = duckdb_source()
     {
         return Err(format!("file: {reason}"));

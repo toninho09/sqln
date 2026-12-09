@@ -18,11 +18,9 @@ use super::kit::modal::{Modal, SidebarSpec, sidebar_content_width};
 use super::kit::style::{self, ListRow, NoteLevel};
 use super::text;
 use super::theme::Theme;
-use crate::connector::target::{HttpAuth, hide_uri_password};
+use crate::connector::target::{HttpAuth, SourceKind, hide_uri_password};
 use crate::filter_list::FilterList;
-use crate::form::{
-    ConnectionForm, Field, FieldStyle, FormNote, Group, Kind, SchemaList, TlsChoice,
-};
+use crate::form::{ConnectionForm, Field, FieldStyle, FormNote, Group, SchemaList, TlsChoice};
 use crate::grid::printable;
 use crate::store::Scope;
 
@@ -57,10 +55,12 @@ pub struct FormLayout {
     pub list: (Rect, usize),
 }
 
-fn label(kind: Kind, field: Field) -> &'static str {
+fn label(kind: SourceKind, field: Field) -> &'static str {
     match field {
-        Field::Schemas if matches!(kind, Kind::Postgres | Kind::Databricks) => text::FIELD_SCHEMAS,
-        Field::Schemas if kind == Kind::Cassandra => text::FIELD_KEYSPACES,
+        Field::Schemas if matches!(kind, SourceKind::Postgres | SourceKind::Databricks) => {
+            text::FIELD_SCHEMAS
+        }
+        Field::Schemas if kind == SourceKind::Cassandra => text::FIELD_KEYSPACES,
         Field::Schemas => text::FIELD_DATABASES,
         Field::Kind => text::FIELD_KIND,
         Field::Name => text::FIELD_NAME,
@@ -71,11 +71,13 @@ fn label(kind: Kind, field: Field) -> &'static str {
         Field::Host => text::FIELD_HOST,
         Field::Srv => text::FIELD_SRV,
         Field::Port => text::FIELD_PORT,
-        Field::Database if kind == Kind::Databricks => text::FIELD_CATALOG,
-        Field::Database if kind == Kind::Cassandra => text::FIELD_KEYSPACE,
+        Field::Database if kind == SourceKind::Databricks => text::FIELD_CATALOG,
+        Field::Database if kind == SourceKind::Cassandra => text::FIELD_KEYSPACE,
         Field::Database => text::FIELD_DATABASE,
         Field::User => text::FIELD_USER,
-        Field::Password if matches!(kind, Kind::Databricks | Kind::Libsql) => text::FIELD_TOKEN,
+        Field::Password if matches!(kind, SourceKind::Databricks | SourceKind::Libsql) => {
+            text::FIELD_TOKEN
+        }
         Field::Password => text::FIELD_PASSWORD,
         Field::Credential => text::FIELD_CREDENTIAL,
         Field::Tls => text::FIELD_TLS,
@@ -120,22 +122,7 @@ fn label(kind: Kind, field: Field) -> &'static str {
 
 fn choice(form: &ConnectionForm, field: Field) -> &'static str {
     match field {
-        Field::Kind => match form.kind {
-            Kind::Postgres => text::VALUE_POSTGRES,
-            Kind::MySql => text::VALUE_MYSQL,
-            Kind::Redis => text::VALUE_REDIS,
-            Kind::Kafka => text::VALUE_KAFKA,
-            Kind::Sqlite => text::VALUE_SQLITE,
-            Kind::Duckdb => text::VALUE_DUCKDB,
-            Kind::Databricks => text::VALUE_DATABRICKS,
-            Kind::ClickHouse => text::VALUE_CLICKHOUSE,
-            Kind::Libsql => text::VALUE_LIBSQL,
-            Kind::Mongodb => text::VALUE_MONGODB,
-            Kind::Elasticsearch => text::VALUE_ELASTICSEARCH,
-            Kind::Cassandra => text::VALUE_CASSANDRA,
-            Kind::Prometheus => text::VALUE_PROMETHEUS,
-            Kind::Loki => text::VALUE_LOKI,
-        },
+        Field::Kind => form.kind.label(),
         Field::ElasticAuth if form.api_key => text::VALUE_AUTH_API_KEY,
         Field::ElasticAuth => text::VALUE_AUTH_PASSWORD,
         Field::HttpAuth => match form.http_auth {
@@ -184,7 +171,7 @@ fn choice_text(form: &ConnectionForm, field: Field) -> String {
 
 /// Returns the label of a field, as the form shows it.
 pub fn field_label(form: &ConnectionForm, field: Field) -> &'static str {
-    if field == Field::Password && form.kind == Kind::Elasticsearch && form.api_key {
+    if field == Field::Password && form.kind == SourceKind::Elasticsearch && form.api_key {
         return text::FIELD_API_KEY;
     }
     label(form.kind, field)
@@ -402,7 +389,7 @@ pub fn draw_form(frame: &mut Frame, form: &ConnectionForm, theme: &Theme) -> For
 /// index of the first row.
 fn draw_schema_list(
     frame: &mut Frame,
-    kind: Kind,
+    kind: SourceKind,
     open: &SchemaList,
     theme: &Theme,
 ) -> (Rect, usize) {

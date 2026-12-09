@@ -9,9 +9,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::common::{key, temp_dir};
+use crate::common::Drive as _;
+use crate::common::temp_dir;
 use crossterm::event::{Event, KeyCode};
-use ratatui::{Terminal, backend::TestBackend};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::connection::{CatalogState, ConnectionKey, Definition, Source};
@@ -113,26 +113,12 @@ impl Fixture {
         }
     }
 
-    fn code(&mut self, code: KeyCode) {
-        self.app.on_event(Event::Key(key(code)));
-    }
-
     fn run(&mut self) {
         self.code(KeyCode::F(5));
     }
 
     fn screen(&mut self) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let buffer = terminal.backend().buffer();
-        (0..buffer.area.height)
-            .map(|y| {
-                (0..buffer.area.width)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect::<String>()
-                    + "\n"
-            })
-            .collect()
+        crate::common::screen_at(&mut self.app, 110, 30)
     }
 
     fn sees(&mut self, text: &str) {
@@ -267,5 +253,11 @@ fn a_refusal_stops_the_catalog_until_an_action_of_the_user() {
         f.code(KeyCode::Char('h'));
         f.code(KeyCode::Char('r'));
         f.sees("refused the last password");
+    }
+}
+
+impl crate::common::Drive for Fixture {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
     }
 }

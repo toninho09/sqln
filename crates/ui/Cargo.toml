@@ -27,7 +27,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-sqln-testkit = { workspace = true, features = ["editor"] }
+sqln-testkit = { workspace = true, features = ["editor", "screen"] }
 tokio.workspace = true
 
 [lints]

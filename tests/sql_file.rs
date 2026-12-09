@@ -1,17 +1,14 @@
 // The open of an external `.sql` file as a console: the question of the copy or the
 // link, the writes of a linked console, and the questions of a close.
 
+use crate::common::Drive as _;
 use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use super::common::{ctrl, key, temp_db, temp_dir};
-use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
-use ratatui::Terminal;
-use ratatui::backend::TestBackend;
+use super::common::{ctrl, screen, temp_db, temp_dir};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::console::Focus;
@@ -49,14 +46,6 @@ impl Fixture {
         Self { app, sql }
     }
 
-    fn press(&mut self, event: KeyEvent) {
-        self.app.on_event(Event::Key(event));
-    }
-
-    fn code(&mut self, code: KeyCode) {
-        self.press(key(code));
-    }
-
     /// Accepts the option of the open dialog at `steps` moves from the first.
     fn choose(&mut self, steps: usize) {
         for _ in 0..steps {
@@ -88,20 +77,6 @@ impl Fixture {
             "{text:?} is not on the screen:\n{screen}"
         );
     }
-}
-
-fn screen(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-    terminal.draw(|frame| app.draw(frame)).unwrap();
-    let buffer = terminal.backend().buffer().clone();
-    (0..buffer.area.height)
-        .map(|y| {
-            let row: String = (0..buffer.area.width)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect();
-            row.trim_end().to_owned() + "\n"
-        })
-        .collect()
 }
 
 #[test]
@@ -388,4 +363,10 @@ fn a_second_click_before_the_next_frame_does_not_answer_the_next_question() {
     f.assert_sees("File changed outside SQLN");
     assert_eq!(f.app.console().editor.text(), "SELECT 2;\n");
     assert_eq!(fs::read_to_string(&f.sql).unwrap(), "SELECT other;\n");
+}
+
+impl crate::common::Drive for Fixture {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

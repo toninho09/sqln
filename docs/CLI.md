@@ -212,7 +212,7 @@ Execution streams all rows, without the grid cap or an added `LIMIT`. The connec
 On Unix, the statement deadline stays active through the final output flush, including blocked output after the query returns.
 Notices and affected-row messages on standard error also stop after cancellation or timeout.
 The default stops the script at the first failed instruction. `--continue-on-error` runs the rest and reports every failure with its number.
-`--single-transaction` opens one transaction, commits when every instruction succeeds, and rolls back on any failure or signal; Redis, Kafka, MongoDB, Elasticsearch, and Cassandra refuse the flag.
+`--single-transaction` opens one transaction, commits when every instruction succeeds, and rolls back on any failure or signal; Redis, Kafka, MongoDB, Elasticsearch, Cassandra, Prometheus, and Loki refuse the flag.
 SQLN finishes and flushes result output before the final `COMMIT`; a failure during that flush triggers rollback.
 Output can reach the consumer before `COMMIT`, even when `COMMIT` later fails. A successful flush does not guarantee consumer storage.
 A script that ends its own transaction makes the final `COMMIT` fail. On PostgreSQL, a failure inside the transaction can make later instructions fail with the server message.

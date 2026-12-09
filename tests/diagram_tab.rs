@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::common::Drive as _;
 use crate::common::{ctrl, key, shift, temp_db};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::Terminal;
@@ -58,14 +59,6 @@ impl Fixture {
         }
     }
 
-    fn press(&mut self, event: KeyEvent) {
-        self.app.on_event(Event::Key(event));
-    }
-
-    fn code(&mut self, code: KeyCode) {
-        self.press(key(code));
-    }
-
     fn mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) {
         self.app.on_event(Event::Mouse(MouseEvent {
             kind,
@@ -110,20 +103,6 @@ impl Fixture {
     fn selected(&self) -> String {
         let tab = self.app.diagram().unwrap();
         tab.selected_relation().unwrap().relation
-    }
-
-    fn screen_at(&mut self, width: u16, height: u16) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..buffer.area.height)
-            .map(|y| {
-                let row: String = (0..buffer.area.width)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect();
-                row.trim_end().to_owned() + "\n"
-            })
-            .collect()
     }
 
     fn screen(&mut self) -> String {
@@ -618,4 +597,10 @@ fn two_connections_that_wait_for_their_catalogs_open_both_diagrams() {
     opened.sort();
     opened.dedup();
     assert_eq!(opened.len(), 2);
+}
+
+impl crate::common::Drive for Fixture {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

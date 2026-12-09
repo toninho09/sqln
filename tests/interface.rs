@@ -21,7 +21,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::common::{ctrl, key, palette_offers_command, shift, temp_db, temp_dir};
+use crate::common::Drive as _;
+use crate::common::{ctrl, palette_offers_command, shift, temp_db, temp_dir};
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -91,18 +92,8 @@ impl Screen {
         rows(&buffer).join("\n")
     }
 
-    fn code(&mut self, code: KeyCode) {
-        self.app.on_event(Event::Key(key(code)));
-    }
-
     fn write(&mut self, text: &str) {
         self.app.on_event(Event::Paste(text.to_owned()));
-    }
-
-    fn type_text(&mut self, text: &str) {
-        for c in text.chars() {
-            self.code(KeyCode::Char(c));
-        }
     }
 
     /// Opens the `Ctrl+W` menu and leaves it open.
@@ -352,7 +343,7 @@ const FORM_LABELS: [&str; 20] = [
 /// Opens the form of a new SQLite connection, with the focus on its file.
 fn sqlite_form_screen(name: &str) -> Screen {
     let mut screen = form_screen(name, Theme::plain());
-    crate::common::select_form_kind(&mut screen.app, sqln::form::Kind::Sqlite);
+    crate::common::select_form_kind(&mut screen.app, sqln::connector::target::SourceKind::Sqlite);
     focus_field(&mut screen, Field::File);
     screen
 }
@@ -418,4 +409,10 @@ fn themed_store(name: &str, preferences: &str) -> (Store, Root) {
         },
         global,
     )
+}
+
+impl crate::common::Drive for Screen {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

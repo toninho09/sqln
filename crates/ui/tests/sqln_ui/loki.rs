@@ -9,13 +9,14 @@ use sqln_core::grid::Budget;
 use sqln_core::text;
 use sqln_exec::connection::{Definition, Source};
 use sqln_exec::exec::{ExecEvent, SinkEvent, StatementKey};
+use sqln_session::connector::target::SourceKind;
 use sqln_session::connector::target::{Address, Engine, HttpAuth, NetworkTarget, parse_uri};
 use sqln_sql::sql::Dialect;
 use sqln_sql::structure::{Scope, Structure};
 use sqln_testkit::key;
 use sqln_ui::console::Console;
 use sqln_ui::editor::{KeyboardMode, RunPlan, SqlEditor};
-use sqln_ui::form::{ConnectionForm, Field, Kind};
+use sqln_ui::form::{ConnectionForm, Field};
 use sqln_ui::result::{RangeBar, RangeFocus};
 use sqln_ui::table::TableTab;
 use sqln_ui::ui::searchbar::{draw_range_bar, range_field_at};
@@ -30,7 +31,7 @@ fn network(definition: &Definition) -> &NetworkTarget {
 
 fn loki_form() -> ConnectionForm {
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Loki;
+    form.kind = SourceKind::Loki;
     form.focus_on(Field::Name);
     form.on_paste("logs");
     form.focus_on(Field::Host);
@@ -89,7 +90,7 @@ fn an_edit_keeps_the_auth_choice_and_the_header_of_the_connection_text() {
             .unwrap();
     let mut form =
         ConnectionForm::editing(1, &Definition::new("m", Source::Network(target)), false);
-    assert_eq!(form.kind, Kind::Loki);
+    assert_eq!(form.kind, SourceKind::Loki);
     assert!(form.fields().contains(&Field::Header));
     let definition = form.definition().unwrap();
     assert_eq!(network(&definition).http.auth, HttpAuth::Bearer);
@@ -140,10 +141,10 @@ fn an_item_tab_has_no_rows_and_one_structure_request() {
 #[test]
 fn the_type_choice_puts_loki_after_prometheus() {
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Prometheus;
+    form.kind = SourceKind::Prometheus;
     form.focus_on(Field::Kind);
     form.on_key(key(KeyCode::Right), false);
-    assert_eq!(form.kind, Kind::Loki);
+    assert_eq!(form.kind, SourceKind::Loki);
 }
 
 fn console() -> Console {

@@ -1,7 +1,7 @@
 //! Elasticsearch and OpenSearch: REST requests and SQL. `complete::elasticsearch` adds
 //! the words that depend on the position.
 
-use super::{CatalogSql, Commands, Engine, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, TimeRange, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, ELASTIC_STARTERS};
@@ -89,5 +89,9 @@ impl Features for Elasticsearch {
 
     fn import(&self) -> Option<ImportStyle> {
         Some(ImportStyle::Documents)
+    }
+
+    fn time_range(&self) -> Option<&'static dyn TimeRange> {
+        None
     }
 }

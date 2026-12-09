@@ -153,7 +153,7 @@ fn a_working_connection_gives_a_success_note_and_a_test_in_progress_does_not() {
         .unwrap();
     let theme = Theme::astrodark();
     let mut screen = form_screen("form-success-start", theme);
-    crate::common::select_form_kind(&mut screen.app, sqln::form::Kind::Sqlite);
+    crate::common::select_form_kind(&mut screen.app, sqln::connector::target::SourceKind::Sqlite);
     focus_field(&mut screen, Field::Name);
     screen.type_text("checked");
     focus_field(&mut screen, Field::File);

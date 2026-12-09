@@ -29,7 +29,7 @@ pub(super) fn seconds(value: Option<u64>) -> Option<Duration> {
 /// Builds the definition of a validated entry. `base` is the folder of the scope.
 pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
     let source = match entry.kind.engine() {
-        None if entry.kind == KindName::Duckdb => Source::Duckdb(duckdb_target(entry)),
+        None if entry.kind == SourceKind::Duckdb => Source::Duckdb(duckdb_target(entry)),
         None => Source::Sqlite(sqlite_target(entry)),
         Some(engine) => Source::Network(network_target(entry, engine)),
     };
@@ -183,7 +183,7 @@ fn path_text(path: &std::path::Path) -> String {
 impl ConnectionEntry {
     /// An entry of `kind` with only the common fields of `definition`. The fields of
     /// each kind stay empty.
-    fn common(id: &str, kind: KindName, definition: &Definition) -> Self {
+    fn common(id: &str, kind: SourceKind, definition: &Definition) -> Self {
         Self {
             id: id.to_owned(),
             name: definition.name.clone(),
@@ -235,7 +235,7 @@ impl ConnectionEntry {
 pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
     match &definition.source {
         Source::Sqlite(target) => {
-            let mut entry = ConnectionEntry::common(id, KindName::Sqlite, definition);
+            let mut entry = ConnectionEntry::common(id, SourceKind::Sqlite, definition);
             entry.file = Some(match &target.source {
                 crate::connector::sqlite::SqliteSource::File(path) => path_text(path),
                 crate::connector::sqlite::SqliteSource::Memory => ":memory:".to_owned(),
@@ -246,7 +246,7 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
             entry
         }
         Source::Duckdb(target) => {
-            let mut entry = ConnectionEntry::common(id, KindName::Duckdb, definition);
+            let mut entry = ConnectionEntry::common(id, SourceKind::Duckdb, definition);
             entry.file = Some(match &target.source {
                 crate::connector::duckdb::DuckdbSource::File(path)
                 | crate::connector::duckdb::DuckdbSource::Data(path) => path_text(path),
@@ -265,7 +265,7 @@ pub fn to_entry(id: &str, definition: &Definition) -> ConnectionEntry {
 }
 
 fn network_entry(id: &str, definition: &Definition, target: &NetworkTarget) -> ConnectionEntry {
-    let mut entry = ConnectionEntry::common(id, KindName::of(target.engine), definition);
+    let mut entry = ConnectionEntry::common(id, SourceKind::of(target.engine), definition);
     match target.engine {
         Engine::Elasticsearch => {
             entry.elastic_auth = target.elastic.api_key.then_some(ElasticAuth::ApiKey);

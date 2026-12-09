@@ -257,7 +257,7 @@ fn the_form_works_with_the_mouse() {
     f.click_text("Name");
     assert_eq!(f.app.form().unwrap().focus, Field::Name);
     f.click_text("< PostgreSQL >");
-    assert_eq!(f.app.form().unwrap().kind, Kind::MySql);
+    assert_eq!(f.app.form().unwrap().kind, SourceKind::MySql);
     f.click_text("[Cancel]");
     assert!(f.app.form().is_none());
 }
@@ -271,7 +271,7 @@ fn vim_keys_write_text_in_a_form_field_and_move_on_a_choice() {
     f.code(KeyCode::Char('l'));
     assert_eq!(
         f.app.form().unwrap().kind,
-        Kind::MySql,
+        SourceKind::MySql,
         "l changes a choice"
     );
     f.code(KeyCode::Char('j'));

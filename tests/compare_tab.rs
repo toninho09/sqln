@@ -7,10 +7,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use crate::common::{ctrl, key, temp_dir};
-use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
+use crate::common::Drive as _;
+use crate::common::{ctrl, temp_dir};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
@@ -83,14 +82,6 @@ impl Fixture {
             clipboard,
             target,
         }
-    }
-
-    fn press(&mut self, event: KeyEvent) {
-        self.app.on_event(Event::Key(event));
-    }
-
-    fn code(&mut self, code: KeyCode) {
-        self.press(key(code));
     }
 
     fn char(&mut self, c: char) {
@@ -168,17 +159,7 @@ impl Fixture {
     }
 
     fn screen(&mut self) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..buffer.area.height)
-            .map(|y| {
-                let row: String = (0..buffer.area.width)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect();
-                row.trim_end().to_owned() + "\n"
-            })
-            .collect()
+        crate::common::screen_at(&mut self.app, 120, 30)
     }
 }
 
@@ -839,4 +820,10 @@ fn the_vim_keys_write_in_the_search_of_a_field_with_a_list() {
     assert_eq!(form.focus, Field::TargetConnection);
     assert_eq!(form.search.text(), "hjkl ");
     assert_eq!(form.choice(1).unwrap().name, "target");
+}
+
+impl crate::common::Drive for Fixture {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

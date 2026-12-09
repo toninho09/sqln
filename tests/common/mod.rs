@@ -5,9 +5,17 @@
 
 pub use sqln_testkit::*;
 
-use crossterm::event::{Event, KeyCode};
-use sqln::app::App;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use crossterm::event::{Event, KeyCode, KeyEvent};
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use sqln::app::{App, Options};
+use sqln::clipboard::MemoryClipboard;
 use sqln::ui::text;
+use sqln::ui::theme::Theme;
 use sqln::ui::which_key::KeyGroup;
 
 /// Returns true when the palette window of a drawn screen shows a command row.
@@ -121,7 +129,7 @@ pub fn select_row(
 
 /// Chooses a type in the connection form with the keys of a user. `Right` goes through
 /// the types until it reaches `kind`, so a new type does not change the test.
-pub fn select_form_kind(app: &mut App, kind: sqln::form::Kind) {
+pub fn select_form_kind(app: &mut App, kind: sqln::connector::target::SourceKind) {
     focus_form_field(app, sqln::form::Field::Kind);
     for _ in 0..40 {
         if app.form().expect("the form is open").kind == kind {
@@ -164,4 +172,94 @@ pub fn focus_form_field(app: &mut App, field: sqln::form::Field) {
         press(app, KeyCode::Tab);
     }
     panic!("{field:?} is not in the form");
+}
+
+/// The size of the screen of most interface tests.
+pub const SCREEN_WIDTH: u16 = 100;
+pub const SCREEN_HEIGHT: u16 = 30;
+
+/// Draws the application on a test terminal and returns its rows, each without its
+/// trailing spaces, one per line.
+pub fn screen_at(app: &mut App, width: u16, height: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| app.draw(frame)).unwrap();
+    buffer_text(terminal.backend().buffer())
+}
+
+/// Draws the application at the default size of the tests, 100×30.
+pub fn screen(app: &mut App) -> String {
+    screen_at(app, SCREEN_WIDTH, SCREEN_HEIGHT)
+}
+
+/// The key, draw, and wait helpers of an interface test. A harness gives its
+/// application, and the other methods come with the trait.
+pub trait Drive: Sized {
+    fn app_mut(&mut self) -> &mut App;
+
+    fn press(&mut self, event: KeyEvent) {
+        self.app_mut().on_event(Event::Key(event));
+    }
+
+    fn code(&mut self, code: KeyCode) {
+        self.press(key(code));
+    }
+
+    /// Presses the window prefix, `Ctrl+W`, then a key.
+    fn prefix(&mut self, c: char) {
+        self.press(ctrl('w'));
+        self.code(KeyCode::Char(c));
+    }
+
+    fn type_text(&mut self, text: &str) {
+        for c in text.chars() {
+            self.code(KeyCode::Char(c));
+        }
+    }
+
+    fn paste(&mut self, text: &str) {
+        self.app_mut().on_event(Event::Paste(text.to_owned()));
+    }
+
+    /// Draws the application at the default size of the tests, 100×30.
+    fn screen(&mut self) -> String {
+        screen(self.app_mut())
+    }
+
+    fn screen_at(&mut self, width: u16, height: u16) -> String {
+        screen_at(self.app_mut(), width, height)
+    }
+
+    /// Reads the events of the application until the condition holds. Fails after 20
+    /// seconds.
+    fn pump_until(&mut self, condition: impl Fn(&mut Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            self.app_mut().drain_events();
+            if condition(self) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "the condition did not happen");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+/// The application of an interface test with a memory clipboard and the plain theme.
+pub struct TestApp {
+    pub app: App,
+    pub clipboard: Rc<RefCell<MemoryClipboard>>,
+}
+
+impl TestApp {
+    pub fn new(options: Options) -> Self {
+        let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));
+        let app = App::new(options, clipboard.clone(), Theme::plain());
+        Self { app, clipboard }
+    }
+}
+
+impl Drive for TestApp {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

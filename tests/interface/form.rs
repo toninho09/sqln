@@ -106,7 +106,7 @@ fn the_sidebar_shows_only_the_sections_with_fields() {
         shown.contains("Credentials") && shown.contains("Security"),
         "{shown}"
     );
-    crate::common::select_form_kind(&mut screen.app, sqln::form::Kind::Sqlite);
+    crate::common::select_form_kind(&mut screen.app, sqln::connector::target::SourceKind::Sqlite);
     let shown = screen.screen(100, 30);
     assert!(!shown.contains("Credentials"), "{shown}");
     assert!(!shown.contains("Security"), "{shown}");
@@ -209,7 +209,10 @@ fn a_click_selects_a_field_in_each_placement() {
 #[test]
 fn the_mongodb_form_shows_the_srv_flag_and_hides_the_port_with_it() {
     let mut screen = form_screen("form-mongodb", Theme::plain());
-    crate::common::select_form_kind(&mut screen.app, sqln::form::Kind::Mongodb);
+    crate::common::select_form_kind(
+        &mut screen.app,
+        sqln::connector::target::SourceKind::Mongodb,
+    );
     focus_field(&mut screen, Field::Host);
     let shown = screen.screen(80, 24);
     assert!(shown.contains("SRV record"), "{shown}");
@@ -224,7 +227,10 @@ fn the_mongodb_form_shows_the_srv_flag_and_hides_the_port_with_it() {
 #[test]
 fn the_elasticsearch_form_shows_the_cloud_id_and_the_api_key_choice() {
     let mut screen = form_screen("form-elasticsearch", Theme::plain());
-    crate::common::select_form_kind(&mut screen.app, sqln::form::Kind::Elasticsearch);
+    crate::common::select_form_kind(
+        &mut screen.app,
+        sqln::connector::target::SourceKind::Elasticsearch,
+    );
     focus_field(&mut screen, Field::Host);
     let shown = screen.screen(80, 24);
     assert!(

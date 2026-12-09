@@ -44,7 +44,7 @@ Read the row of the change, not the whole document. `docs/FEATURE-MAP.md` lists 
 Each file read enters the context. Read the part that answers the question.
 
 - The long documents are `docs/INITIAL_PLAN.md`, `docs/UI.md`, `docs/ARCHITECTURE.md` and `README.md`. To read one, 1. find the heading with grep, 2. read only that range.
-- The files of `tests/` form one test target and are long. To find a test, grep its name in `tests/`, then read around the match. `agent`, `app`, `interface`, `persist`, `servers`, `table`, and `workspace` have one file per area in their folders.
+- The files of `tests/` form one test target and are long. To find a test, grep its name in `tests/`, then read around the match. `agent`, `ai`, `app`, `auth`, `batch`, `commands`, `duckdb`, `interface`, `kafka`, `persist`, `redis`, `render`, `servers`, `table`, and `workspace` have one file per area in their folders.
 - Read `README.md` only in the section that you edit. It is the user guide.
 - Read `docs/RESULTS.md`, `docs/TOOLS.md` and `docs/PAGINATION-VALIDATION.md` only when the task is about them. They are historical records.
 - Do not search inside `target/`. It holds build artifacts.
@@ -139,6 +139,8 @@ Keep detailed key maps and feature rules out of this file.
 | The Kafka, MongoDB, Elasticsearch, or Cassandra language | Its `guide.md` in the crate. The AI completion and the MCP agent read it. |
 | The version | `Cargo.toml`, `Cargo.lock`, and the version in the sketches of `docs/UI.md`. Then run `make screenshots`: the start screen shows the version. |
 
+Tests check three documents against the code: `crates/core/tests/sqln_core/docs.rs` fails when `docs/KEYMAP.md` lacks a default key or `docs/CLI.md` lacks an option, a usage line, or a help topic; `crates/sql/tests/sqln_sql/languages.rs` fails when a text that lists the languages that are not SQL misses one.
+
 `scripts/build-docs.sh` lists the documents of the public site. `docs/DECISIONS.md`, `docs/decisions/` and `docs/INITIAL_PLAN.md` stay in the repository.
 The release workflow generates the release notes. The repository has no change log file.
 
@@ -162,6 +164,7 @@ The release workflow generates the release notes. The repository has no change l
 - Do not add a `pub` item, or a variant of a `pub` enum, that only the tests use when a test can use the production path. Otherwise, add it to `scripts/unused-pub-allow.txt`.
 - A large file of `tests/`, such as `tests/servers.rs`, holds the shared helpers. Its tests are in `tests/<name>/<area>.rs`, and each of those files is a `mod` of it.
 - Put shared helpers in `sqln-testkit`. Helpers that need `App` stay in `tests/common`.
+- Start an interface test from `tests/common`: `TestApp` holds an `App` with a memory clipboard, and the `Drive` trait gives a harness `press`, `code`, `prefix`, `type_text`, `paste`, `screen` (100×30), `screen_at`, and `pump_until`. A harness with its own fields implements `Drive` and keeps only its own methods. `sqln_testkit::buffer_text` gives the text of a drawn buffer.
 - Database tests are in `tests/` and in the crate tests. See `compose.test.yaml` and `scripts/test-env.sh` for database services and connection settings.
 - For full TLS: run `make test-integration TLS=1`. See [README.md](README.md#database-integration).
 

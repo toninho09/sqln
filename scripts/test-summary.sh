@@ -9,7 +9,8 @@
 # SQLN_TEST_PLAN selects the test targets: one line for each target, with the
 # target name and then its test filters. Without it, all test targets run.
 # With a plan, each filter must match a test, and a test that prints "skipped:"
-# fails the run. SQLN_TEST_ALLOWED_SKIPS holds the variables that the run leaves
+# fails the run. Without a plan, the run checks the filters of the plan of
+# scripts/test-integration.sh. SQLN_TEST_ALLOWED_SKIPS holds the variables that the run leaves
 # out on purpose: a test can skip when its message names one of them.
 # Other libtest arguments are not supported; run cargo test directly for those.
 
@@ -43,8 +44,10 @@ awk '/"profile":[{][^}]*"test":true[}]/ && match($0, /"executable":"[^"]+"/) {
 done | sort -rn | cut -f 2- >"$dir/bins"
 
 # Each line of runs has the executable, a tab, and the test filters.
-if [ -n "$SQLN_TEST_PLAN" ]; then
-  if ! printf '%s\n' "$SQLN_TEST_PLAN" | while read -r target filters; do
+# Checks that each target and filter of a plan matches a test, and prints the
+# executable and the filters of each line.
+plan_runs() {
+  printf '%s\n' "$1" | while read -r target filters; do
     [ -n "$target" ] || continue
     bin="$(awk -F '\t' -v t="$target" '$1 == t { print $2; exit }' "$dir/bins")"
     if [ -z "$bin" ]; then
@@ -59,11 +62,24 @@ if [ -n "$SQLN_TEST_PLAN" ]; then
       fi
     done
     printf '%s\t%s\n' "$bin" "$filters"
-  done >"$dir/runs"; then
+  done
+}
+
+if [ -n "$SQLN_TEST_PLAN" ]; then
+  if ! plan_runs "$SQLN_TEST_PLAN" >"$dir/runs"; then
     rm -rf "$dir"
     exit 1
   fi
 else
+  # The full suite also checks the plan of make test-integration, so that a moved or
+  # renamed database test fails here and not only when its group runs.
+  if [ $# -eq 0 ] || [ "$*" = "--tests" ]; then
+    if ! plan_runs "$(scripts/test-integration.sh --plan)" >/dev/null; then
+      echo "fix plan() in scripts/test-integration.sh" >&2
+      rm -rf "$dir"
+      exit 1
+    fi
+  fi
   awk -F '\t' '{ print $2 "\t" }' "$dir/bins" >"$dir/runs"
 fi
 

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::common::next_event;
-use crate::common::{ctrl, key};
+use crate::common::{ctrl, key, screen};
 use async_trait::async_trait;
 use crossterm::event::{Event, KeyCode};
 use ratatui::Terminal;
@@ -18,13 +18,14 @@ use sqln::catalog::{Catalog, Schema};
 use sqln::clipboard::MemoryClipboard;
 use sqln::connection::{Definition, Source};
 use sqln::connector::sqlite::SqliteTarget;
+use sqln::connector::target::SourceKind;
 use sqln::connector::target::{Address, Engine, NetworkTarget, Tls};
 use sqln::connector::{
     Canceller, CatalogRead, ConnectError, Connector, ExecError, ResetOutcome, Session,
     SessionContext, StatementEnd, TransactionCommand, TransactionState,
 };
 use sqln::exec::{ExecEvent, Manager, ResultSink, Settings};
-use sqln::form::{ConnectionForm, Field, FormNote, Kind, schema_names};
+use sqln::form::{ConnectionForm, Field, FormNote, schema_names};
 use sqln::grid::Budget;
 use sqln::navigator::{RowKind, RowNote};
 use sqln::sql::Dialect;
@@ -105,18 +106,18 @@ fn network(engine: Engine) -> Definition {
 
 #[test]
 fn the_field_exists_for_network_kinds_also_when_connected() {
-    for kind in [Kind::Postgres, Kind::MySql, Kind::Redis] {
+    for kind in [SourceKind::Postgres, SourceKind::MySql, SourceKind::Redis] {
         let mut form = ConnectionForm::new();
         form.kind = kind;
         assert!(form.fields().contains(&Field::Schemas), "{kind:?}");
     }
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Sqlite;
+    form.kind = SourceKind::Sqlite;
     assert!(!form.fields().contains(&Field::Schemas));
 
     // A DuckDB connection keeps its schemas, but it has no busy timeout or foreign keys.
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Duckdb;
+    form.kind = SourceKind::Duckdb;
     assert!(form.fields().contains(&Field::Schemas));
     assert!(form.fields().contains(&Field::File));
     assert!(!form.fields().contains(&Field::BusyTimeout));
@@ -361,12 +362,6 @@ fn app_with(definition: Definition) -> App {
     };
     let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));
     App::new(options, clipboard, Theme::plain())
-}
-
-fn screen(app: &mut App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-    terminal.draw(|frame| app.draw(frame)).unwrap();
-    buffer_text(&terminal)
 }
 
 fn connection_note(app: &App) -> Option<RowNote> {

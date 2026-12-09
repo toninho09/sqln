@@ -1,10 +1,11 @@
 //! Loki: LogQL and the requests of its HTTP API. `complete::loki` adds the words that
 //! depend on the position.
 
-use super::{CatalogSql, Commands, Engine, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, TimeRange, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
-use crate::sql::Statement;
+use crate::sql::window::Window;
+use crate::sql::{Statement, request};
 use sqln_lang::loki::GUIDE;
 
 pub struct Loki;
@@ -138,5 +139,44 @@ impl Features for Loki {
 
     fn import(&self) -> Option<ImportStyle> {
         None
+    }
+
+    fn time_range(&self) -> Option<&'static dyn TimeRange> {
+        Some(&RANGE)
+    }
+}
+
+/// The range bar of a LogQL expression: `OVER`, `STEP`, and `LIMIT`. A live query has
+/// no bar.
+struct Range;
+
+static RANGE: Range = Range;
+
+impl TimeRange for Range {
+    fn bar_text(&self, sql: &str) -> Option<(String, String, Option<String>)> {
+        if !self.is_expression(sql) || sqln_lang::loki::is_continuous(sql) {
+            return None;
+        }
+        let (range, step, limit) = sqln_lang::loki::clause_text(sql).unwrap_or_default();
+        Some((range, step, Some(limit)))
+    }
+
+    fn expression(&self, text: &str) -> Result<(String, Option<Window>), String> {
+        sqln_lang::loki::parse_query(text).map(|parsed| (parsed.expression, parsed.window))
+    }
+
+    fn is_expression(&self, text: &str) -> bool {
+        matches!(
+            sqln_lang::loki::parse_statement(text),
+            Ok(request::Statement::Sql(_))
+        )
+    }
+
+    fn read_only_text(&self) -> &'static str {
+        crate::text::LOKI_RANGE_READ_ONLY
+    }
+
+    fn keeps_at(&self) -> bool {
+        true
     }
 }

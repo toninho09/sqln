@@ -443,6 +443,25 @@ struct ScreenLayout {
     browser: (Rect, usize),
 }
 
+/// The settings of `config.json` that the application reads on each use. A reload of the
+/// configuration writes them together in `apply_config`.
+struct Preferences {
+    keyboard: KeyboardMode,
+    undo_limit: usize,
+    suggestion_keys: SuggestionKeys,
+    explorer_side: ExplorerSide,
+    show_system_commands: bool,
+}
+
+/// The state of the message on the clock and of the bell.
+#[derive(Default)]
+struct Notice {
+    /// The message on the clock, with the time of its first frame.
+    shown: Option<(String, Instant)>,
+    /// True when a long run ended and the main loop did not ring the bell yet.
+    bell: bool,
+}
+
 pub struct App {
     ai: ai::State,
     modals: Modals,
@@ -470,12 +489,8 @@ pub struct App {
     events: Option<Receiver<ExecEvent>>,
     budget: Arc<Budget>,
     settings: Settings,
-    keyboard: KeyboardMode,
-    undo_limit: usize,
+    preferences: Preferences,
     keymap: Keymap,
-    suggestion_keys: SuggestionKeys,
-    explorer_side: ExplorerSide,
-    show_system_commands: bool,
     database: Option<PathBuf>,
     /// The connection options of the command line for `database`.
     target_options: crate::connector::target::ConnectionOptions,
@@ -486,10 +501,7 @@ pub struct App {
     layout: ScreenLayout,
     editor_ratio: u16,
     status: Option<String>,
-    /// The message on the clock, with the time of its first frame.
-    status_shown: Option<(String, Instant)>,
-    /// True when a long run ended and the main loop did not ring the bell yet.
-    bell: bool,
+    notice: Notice,
     /// True when the last read found execution events.
     events_flow: bool,
     /// Wakes the main loop when background work delivers a result.
@@ -654,11 +666,14 @@ impl App {
             events: None,
             budget,
             settings: options.settings,
-            keyboard: options.keyboard,
-            undo_limit: options.undo_limit,
+            preferences: Preferences {
+                keyboard: options.keyboard,
+                undo_limit: options.undo_limit,
+                suggestion_keys: options.suggestion_keys,
+                explorer_side: options.explorer_side,
+                show_system_commands: options.show_system_commands,
+            },
             keymap,
-            suggestion_keys: options.suggestion_keys,
-            explorer_side: options.explorer_side,
             ai: ai::State::new(options.ai_completion, options.ai_vault),
             modals: Modals::default(),
             tabs: Tabs::default(),
@@ -680,7 +695,6 @@ impl App {
                 choices: options.appearance,
                 custom_themes: options.custom_themes.clone(),
             },
-            show_system_commands: options.show_system_commands,
             database: options.database,
             target_options: options.target_options,
             clipboard,
@@ -688,8 +702,7 @@ impl App {
             layout: ScreenLayout::default(),
             editor_ratio: DEFAULT_EDITOR_RATIO,
             status: None,
-            status_shown: None,
-            bell: false,
+            notice: Notice::default(),
             events_flow: false,
             wake: crate::wake::Wake::new(),
             persist,
@@ -778,8 +791,13 @@ impl App {
 
     /// Each editor of a console comes from here, so it has the limit of the settings.
     fn new_editor(&self, text: &str, dialect: Dialect) -> SqlEditor {
-        let mut editor = SqlEditor::new(text, self.keyboard, dialect, self.clipboard.clone());
-        editor.set_undo_limit(self.undo_limit);
+        let mut editor = SqlEditor::new(
+            text,
+            self.preferences.keyboard,
+            dialect,
+            self.clipboard.clone(),
+        );
+        editor.set_undo_limit(self.preferences.undo_limit);
         editor
     }
 

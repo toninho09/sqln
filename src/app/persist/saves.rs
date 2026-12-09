@@ -58,7 +58,7 @@ impl App {
         if let Err(Trouble::Failed(message)) = &result {
             self.status = Some(text::save_failed(&name, message));
             // The failure is new, so the message starts its time again.
-            self.status_shown = None;
+            self.notice.shown = None;
         }
         result
     }
@@ -218,7 +218,7 @@ impl App {
                 .is_some_and(|file| file.is_dirty(console.editor.revision()));
             if let Err(Trouble::Failed(message)) = &result {
                 self.status = Some(text::save_failed(&name, message));
-                self.status_shown = None;
+                self.notice.shown = None;
             }
             let intent = self
                 .persist

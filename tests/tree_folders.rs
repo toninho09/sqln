@@ -5,10 +5,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use crate::common::{alt, ctrl, key, select_row, shift, temp_dir};
+use crate::common::Drive as _;
+use crate::common::{alt, ctrl, select_row, shift, temp_dir};
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-use ratatui::Terminal;
-use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::navigator::RowKind;
@@ -49,6 +48,10 @@ fn store(name: &str) -> (Store, PathBuf) {
 }
 
 impl Tree {
+    fn press(&mut self, event: crossterm::event::KeyEvent) {
+        self.app.on_event(Event::Key(event));
+    }
+
     /// Starts with global connections and the explorer focused.
     fn global(name: &str, preferences: &str, connections: &[String]) -> Self {
         let (store, _) = store(name);
@@ -69,14 +72,6 @@ impl Tree {
         tree.press(ctrl('w'));
         tree.code(KeyCode::Char('h'));
         tree
-    }
-
-    fn press(&mut self, event: crossterm::event::KeyEvent) {
-        self.app.on_event(Event::Key(event));
-    }
-
-    fn code(&mut self, code: KeyCode) {
-        self.press(key(code));
     }
 
     fn write(&mut self, text: &str) {
@@ -147,17 +142,7 @@ impl Tree {
     }
 
     fn screen(&mut self, width: u16, height: u16) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..buffer.area.height)
-            .map(|y| {
-                let row: String = (0..buffer.area.width)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect();
-                row.trim_end().to_owned() + "\n"
-            })
-            .collect()
+        crate::common::screen_at(&mut self.app, width, height)
     }
 
     /// Returns the screen place of the name of a row of the tree.
@@ -564,4 +549,10 @@ fn the_explorer_page_names_the_commands_of_a_connection_and_of_a_folder() {
         !page.iter().any(|row| row.ends_with("New console")),
         "{page:?}"
     );
+}
+
+impl crate::common::Drive for Tree {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

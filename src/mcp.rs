@@ -43,19 +43,6 @@ const WAITING_STATES: [&str; 8] = [
     "running",
     "building_artifact",
 ];
-/// How the agent works with SQLN. Tool descriptions hold the details of each tool.
-const INSTRUCTIONS: &str = "Call request_access first: it waits until the user decides in SQLN. \
-Without instance_id, a call uses the instance of the previous call, or else the only open instance; with several, call list_instances and ask the user if the target is not clear. \
-Then call get_context for connections and tabs. Each connection has its dialect, production (a run that can change data asks the user first), and read_only (the database or SQLN refuses writes). \
-Write SQL in the dialect of its connection. Before you write SQL, call describe for the tables, columns, topics, and topic fields; do not guess names. \
-describe with schema and no object reads the catalog of that schema; a relation with columns_loaded false needs describe with its object. \
-A Kafka connection does not accept standard SQL: follow syntax.Kafka, which the first get_context of the session holds; get_context with include_syntax sends it again. \
-In the same way, follow syntax.MongoDB for a MongoDB connection, syntax.Elasticsearch for an Elasticsearch connection, syntax.Cassandra for a Cassandra or ScyllaDB connection, and syntax.Prometheus for a Prometheus connection, and syntax.Loki for a Loki connection. \
-Bound each Kafka read with SCAN; SQLN adds a SCAN to a read without one, also with LIMIT or START AT. When describe gives a topic no fields, read a few messages with LIMIT 5 to learn the paths. \
-query runs SQL in your own console and returns its rows. Tools wait for the end of their task; call job when a reply says that the task continues. \
-Read each statement of a reply: limit means that the grid kept only part of the rows, and notices hold the database messages. \
-A fix in a statement or a reply names the connection setting or the server rule that caused the failure: tell it to the user, because you cannot change connections. A Kafka result has read, with scanned, matched, and the end of the read; end scan with no match does not mean an empty topic. \
-Without full access, only reads run: send other SQL with edit_console for the user to review and run. Use exact IDs and revisions.";
 
 /// Most clients stop a tool call after 60 seconds.
 const TASK_WAIT: u64 = 50;
@@ -508,7 +495,7 @@ impl ServerHandler for Bridge {
         info.capabilities = ServerCapabilities::builder().enable_tools().build();
         info.server_info.name = "sqln".into();
         info.server_info.version = env!("CARGO_PKG_VERSION").into();
-        info.instructions = Some(INSTRUCTIONS.into());
+        info.instructions = Some(crate::ui::text::MCP_INSTRUCTIONS.into());
         info
     }
     fn get_tool(&self, name: &str) -> Option<Tool> {

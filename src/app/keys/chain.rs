@@ -84,7 +84,7 @@ fn suggestion_list(app: &mut App, key: KeyEvent) -> Flow {
         && app.console_on_screen()
         && !app.home()
         && app.console().focus == Focus::Editor;
-    let keys = app.suggestion_keys;
+    let keys = app.preferences.suggestion_keys;
     ((in_editor && app.console_mut().editor.on_list_key(key, keys)) || app.on_table_list_key(key))
         .into()
 }
@@ -162,7 +162,7 @@ fn bindings(app: &mut App, key: KeyEvent) -> Flow {
     if editor_key
         && Action::in_region(Region::Editor).any(|action| {
             action
-                .default_keys(app.keyboard)
+                .default_keys(app.preferences.keyboard)
                 .iter()
                 .any(|key| Chord::parse(key).ok() == Some(editor_chord))
         })

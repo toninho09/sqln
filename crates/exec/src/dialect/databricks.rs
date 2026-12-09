@@ -1,6 +1,6 @@
 //! The completion words of Databricks SQL.
 
-use super::{CatalogSql, Commands, Engine, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, TimeRange, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, STARTERS};
@@ -109,5 +109,9 @@ impl Features for Databricks {
 
     fn import(&self) -> Option<ImportStyle> {
         Some(ImportStyle::Rows)
+    }
+
+    fn time_range(&self) -> Option<&'static dyn TimeRange> {
+        None
     }
 }

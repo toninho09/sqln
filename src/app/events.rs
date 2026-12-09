@@ -86,17 +86,17 @@ impl App {
 
     pub(super) fn clear_status(&mut self) {
         self.status = None;
-        self.status_shown = None;
+        self.notice.shown = None;
     }
 
     /// Starts the time of a new message, and removes a message at the end of its time.
     /// It returns true when a message goes.
     pub(super) fn expire_status(&mut self, now: Instant) -> bool {
         let Some(status) = &self.status else {
-            self.status_shown = None;
+            self.notice.shown = None;
             return false;
         };
-        match &self.status_shown {
+        match &self.notice.shown {
             Some((shown, since)) if shown == status => {
                 let done = now.saturating_duration_since(*since) >= STATUS_TIME;
                 if done {
@@ -105,7 +105,7 @@ impl App {
                 done
             }
             _ => {
-                self.status_shown = Some((status.clone(), now));
+                self.notice.shown = Some((status.clone(), now));
                 false
             }
         }
@@ -198,7 +198,7 @@ impl App {
     /// Returns true once after a long run ends. The main loop rings the bell, so a
     /// test reads the request and writes nothing to the terminal.
     pub fn take_bell(&mut self) -> bool {
-        std::mem::take(&mut self.bell)
+        std::mem::take(&mut self.notice.bell)
     }
 
     pub fn has_work(&self) -> bool {
@@ -243,7 +243,7 @@ impl App {
                 + Duration::from_nanos(u64::from(age.subsec_nanos()));
             at(now + (minute - into));
         }
-        match (&self.status, &self.status_shown) {
+        match (&self.status, &self.notice.shown) {
             (Some(status), Some((shown, since))) if shown == status => at(*since + STATUS_TIME),
             // The next step starts the time of a new message.
             (Some(_), _) => return now,

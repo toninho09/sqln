@@ -167,7 +167,7 @@ impl App {
     }
 
     fn list_hint(&self, others: (text::HintPart, text::HintPart)) -> Vec<HintItem> {
-        HintItem::of(&text::hint_list(self.suggestion_keys, others))
+        HintItem::of(&text::hint_list(self.preferences.suggestion_keys, others))
     }
 
     /// The commands that end a run or a transaction. They lead the row of a console,

@@ -84,18 +84,7 @@ fn screen(app: &mut App) -> String {
 }
 
 fn screen_at(app: &mut App, width: u16, height: u16) -> String {
-    let mut terminal =
-        ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
-    terminal.draw(|frame| app.draw(frame)).unwrap();
-    let buffer = terminal.backend().buffer();
-    (0..buffer.area.height)
-        .map(|y| {
-            let row: String = (0..buffer.area.width)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect();
-            row.trim_end().to_owned() + "\n"
-        })
-        .collect()
+    crate::common::screen_at(app, width, height)
 }
 
 fn press(app: &mut App, code: KeyCode) {

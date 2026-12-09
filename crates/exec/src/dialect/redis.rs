@@ -1,6 +1,6 @@
 //! Redis and Valkey commands. Only the command words apply.
 
-use super::{CatalogSql, Commands, Engine, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, TimeRange, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::REDIS;
@@ -66,6 +66,10 @@ impl Features for Redis {
     }
 
     fn import(&self) -> Option<ImportStyle> {
+        None
+    }
+
+    fn time_range(&self) -> Option<&'static dyn TimeRange> {
         None
     }
 }

@@ -1,7 +1,7 @@
 //! The MongoDB shell subset. `complete::mongodb` adds the words that depend on the
 //! position.
 
-use super::{CatalogSql, Commands, Engine, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, TimeRange, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{MONGODB_STARTERS, MONGODB_WORDS};
@@ -75,6 +75,10 @@ impl Features for Mongodb {
     }
 
     fn import(&self) -> Option<ImportStyle> {
+        None
+    }
+
+    fn time_range(&self) -> Option<&'static dyn TimeRange> {
         None
     }
 }

@@ -111,10 +111,32 @@ pub fn ctrl(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
 }
 
+/// Returns the rows of a drawn buffer, each without its trailing spaces.
+#[cfg(feature = "screen")]
+pub fn buffer_rows(buffer: &ratatui::buffer::Buffer) -> Vec<String> {
+    let width = usize::from(buffer.area.width).max(1);
+    buffer
+        .content
+        .chunks(width)
+        .map(|row| {
+            let text: String = row.iter().map(|cell| cell.symbol()).collect();
+            text.trim_end().to_owned()
+        })
+        .collect()
+}
+
+/// Returns the text of a drawn buffer: its rows without trailing spaces, one per line.
+#[cfg(feature = "screen")]
+pub fn buffer_text(buffer: &ratatui::buffer::Buffer) -> String {
+    buffer_rows(buffer).join("\n")
+}
+
 /// Returns the path of a database of one test. The file may exist.
 ///
-/// The macro reads `CARGO_TARGET_TMPDIR` and `module_path!()` where it is called,
-/// so each test module has its own folder in one test binary.
+/// The macro reads `CARGO_TARGET_TMPDIR` and `module_path!()` where it is called.
+/// Each root module of a test binary has its own folder, such as `sqln/ai` for
+/// `sqln::ai::context`, so a test keeps its paths when it moves to another file of
+/// that module. The names of one root module must differ.
 #[macro_export]
 macro_rules! temp_db_path {
     ($name:expr) => {
@@ -192,9 +214,11 @@ pub fn dir_in(tmp: &str, module: &str, name: &str) -> PathBuf {
     path
 }
 
-/// Returns the folder of a test module, such as `sqln/app` for `sqln::app`.
+/// Returns the folder of the root module of a test, such as `sqln/app` for
+/// `sqln::app::tabs`: the crate and the first module.
 fn module_dir(tmp: &str, module: &str) -> PathBuf {
     module
         .split("::")
+        .take(2)
         .fold(PathBuf::from(tmp), |path, part| path.join(part))
 }

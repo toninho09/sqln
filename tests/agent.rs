@@ -13,7 +13,6 @@ mod review_keys;
 mod settings;
 
 use crossterm::event::{Event, KeyCode};
-use ratatui::{Terminal, backend::TestBackend};
 use serde_json::{Value, json};
 use sqln::agent::ipc::{Client, Instance};
 use sqln::agent::{self, Edit, Operation, Position, Reply};
@@ -176,17 +175,7 @@ impl Harness {
         }
     }
     fn draw(&mut self, width: u16, height: u16) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let buffer = terminal.backend().buffer();
-        (0..height)
-            .map(|y| {
-                (0..width)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect::<String>()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        crate::common::screen_at(&mut self.app, width, height)
     }
     fn click_label(&mut self, label: &str) {
         self.click_in_row(label, "");

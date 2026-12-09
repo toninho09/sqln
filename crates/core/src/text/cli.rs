@@ -109,7 +109,8 @@ Options:
   --ddl                 Write the DDL of one object with describe.
   --single-transaction  Run the whole script in one transaction that rolls
                          back on any failure. Redis, Kafka, MongoDB,
-                         Elasticsearch, and Cassandra have no support.
+                         Elasticsearch, Cassandra, Prometheus, and Loki have
+                         no support.
   --continue-on-error   Keep running after a failed instruction and report
                          every failure. The exit code still marks a failure.
   --yes                 Authorize protected execution, database creation,
@@ -350,3 +351,6 @@ pub fn help_unknown_topic(topic: &str) -> String {
         HELP_TOPICS.join(", ")
     )
 }
+
+/// The refusal of `--single-transaction` for a language that is not SQL.
+pub const SINGLE_TRANSACTION_UNSUPPORTED: &str = "--single-transaction does not support Redis, Kafka, MongoDB, Elasticsearch, Cassandra, Prometheus, or Loki.";

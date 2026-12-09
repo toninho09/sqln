@@ -190,19 +190,6 @@ impl RangeBar {
     }
 }
 
-type ParsedWindow = (String, Option<crate::sql::window::Window>);
-
-/// The parsers of the clause of one language, for the statement of the range bar.
-struct Clause {
-    /// Reads the expression and its window, or gives the error.
-    expression: fn(&str) -> Result<ParsedWindow, String>,
-    /// Reads a statement, to know whether it is an expression.
-    is_sql: fn(
-        &str,
-    )
-        -> Result<sqln_lang::elasticsearch::Statement, sqln_lang::elasticsearch::ParseError>,
-}
-
 impl ResultTab {
     pub fn new(number: usize, columns: Vec<String>) -> Self {
         Self {
@@ -484,44 +471,24 @@ impl ResultTab {
             .range
             .as_ref()
             .ok_or_else(|| "This result has no range bar.".to_owned())?;
-        use sqln_lang::elasticsearch::Statement;
-
-        let (clause, refused) = match bar.dialect {
-            crate::sql::Dialect::Prometheus => (
-                Clause {
-                    expression: sqln_lang::prometheus::parse_window,
-                    is_sql: sqln_lang::prometheus::parse_statement,
-                },
-                text::PROMETHEUS_RANGE_READ_ONLY,
-            ),
-            crate::sql::Dialect::Loki => (
-                Clause {
-                    expression: |text| {
-                        sqln_lang::loki::parse_query(text)
-                            .map(|parsed| (parsed.expression, parsed.window))
-                    },
-                    is_sql: sqln_lang::loki::parse_statement,
-                },
-                text::LOKI_RANGE_READ_ONLY,
-            ),
-            _ => return Err("This result has no range bar.".to_owned()),
-        };
-        let (expression, window) = match (clause.is_sql)(&self.source.sql) {
-            Ok(Statement::Sql(_)) => (clause.expression)(&self.source.sql)?,
-            _ => return Err(refused.to_owned()),
-        };
+        let clause = crate::dialect::features(bar.dialect)
+            .time_range()
+            .ok_or_else(|| "This result has no range bar.".to_owned())?;
+        let refused = clause.read_only_text();
+        if !clause.is_expression(&self.source.sql) {
+            return Err(refused.to_owned());
+        }
+        let (expression, window) = clause.expression(&self.source.sql)?;
         // Parentheses keep the expression in its language when it looks like a request
         // line.
-        let mut statement = if matches!((clause.is_sql)(&expression), Ok(Statement::Sql(_))) {
+        let mut statement = if clause.is_expression(&expression) {
             expression
         } else {
             format!("({expression}\n)")
         };
         let range = bar.range.trim();
         let at = match window {
-            Some(crate::sql::window::Window::At(time))
-                if bar.dialect == crate::sql::Dialect::Loki && range.is_empty() =>
-            {
+            Some(crate::sql::window::Window::At(time)) if clause.keeps_at() && range.is_empty() => {
                 crate::sql::window::rfc3339(time)
             }
             _ => String::new(),
@@ -552,8 +519,8 @@ impl ResultTab {
             statement.push_str(value);
             separator = ' ';
         }
-        (clause.expression)(&statement)?;
-        if !matches!((clause.is_sql)(&statement), Ok(Statement::Sql(_))) {
+        clause.expression(&statement)?;
+        if !clause.is_expression(&statement) {
             return Err(refused.to_owned());
         }
         Ok(statement)

@@ -72,7 +72,8 @@ pub fn validate(statements: &[String], dialect: Dialect) -> Result<(), Error> {
                 }
             }
             Language::Prometheus => {
-                use sqln_lang::{elasticsearch::Statement, prometheus};
+                use crate::sql::request::Statement;
+                use sqln_lang::prometheus;
 
                 let statement = prometheus::parse_statement(sql)
                     .map_err(|error| unparsed("Prometheus", &error.message, error.offset))?;
@@ -88,7 +89,8 @@ pub fn validate(statements: &[String], dialect: Dialect) -> Result<(), Error> {
                 }
             }
             Language::Loki => {
-                use sqln_lang::{elasticsearch::Statement, loki};
+                use crate::sql::request::Statement;
+                use sqln_lang::loki;
 
                 let statement = loki::parse_statement(sql)
                     .map_err(|error| unparsed("Loki", &error.message, error.offset))?;

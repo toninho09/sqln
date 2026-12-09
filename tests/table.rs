@@ -26,8 +26,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::common::Drive as _;
 use crate::common::sample_catalog;
-use crate::common::{ctrl, key, shift, temp_db};
+use crate::common::{ctrl, shift, temp_db};
 use async_trait::async_trait;
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -362,25 +363,6 @@ impl Fixture {
         Self::start(options)
     }
 
-    fn press(&mut self, event: KeyEvent) {
-        self.app.on_event(Event::Key(event));
-    }
-
-    fn code(&mut self, code: KeyCode) {
-        self.press(key(code));
-    }
-
-    fn prefix(&mut self, c: char) {
-        self.press(ctrl('w'));
-        self.code(KeyCode::Char(c));
-    }
-
-    fn type_text(&mut self, text: &str) {
-        for c in text.chars() {
-            self.code(KeyCode::Char(c));
-        }
-    }
-
     fn pump_until(&mut self, condition: impl Fn(&mut Self) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
@@ -401,24 +383,6 @@ impl Fixture {
     fn loaded(&mut self) {
         self.pump_until(|f| f.app.table().is_some_and(|tab| !tab.is_busy()));
         self.app.drain_events();
-    }
-
-    fn screen(&mut self) -> String {
-        self.screen_at(100, 30)
-    }
-
-    fn screen_at(&mut self, width: u16, height: u16) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..buffer.area.height)
-            .map(|y| {
-                let row: String = (0..buffer.area.width)
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect();
-                row.trim_end().to_owned() + "\n"
-            })
-            .collect()
     }
 
     #[track_caller]
@@ -637,4 +601,10 @@ fn ids(f: &Fixture) -> Vec<String> {
         .iter()
         .map(|row| row.get(0).unwrap().display())
         .collect()
+}
+
+impl crate::common::Drive for Fixture {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }

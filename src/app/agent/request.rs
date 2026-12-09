@@ -200,7 +200,7 @@ impl App {
                 self.refresh_tree_consoles();
             } else {
                 // A new request rings once, so the user sees it in another window.
-                self.bell = true;
+                self.notice.bell = true;
             }
         }
         Ok(self.agent_access(session))

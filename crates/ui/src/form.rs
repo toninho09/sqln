@@ -9,7 +9,7 @@ use crate::connection::{
     DEFAULT_SQL_SECONDS, Definition, Source,
 };
 use crate::connector::Failure;
-use crate::connector::target::{Address, Engine, HttpAuth, NetworkTarget, Sasl, Tls};
+use crate::connector::target::{Address, Engine, HttpAuth, NetworkTarget, Sasl, SourceKind, Tls};
 use crate::exec::ConnectionId;
 use crate::mark_list::MarkList;
 use crate::store::Scope;
@@ -203,50 +203,6 @@ fn invalid(field: Field, message: impl Into<String>) -> Invalid {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Postgres,
-    MySql,
-    Sqlite,
-    Redis,
-    Duckdb,
-    Kafka,
-    Databricks,
-    ClickHouse,
-    Libsql,
-    Mongodb,
-    Elasticsearch,
-    Cassandra,
-    Prometheus,
-    Loki,
-}
-
-impl Kind {
-    /// Returns the engine of a network connection. SQLite and DuckDB have no engine.
-    fn engine(self) -> Option<Engine> {
-        match self {
-            Kind::Postgres => Some(Engine::Postgres),
-            Kind::MySql => Some(Engine::MySql),
-            Kind::Redis => Some(Engine::Redis),
-            Kind::Kafka => Some(Engine::Kafka),
-            Kind::Databricks => Some(Engine::Databricks),
-            Kind::ClickHouse => Some(Engine::ClickHouse),
-            Kind::Libsql => Some(Engine::Libsql),
-            Kind::Mongodb => Some(Engine::Mongodb),
-            Kind::Elasticsearch => Some(Engine::Elasticsearch),
-            Kind::Cassandra => Some(Engine::Cassandra),
-            Kind::Prometheus => Some(Engine::Prometheus),
-            Kind::Loki => Some(Engine::Loki),
-            Kind::Sqlite | Kind::Duckdb => None,
-        }
-    }
-
-    /// Returns true for a source that holds one file.
-    fn is_file(self) -> bool {
-        matches!(self, Kind::Sqlite | Kind::Duckdb)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FormRequest {
     None,
     Cancel,
@@ -279,7 +235,7 @@ pub struct ConnectionForm {
     /// True while the connection is connected. Only its name, its theme, its icon, and
     /// its production mark can change, because these values need no new session.
     pub display_only: bool,
-    pub kind: Kind,
+    pub kind: SourceKind,
     pub credential: CredentialName,
     /// The saved connection and its credential when the form opened. A save changes only
     /// the values that differ from it, so a change of another program stays.
@@ -376,7 +332,7 @@ impl ConnectionForm {
             editing: None,
             display_only: false,
             stored_file: None,
-            kind: Kind::Postgres,
+            kind: SourceKind::Postgres,
             credential: CredentialName::Session,
             base: None,
             connection_id: uuid::Uuid::new_v4().to_string(),
@@ -450,7 +406,7 @@ impl ConnectionForm {
         );
         match &definition.source {
             Source::Sqlite(target) => {
-                form.kind = Kind::Sqlite;
+                form.kind = SourceKind::Sqlite;
                 form.foreign_keys = target.foreign_keys;
                 let file = target.file_display();
                 form.stored_file = Some(file.clone());
@@ -461,7 +417,7 @@ impl ConnectionForm {
                 );
             }
             Source::Duckdb(target) => {
-                form.kind = Kind::Duckdb;
+                form.kind = SourceKind::Duckdb;
                 let file = target.file_display();
                 form.stored_file = Some(file.clone());
                 form.set(Field::File, file);
@@ -481,20 +437,7 @@ impl ConnectionForm {
     }
 
     fn fill_network(&mut self, target: &NetworkTarget) {
-        self.kind = match target.engine {
-            Engine::Postgres => Kind::Postgres,
-            Engine::MySql => Kind::MySql,
-            Engine::Redis => Kind::Redis,
-            Engine::Kafka => Kind::Kafka,
-            Engine::Databricks => Kind::Databricks,
-            Engine::ClickHouse => Kind::ClickHouse,
-            Engine::Libsql => Kind::Libsql,
-            Engine::Mongodb => Kind::Mongodb,
-            Engine::Elasticsearch => Kind::Elasticsearch,
-            Engine::Cassandra => Kind::Cassandra,
-            Engine::Prometheus => Kind::Prometheus,
-            Engine::Loki => Kind::Loki,
-        };
+        self.kind = SourceKind::of(target.engine);
         self.srv = target.mongodb.srv;
         self.api_key = target.elastic.api_key;
         self.http_auth = target.http.auth;
@@ -606,8 +549,10 @@ impl ConnectionForm {
             fields.push(Field::Scope);
         }
         match self.kind {
-            Kind::Sqlite => fields.extend([Field::File, Field::ForeignKeys, Field::BusyTimeout]),
-            Kind::Duckdb => {
+            SourceKind::Sqlite => {
+                fields.extend([Field::File, Field::ForeignKeys, Field::BusyTimeout])
+            }
+            SourceKind::Duckdb => {
                 fields.push(Field::File);
                 if self.storage_bucket() {
                     fields.extend([
@@ -624,43 +569,43 @@ impl ConnectionForm {
             _ => {
                 fields.push(Field::Entry);
                 // A Cloud ID gives the host and the port.
-                let cloud =
-                    self.kind == Kind::Elasticsearch && !self.trimmed(Field::CloudId).is_empty();
-                if self.kind == Kind::Elasticsearch {
+                let cloud = self.kind == SourceKind::Elasticsearch
+                    && !self.trimmed(Field::CloudId).is_empty();
+                if self.kind == SourceKind::Elasticsearch {
                     fields.push(Field::CloudId);
                 }
                 if !cloud {
                     fields.push(Field::Host);
                 }
-                if self.kind == Kind::Mongodb {
+                if self.kind == SourceKind::Mongodb {
                     fields.push(Field::Srv);
                 }
                 // A SRV host has no port.
-                if !(self.kind == Kind::Mongodb && self.srv) && !cloud {
+                if !(self.kind == SourceKind::Mongodb && self.srv) && !cloud {
                     fields.push(Field::Port);
                 }
                 if !matches!(
                     self.kind,
-                    Kind::Kafka
-                        | Kind::Libsql
-                        | Kind::Elasticsearch
-                        | Kind::Prometheus
-                        | Kind::Loki
+                    SourceKind::Kafka
+                        | SourceKind::Libsql
+                        | SourceKind::Elasticsearch
+                        | SourceKind::Prometheus
+                        | SourceKind::Loki
                 ) {
                     fields.push(Field::Database);
                 }
                 // Databricks and libSQL read only the token, in the password field. An
                 // API key of Elasticsearch needs no user.
                 match self.kind {
-                    Kind::Databricks => fields.push(Field::Warehouse),
-                    Kind::Libsql => {}
-                    Kind::Elasticsearch => {
+                    SourceKind::Databricks => fields.push(Field::Warehouse),
+                    SourceKind::Libsql => {}
+                    SourceKind::Elasticsearch => {
                         fields.push(Field::ElasticAuth);
                         if !self.api_key {
                             fields.push(Field::User);
                         }
                     }
-                    Kind::Prometheus | Kind::Loki => {
+                    SourceKind::Prometheus | SourceKind::Loki => {
                         fields.push(Field::HttpAuth);
                         if self.http_auth == HttpAuth::Basic {
                             fields.push(Field::User);
@@ -669,10 +614,10 @@ impl ConnectionForm {
                     _ => fields.push(Field::User),
                 }
                 fields.push(Field::Password);
-                if matches!(self.kind, Kind::Prometheus | Kind::Loki) {
+                if matches!(self.kind, SourceKind::Prometheus | SourceKind::Loki) {
                     fields.push(Field::Header);
                 }
-                if self.kind == Kind::Kafka {
+                if self.kind == SourceKind::Kafka {
                     fields.push(Field::Sasl);
                 }
                 fields.extend([
@@ -684,7 +629,7 @@ impl ConnectionForm {
                 ]);
             }
         }
-        if self.kind == Kind::Kafka {
+        if self.kind == SourceKind::Kafka {
             fields.extend([
                 Field::RegistryUrl,
                 Field::RegistryUser,
@@ -694,12 +639,12 @@ impl ConnectionForm {
         if self.has_schemas() {
             fields.push(Field::Schemas);
         }
-        if self.kind == Kind::Kafka {
+        if self.kind == SourceKind::Kafka {
             fields.extend([Field::ConsumerGroup, Field::Topics, Field::MaxScan]);
         }
         fields.push(Field::Pool);
         // SQLN only reads from Kafka, so the flag has no effect there.
-        if self.kind != Kind::Kafka {
+        if self.kind != SourceKind::Kafka {
             fields.push(Field::ReadOnly);
         }
         fields.push(Field::Production);
@@ -731,12 +676,12 @@ impl ConnectionForm {
     fn has_schemas(&self) -> bool {
         !matches!(
             self.kind,
-            Kind::Sqlite
-                | Kind::Libsql
-                | Kind::Kafka
-                | Kind::Elasticsearch
-                | Kind::Prometheus
-                | Kind::Loki
+            SourceKind::Sqlite
+                | SourceKind::Libsql
+                | SourceKind::Kafka
+                | SourceKind::Elasticsearch
+                | SourceKind::Prometheus
+                | SourceKind::Loki
         )
     }
 

@@ -22,6 +22,7 @@ sqln-ui = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }
 crossterm.workspace = true
 futures-util = { workspace = true, optional = true }
+ratatui = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 
 [features]
@@ -37,6 +38,8 @@ events = ["dep:tokio"]
 run = ["events", "dep:sqln-exec", "dep:sqln-session"]
 # The contract of a stop before the start. Includes `events` and `sink`.
 stop = ["events", "sink", "dep:sqln-session"]
+# The text of a drawn screen.
+screen = ["dep:ratatui"]
 # A result sink for a driver test and the readers of its events.
 sink = ["dep:tokio"]
 

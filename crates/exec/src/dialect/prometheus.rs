@@ -1,10 +1,11 @@
 //! Prometheus: PromQL and the requests of its HTTP API. `complete::prometheus` adds the
 //! words that depend on the position.
 
-use super::{CatalogSql, Commands, Engine, Features, ImportStyle, Vocabulary};
+use super::{CatalogSql, Commands, Engine, Features, ImportStyle, TimeRange, Vocabulary};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
-use crate::sql::Statement;
+use crate::sql::window::Window;
+use crate::sql::{Statement, request};
 use sqln_lang::prometheus::GUIDE;
 
 pub struct Prometheus;
@@ -189,5 +190,43 @@ impl Features for Prometheus {
 
     fn import(&self) -> Option<ImportStyle> {
         None
+    }
+
+    fn time_range(&self) -> Option<&'static dyn TimeRange> {
+        Some(&RANGE)
+    }
+}
+
+/// The range bar of a PromQL expression: `OVER` and `STEP`.
+struct Range;
+
+static RANGE: Range = Range;
+
+impl TimeRange for Range {
+    fn bar_text(&self, sql: &str) -> Option<(String, String, Option<String>)> {
+        if !self.is_expression(sql) {
+            return None;
+        }
+        let (range, step) = sqln_lang::prometheus::clause_text(sql).unwrap_or_default();
+        Some((range, step, None))
+    }
+
+    fn expression(&self, text: &str) -> Result<(String, Option<Window>), String> {
+        sqln_lang::prometheus::parse_window(text)
+    }
+
+    fn is_expression(&self, text: &str) -> bool {
+        matches!(
+            sqln_lang::prometheus::parse_statement(text),
+            Ok(request::Statement::Sql(_))
+        )
+    }
+
+    fn read_only_text(&self) -> &'static str {
+        crate::text::PROMETHEUS_RANGE_READ_ONLY
+    }
+
+    fn keeps_at(&self) -> bool {
+        false
     }
 }

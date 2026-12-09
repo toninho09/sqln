@@ -7,6 +7,7 @@ mod chart;
 mod chords;
 mod clipboard;
 mod cycle;
+mod docs;
 mod grids;
 mod optimizations;
 mod view;

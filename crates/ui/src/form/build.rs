@@ -417,7 +417,7 @@ impl ConnectionForm {
             return Err(invalid(Field::Name, text::FORM_NEEDS_NAME));
         }
         let source = match self.kind.engine() {
-            None if self.kind == Kind::Duckdb => Source::Duckdb(self.duckdb_target()?),
+            None if self.kind == SourceKind::Duckdb => Source::Duckdb(self.duckdb_target()?),
             None => Source::Sqlite(self.sqlite_target()?),
             Some(engine) if self.use_uri => Source::Network(self.uri_target(engine)?),
             Some(engine) => Source::Network(self.network_target(engine)?),
@@ -435,7 +435,7 @@ impl ConnectionForm {
         definition.icon = self.icon;
         definition.folder = self.folder()?;
         definition.max_connections = usize::try_from(limit).unwrap_or(usize::MAX);
-        if self.kind != Kind::Sqlite {
+        if self.kind != SourceKind::Sqlite {
             definition.schemas = self.schemas()?;
         }
         if !self.kind.is_file() {

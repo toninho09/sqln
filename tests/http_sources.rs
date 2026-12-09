@@ -4,11 +4,12 @@
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::connection::Source;
+use sqln::connector::target::SourceKind;
 use sqln::connector::target::{Engine, Secret};
-use sqln::form::{ConnectionForm, Field, Kind};
+use sqln::form::{ConnectionForm, Field};
 use sqln::ui::theme::Theme;
 
-fn form(kind: Kind, fields: &[(Field, &str)]) -> ConnectionForm {
+fn form(kind: SourceKind, fields: &[(Field, &str)]) -> ConnectionForm {
     let mut form = ConnectionForm::new();
     form.kind = kind;
     for (field, text) in fields {
@@ -36,7 +37,7 @@ fn draw(form: &ConnectionForm) -> String {
 #[test]
 fn the_form_of_libsql_has_a_token_and_no_user_database_or_schemas() {
     let mut form = form(
-        Kind::Libsql,
+        SourceKind::Libsql,
         &[
             (Field::Name, "edge"),
             (Field::Host, "db-org.turso.io"),
@@ -72,7 +73,7 @@ fn the_form_of_libsql_has_a_token_and_no_user_database_or_schemas() {
 #[test]
 fn the_form_of_clickhouse_has_a_user_a_database_and_databases_to_show() {
     let form = form(
-        Kind::ClickHouse,
+        SourceKind::ClickHouse,
         &[
             (Field::Name, "events"),
             (Field::Host, "ch.example.com"),
@@ -106,7 +107,7 @@ fn the_form_of_clickhouse_has_a_user_a_database_and_databases_to_show() {
 
 #[test]
 fn an_http_source_refuses_a_socket() {
-    for kind in [Kind::ClickHouse, Kind::Libsql] {
+    for kind in [SourceKind::ClickHouse, SourceKind::Libsql] {
         let form = form(
             kind,
             &[

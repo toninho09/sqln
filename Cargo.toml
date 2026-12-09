@@ -186,7 +186,7 @@ rustix.workspace = true
 
 [dev-dependencies]
 sqln-store = { workspace = true, features = ["test-support"] }
-sqln-testkit = { workspace = true, features = ["mock", "editor", "http", "stop", "run"] }
+sqln-testkit = { workspace = true, features = ["mock", "editor", "http", "stop", "run", "screen"] }
 async-trait.workspace = true
 duckdb.workspace = true
 futures-util.workspace = true

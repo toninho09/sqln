@@ -421,7 +421,7 @@ impl App {
     /// Handles a key for the open list of the filter bar. It returns false when other
     /// handlers must act.
     pub(super) fn on_table_list_key(&mut self, key: KeyEvent) -> bool {
-        let keys = self.suggestion_keys;
+        let keys = self.preferences.suggestion_keys;
         !self.navigator_focused
             && self
                 .table_mut()

@@ -436,14 +436,15 @@ mod tests {
     use crate::app::Options;
     use crate::clipboard::MemoryClipboard;
     use crate::connector::ConnectError;
-    use crate::form::{ConnectionForm, Kind};
+    use crate::connector::target::SourceKind;
+    use crate::form::ConnectionForm;
     use crate::ui::theme::Theme;
 
     fn form_app(url: &str, test: u64) -> App {
         let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));
         let mut app = App::new(Options::default(), clipboard, Theme::plain());
         let mut form = ConnectionForm::new();
-        form.kind = Kind::Duckdb;
+        form.kind = SourceKind::Duckdb;
         form.focus_on(Field::Name);
         form.on_paste("files");
         form.focus_on(Field::File);

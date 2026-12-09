@@ -3,6 +3,7 @@
 // in this folder is a mod below; scripts/check-test-files.sh enforces it.
 
 mod cql;
+mod languages;
 mod literals;
 mod properties;
 mod read_only;

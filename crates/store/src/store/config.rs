@@ -16,7 +16,7 @@ use super::choices::{ExportChoices, ImportChoices};
 use super::connection::{
     DEFAULT_IDLE_SECONDS, DEFAULT_POOL_LIMIT, DEFAULT_SQL_SECONDS, Definition,
 };
-use crate::connector::target::{Engine, HttpAuth, Sasl};
+use crate::connector::target::{HttpAuth, Sasl, SourceKind};
 use crate::input::{KeyboardMode, Keymap, SuggestionKeys};
 
 mod change;
@@ -343,25 +343,6 @@ pub struct Preferences {
     pub import: Option<ImportChoices>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum KindName {
-    Postgres,
-    Mysql,
-    Sqlite,
-    Duckdb,
-    Redis,
-    Kafka,
-    Databricks,
-    Clickhouse,
-    Libsql,
-    Mongodb,
-    Elasticsearch,
-    Cassandra,
-    Prometheus,
-    Loki,
-}
-
 /// How an Elasticsearch connection sends its secret.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -371,45 +352,6 @@ pub enum ElasticAuth {
     Basic,
     /// The password field holds an API key.
     ApiKey,
-}
-
-impl KindName {
-    /// Returns the engine of a network connection. SQLite and DuckDB have no engine.
-    fn engine(self) -> Option<Engine> {
-        match self {
-            KindName::Postgres => Some(Engine::Postgres),
-            KindName::Mysql => Some(Engine::MySql),
-            KindName::Redis => Some(Engine::Redis),
-            KindName::Kafka => Some(Engine::Kafka),
-            KindName::Databricks => Some(Engine::Databricks),
-            KindName::Clickhouse => Some(Engine::ClickHouse),
-            KindName::Libsql => Some(Engine::Libsql),
-            KindName::Mongodb => Some(Engine::Mongodb),
-            KindName::Elasticsearch => Some(Engine::Elasticsearch),
-            KindName::Cassandra => Some(Engine::Cassandra),
-            KindName::Prometheus => Some(Engine::Prometheus),
-            KindName::Loki => Some(Engine::Loki),
-            KindName::Sqlite | KindName::Duckdb => None,
-        }
-    }
-
-    /// The kind of a network engine, the reverse of `engine`.
-    fn of(engine: Engine) -> Self {
-        match engine {
-            Engine::Postgres => KindName::Postgres,
-            Engine::MySql => KindName::Mysql,
-            Engine::Redis => KindName::Redis,
-            Engine::Kafka => KindName::Kafka,
-            Engine::Databricks => KindName::Databricks,
-            Engine::ClickHouse => KindName::Clickhouse,
-            Engine::Libsql => KindName::Libsql,
-            Engine::Mongodb => KindName::Mongodb,
-            Engine::Elasticsearch => KindName::Elasticsearch,
-            Engine::Cassandra => KindName::Cassandra,
-            Engine::Prometheus => KindName::Prometheus,
-            Engine::Loki => KindName::Loki,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -489,7 +431,7 @@ fn default_idle_timeout() -> Option<u64> {
 pub struct ConnectionEntry {
     pub id: String,
     pub name: String,
-    pub kind: KindName,
+    pub kind: SourceKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -700,29 +642,13 @@ mod tests {
     /// The `kind` of `config.json` and the engine of the vault account use the same name.
     #[test]
     fn each_network_kind_is_named_as_its_engine() {
-        let kinds = [
-            KindName::Postgres,
-            KindName::Mysql,
-            KindName::Sqlite,
-            KindName::Duckdb,
-            KindName::Redis,
-            KindName::Kafka,
-            KindName::Databricks,
-            KindName::Clickhouse,
-            KindName::Libsql,
-            KindName::Mongodb,
-            KindName::Elasticsearch,
-            KindName::Cassandra,
-            KindName::Prometheus,
-            KindName::Loki,
-        ];
         let mut engines = 0;
-        for kind in kinds {
+        for kind in SourceKind::FORM_ORDER {
             let Some(engine) = kind.engine() else {
                 continue;
             };
             engines += 1;
-            assert_eq!(KindName::of(engine), kind);
+            assert_eq!(SourceKind::of(engine), kind);
             let name = serde_json::to_string(&kind).unwrap();
             assert_eq!(name, format!("\"{}\"", engine.id()));
         }

@@ -5,8 +5,6 @@ use std::rc::Rc;
 
 use crate::common::{key, select_row, temp_db};
 use crossterm::event::{Event, KeyCode};
-use ratatui::Terminal;
-use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
 use sqln::catalog::{Group, Object, ObjectKind, Schema, add_objects};
 use sqln::clipboard::MemoryClipboard;
@@ -112,16 +110,7 @@ impl Tree {
     }
 
     fn screen(&mut self) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(WIDTH, 30)).unwrap();
-        terminal.draw(|frame| self.app.draw(frame)).unwrap();
-        let rows = terminal
-            .backend()
-            .buffer()
-            .content()
-            .chunks(usize::from(WIDTH))
-            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
-            .collect::<Vec<_>>();
-        rows.join("\n")
+        crate::common::screen_at(&mut self.app, WIDTH, 30)
     }
 
     /// Waits for a new console after a read of a DDL, and returns its text.

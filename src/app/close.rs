@@ -55,7 +55,7 @@ impl App {
         let long = self
             .tab_run(id)
             .is_some_and(|(_, run)| run.rings_after(Duration::from_secs(seconds)));
-        self.bell |= seconds > 0 && long;
+        self.notice.bell |= seconds > 0 && long;
     }
 
     fn console_name(&mut self, id: ConsoleId) -> String {

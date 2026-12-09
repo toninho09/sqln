@@ -4,9 +4,10 @@ use sqln_core::catalog::RelationRef;
 use sqln_core::grid::Budget;
 use sqln_core::text;
 use sqln_exec::connection::{Definition, Source};
+use sqln_session::connector::target::SourceKind;
 use sqln_session::connector::target::{Engine, parse_uri};
 use sqln_sql::sql::Dialect;
-use sqln_ui::form::{ConnectionForm, Field, Kind};
+use sqln_ui::form::{ConnectionForm, Field};
 use sqln_ui::table::TableTab;
 
 fn network(definition: &Definition) -> &sqln_session::connector::target::NetworkTarget {
@@ -18,7 +19,7 @@ fn network(definition: &Definition) -> &sqln_session::connector::target::Network
 
 fn mongodb_form() -> ConnectionForm {
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Mongodb;
+    form.kind = SourceKind::Mongodb;
     form.focus_on(Field::Name);
     form.on_paste("shop");
     form.focus_on(Field::Host);
@@ -29,10 +30,10 @@ fn mongodb_form() -> ConnectionForm {
 #[test]
 fn the_type_choice_puts_mongodb_after_redis() {
     let mut form = ConnectionForm::new();
-    form.kind = Kind::Redis;
+    form.kind = SourceKind::Redis;
     form.focus_on(Field::Kind);
     form.on_key(sqln_testkit::key(crossterm::event::KeyCode::Right), false);
-    assert_eq!(form.kind, Kind::Mongodb);
+    assert_eq!(form.kind, SourceKind::Mongodb);
 }
 
 #[test]
@@ -74,7 +75,7 @@ fn an_edit_keeps_the_parameters_of_the_connection_text() {
     let target = parse_uri("mongodb://u@h/shop?authSource=admin&replicaSet=rs0").unwrap();
     let definition = Definition::new("shop", Source::Network(target));
     let form = ConnectionForm::editing(1, &definition, false);
-    assert_eq!(form.kind, Kind::Mongodb);
+    assert_eq!(form.kind, SourceKind::Mongodb);
     let saved = form.definition().unwrap();
     assert_eq!(network(&saved).mongodb.param("authSource"), Some("admin"));
     assert_eq!(network(&saved).mongodb.param("replicaSet"), Some("rs0"));
