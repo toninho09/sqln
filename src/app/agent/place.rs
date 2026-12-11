@@ -6,7 +6,7 @@ impl App {
     /// Opens the agent tab of a session without a connection, after the tab row's other
     /// tabs. The focus and the active tab stay.
     pub(in crate::app) fn open_agent_tab(&mut self, session: &str) {
-        let mut console = self.unbound_console(self.fallback_dialect);
+        let mut console = self.unbound_console(self.workspace.fallback_dialect);
         console.name =
             crate::ui::text::agent_console_name(&self.agent.client(session), short(session));
         console.focus = crate::console::Focus::Results;

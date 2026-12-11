@@ -2,6 +2,7 @@
 
 pub mod client;
 pub mod credentials;
+mod error;
 pub mod explain;
 pub mod schema;
 pub mod trust;
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use crate::store::ai::{Credential, Kind, Preferences, Provider, Reasoning};
+pub use error::{AiError, AiTask};
 
 /// Metadata for one object. Entries keep their original database values.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -42,10 +44,10 @@ impl Memory {
             bytes: 0,
         }
     }
-    pub fn charge(&mut self, bytes: usize) -> Result<(), String> {
+    pub fn charge(&mut self, bytes: usize) -> Result<(), AiError> {
         if self.bytes.saturating_add(bytes) > 32 * 1024 * 1024 || !self.budget.reserve_bytes(bytes)
         {
-            return Err("AI metadata exceeds the memory budget. Limit the connection schemas or increase the budget.".into());
+            return Err(AiError::Memory);
         }
         self.bytes += bytes;
         Ok(())
@@ -66,12 +68,12 @@ impl Snapshot {
     pub fn new(
         objects: Vec<Object>,
         budget: &std::sync::Arc<crate::grid::Budget>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, AiError> {
         let mut memory = Memory::new(budget);
         for object in &objects {
             memory.charge(
                 serde_json::to_vec(object)
-                    .map_err(|_| "Cannot encode metadata.")?
+                    .map_err(|_| AiError::Encode("Cannot encode metadata."))?
                     .len()
                     * 2
                     + 256,
@@ -182,7 +184,7 @@ pub fn prepare(
     provider: &Provider,
     context: &Context,
     snapshot: &Snapshot,
-) -> Result<Prepared, String> {
+) -> Result<Prepared, AiError> {
     provider.validate()?;
     let limit = provider
         .context_window_tokens
@@ -227,17 +229,18 @@ pub fn prepare(
         base["request"] = Value::String(request.clone());
     }
     let used = serde_json::to_vec(&base)
-        .map_err(|_| "Cannot prepare SQL context.")?
+        .map_err(|_| AiError::Encode("Cannot prepare SQL context."))?
         .len();
     if used > budget {
-        return Err("The selected SQL exceeds the context limit. Select less text or increase the context window.".into());
+        return Err(AiError::ContextLimit);
     }
     // The system message has a fixed size for each dialect, so the budget stays stable.
     let mut remaining = (limit - SQL_RESERVE.min(limit / 2)).saturating_sub(instruction.len());
     let mut objects = Vec::new();
     let mut reduced = false;
     for object in &ordered {
-        let value = serde_json::to_value(object).map_err(|_| "Cannot prepare metadata.")?;
+        let value = serde_json::to_value(object)
+            .map_err(|_| AiError::Encode("Cannot prepare metadata."))?;
         let size = value.to_string().len() + 1;
         if size <= remaining {
             remaining -= size;
@@ -287,7 +290,7 @@ pub fn prepare(
     let mut body = build(&objects, reduced);
     while body.to_string().len() > limit {
         if objects.pop().is_none() {
-            return Err("The serialized SQL context exceeds the limit. Select less text or increase the context window.".into());
+            return Err(AiError::SerializedLimit);
         }
         reduced = true;
         body = build(&objects, reduced);
@@ -300,12 +303,12 @@ pub fn prepare(
     })
 }
 
-pub fn replacement(text: &str, finish: Option<&str>, original: &str) -> Result<String, String> {
+pub fn replacement(text: &str, finish: Option<&str>, original: &str) -> Result<String, AiError> {
     if finish == Some("length") {
-        return Err("The model reached the output limit. Increase the output limit or select a smaller interval.".into());
+        return Err(AiError::OutputLimit);
     }
     if finish.is_some_and(|f| !matches!(f, "stop" | "eos_token")) {
-        return Err("The model did not finish the proposal. Try another model.".into());
+        return Err(AiError::Unfinished);
     }
     let stripped = text.trim();
     let value = if stripped.starts_with("```") && stripped.ends_with("```") {
@@ -318,12 +321,10 @@ pub fn replacement(text: &str, finish: Option<&str>, original: &str) -> Result<S
         text
     };
     if value.trim().is_empty() {
-        return Err(
-            "The model returned no SQL. Add SQL context or a comment and try again.".into(),
-        );
+        return Err(AiError::NoSql);
     }
     if value == original {
-        return Err("The model returned the original text. No change is necessary.".into());
+        return Err(AiError::Unchanged);
     }
     Ok(value.to_owned())
 }

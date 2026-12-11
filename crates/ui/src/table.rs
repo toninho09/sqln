@@ -9,27 +9,24 @@ use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent};
 
-use crate::catalog::{Catalog, Relation, RelationRef};
-use crate::complete::{quote_name, suggest};
-use crate::connector::redis::value_page;
+use crate::catalog::{Catalog, RelationRef};
+use crate::complete::suggest;
 use crate::console::{Message, Phase, RunClock};
 use crate::editor::SuggestionList;
 use crate::exec::{
     ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, ReadMeter, SinkEvent,
     StatementStatus,
 };
-use crate::grid::{Budget, Row, Value, row_cost};
+use crate::grid::{Budget, Row, row_cost};
 use crate::input::SuggestionKeys;
 use crate::line_input::{Edit, LineInput};
 use crate::result::ResultTab;
+use crate::sql::Dialect;
 use crate::sql::dialect::Language;
-use crate::sql::literal::value_literal;
-use crate::sql::{Dialect, TokenKind, cql, quote_identifier, split, tokenize};
 use crate::structure::{Scope, Section, SessionSignal, Structure, signal_sql, structure_sql};
 use crate::ui::text;
 
-mod sql;
-pub use self::sql::*;
+pub use crate::table_sql::*;
 
 pub use crate::sql::from_clause;
 
@@ -400,22 +397,7 @@ impl TableTab {
     /// Builds the query of one page of this tab.
     fn page_sql(&self, dialect: Dialect, offset: usize) -> Result<String, String> {
         match &self.structure {
-            Some(_) if dialect.language() == Language::Cql => self
-                .read_sql(dialect)
-                .map(|sql| cql::page_text(&sql, offset, self.page_size.saturating_add(1)))
-                .ok_or_else(|| text::STRUCTURE_REFUSED.to_owned()),
-            // A request of a command-line source has no `LIMIT`, so its structure has
-            // one page.
-            Some(_) if dialect.is_command_line() && offset > 0 => {
-                Err(text::ELASTIC_STRUCTURE_ONE_PAGE.to_owned())
-            }
-            Some(_) if dialect.is_command_line() => self
-                .read_sql(dialect)
-                .ok_or_else(|| text::STRUCTURE_REFUSED.to_owned()),
-            Some(_) => self
-                .read_sql(dialect)
-                .map(|sql| sql + &limit_clause(self.page_size, offset))
-                .ok_or_else(|| text::STRUCTURE_REFUSED.to_owned()),
+            Some(_) => structure_page_sql(dialect, self.read_sql(dialect), self.page_size, offset),
             None => page_sql(
                 dialect,
                 &self.relation,
@@ -483,18 +465,7 @@ impl TableTab {
         if !self.filters || self.filter_only {
             return None;
         }
-        let refusal = match dialect.language() {
-            // A MongoDB tab has one column of documents, so the order needs a sort document.
-            Language::Mongodb => Some(text::MONGODB_NO_SORT_CLICK),
-            // An index tab shows `_source` as one column, so the order needs field names.
-            Language::Elasticsearch => Some(text::ELASTIC_NO_SORT_CLICK),
-            Language::Sql
-            | Language::Cql
-            | Language::Redis
-            | Language::Kafka
-            | Language::Prometheus
-            | Language::Loki => None,
-        };
+        let refusal = sort_click_refusal(dialect);
         if let Some(refusal) = refusal {
             self.message = Some(Message::info(refusal));
             return None;

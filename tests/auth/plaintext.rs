@@ -24,7 +24,7 @@ fn without_a_vault_the_save_option_warns_and_writes_only_the_global_file() {
     assert!(!config.contains(PASSWORD));
     assert!(config.contains("globalPlainText"));
     assert_eq!(
-        f.app.connections()[0].credential,
+        f.app.connections()[0].credential(),
         CredentialName::GlobalPlainText
     );
     assert_eq!(f.vault.state.lock().unwrap().writes, 0);
@@ -100,7 +100,7 @@ fn a_failed_write_offers_plain_text_only_when_no_vault_exists() {
     f.idle();
     assert!(f.store.global.credentials_file().exists());
     assert_eq!(
-        f.app.connections()[0].credential,
+        f.app.connections()[0].credential(),
         CredentialName::GlobalPlainText
     );
 }
@@ -120,7 +120,7 @@ fn a_project_connection_stores_the_plain_password_only_in_the_global_folder() {
     let config = fs::read_to_string(project.config_file()).unwrap();
     assert!(!config.contains(PASSWORD));
     assert!(!config.contains("globalPlainText"));
-    assert_eq!(f.app.connections()[0].credential, CredentialName::Vault);
+    assert_eq!(f.app.connections()[0].credential(), CredentialName::Vault);
     assert!(
         fs::read_to_string(f.store.global.credentials_file())
             .unwrap()
@@ -143,7 +143,7 @@ fn a_migration_removes_the_source_only_after_the_vault_answers() {
     choose(&mut f, 1);
     f.idle();
     assert!(!f.store.global.credentials_file().exists());
-    assert_eq!(f.app.connections()[0].credential, CredentialName::Vault);
+    assert_eq!(f.app.connections()[0].credential(), CredentialName::Vault);
     assert!(
         f.vault
             .state

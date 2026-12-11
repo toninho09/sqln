@@ -37,20 +37,20 @@ pub struct Connection {
     /// The name of the screen. It holds the scope when two scopes use the same name.
     pub name: String,
     /// The place in the files. A connection of a test or of a ready connector has none.
-    pub key: Option<ConnectionKey>,
-    pub credential: crate::store::config::CredentialName,
+    key: Option<ConnectionKey>,
+    credential: crate::store::config::CredentialName,
     /// Changes when a saved definition changes, so old credential replies cannot apply.
-    pub generation: u64,
+    generation: u64,
     /// A test can give a ready connector, and that connection has no definition.
-    pub definition: Option<Definition>,
+    definition: Option<Definition>,
     pub dialect: Dialect,
     pub capabilities: Capabilities,
-    pub catalog: Option<Catalog>,
+    catalog: Option<Catalog>,
     /// The schema that a session reads without a selection.
     pub default_schema: Option<String>,
-    pub catalog_state: CatalogState,
+    catalog_state: CatalogState,
     /// The number of the newest read. The answer of an older read is out of date.
-    pub catalog_read: u64,
+    catalog_read: u64,
     pub requested_columns: Vec<RelationRef>,
     /// The console rows of the navigator. Only a connection open in the tree keeps them
     /// up to date, because the list reads the disk.
@@ -104,11 +104,106 @@ impl Connection {
             .is_some_and(|definition| definition.production)
     }
 
+    pub fn key(&self) -> Option<&ConnectionKey> {
+        self.key.as_ref()
+    }
+
+    pub fn credential(&self) -> crate::store::config::CredentialName {
+        self.credential
+    }
+
+    /// Changes when a saved definition changes, so old credential replies cannot apply.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn definition(&self) -> Option<&Definition> {
+        self.definition.as_ref()
+    }
+
+    pub fn catalog(&self) -> Option<&Catalog> {
+        self.catalog.as_ref()
+    }
+
+    pub fn catalog_state(&self) -> CatalogState {
+        self.catalog_state
+    }
+
+    /// The number of the newest read. The answer of an older read is out of date.
+    pub fn catalog_read(&self) -> u64 {
+        self.catalog_read
+    }
+
+    /// Returns true when `read` is the last catalog read of the connection. The reply of an
+    /// older read is stale.
+    pub fn is_current_read(&self, read: u64) -> bool {
+        self.catalog_read == read
+    }
+
+    /// Records the place of the connection in the files. A new generation makes the
+    /// credential replies of the old definition out of date.
+    pub fn set_saved(
+        &mut self,
+        key: Option<ConnectionKey>,
+        credential: crate::store::config::CredentialName,
+        generation: u64,
+    ) {
+        self.key = key;
+        self.credential = credential;
+        self.generation = generation;
+    }
+
+    pub fn set_key(&mut self, key: Option<ConnectionKey>) {
+        self.key = key;
+    }
+
+    pub fn set_credential(&mut self, credential: crate::store::config::CredentialName) {
+        self.credential = credential;
+    }
+
+    /// Gives the definition to change the values that need no new session, such as the
+    /// theme or the folder.
+    pub fn definition_mut(&mut self) -> Option<&mut Definition> {
+        self.definition.as_mut()
+    }
+
+    pub fn set_definition(&mut self, definition: Option<Definition>) {
+        self.definition = definition;
+    }
+
+    /// Moves a saved connection to the folder. A connection without definition has none.
+    pub fn set_folder(&mut self, folder: &Option<String>) {
+        if let Some(definition) = &mut self.definition {
+            definition.folder.clone_from(folder);
+        }
+    }
+
+    /// Starts the catalog read `read`. The answers of older reads are out of date.
+    pub fn begin_catalog_read(&mut self, read: u64) {
+        self.catalog_read = read;
+        self.catalog_state = CatalogState::Loading;
+    }
+
+    /// Records the read `read` of an agent request, which keeps the state of the tree.
+    pub fn note_catalog_read(&mut self, read: u64) {
+        self.catalog_read = read;
+    }
+
+    /// Marks the catalog read as failed.
+    pub fn catalog_failed(&mut self) {
+        self.catalog_state = CatalogState::Failed;
+    }
+
     pub fn set_catalog(&mut self, catalog: Catalog) {
         self.default_schema.clone_from(&catalog.current_schema);
         self.catalog = Some(catalog);
         self.catalog_state = CatalogState::Loaded;
         self.requested_columns.clear();
+    }
+
+    /// Gives the catalog to change it in place, such as to add the columns of a relation.
+    pub fn catalog_mut(&mut self) -> Option<&mut Catalog> {
+        self.catalog.as_mut()
     }
 }
 

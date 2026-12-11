@@ -14,7 +14,6 @@ pub mod generate;
 pub mod help;
 pub mod history;
 pub mod import_form;
-pub mod navigator;
 pub mod palette;
 pub mod parameters;
 pub mod prompt;
@@ -31,7 +30,7 @@ pub(crate) use sqln_core::{
 };
 pub(crate) use sqln_exec::{
     ai, arrange, command_log, compare, complete, connection, data_edit, diagram, dialect, exec,
-    import, plan,
+    import, navigator, plan, table_sql,
 };
 pub(crate) use sqln_export as export;
 pub(crate) use sqln_session::connector;

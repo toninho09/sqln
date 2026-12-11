@@ -106,7 +106,7 @@ fn the_bell_follows_the_time_of_the_option() {
     run(&mut app, "SELECT 1");
     assert!(!app.take_bell());
     let deadline = Instant::now() + LIMIT;
-    while app.connections()[0].catalog_state == CatalogState::Loading {
+    while app.connections()[0].catalog_state() == CatalogState::Loading {
         app.drain_events();
         assert!(Instant::now() < deadline, "the catalog did not load");
         std::thread::sleep(Duration::from_millis(1));

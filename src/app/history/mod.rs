@@ -57,8 +57,9 @@ impl App {
     /// Returns true when the history works for this connection. A connection without
     /// a saved definition lasts for one session, so it leaves no notes.
     pub(super) fn history_is_open_to(&self, connection: Option<&Connection>) -> bool {
-        connection.is_some_and(|item| item.key.is_some())
+        connection.is_some_and(|item| item.key().is_some())
             && self
+                .config
                 .persist
                 .as_ref()
                 .is_some_and(|persist| persist.query_history)
@@ -86,12 +87,12 @@ impl App {
             return;
         }
         let Some(connection) = connection else { return };
-        let Some(id) = connection.key.as_ref().map(|key| key.id.clone()) else {
+        let Some(id) = connection.key().map(|key| key.id.clone()) else {
             return;
         };
         let dialect = connection.dialect;
         let sql = sql.to_owned();
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return;
         };
         let at = SystemTime::now()
@@ -110,7 +111,7 @@ impl App {
 
     /// Writes the notes of this frame. A failed write never stops a run.
     pub(super) fn flush_history(&mut self) {
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return;
         };
         let effect = persist
@@ -124,10 +125,10 @@ impl App {
         if !self.console_on_screen() || !self.history_is_open_to(connection) {
             return;
         }
-        let Some(id) = connection.and_then(|item| item.key.as_ref()) else {
+        let Some(id) = connection.and_then(|item| item.key()) else {
             return;
         };
-        let Some(persist) = &self.persist else {
+        let Some(persist) = &self.config.persist else {
             return;
         };
         let entries = history::load(&persist.store.global, &id.id, LOAD_LIMIT);

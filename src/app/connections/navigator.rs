@@ -18,17 +18,23 @@ impl App {
         }
         if action == Action::NavigatorFilter {
             self.focus_navigator();
-            if self.navigator_focused {
-                self.navigator.open_filter();
+            if self.workspace.navigator_focused {
+                self.workspace.navigator.open_filter();
             }
             return;
         }
         if action == Action::NavigatorClearFilter {
-            self.navigator.clear_filter(&self.connections);
+            self.workspace
+                .navigator
+                .clear_filter(&self.workspace.connections);
             self.refresh_tree_consoles();
             return;
         }
-        let Some(row) = self.navigator.current(&self.connections) else {
+        let Some(row) = self
+            .workspace
+            .navigator
+            .current(&self.workspace.connections)
+        else {
             self.status = Some(text::NO_SELECTED_CONNECTION.to_owned());
             return;
         };
@@ -45,10 +51,16 @@ impl App {
             self.on_folder_action(action, &row);
             return;
         }
-        let id = self.connections[row.connection].id;
+        let id = self.workspace.connections[row.connection].id;
         match action {
-            Action::NavigatorUp => self.navigator.move_by(-1, &self.connections),
-            Action::NavigatorDown => self.navigator.move_by(1, &self.connections),
+            Action::NavigatorUp => self
+                .workspace
+                .navigator
+                .move_by(-1, &self.workspace.connections),
+            Action::NavigatorDown => self
+                .workspace
+                .navigator
+                .move_by(1, &self.workspace.connections),
             Action::NavigatorCollapse => self.collapse(&row),
             Action::NavigatorExpand => self.expand(&row),
             Action::NavigatorOpen if row.kind == RowKind::Connection => self.open_console(id),
@@ -67,8 +79,9 @@ impl App {
             Action::NavigatorGenerate => self.open_templates(&row),
             Action::NavigatorImport => self.import_row(&row),
             Action::NavigatorCopyName => {
-                let object = row.object(&self.connections);
-                let name = object.map_or_else(|| row.name(&self.connections), |item| &item.name);
+                let object = row.object(&self.workspace.connections);
+                let name =
+                    object.map_or_else(|| row.name(&self.workspace.connections), |item| &item.name);
                 let name = name.to_owned();
                 self.copy(&name);
             }
@@ -98,16 +111,15 @@ impl App {
     /// Returns the request of the templates of a row: a table, a view, or the table of a
     /// column, with SQL text.
     pub(super) fn row_templates(&self, row: &Row) -> Option<(SqlRequest, &'static [Template])> {
-        let item = &self.connections[row.connection];
+        let item = &self.workspace.connections[row.connection];
         if item.dialect.is_command_line()
             || matches!(row.kind, RowKind::Connection | RowKind::Schema)
         {
             return None;
         }
-        let relation = row.relation_ref(&self.connections)?;
+        let relation = row.relation_ref(&self.workspace.connections)?;
         let found = item
-            .catalog
-            .as_ref()
+            .catalog()
             .and_then(|catalog| catalog.relation(Some(&relation.schema), &relation.relation));
         let view = found.is_some_and(|(_, found)| found.kind == RelationKind::View);
         let templates: &[Template] = if view {
@@ -124,8 +136,9 @@ impl App {
 
     /// Returns true when the row of the navigator has templates or a DDL.
     pub(in crate::app) fn can_generate(&self) -> bool {
-        self.navigator
-            .current(&self.connections)
+        self.workspace
+            .navigator
+            .current(&self.workspace.connections)
             .is_some_and(|row| {
                 self.row_templates(&row).is_some() || self.row_definition(&row).is_some()
             })
@@ -212,7 +225,7 @@ impl App {
         let Some(item) = self.connection(*connection) else {
             return;
         };
-        let current = item.catalog.as_ref().is_some_and(|catalog| {
+        let current = item.catalog().is_some_and(|catalog| {
             catalog
                 .schema(&relation.schema)
                 .is_some_and(|schema| catalog.is_current(schema))
@@ -228,63 +241,89 @@ impl App {
     /// with each key, and `Enter` opens the table of the cursor.
     pub(in crate::app) fn on_tree_filter_key(&mut self, key: KeyEvent) {
         match key.code {
-            KeyCode::Esc => self.navigator.cancel_filter(),
-            KeyCode::Tab => self.navigator.leave_filter_field(),
+            KeyCode::Esc => self.workspace.navigator.cancel_filter(),
+            KeyCode::Tab => self.workspace.navigator.leave_filter_field(),
             KeyCode::Up => self.step_filtered(false),
             KeyCode::Down => self.step_filtered(true),
             KeyCode::Enter => self.accept_tree_filter(),
-            _ => self.navigator.on_filter_key(key, &self.connections),
+            _ => self
+                .workspace
+                .navigator
+                .on_filter_key(key, &self.workspace.connections),
         }
     }
 
     pub(super) fn step_filtered(&mut self, forward: bool) {
-        if self.navigator.is_filtered() {
-            self.navigator.step_relation(forward, &self.connections);
+        if self.workspace.navigator.is_filtered() {
+            self.workspace
+                .navigator
+                .step_relation(forward, &self.workspace.connections);
         } else {
             let rows = if forward { 1 } else { -1 };
-            self.navigator.move_by(rows, &self.connections);
+            self.workspace
+                .navigator
+                .move_by(rows, &self.workspace.connections);
         }
     }
 
     /// Opens the table of the cursor. The filter stays, so the next table is near.
     pub(super) fn accept_tree_filter(&mut self) {
-        let row = self.navigator.current(&self.connections);
+        let row = self
+            .workspace
+            .navigator
+            .current(&self.workspace.connections);
         let object = |row: &Row| matches!(row.kind, RowKind::Object(_));
         match row.filter(|row| is_relation(row) || object(row)) {
-            Some(row) if self.navigator.is_filtered() => {
-                self.navigator.leave_filter_field();
+            Some(row) if self.workspace.navigator.is_filtered() => {
+                self.workspace.navigator.leave_filter_field();
                 if object(&row) {
                     self.open_row_definition(&row);
                 } else {
                     self.open_table(&row);
                 }
             }
-            _ if !self.navigator.is_filtered() => self.navigator.leave_filter_field(),
+            _ if !self.workspace.navigator.is_filtered() => {
+                self.workspace.navigator.leave_filter_field()
+            }
             _ => {}
         }
     }
 
     pub(in crate::app) fn toggle(&mut self, row: &Row) {
-        if self.navigator.is_filtered() {
+        if self.workspace.navigator.is_filtered() {
             return;
         }
-        if self.navigator.is_open(row, &self.connections) {
-            self.navigator.collapse(row, &self.connections);
+        if self
+            .workspace
+            .navigator
+            .is_open(row, &self.workspace.connections)
+        {
+            self.workspace
+                .navigator
+                .collapse(row, &self.workspace.connections);
         } else {
             self.expand(row);
         }
     }
 
     pub(super) fn expand(&mut self, row: &Row) {
-        if !Navigator::is_branch(row) || self.navigator.is_filtered() {
+        if !Navigator::is_branch(row) || self.workspace.navigator.is_filtered() {
             return;
         }
-        if self.navigator.is_open(row, &self.connections) {
-            self.navigator.move_by(1, &self.connections);
+        if self
+            .workspace
+            .navigator
+            .is_open(row, &self.workspace.connections)
+        {
+            self.workspace
+                .navigator
+                .move_by(1, &self.workspace.connections);
             return;
         }
-        self.navigator.expand(row, &self.connections);
-        let id = self.connections[row.connection].id;
+        self.workspace
+            .navigator
+            .expand(row, &self.workspace.connections);
+        let id = self.workspace.connections[row.connection].id;
         match row.kind {
             RowKind::Connection => {
                 self.refresh_tree_consoles();
@@ -296,10 +335,10 @@ impl App {
     }
 
     pub(super) fn read_columns(&mut self, row: &Row, id: ConnectionId) {
-        let Some(relation) = row.relation_ref(&self.connections) else {
+        let Some(relation) = row.relation_ref(&self.workspace.connections) else {
             return;
         };
-        let catalog = self.connections[row.connection].catalog.as_ref();
+        let catalog = self.workspace.connections[row.connection].catalog();
         let found = catalog
             .and_then(|catalog| catalog.relation(Some(&relation.schema), &relation.relation));
         if found.is_some_and(|(_, item)| item.columns == Columns::NotLoaded) {
@@ -308,13 +347,21 @@ impl App {
     }
 
     pub(super) fn collapse(&mut self, row: &Row) {
-        if self.navigator.is_filtered() {
+        if self.workspace.navigator.is_filtered() {
             return;
         }
-        if self.navigator.is_open(row, &self.connections) {
-            self.navigator.collapse(row, &self.connections);
+        if self
+            .workspace
+            .navigator
+            .is_open(row, &self.workspace.connections)
+        {
+            self.workspace
+                .navigator
+                .collapse(row, &self.workspace.connections);
         } else {
-            self.navigator.select_parent(row, &self.connections);
+            self.workspace
+                .navigator
+                .select_parent(row, &self.workspace.connections);
         }
     }
 
@@ -335,7 +382,7 @@ impl App {
     }
 
     pub(in crate::app) fn leave_navigator(&mut self) {
-        self.navigator_focused = false;
+        self.workspace.navigator_focused = false;
         self.console_mut().focus = Focus::Editor;
     }
 }

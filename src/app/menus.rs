@@ -40,7 +40,7 @@ impl App {
     /// Returns the key to show for an action. `Ctrl+Enter` and `Shift+Enter` depend on
     /// the terminal, so another key goes first. A removed key shows nothing.
     pub(super) fn shown_key(&self, action: Action) -> Option<String> {
-        let keys = self.keymap.keys(action);
+        let keys = self.config.keymap.keys(action);
         let steady = keys
             .iter()
             .find(|key| !matches!(key.as_str(), "ctrl+enter" | "shift+enter"));
@@ -50,7 +50,7 @@ impl App {
     /// Joins the second keys of `Ctrl+W` for a group of actions.
     pub(super) fn prefix_keys(&self, actions: &[Action]) -> String {
         let second = |action: &Action| {
-            let keys = self.keymap.keys(*action).iter();
+            let keys = self.config.keymap.keys(*action).iter();
             keys.filter_map(|key| key.strip_prefix("ctrl+w "))
                 .map(text::key_label)
                 .next()
@@ -60,9 +60,12 @@ impl App {
 
     /// Returns the title of the explorer page, with the row that its commands act on.
     pub(super) fn explorer_menu_title(&self) -> String {
-        let row = self.navigator.current(&self.connections);
+        let row = self
+            .workspace
+            .navigator
+            .current(&self.workspace.connections);
         let name = row.as_ref().map(|row| {
-            let name = printable(row.name(&self.connections));
+            let name = printable(row.name(&self.workspace.connections));
             fit(&name, EXPLORER_TITLE_NAME).0
         });
         text::explorer_menu_title(name.as_deref())
@@ -114,8 +117,9 @@ impl App {
         ];
         let acting = self.explorer_commands();
         let kind = self
+            .workspace
             .navigator
-            .current(&self.connections)
+            .current(&self.workspace.connections)
             .map(|row| row.kind);
         let on_console = kind == Some(RowKind::Console);
         let on_folder = kind == Some(RowKind::Folder);
@@ -145,7 +149,7 @@ impl App {
     /// Returns true when `Ctrl+W k` or `Ctrl+W j` moves the focus from the panel of the
     /// cursor to another panel of the tab on screen.
     pub(super) fn focus_moves(&self, up: bool) -> bool {
-        if self.navigator_focused
+        if self.workspace.navigator_focused
             || self.diagram_index().is_some()
             || self.compare_index().is_some()
         {
@@ -165,7 +169,7 @@ impl App {
     pub(super) fn fits_cursor(&self, action: Action) -> bool {
         use Action::*;
         let console = self.console();
-        let in_console = !self.navigator_focused && self.console_on_screen();
+        let in_console = !self.workspace.navigator_focused && self.console_on_screen();
         let in_editor = in_console && console.focus == Focus::Editor;
         let available = self.command_available(action);
         match action {
@@ -185,7 +189,7 @@ impl App {
                     && available
                     && !console.is_busy()
                     && !console.in_transaction()
-                    && !self.connections.is_empty()
+                    && !self.workspace.connections.is_empty()
             }
             // A failed transaction can only end with a rollback.
             Commit => available && console.transaction != TransactionState::Failed,
@@ -368,7 +372,11 @@ impl App {
                     connection.is_some_and(|item| Explain::new(item.dialect, analyze).is_some());
                 !in_table && idle && plans
             }
-            Action::Stop if self.navigator_focused && self.url_copy_at_focus().is_some() => true,
+            Action::Stop
+                if self.workspace.navigator_focused && self.url_copy_at_focus().is_some() =>
+            {
+                true
+            }
             Action::Stop => match self.tabs.screen {
                 Screen::Compare(index) => self.tabs.compares[index].is_busy(),
                 Screen::Diagram(index) => self.tabs.diagrams[index].is_busy(),
@@ -400,7 +408,7 @@ impl App {
                 dialect.is_some_and(has_locks)
             }),
             Action::RenameConsole | Action::ChangeConnection => !in_table,
-            Action::OpenSqlFile => !self.connections.is_empty(),
+            Action::OpenSqlFile => !self.workspace.connections.is_empty(),
             Action::FocusParameters | Action::ToggleParameters => {
                 self.console_on_screen() && !console.parameters.fields.is_empty()
             }
@@ -414,9 +422,9 @@ impl App {
             Action::ToggleComment => !in_table,
             Action::OpenHistory => !in_table && self.history_is_open_to(connection),
             Action::FocusLeft | Action::FocusRight if action == self.explorer_entry() => {
-                !self.navigator.collapsed && !self.navigator_focused
+                !self.workspace.navigator.collapsed && !self.workspace.navigator_focused
             }
-            Action::FocusLeft | Action::FocusRight => self.navigator_focused,
+            Action::FocusLeft | Action::FocusRight => self.workspace.navigator_focused,
             _ => true,
         }
     }
@@ -473,13 +481,13 @@ impl App {
         let Some(connection) = self.connection(id) else {
             return Vec::new();
         };
-        let Some(definition) = &connection.definition else {
+        let Some(definition) = &connection.definition() else {
             return Vec::new();
         };
         // The full form lists each field, also the fields that a connected form hides.
         let mut form = ConnectionForm::editing(id, definition, false);
         form.themes = self.appearance.custom_themes.clone();
-        form.credential = connection.credential;
+        form.credential = connection.credential();
         let name = fit(&printable(&connection.name), PALETTE_CONNECTION).0;
         form.fields()
             .into_iter()
@@ -528,8 +536,8 @@ impl App {
     /// Returns a row for each relation of the catalogs in memory. It reads no database.
     fn relation_commands(&self) -> Vec<Command> {
         let mut commands = Vec::new();
-        for connection in &self.connections {
-            let Some(catalog) = &connection.catalog else {
+        for connection in &self.workspace.connections {
+            let Some(catalog) = &connection.catalog() else {
                 continue;
             };
             let language = connection.dialect.language();
@@ -568,7 +576,8 @@ impl App {
 
     /// Returns a row for each saved console of a connection.
     fn console_commands(&self) -> Vec<Command> {
-        self.connections
+        self.workspace
+            .connections
             .iter()
             .flat_map(|connection| {
                 let place = fit(&printable(&connection.name), PALETTE_CONNECTION).0;
@@ -665,7 +674,7 @@ impl App {
         }
         let keyed = |action, label| self.welcome_command(action, label);
         let mut rows = Vec::new();
-        let note = if self.connections.is_empty() {
+        let note = if self.workspace.connections.is_empty() {
             rows.extend(self.explorer_row(Action::NavigatorAdd, text::WELCOME_ADD));
             text::WELCOME_NO_CONNECTION
         } else {
@@ -688,18 +697,19 @@ impl App {
     pub(super) fn home_screen(&self) -> Welcome {
         let keyed = |action, label| self.welcome_command(action, label);
         let mut rows = Vec::new();
-        if self.navigator.collapsed {
+        if self.workspace.navigator.collapsed {
             rows.extend(keyed(Action::ToggleNavigator, text::HOME_EXPLORER));
         }
         rows.push((String::new(), text::HOME_CONNECT));
         rows.extend(self.explorer_row(Action::NavigatorAdd, text::WELCOME_ADD));
-        let note = if self.connections.is_empty() {
+        let note = if self.workspace.connections.is_empty() {
             rows.push((String::new(), text::HOME_SQL_NEEDS_CONNECTION));
             text::WELCOME_NO_CONNECTION
         } else {
             if self
+                .workspace
                 .navigator
-                .current(&self.connections)
+                .current(&self.workspace.connections)
                 .is_some_and(|row| matches!(row.kind, RowKind::Connection | RowKind::Console))
             {
                 rows.extend(self.explorer_row(Action::NavigatorOpen, text::HOME_CONSOLE));

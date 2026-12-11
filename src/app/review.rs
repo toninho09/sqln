@@ -31,6 +31,7 @@ impl App {
     /// not a character, and the close key.
     pub(super) fn ghost_keys(&self) -> Keys {
         let accept = self
+            .config
             .keymap
             .keys(Action::ReviewAccept)
             .iter()
@@ -96,7 +97,7 @@ impl App {
         let chord = Chord::from_event(key);
         let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
         let text_key = plain && matches!(key.code, KeyCode::Char(_));
-        let action = match self.keymap.lookup(Region::Review, chord) {
+        let action = match self.config.keymap.lookup(Region::Review, chord) {
             Lookup::Action(action) => Some(action),
             _ => None,
         };
@@ -129,8 +130,11 @@ impl App {
             return true;
         }
         let global = !text_key
-            && !matches!(self.keymap.lookup(Region::Editor, chord), Lookup::Action(_))
-            && self.keymap.lookup(Region::Global, chord) != Lookup::None;
+            && !matches!(
+                self.config.keymap.lookup(Region::Editor, chord),
+                Lookup::Action(_)
+            )
+            && self.config.keymap.lookup(Region::Global, chord) != Lookup::None;
         if global {
             return false;
         }
@@ -209,7 +213,7 @@ impl App {
             || !self.console_on_screen()
             || self.home()
             || !self.review_active()
-            || !self.layout.console.editor.contains(position)
+            || !self.view.layout.console.editor.contains(position)
         {
             return false;
         }
@@ -234,7 +238,7 @@ impl App {
         };
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                self.navigator_focused = false;
+                self.workspace.navigator_focused = false;
                 self.console_mut().focus = Focus::Editor;
                 let action = match target {
                     Some(Control::AcceptAll) => Some(Action::ReviewAcceptAll),

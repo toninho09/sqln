@@ -46,13 +46,13 @@ fn on_key(app: &mut App, key: KeyEvent) {
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(picker) = &app.modals.picker {
         let items: Vec<&str> = picker.items.iter().map(String::as_str).collect();
-        app.layout.picker = draw_picker(
+        app.view.layout.picker = draw_picker(
             frame,
             &picker.title,
             &items,
             picker.cursor,
             picker.loading,
-            &app.theme,
+            &app.view.theme,
         );
     }
 }

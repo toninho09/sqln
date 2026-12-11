@@ -66,7 +66,7 @@ pub(super) enum SchemaSync {
 /// Returns what the dialog shows for a connection. Views stay out, because a compare
 /// refuses them.
 pub(super) fn schema_sync(item: &Connection) -> SchemaSync {
-    match (&item.catalog, item.catalog_state) {
+    match (&item.catalog(), item.catalog_state()) {
         (Some(catalog), CatalogState::Loaded) => {
             let schemas = catalog.schemas.iter().map(|schema| SchemaChoice {
                 name: schema.name.clone(),
@@ -271,10 +271,9 @@ mod tests {
     fn the_dialog_shows_tables_without_views_once_the_catalog_is_loaded() {
         let mut item = connection(1, Dialect::Sqlite);
         assert_eq!(schema_sync(&item), SchemaSync::Read);
-        item.catalog_state = CatalogState::Failed;
+        item.catalog_failed();
         assert_eq!(schema_sync(&item), SchemaSync::Nothing);
-        item.catalog = Some(catalog());
-        item.catalog_state = CatalogState::Loaded;
+        item.set_catalog(catalog());
         let SchemaSync::Show(schemas, default) = schema_sync(&item) else {
             panic!("the schemas show");
         };

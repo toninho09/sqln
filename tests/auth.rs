@@ -252,11 +252,7 @@ impl Fixture {
         self.wait(|fixture| fixture.app.console().phase == Phase::Idle);
     }
     fn password(&self) -> Option<&str> {
-        let Source::Network(target) = &self.app.connections()[0]
-            .definition
-            .as_ref()
-            .unwrap()
-            .source
+        let Source::Network(target) = &self.app.connections()[0].definition().unwrap().source
         else {
             panic!("Network definition expected")
         };

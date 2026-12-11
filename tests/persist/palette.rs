@@ -204,7 +204,7 @@ fn the_palette_goes_to_a_table_of_a_catalog_in_memory_and_to_a_saved_console() {
     palette_filter(&mut session, "table: main.");
     session.assert_sees("Table: main.fruits — one");
     session.assert_not_sees("stones");
-    assert!(session.app.connections()[1].catalog.is_none());
+    assert!(session.app.connections()[1].catalog().is_none());
     session.code(KeyCode::Enter);
     session.pump_until("the table did not load", |session| {
         session.app.table().is_some_and(|tab| !tab.is_busy())

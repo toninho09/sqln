@@ -1,10 +1,18 @@
-//! The SQL of a table tab: the count, the pages, the filters, and the order.
+//! The SQL of a table tab: the count, the pages, the filters, the order, and the rules
+//! of each language for them.
 
-use super::*;
+use crate::catalog::{Relation, RelationRef};
+use crate::complete::quote_name;
+use crate::connector::redis::value_page;
+use crate::grid::{Row, Value};
+use crate::sql::dialect::Language;
+use crate::sql::literal::value_literal;
+use crate::sql::{Dialect, TokenKind, cql, from_clause, quote_identifier, split, tokenize};
+use crate::text;
 
 /// Returns true when the text is one statement without an open token. A semicolon,
 /// an open quote, or an open block comment would change the query that follows.
-pub(super) fn is_one_statement(sql: &str, dialect: Dialect) -> bool {
+pub fn is_one_statement(sql: &str, dialect: Dialect) -> bool {
     let open = tokenize(sql, dialect).iter().any(|token| {
         if token.kind == TokenKind::Comment {
             sql[token.start()..].starts_with("/*") && !token.closed
@@ -16,7 +24,7 @@ pub(super) fn is_one_statement(sql: &str, dialect: Dialect) -> bool {
 }
 
 /// Writes the `FROM` and `WHERE` clauses after a select list.
-pub(super) fn from_where(dialect: Dialect, relation: &RelationRef, filter: &str) -> String {
+fn from_where(dialect: Dialect, relation: &RelationRef, filter: &str) -> String {
     let mut sql = format!(" FROM {}", from_clause(relation, dialect));
     if !filter.is_empty() {
         sql.push_str("\nWHERE ");
@@ -53,7 +61,7 @@ pub fn select_sql(dialect: Dialect, relation: &RelationRef, filter: &str, order:
 }
 
 /// Writes the part of a query that reads one page and the row after it.
-pub(super) fn limit_clause(page_size: usize, offset: usize) -> String {
+fn limit_clause(page_size: usize, offset: usize) -> String {
     format!("\nLIMIT {} OFFSET {offset}", page_size.saturating_add(1))
 }
 
@@ -101,6 +109,48 @@ pub fn page_sql(
                 Err(text::TABLE_TEXT_REFUSED.to_owned())
             }
         }
+    }
+}
+
+/// Builds the query of one page of the structure of a relation. `read_sql` is the query
+/// of the whole structure, or `None` when the dialect has none.
+pub fn structure_page_sql(
+    dialect: Dialect,
+    read_sql: Option<String>,
+    page_size: usize,
+    offset: usize,
+) -> Result<String, String> {
+    match dialect.language() {
+        Language::Cql => read_sql
+            .map(|sql| cql::page_text(&sql, offset, page_size.saturating_add(1)))
+            .ok_or_else(|| text::STRUCTURE_REFUSED.to_owned()),
+        // A request of a command-line source has no `LIMIT`, so its structure has one page.
+        _ if dialect.is_command_line() && offset > 0 => {
+            Err(text::ELASTIC_STRUCTURE_ONE_PAGE.to_owned())
+        }
+        _ if dialect.is_command_line() => {
+            read_sql.ok_or_else(|| text::STRUCTURE_REFUSED.to_owned())
+        }
+        _ => read_sql
+            .map(|sql| sql + &limit_clause(page_size, offset))
+            .ok_or_else(|| text::STRUCTURE_REFUSED.to_owned()),
+    }
+}
+
+/// Returns the reason that a click on a column header gives no order, or `None` when the
+/// click orders the rows.
+pub fn sort_click_refusal(dialect: Dialect) -> Option<&'static str> {
+    match dialect.language() {
+        // A MongoDB tab has one column of documents, so the order needs a sort document.
+        Language::Mongodb => Some(text::MONGODB_NO_SORT_CLICK),
+        // An index tab shows `_source` as one column, so the order needs field names.
+        Language::Elasticsearch => Some(text::ELASTIC_NO_SORT_CLICK),
+        Language::Sql
+        | Language::Cql
+        | Language::Redis
+        | Language::Kafka
+        | Language::Prometheus
+        | Language::Loki => None,
     }
 }
 
@@ -205,7 +255,7 @@ pub fn follow_choices(
 }
 
 /// Compares two `ORDER BY` texts without case and without extra blanks.
-pub(super) fn same_order(a: &str, b: &str) -> bool {
+fn same_order(a: &str, b: &str) -> bool {
     let words = |text: &str| {
         text.split_whitespace()
             .map(str::to_lowercase)

@@ -520,11 +520,12 @@ impl App {
             return Err(std::io::Error::other(crate::ui::text::AGENT_MCP_OFF));
         }
         let project = self
+            .config
             .persist
             .as_ref()
             .and_then(|persist| persist.store.project.as_ref())
             .map(|root| root.base.clone());
-        let server = Server::waking(directory, project, self.wake.clone())?;
+        let server = Server::waking(directory, project, self.runtime.wake.clone())?;
         let id = server.instance.instance_id.clone();
         self.agent.server = Some(server);
         Ok(id)

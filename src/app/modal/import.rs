@@ -26,7 +26,7 @@ pub(super) const VIEW: ModalView = ModalView {
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(window) = &app.modals.import_form {
-        app.layout.import = draw_import(frame, window, &app.theme);
+        app.view.layout.import = draw_import(frame, window, &app.view.theme);
     }
 }
 

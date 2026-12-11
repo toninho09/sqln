@@ -25,7 +25,7 @@ pub(super) const VIEW: ModalView = ModalView {
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(window) = &mut app.modals.help {
-        draw_help(frame, window, &app.theme);
+        draw_help(frame, window, &app.view.theme);
     }
 }
 

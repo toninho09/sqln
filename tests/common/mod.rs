@@ -82,7 +82,7 @@ pub fn select_row(
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     // A catalog in a new read has no new table yet.
-    while app.connections()[connection].catalog_state == CatalogState::Loading {
+    while app.connections()[connection].catalog_state() == CatalogState::Loading {
         app.drain_events();
         assert!(
             std::time::Instant::now() < deadline,
@@ -111,7 +111,8 @@ pub fn select_row(
         if row.connection == connection && branch && closed {
             press(app, KeyCode::Right);
             // A connection waits for its catalog, and a schema opens at once.
-            while row.kind == RowKind::Connection && app.connections()[connection].catalog.is_none()
+            while row.kind == RowKind::Connection
+                && app.connections()[connection].catalog().is_none()
             {
                 app.drain_events();
                 assert!(

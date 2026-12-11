@@ -37,7 +37,7 @@ fn the_form_of_an_open_connection_marks_a_database_and_the_tree_follows() {
         crate::common::focus_form_field(app, Field::Save);
         app.on_event(Event::Key(crate::common::key(KeyCode::Enter)));
         assert!(app.form().is_none());
-        let definition = app.connections()[0].definition.as_ref().unwrap();
+        let definition = app.connections()[0].definition().unwrap();
         assert_eq!(definition.schemas, ["13"]);
         wait_for_catalog(app);
         assert_eq!(catalog_names(app), ["0", "13"]);

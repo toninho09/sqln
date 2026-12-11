@@ -24,6 +24,6 @@ pub(super) const VIEW: ModalView = ModalView {
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(prompt) = &app.auth.prompt {
-        app.layout.password = crate::ui::prompt::draw_password(frame, prompt, &app.theme);
+        app.view.layout.password = crate::ui::prompt::draw_password(frame, prompt, &app.view.theme);
     }
 }

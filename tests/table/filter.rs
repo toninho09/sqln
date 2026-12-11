@@ -82,7 +82,7 @@ fn two_clicks_far_apart_in_time_do_not_open_a_table() {
     let mut f = Fixture::sqlite("slow-click", &numbered(3), Settings::default());
     f.prefix('h');
     f.code(KeyCode::Right);
-    f.pump_until(|f| f.app.connections()[0].catalog.is_some());
+    f.pump_until(|f| f.app.connections()[0].catalog().is_some());
     f.code(KeyCode::Down);
     f.code(KeyCode::Down);
     f.code(KeyCode::Right);
@@ -551,7 +551,7 @@ fn escape_closes_the_note_of_the_filter() {
     assert!(!f.screen_at(80, 24).contains("Reading the columns"));
     recorder.columns_release.notify_one();
     f.pump_until(|f| {
-        let catalog = f.app.connections()[0].catalog.as_ref().unwrap();
+        let catalog = f.app.connections()[0].catalog().unwrap();
         let (_, users) = catalog.relation(Some("public"), "users").unwrap();
         users.columns != Columns::NotLoaded
     });

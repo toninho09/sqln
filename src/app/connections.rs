@@ -34,13 +34,13 @@ pub(in crate::app) use url_file::{Installs, UrlFile};
 impl App {
     /// Starts the manager at its first use, so a start without a database has no runtime.
     pub(super) fn ensure_manager(&mut self) -> bool {
-        if self.manager.is_some() {
+        if self.runtime.manager.is_some() {
             return true;
         }
-        match Manager::with_wake(self.budget.clone(), self.wake.clone()) {
+        match Manager::with_wake(self.runtime.budget.clone(), self.runtime.wake.clone()) {
             Ok((manager, events)) => {
-                self.manager = Some(manager);
-                self.events = Some(events);
+                self.runtime.manager = Some(manager);
+                self.runtime.events = Some(events);
                 true
             }
             Err(error) => {
@@ -66,9 +66,10 @@ impl App {
             return None;
         }
         let settings = self.connection_settings(None, definition.as_ref());
-        let manager = self.manager.as_mut()?;
+        let manager = self.runtime.manager.as_mut()?;
         let id = manager.add_connection(connector.clone(), settings);
-        self.connections
+        self.workspace
+            .connections
             .push(Connection::new(id, name, definition, connector.as_ref()));
         Some(id)
     }
@@ -81,28 +82,27 @@ impl App {
         id: Option<ConnectionId>,
         definition: Option<&Definition>,
     ) -> Settings {
-        let mut settings = definition.map_or_else(
-            || self.settings.clone(),
-            |definition| definition.settings(&self.settings),
-        );
-        settings.read_only |= id.is_some_and(|id| self.is_session_read_only(id));
-        settings
+        self.config
+            .connection_settings(&self.workspace, id, definition)
     }
 
     /// Gives the saved settings to each connection. A running execution keeps its values.
     pub(super) fn update_connection_settings(&self) {
-        let Some(manager) = &self.manager else {
+        let Some(manager) = &self.runtime.manager else {
             return;
         };
-        for connection in &self.connections {
-            let settings =
-                self.connection_settings(Some(connection.id), connection.definition.as_ref());
+        for connection in &self.workspace.connections {
+            let settings = self.config.connection_settings(
+                &self.workspace,
+                Some(connection.id),
+                connection.definition(),
+            );
             manager.update_settings(connection.id, settings);
         }
     }
 
     pub(super) fn prepare_database(&mut self) {
-        let Some(path) = self.database.clone() else {
+        let Some(path) = self.config.database.clone() else {
             return;
         };
         if path
@@ -115,14 +115,14 @@ impl App {
         }
         if let Err(error) = validate_path(&path) {
             self.status = Some(error.message);
-            self.database = None;
+            self.config.database = None;
             return;
         }
         if path.exists() {
             self.add_sqlite(SqliteTarget::new(&path));
-        } else if self.target_options.read_only == Some(true) {
+        } else if self.config.target_options.read_only == Some(true) {
             self.status = Some(text::READ_ONLY_NO_FILE.to_owned());
-            self.database = None;
+            self.config.database = None;
         } else {
             self.show_dialog(
                 text::TITLE_CREATE,
@@ -138,21 +138,18 @@ impl App {
     /// Adds the file of the command line. It follows the limits of the settings, and
     /// the connection options of the command line replace them.
     fn add_sqlite(&mut self, target: SqliteTarget) -> Option<ConnectionId> {
-        let mut definition = Definition::sqlite(target);
-        definition.max_connections = self.settings.max_connections;
-        definition.connect_timeout = self.settings.connect_timeout;
-        definition.sql_timeout = self.settings.sql_timeout;
-        definition.idle_timeout = self.settings.idle_timeout;
         // `main` checks the options first, so this error is only a guard.
-        if let Err(message) = definition.apply(&self.target_options) {
-            self.status = Some(message);
-            return None;
+        match self.config.sqlite_definition(target) {
+            Ok(definition) => self.add_definition(definition),
+            Err(message) => {
+                self.status = Some(message);
+                None
+            }
         }
-        self.add_definition(definition)
     }
 
     pub(super) fn create_database(&mut self) {
-        let Some(path) = self.database.clone() else {
+        let Some(path) = self.config.database.clone() else {
             return;
         };
         let mut target = SqliteTarget::new(&path);
@@ -166,7 +163,7 @@ impl App {
 
     /// Gives a console a task of the connection. The console must have no connection.
     pub(super) fn bind_console(&mut self, index: usize, connection: ConnectionId) {
-        let Some(manager) = &mut self.manager else {
+        let Some(manager) = &mut self.runtime.manager else {
             return;
         };
         let Some(id) = manager.open_console(connection) else {
@@ -176,7 +173,7 @@ impl App {
         // The name comes first, while the console has no connection to count. An agent tab
         // keeps the name of its agent.
         let previous = self.tabs.consoles[index].id;
-        let fresh = (self.persist.is_some()
+        let fresh = (self.config.persist.is_some()
             && self.tabs.consoles[index].file.is_none()
             && !self.agent.owns(previous))
         .then(|| self.fresh_console_name(connection));
@@ -218,7 +215,8 @@ impl App {
     }
 
     pub(super) fn connection_index(&self, id: ConnectionId) -> Option<usize> {
-        self.connections
+        self.workspace
+            .connections
             .iter()
             .position(|connection| connection.id == id)
     }
@@ -230,7 +228,7 @@ impl App {
         let id = self.tabs.consoles[index].connection?;
         let connection = self.connection_mut(id)?;
         let current = schema.or_else(|| connection.default_schema.clone());
-        if let Some(catalog) = &mut connection.catalog {
+        if let Some(catalog) = connection.catalog_mut() {
             catalog.current_schema = current;
         }
         Some(id)
@@ -246,7 +244,7 @@ impl App {
     pub(super) fn ensure_catalog(&mut self, id: ConnectionId) {
         let not_loaded = self
             .connection(id)
-            .is_some_and(|connection| connection.catalog_state == CatalogState::NotLoaded);
+            .is_some_and(|connection| connection.catalog_state() == CatalogState::NotLoaded);
         if not_loaded {
             self.reload_catalog(id);
         }
@@ -260,8 +258,7 @@ impl App {
         self.counters.catalog_reads += 1;
         let read = self.counters.catalog_reads;
         if let Some(connection) = self.connection_mut(id) {
-            connection.catalog_read = read;
-            connection.catalog_state = CatalogState::Loading;
+            connection.begin_catalog_read(read);
         }
         self.note_ai_catalog_read(id);
         self.authorize(id, super::auth::Use::Catalog(id, read));
@@ -272,6 +269,7 @@ impl App {
     /// text with it, and the checks before a run read the strings as the server does.
     pub(super) fn sync_dialect(&mut self, id: ConnectionId) {
         let Some(dialect) = self
+            .runtime
             .manager
             .as_ref()
             .and_then(|manager| manager.dialect(id))
@@ -301,7 +299,7 @@ impl App {
         // Reads can overlap, and an older read can miss the result of a DDL statement.
         if self
             .connection(id)
-            .is_none_or(|connection| connection.catalog_read != read)
+            .is_none_or(|connection| !connection.is_current_read(read))
         {
             return;
         }
@@ -316,7 +314,7 @@ impl App {
                 if let Some(connection) = self.connection_mut(id) {
                     connection.set_catalog(catalog);
                 }
-                for relation in self.navigator.open_relations(id) {
+                for relation in self.workspace.navigator.open_relations(id) {
                     self.request_columns(id, relation);
                 }
                 self.refresh_consoles(id);
@@ -324,7 +322,7 @@ impl App {
             }
             Err(message) => {
                 if let Some(connection) = self.connection_mut(id) {
-                    connection.catalog_state = CatalogState::Failed;
+                    connection.catalog_failed();
                 }
                 self.status = Some(message);
                 None
@@ -353,7 +351,7 @@ impl App {
             .retain(|requested| requested != relation);
         match columns {
             Ok(columns) => {
-                if let Some(catalog) = &mut connection.catalog {
+                if let Some(catalog) = connection.catalog_mut() {
                     catalog.set_columns(relation, columns, foreign_keys, referencing);
                 }
                 self.refresh_consoles(id);
@@ -389,7 +387,7 @@ impl App {
         for index in 0..self.tabs.consoles.len() {
             if self.tabs.consoles[index].connection == Some(id) {
                 self.catalog_for(index);
-                let catalog = App::catalog_of(&self.connections, id);
+                let catalog = self.workspace.catalog(id);
                 self.tabs.consoles[index]
                     .editor
                     .refresh_suggestions(catalog);
@@ -410,13 +408,19 @@ impl App {
 
     pub(super) fn request_columns(&mut self, id: ConnectionId, relation: RelationRef) {
         if self
+            .config
             .persist
             .as_ref()
             .is_some_and(|persist| persist.error.is_some())
         {
             return;
         }
-        let Some(connection) = self.connections.iter_mut().find(|item| item.id == id) else {
+        let Some(connection) = self
+            .workspace
+            .connections
+            .iter_mut()
+            .find(|item| item.id == id)
+        else {
             return;
         };
         if !connection.requested_columns.contains(&relation) {
@@ -499,7 +503,8 @@ impl App {
     }
 
     pub(super) fn can_disconnect(&self, id: ConnectionId) -> bool {
-        self.manager
+        self.runtime
+            .manager
             .as_ref()
             .is_some_and(|manager| manager.is_connected(id) || manager.has_copy(id))
     }
@@ -512,7 +517,7 @@ impl App {
         if self.url_copy_running(id) {
             self.discard_url_file(id);
         }
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.disconnect(id);
         }
     }
@@ -524,6 +529,7 @@ impl App {
         self.invalidate_ai_schema(id);
         self.forget_ai_schema(id);
         let connected = self
+            .runtime
             .manager
             .as_ref()
             .is_some_and(|manager| manager.is_connected(id));
@@ -532,18 +538,16 @@ impl App {
             return;
         }
         let has_copy = self
+            .runtime
             .manager
             .as_ref()
             .is_some_and(|manager| manager.has_copy(id));
         self.discard_url_file(id);
-        if has_copy
-            && let Some(definition) = self
-                .connection(id)
-                .and_then(|item| item.definition.as_ref())
+        if has_copy && let Some(definition) = self.connection(id).and_then(|item| item.definition())
         {
             let settings = self.connection_settings(Some(id), Some(definition));
             let connector = crate::connector::open(definition);
-            if let Some(manager) = &mut self.manager {
+            if let Some(manager) = &mut self.runtime.manager {
                 manager.replace_connection(id, connector, settings);
             }
         }
@@ -557,6 +561,7 @@ impl App {
     /// The idle limit closed sessions. The explorer redraws, and no message appears.
     pub(super) fn on_idle_closed(&mut self, id: ConnectionId) {
         let connected = self
+            .runtime
             .manager
             .as_ref()
             .is_some_and(|manager| manager.is_connected(id));
@@ -599,7 +604,7 @@ impl App {
             .connection(id)
             .filter(|item| {
                 matches!(
-                    item.credential,
+                    item.credential(),
                     CredentialName::Vault | CredentialName::GlobalPlainText
                 )
             })
@@ -608,7 +613,7 @@ impl App {
                     .map(|identity| (item.plain_name().to_owned(), identity))
             });
         // The scripts of the connection stay on disk. Only its definition goes.
-        if let Some(key) = self.connection(id).and_then(|item| item.key.clone())
+        if let Some(key) = self.connection(id).and_then(|item| item.key().cloned())
             && let Err(message) = self.change_config(key.scope, Change::Remove(key.id))
         {
             self.status = Some(message);
@@ -621,7 +626,7 @@ impl App {
     }
 
     pub(super) fn saved_identity(&self, connection: &Connection) -> Option<Identity> {
-        Identity::of(connection.key.as_ref()?, connection.definition.as_ref()?)
+        Identity::of(connection.key()?, connection.definition()?)
     }
 
     fn confirm_password_deletion(&mut self, id: ConnectionId) {
@@ -659,12 +664,14 @@ impl App {
         self.close_tabs_using(id);
         self.cancel_definitions_of(id);
         self.discard_url_file(id);
-        if let Some(manager) = &mut self.manager {
+        if let Some(manager) = &mut self.runtime.manager {
             manager.remove_connection(id);
         }
-        self.connections.retain(|connection| connection.id != id);
-        self.navigator.forget(id);
-        refresh_labels(&mut self.connections);
+        self.workspace
+            .connections
+            .retain(|connection| connection.id != id);
+        self.workspace.navigator.forget(id);
+        refresh_labels(&mut self.workspace.connections);
     }
 
     /// The console keeps its text and its results, and it cannot run.
@@ -674,7 +681,7 @@ impl App {
         let id = self.counters.next_unbound_console;
         self.counters.next_unbound_console -= 1;
         let console = &mut self.tabs.consoles[index];
-        if let Some(manager) = &mut self.manager {
+        if let Some(manager) = &mut self.runtime.manager {
             manager.close_console(console.id);
         }
         let previous = console.id;
@@ -724,7 +731,7 @@ impl App {
         }) else {
             return;
         };
-        let (Some(manager), vault) = (&self.manager, self.ai_vault()) else {
+        let (Some(manager), vault) = (&self.runtime.manager, self.ai_vault()) else {
             return;
         };
         let sender = self.background.registry_writes.sender.clone();

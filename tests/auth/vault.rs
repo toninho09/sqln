@@ -44,7 +44,7 @@ fn saving_a_prompt_password_updates_only_the_credential_reference() {
     f.enter_password(true);
     f.idle();
     assert_eq!(f.vault.state.lock().unwrap().writes, 1);
-    assert_eq!(f.app.connections()[0].credential, CredentialName::Vault);
+    assert_eq!(f.app.connections()[0].credential(), CredentialName::Vault);
     assert_eq!(
         f.vault
             .state
@@ -109,7 +109,7 @@ fn a_failed_vault_save_keeps_the_password_for_a_session_without_an_automatic_ret
     f.idle();
     assert_eq!(f.password(), Some(PASSWORD));
     assert_eq!(f.vault.state.lock().unwrap().writes, 1);
-    assert_eq!(f.app.connections()[0].credential, CredentialName::Session);
+    assert_eq!(f.app.connections()[0].credential(), CredentialName::Session);
 }
 
 #[test]

@@ -24,6 +24,6 @@ pub(super) const VIEW: ModalView = ModalView {
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(window) = &app.modals.browser {
-        app.layout.browser = draw_browser(frame, window, &app.theme);
+        app.view.layout.browser = draw_browser(frame, window, &app.view.theme);
     }
 }

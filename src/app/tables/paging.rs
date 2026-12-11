@@ -39,7 +39,7 @@ impl App {
         let page_size = if kafka {
             crate::connector::kafka::TOPIC_TAB_MESSAGES
         } else {
-            self.settings.page_size
+            self.config.settings.page_size
         };
         let topic = kafka && relation.schema == crate::connector::kafka::TOPICS;
         let group = kafka && relation.schema == crate::connector::kafka::GROUPS;
@@ -137,8 +137,11 @@ impl App {
         let Some(dialect) = self.ready_table() else {
             return;
         };
-        let budget = self.budget.clone();
-        let request = self.table_mut().and_then(|tab| tab.apply(dialect, &budget));
+        let budget = &self.runtime.budget;
+        let request = self
+            .tabs
+            .table_mut()
+            .and_then(|tab| tab.apply(dialect, budget));
         self.run_page(request);
     }
 
@@ -146,10 +149,10 @@ impl App {
         let Some(dialect) = self.ready_table() else {
             return;
         };
-        let budget = self.budget.clone();
-        let request = self.table_mut().and_then(|tab| {
+        let budget = &self.runtime.budget;
+        let request = self.tabs.table_mut().and_then(|tab| {
             tab.edit_reload = false;
-            tab.reload(dialect, &budget)
+            tab.reload(dialect, budget)
         });
         self.run_page(request);
     }
@@ -158,8 +161,11 @@ impl App {
         let Some(dialect) = self.ready_table() else {
             return;
         };
-        let budget = self.budget.clone();
-        let request = self.table_mut().and_then(|tab| tab.clear(dialect, &budget));
+        let budget = &self.runtime.budget;
+        let request = self
+            .tabs
+            .table_mut()
+            .and_then(|tab| tab.clear(dialect, budget));
         self.run_page(request);
     }
 
@@ -168,10 +174,11 @@ impl App {
         let Some(dialect) = self.ready_table() else {
             return;
         };
-        let budget = self.budget.clone();
+        let budget = &self.runtime.budget;
         let request = self
+            .tabs
             .table_mut()
-            .and_then(|tab| tab.sort_by(column, dialect, &budget));
+            .and_then(|tab| tab.sort_by(column, dialect, budget));
         self.run_page(request);
     }
 
@@ -196,9 +203,10 @@ impl App {
         let Some(dialect) = self.ready_table() else {
             return;
         };
-        let budget = self.budget.clone();
-        let Some(tab) = self.table_mut() else { return };
-        match tab.next_page(dialect, &budget) {
+        let Some(tab) = self.tabs.table_mut() else {
+            return;
+        };
+        match tab.next_page(dialect, &self.runtime.budget) {
             Ok(request) => self.run_page(Some(PageRequest { show, ..request })),
             Err(reason) => self.status = Some(reason.to_owned()),
         }
@@ -242,7 +250,7 @@ impl App {
         if !tab.is_busy() {
             return;
         }
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.stop(tab.id);
             tab.phase = crate::console::Phase::Stopping;
         }

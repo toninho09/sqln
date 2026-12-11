@@ -7,7 +7,7 @@ impl App {
         if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
             return;
         }
-        let (options, row, serial) = &self.layout.dialog;
+        let (options, row, serial) = &self.view.layout.dialog;
         // A click that arrives before the next frame can find another dialog in
         // front. The places of the drawn dialog do not apply to it.
         if self.modals.dialogs.front().map(|dialog| dialog.serial) != Some(*serial) {
@@ -28,7 +28,7 @@ impl App {
     }
 
     pub(in crate::app) fn on_picker_mouse(&mut self, mouse: MouseEvent) {
-        let (area, first) = self.layout.picker;
+        let (area, first) = self.view.layout.picker;
         let inside = area.contains(Position::new(mouse.column, mouse.row));
         let Some(picker) = &mut self.modals.picker else {
             return;
@@ -52,7 +52,7 @@ impl App {
     /// A click moves the cursor, and a second click opens the row. With one click, the
     /// second click of a habit would act on a row of the next folder.
     pub(in crate::app) fn on_browser_mouse(&mut self, mouse: MouseEvent) {
-        let (area, first) = self.layout.browser;
+        let (area, first) = self.view.layout.browser;
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left)
                 if area.contains(Position::new(mouse.column, mouse.row)) =>
@@ -81,7 +81,7 @@ impl App {
     }
 
     pub(in crate::app) fn on_palette_mouse(&mut self, mouse: MouseEvent) {
-        let (area, first) = self.layout.palette;
+        let (area, first) = self.view.layout.palette;
         let inside = area.contains(Position::new(mouse.column, mouse.row));
         let Some(palette) = &mut self.modals.palette else {
             return;
@@ -98,7 +98,7 @@ impl App {
     }
 
     pub(in crate::app) fn on_history_mouse(&mut self, mouse: MouseEvent) {
-        let (area, first) = self.layout.history;
+        let (area, first) = self.view.layout.history;
         let inside = area.contains(Position::new(mouse.column, mouse.row));
         let Some(list) = &mut self.modals.history else {
             return;
@@ -130,7 +130,7 @@ impl App {
             return;
         }
         let position = Position::new(mouse.column, mouse.row);
-        let layout = &self.layout.form;
+        let layout = &self.view.layout.form;
         let inside = |(_, area): &&(_, Rect)| area.contains(position);
         let section = layout
             .sections
@@ -169,7 +169,7 @@ impl App {
 
     /// A click adds or removes the mark of a row. The wheel moves the cursor.
     fn on_schema_list_mouse(&mut self, mouse: MouseEvent) {
-        let (area, first) = self.layout.form.list;
+        let (area, first) = self.view.layout.form.list;
         let inside = area.contains(Position::new(mouse.column, mouse.row));
         let Some(open) = self
             .modals
@@ -195,7 +195,7 @@ impl App {
             mouse.kind,
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
         ) {
-            let settings = &self.layout.settings;
+            let settings = &self.view.layout.settings;
             let inside_commands = settings.fields.iter().any(|(field, area)| {
                 *field == SettingsField::ShortcutCommands && area.contains(position)
             });
@@ -220,6 +220,7 @@ impl App {
             return;
         }
         if let Some((action, _)) = self
+            .view
             .layout
             .settings
             .command_rows
@@ -232,6 +233,7 @@ impl App {
             return;
         }
         if let Some((id, _)) = self
+            .view
             .layout
             .settings
             .theme_rows
@@ -244,6 +246,7 @@ impl App {
             return;
         }
         if let Some((role, _)) = self
+            .view
             .layout
             .settings
             .color_rows
@@ -255,7 +258,7 @@ impl App {
             }
             return;
         }
-        let sections = &self.layout.settings.sections;
+        let sections = &self.view.layout.settings.sections;
         if let Some(section) = sections.iter().position(|area| area.contains(position)) {
             if let Some(form) = &mut self.modals.settings_form {
                 form.open_section(section);
@@ -263,6 +266,7 @@ impl App {
             return;
         }
         let field = self
+            .view
             .layout
             .settings
             .fields

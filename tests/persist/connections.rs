@@ -52,7 +52,7 @@ fn a_form_for_a_network_connection_saves_no_password_in_the_file() {
     assert!(text.contains("\"credential\": \"session\""), "{text}");
     assert!(!text.contains("hunter2"), "{text}");
     // The password stays in memory for the session.
-    let definition = session.app.connections()[0].definition.as_ref().unwrap();
+    let definition = session.app.connections()[0].definition().unwrap();
     assert!(format!("{definition:?}").contains("Secret(***)"));
 }
 
@@ -188,7 +188,7 @@ fn the_sql_limit_of_a_connection_saves_and_zero_means_no_limit() {
     let text = fs::read_to_string(store.global.config_file()).unwrap();
     assert!(text.contains("\"sqlTimeoutSeconds\": null"), "{text}");
     session.prefix('r');
-    let definition = session.app.connections()[0].definition.as_ref().unwrap();
+    let definition = session.app.connections()[0].definition().unwrap();
     assert_eq!(definition.sql_timeout, None);
 }
 
@@ -213,7 +213,7 @@ fn the_idle_limit_of_a_connection_starts_at_300_and_zero_keeps_the_sessions() {
     let text = fs::read_to_string(store.global.config_file()).unwrap();
     assert!(text.contains("\"idleTimeoutSeconds\": null"), "{text}");
     session.prefix('r');
-    let definition = session.app.connections()[0].definition.as_ref().unwrap();
+    let definition = session.app.connections()[0].definition().unwrap();
     assert_eq!(definition.idle_timeout, None);
 }
 
@@ -320,7 +320,7 @@ fn a_merged_save_keeps_the_permission_to_create_the_file() {
     assert!(session.app.form().is_none(), "{}", session.screen());
     let text = fs::read_to_string(store.global.config_file()).unwrap();
     assert!(text.contains("\"readOnly\": true"), "{text}");
-    let definition = session.app.connections()[0].definition.clone().unwrap();
+    let definition = session.app.connections()[0].definition().cloned().unwrap();
     assert!(
         matches!(definition.source, Source::Sqlite(ref target) if target.allow_create),
         "{definition:?}"

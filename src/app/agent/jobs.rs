@@ -88,7 +88,7 @@ impl App {
             .into_iter()
             .map(|id| {
                 self.connection(id)
-                    .map(|connection| (id, connection.generation))
+                    .map(|connection| (id, connection.generation()))
                     .ok_or_else(missing)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -100,7 +100,7 @@ impl App {
                 .map(String::capacity)
                 .sum::<usize>()
         });
-        let hold = agent::Hold::new(bytes.saturating_mul(2), &self.budget)?;
+        let hold = agent::Hold::new(bytes.saturating_mul(2), &self.runtime.budget)?;
         let notification_connection = connections[0].0;
         let notice = self.agent_console(session, notification_connection, None)?;
         if let Some(index) = self.console_index(notice) {
@@ -119,7 +119,7 @@ impl App {
                     )
                 })
                 .collect();
-            if let Some(manager) = &mut self.manager {
+            if let Some(manager) = &mut self.runtime.manager {
                 for (console, name) in histories {
                     manager.set_console_history(console, target, name);
                 }
@@ -216,10 +216,9 @@ impl App {
         let dialect = item.dialect;
         // The connection value wins over Max scan of the settings.
         let scan = item
-            .definition
-            .as_ref()
-            .map_or(self.settings.max_scan, |definition| {
-                definition.settings(&self.settings).max_scan
+            .definition()
+            .map_or(self.config.settings.max_scan, |definition| {
+                definition.settings(&self.config.settings).max_scan
             });
         let total = draft.plan.statements.iter().map(String::len).sum::<usize>();
         if total > agent::MAX_FRAME {
@@ -237,7 +236,7 @@ impl App {
             (false, None) => total,
             (false, Some(_)) => total.saturating_mul(2),
         };
-        let validation_hold = agent::Hold::new(reserved, &self.budget)?;
+        let validation_hold = agent::Hold::new(reserved, &self.runtime.budget)?;
         let statements = (!internal).then(|| draft.plan.statements.clone());
         let job = self.new_agent_job(
             session,
@@ -255,7 +254,8 @@ impl App {
             }
             let sender = self.agent.sender.clone();
             let key = job.clone();
-            self.manager
+            self.runtime
+                .manager
                 .as_ref()
                 .ok_or_else(missing)?
                 .spawn_blocking(move || {
@@ -486,7 +486,7 @@ impl App {
         let valid = !job.cancel.is_cancelled()
             && job.connections.iter().all(|(id, generation)| {
                 self.connection(*id)
-                    .is_some_and(|connection| connection.generation == *generation)
+                    .is_some_and(|connection| connection.generation() == *generation)
             });
         if !valid {
             self.fail_agent_job(
@@ -509,7 +509,7 @@ impl App {
             );
             return;
         }
-        let Some(manager) = self.manager.as_ref() else {
+        let Some(manager) = self.runtime.manager.as_ref() else {
             self.fail_agent_job(id, "The execution manager is not available.");
             return;
         };
@@ -552,7 +552,11 @@ impl App {
                 self.tabs.consoles[index]
                     .ran_parameters
                     .clone_from(&draft.options.parameters);
-                self.tabs.consoles[index].begin_execution(execution, &draft.plan, &self.budget);
+                self.tabs.consoles[index].begin_execution(
+                    execution,
+                    &draft.plan,
+                    &self.runtime.budget,
+                );
                 self.tabs.consoles[index].explain = draft.explain;
                 if draft.revision.is_none() {
                     self.tabs.consoles[index].editor.clear_marks();
@@ -565,10 +569,11 @@ impl App {
             let request = match &job.output {
                 Output::Fields(topic) => MetadataRead::Fields(topic.clone()),
                 _ => MetadataRead::Catalog(
-                    self.connections
+                    self.workspace
+                        .connections
                         .iter()
                         .find(|item| item.id == connection)
-                        .and_then(|item| item.definition.as_ref())
+                        .and_then(|item| item.definition())
                         .map(|definition| definition.schemas.clone())
                         .unwrap_or_default(),
                 ),
@@ -711,7 +716,7 @@ impl App {
 
     /// Closes the executor consoles of an agent read that did not start.
     fn close_agent_consoles(&mut self, consoles: &[ConsoleId]) {
-        if let Some(manager) = &mut self.manager {
+        if let Some(manager) = &mut self.runtime.manager {
             for console in consoles {
                 manager.close_console(*console);
             }

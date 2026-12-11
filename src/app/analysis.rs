@@ -65,7 +65,7 @@ impl App {
                     &result.table,
                     result.view.col,
                     self.analysis_complete(),
-                    &self.budget,
+                    &self.runtime.budget,
                 );
                 self.start_analysis(job);
             }
@@ -200,7 +200,7 @@ impl App {
                     cursor,
                     kind,
                     self.analysis_complete(),
-                    &self.budget,
+                    &self.runtime.budget,
                 );
                 self.start_analysis(job);
             }
@@ -238,7 +238,7 @@ impl App {
                     &previous.table,
                     keys,
                     (&names.0, &names.1),
-                    &self.budget,
+                    &self.runtime.budget,
                 ) {
                     Ok(job) => self.start_analysis(job),
                     Err(reason) => self.status = Some(reason.into()),

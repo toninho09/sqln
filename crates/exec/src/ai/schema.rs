@@ -1,5 +1,5 @@
 //! Structural metadata transforms. Database readers live in the executor.
-use super::{Memory, Object, Snapshot};
+use super::{AiError, Memory, Object, Snapshot};
 use crate::catalog::{Catalog, ColumnNote};
 use crate::grid::{Budget, Row};
 use crate::sql::Dialect;
@@ -17,17 +17,14 @@ pub struct Builder {
     memory: Memory,
 }
 impl Builder {
-    pub fn new(catalog: &Catalog, budget: &Arc<Budget>) -> Result<Self, String> {
+    pub fn new(catalog: &Catalog, budget: &Arc<Budget>) -> Result<Self, AiError> {
         let mut builder = Self {
             objects: BTreeMap::new(),
             memory: Memory::new(budget),
         };
         for schema in &catalog.schemas {
             if schema.partial {
-                return Err(
-                    "The catalog is incomplete. Limit the schemas and refresh before using AI."
-                        .into(),
-                );
+                return Err(AiError::PartialCatalog);
             }
             for relation in &schema.relations {
                 builder
@@ -69,7 +66,7 @@ impl Builder {
         columns: &[String],
         row: &Row,
         all_columns: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), AiError> {
         let index = if section == "definition" {
             2
         } else {
@@ -119,7 +116,7 @@ pub fn kafka_snapshot(
     catalog: &Catalog,
     fields: &[TopicFields],
     budget: &Arc<Budget>,
-) -> Result<Snapshot, String> {
+) -> Result<Snapshot, AiError> {
     use sqln_lang::kafka::{GROUPS, TOPICS};
     let mut objects = Vec::new();
     for schema in &catalog.schemas {

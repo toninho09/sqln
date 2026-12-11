@@ -145,7 +145,7 @@ impl App {
             self.status = Some(text::range_needs_question(&warning));
             return false;
         }
-        if console.run_blocked(&plan, false, &self.budget) {
+        if console.run_blocked(&plan, false, &self.runtime.budget) {
             self.status = Some(text::RUN_BUDGET_FULL.to_owned());
             return false;
         }
@@ -286,7 +286,7 @@ impl App {
                 {
                     Ok(parameters) => parameters,
                     Err(reason) => {
-                        self.navigator_focused = false;
+                        self.workspace.navigator_focused = false;
                         self.tabs.consoles[index].focus = Focus::Parameters;
                         self.status = Some(reason);
                         return;
@@ -308,7 +308,11 @@ impl App {
                         return;
                     }
                 };
-                if self.tabs.consoles[index].run_blocked(&plan, explain.is_some(), &self.budget) {
+                if self.tabs.consoles[index].run_blocked(
+                    &plan,
+                    explain.is_some(),
+                    &self.runtime.budget,
+                ) {
                     self.status = Some(text::RUN_BUDGET_FULL.to_owned());
                     return;
                 }
@@ -439,7 +443,7 @@ impl App {
         }
         let console = &mut self.tabs.consoles[index];
         if console.is_busy()
-            && let Some(manager) = &self.manager
+            && let Some(manager) = &self.runtime.manager
         {
             manager.stop(console.id);
             console.phase = Phase::Stopping;
@@ -451,7 +455,8 @@ impl App {
     /// Returns false until a session of the connection reads the part of the dialect that
     /// the server gives.
     pub(super) fn dialect_known(&self, connection: ConnectionId) -> bool {
-        self.manager
+        self.runtime
+            .manager
             .as_ref()
             .is_none_or(|manager| manager.dialect_known(connection))
     }
@@ -478,7 +483,7 @@ impl App {
             self.pending.dialects.push(wait);
             self.status = Some(text::DIALECT_READING.to_owned());
         }
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.read_dialect(connection);
         }
     }
@@ -559,7 +564,7 @@ impl App {
             self.status = Some(text::NO_TRANSACTION.to_owned());
             return;
         }
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.transaction(console.id, command);
         }
     }

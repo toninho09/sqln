@@ -55,8 +55,8 @@ fn draw(app: &mut App, frame: &mut Frame) {
             &dialog.body,
             &labels,
             dialog.focus,
-            &app.theme,
+            &app.view.theme,
         );
-        app.layout.dialog = (options, row, dialog.serial);
+        app.view.layout.dialog = (options, row, dialog.serial);
     }
 }

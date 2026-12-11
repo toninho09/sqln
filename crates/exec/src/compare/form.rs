@@ -139,7 +139,7 @@ impl FieldList {
         let words = words_of(text);
         let names: Vec<(usize, String)> = names
             .enumerate()
-            .filter(|(_, name)| holds_words(&[&name.to_lowercase()], &words))
+            .filter(|(_, name)| holds_words(&[name], &words))
             .map(|(place, name)| (place, name.to_owned()))
             .collect();
         let wanted = if text.is_empty() { current } else { Some(text) };

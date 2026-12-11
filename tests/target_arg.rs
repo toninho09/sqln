@@ -223,7 +223,7 @@ fn the_first_console_uses_the_target_and_not_the_saved_connection() {
     });
     let id = app.console().connection.unwrap();
     assert_eq!(app.connections()[0].id, id);
-    assert_eq!(app.connections()[0].key, None);
+    assert_eq!(app.connections()[0].key(), None);
     assert_eq!(app.connections().len(), 2);
 }
 
@@ -313,7 +313,7 @@ fn a_missing_file_asks_first_and_then_binds_the_console() {
 
     let id = app.console().connection.unwrap();
     let connection = app.connections().iter().find(|c| c.id == id).unwrap();
-    assert_eq!(connection.key, None);
+    assert_eq!(connection.key(), None);
     assert!(connection.name.contains("new.db"));
 }
 
@@ -434,7 +434,7 @@ fn the_options_of_the_command_line_apply_to_the_sqlite_file() {
         session_target: true,
         ..Options::default()
     });
-    let definition = app.connections()[0].definition.as_ref().unwrap();
+    let definition = app.connections()[0].definition().unwrap();
     assert!(definition.read_only);
     assert!(definition.production);
     assert_eq!(definition.max_connections, 2);

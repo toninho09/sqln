@@ -24,7 +24,7 @@ impl App {
             grid.table.rows = rows;
         }
         text.map_err(|message| Error::new("definition_failed", message))
-            .and_then(|text| Text::new(text, &self.budget))
+            .and_then(|text| Text::new(text, &self.runtime.budget))
     }
 
     /// Reads the field paths of a Kafka topic from its Schema Registry schemas.
@@ -55,14 +55,14 @@ impl App {
     ) -> Reply {
         let item = self.connection(connection).ok_or_else(missing)?;
         let filter = schema.map(str::to_owned);
-        if !refresh && let Some(catalog) = &item.catalog {
+        if !refresh && let Some(catalog) = &item.catalog() {
             let value = catalog_value(catalog, item.dialect, schema)?;
             let text = serde_json::to_string(&value)
                 .map_err(|_| Error::new("encoding_failed", "Cannot encode the cached catalog."))?;
             if text.len() <= agent::PAGE_BYTES / 3 {
                 return Ok(value);
             }
-            let artifact = Text::new(text, &self.budget)?;
+            let artifact = Text::new(text, &self.runtime.budget)?;
             let job = self.new_agent_job(
                 session,
                 Vec::new(),
@@ -85,7 +85,7 @@ impl App {
             Output::Catalog(connection, read, filter),
         )?;
         if let Some(item) = self.connection_mut(connection) {
-            item.catalog_read = read;
+            item.note_catalog_read(read);
         }
         self.agent_job_reply(session, &job)
     }
@@ -103,7 +103,7 @@ impl App {
         }
         if job.connections.iter().any(|(id, generation)| {
             self.connection(*id)
-                .is_none_or(|connection| connection.generation != *generation)
+                .is_none_or(|connection| connection.generation() != *generation)
         }) {
             self.fail_agent_job(id, "The connection changed during the metadata read.");
             return;
@@ -139,7 +139,9 @@ impl App {
                 return;
             }
         };
-        match text.and_then(|text| Text::new(text, &self.budget).map_err(|error| error.message)) {
+        match text
+            .and_then(|text| Text::new(text, &self.runtime.budget).map_err(|error| error.message))
+        {
             Ok(text) => {
                 self.complete_agent_job(id, Some(text));
             }
@@ -231,6 +233,7 @@ impl App {
             },
         );
         let console = self
+            .runtime
             .manager
             .as_mut()
             .and_then(|manager| manager.open_console(connection))
@@ -307,7 +310,7 @@ impl App {
                 .connection(connection)
                 .map(|item| (item.dialect, text::agent_tab_label(item.plain_name())))
                 .and_then(|(dialect, name)| {
-                    let console = self.manager.as_mut()?.open_console(connection)?;
+                    let console = self.runtime.manager.as_mut()?.open_console(connection)?;
                     Some(crate::compare_tab::SideRead::new(
                         console, side, dialect, name,
                     ))
@@ -357,7 +360,7 @@ impl App {
             }
         };
         tab.agent = true;
-        tab.begin(&self.budget);
+        tab.begin(&self.runtime.budget);
         let notice = text::agent_opened(&self.agent.client(session), &tab.label());
         let connection = tab.sides[0].side.connection;
         self.agent_notice(session, Some(connection), notice);

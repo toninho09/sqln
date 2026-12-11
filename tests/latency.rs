@@ -362,7 +362,7 @@ fn large_navigator(name: &str) -> sqln::app::App {
     press(&mut app, KeyCode::Char('h'));
     press(&mut app, KeyCode::Right);
     let deadline = Instant::now() + Duration::from_secs(30);
-    while app.connections()[0].catalog.is_none() {
+    while app.connections()[0].catalog().is_none() {
         app.drain_events();
         assert!(Instant::now() < deadline);
     }

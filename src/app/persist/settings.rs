@@ -21,7 +21,7 @@ impl App {
 
     /// Reads the values of the files into the dialog. It needs a valid configuration.
     pub(in crate::app) fn load_settings(&self) -> Result<LoadedSettings, String> {
-        let Some(persist) = &self.persist else {
+        let Some(persist) = &self.config.persist else {
             return Err(text::NO_STORE.to_owned());
         };
         if persist.error.is_some() {
@@ -42,10 +42,11 @@ impl App {
         });
         let (custom, notes) = load_themes(&persist.store);
         let used = self
+            .workspace
             .connections
             .iter()
             .filter_map(|connection| {
-                let theme = connection.definition.as_ref()?.theme.clone()?;
+                let theme = connection.definition()?.theme.clone()?;
                 theme.custom_id().map(str::to_owned)
             })
             .collect();
@@ -78,9 +79,9 @@ impl App {
     /// Writes a change to the global file, and keeps its new hash.
     pub(in crate::app) fn change_global(
         &mut self,
-        change: impl FnOnce(&Root) -> Result<u64, String>,
+        change: impl FnOnce(&Root) -> Result<u64, config::ChangeError>,
     ) {
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return;
         };
         let Some(root) = persist.store.root(Scope::Global) else {
@@ -95,7 +96,7 @@ impl App {
                     *known = Some(hash);
                 }
             }
-            Err(message) => self.status = Some(text::export_choices_failed(&message)),
+            Err(error) => self.status = Some(text::export_choices_failed(&error.to_string())),
         }
     }
 }

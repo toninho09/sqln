@@ -43,7 +43,7 @@ fn on_key(app: &mut App, key: KeyEvent) {
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(form) = &app.modals.form {
-        app.layout.form = draw_form(frame, form, &app.theme);
+        app.view.layout.form = draw_form(frame, form, &app.view.theme);
     }
 }
 

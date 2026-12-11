@@ -18,7 +18,7 @@ impl App {
         if self.modals.conflicts.is_some() {
             return false;
         }
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return false;
         };
         let mut rows = Vec::new();
@@ -67,7 +67,7 @@ impl App {
             return;
         }
         let position = Position::new(mouse.column, mouse.row);
-        let layout = &self.layout.conflicts;
+        let layout = &self.view.layout.conflicts;
         let row = layout
             .rows
             .iter()
@@ -101,7 +101,7 @@ impl App {
             return;
         };
         for row in conflicts.rows {
-            if let Some(persist) = &mut self.persist {
+            if let Some(persist) = &mut self.config.persist {
                 persist.presented.remove(&row.script);
             }
             let found = self.tabs.consoles.iter().position(|c| {

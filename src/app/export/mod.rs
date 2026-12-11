@@ -345,7 +345,7 @@ impl App {
                 return;
             }
         };
-        let (Some(manager), true) = (&self.manager, self.tab_exists(id)) else {
+        let (Some(manager), true) = (&self.runtime.manager, self.tab_exists(id)) else {
             writer.discard();
             return;
         };

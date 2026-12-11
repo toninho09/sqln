@@ -8,6 +8,49 @@ use crate::store::file::{self, Expect};
 use crate::store::{Root, Scope};
 use crate::text;
 
+/// Why a change of the configuration file was not written. The text of each kind is the
+/// text that the user reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChangeError {
+    /// Another program changed the file, or the entry, after the values were read. The
+    /// text tells what changed.
+    Changed(String),
+    /// The file of the project is a link to a file out of the project.
+    OutsideProject,
+    /// The change leaves the file invalid.
+    Invalid(String),
+    /// The lock, the read, or the write failed.
+    Failed(String),
+}
+
+impl std::fmt::Display for ChangeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ChangeError::OutsideProject => formatter.write_str(text::PROJECT_CONFIG_OUTSIDE),
+            ChangeError::Changed(message)
+            | ChangeError::Invalid(message)
+            | ChangeError::Failed(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl From<ChangeError> for String {
+    fn from(error: ChangeError) -> Self {
+        error.to_string()
+    }
+}
+
+impl From<file::WriteError> for ChangeError {
+    fn from(error: file::WriteError) -> Self {
+        match error {
+            file::WriteError::Changed | file::WriteError::Removed => {
+                ChangeError::Changed(error.to_string())
+            }
+            file::WriteError::Failed(message) => ChangeError::Failed(message),
+        }
+    }
+}
+
 /// A change of the connections of one file.
 pub enum Change {
     Upsert(Box<ConnectionEntry>),
@@ -24,7 +67,7 @@ pub enum Change {
 
 /// Applies a change to the file of a scope. It reads the file again under a lock,
 /// so that a change of another instance stays. It returns the hash of the new file.
-pub fn change_connections(root: &Root, scope: Scope, change: Change) -> Result<u64, String> {
+pub fn change_connections(root: &Root, scope: Scope, change: Change) -> Result<u64, ChangeError> {
     change_file(root, scope, None, |config| {
         match change {
             Change::Upsert(entry) => {
@@ -53,8 +96,8 @@ pub fn merge_connection(
     scope: Scope,
     base: &ConnectionEntry,
     entry: &ConnectionEntry,
-) -> Result<(u64, ConnectionEntry), String> {
-    let refused = || text::CONNECTION_CHANGED_OUTSIDE.to_owned();
+) -> Result<(u64, ConnectionEntry), ChangeError> {
+    let refused = || ChangeError::Changed(text::CONNECTION_CHANGED_OUTSIDE.to_owned());
     let json = |entry: &ConnectionEntry| match serde_json::to_value(entry) {
         Ok(serde_json::Value::Object(map)) => Ok(map),
         _ => Err(refused()),
@@ -69,7 +112,7 @@ pub fn merge_connection(
         let mut merged = json(item)?;
         merge_values(&mut merged, &json(base)?, &json(entry)?).map_err(|()| refused())?;
         *item = serde_json::from_value(serde_json::Value::Object(merged))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| ChangeError::Invalid(error.to_string()))?;
         written = Some(item.clone());
         Ok(())
     })?;
@@ -157,7 +200,7 @@ pub fn change_preferences(
     scope: Scope,
     preferences: Preferences,
     known: Option<u64>,
-) -> Result<u64, String> {
+) -> Result<u64, ChangeError> {
     change_file(root, scope, Some(known), |config| {
         config.preferences = preferences;
         Ok(())
@@ -165,7 +208,7 @@ pub fn change_preferences(
 }
 
 /// Writes the choices of the import dialog. The other values of the file stay.
-pub fn change_import(root: &Root, import: ImportChoices) -> Result<u64, String> {
+pub fn change_import(root: &Root, import: ImportChoices) -> Result<u64, ChangeError> {
     change_file(root, Scope::Global, None, |config| {
         config.preferences.import = Some(import);
         Ok(())
@@ -173,7 +216,7 @@ pub fn change_import(root: &Root, import: ImportChoices) -> Result<u64, String> 
 }
 
 /// Writes the choices of the export dialog. The other values of the file stay.
-pub fn change_export(root: &Root, export: ExportChoices) -> Result<u64, String> {
+pub fn change_export(root: &Root, export: ExportChoices) -> Result<u64, ChangeError> {
     change_file(root, Scope::Global, None, |config| {
         config.preferences.export = Some(export);
         Ok(())
@@ -202,26 +245,29 @@ fn change_file(
     root: &Root,
     scope: Scope,
     known: Option<Option<u64>>,
-    change: impl FnOnce(&mut ConfigFile) -> Result<(), String>,
-) -> Result<u64, String> {
+    change: impl FnOnce(&mut ConfigFile) -> Result<(), ChangeError>,
+) -> Result<u64, ChangeError> {
+    let failed = |error: &dyn std::fmt::Display| ChangeError::Failed(error.to_string());
     let _lock =
-        file::lock(&root.locks_dir().join("config.lock")).map_err(|error| error.to_string())?;
+        file::lock(&root.locks_dir().join("config.lock")).map_err(|error| failed(&error))?;
     // The write replaces the target of a link, so the link stays, such as a link into a
     // folder of dotfiles.
     let path = real_path(&root.config_file());
     // A cloned project can hold a link to another file, so its save stays in the project.
     if scope == Scope::Project && !path.starts_with(real_path(&root.base)) {
-        return Err(crate::text::PROJECT_CONFIG_OUTSIDE.to_owned());
+        return Err(ChangeError::OutsideProject);
     }
     let (hash, result) = read_scope(root, scope);
     if known.is_some_and(|known| known != hash) {
-        return Err(crate::text::SETTINGS_CHANGED_OUTSIDE.to_owned());
+        return Err(ChangeError::Changed(
+            text::SETTINGS_CHANGED_OUTSIDE.to_owned(),
+        ));
     }
-    let mut config = result.map_err(|error| error.to_string())?;
+    let mut config = result.map_err(|error| failed(&error))?;
     change(&mut config)?;
-    validate(&config, scope)?;
-    let mut text = serde_json::to_string_pretty(&config).map_err(|error| error.to_string())?;
+    validate(&config, scope).map_err(ChangeError::Invalid)?;
+    let mut text = serde_json::to_string_pretty(&config).map_err(|error| failed(&error))?;
     text.push('\n');
     let expect = hash.map_or(Expect::Missing, Expect::Hash);
-    file::write_private_atomic(&path, text.as_bytes(), expect).map_err(|error| error.to_string())
+    Ok(file::write_private_atomic(&path, text.as_bytes(), expect)?)
 }

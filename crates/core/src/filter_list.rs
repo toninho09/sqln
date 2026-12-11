@@ -18,11 +18,26 @@ pub fn words_of(text: &str) -> Vec<String> {
     text.split_whitespace().map(str::to_lowercase).collect()
 }
 
-/// Returns true when each word is in one of the lowercase texts.
+/// Returns true when each word is in one of the texts, in any case. The words are in
+/// lowercase, as `words_of` gives them.
 pub fn holds_words(texts: &[&str], words: &[String]) -> bool {
     words
         .iter()
-        .all(|word| texts.iter().any(|text| text.contains(word.as_str())))
+        .all(|word| texts.iter().any(|text| contains_lowercase(text, word)))
+}
+
+/// Returns true when the lowercase form of `text` holds `word`. An ASCII text needs no
+/// copy, so a filter over many names allocates nothing per name.
+fn contains_lowercase(text: &str, word: &str) -> bool {
+    if !text.is_ascii() {
+        return text.to_lowercase().contains(word);
+    }
+    let word = word.as_bytes();
+    word.is_empty()
+        || text
+            .as_bytes()
+            .windows(word.len())
+            .any(|window| window.eq_ignore_ascii_case(word))
 }
 
 #[derive(Clone, Debug)]

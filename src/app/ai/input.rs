@@ -60,8 +60,8 @@ impl App {
 
     /// Returns true when a field on the current screen receives text input.
     pub(super) fn ai_input_active(&self) -> bool {
-        if self.navigator_focused {
-            return self.navigator.filter_is_editing();
+        if self.workspace.navigator_focused {
+            return self.workspace.navigator.filter_is_editing();
         }
         if !self.console_on_screen() {
             return false;
@@ -109,7 +109,7 @@ impl App {
         if self.ai_obscured() || self.ai_input_active() {
             return false;
         }
-        if let crate::input::Lookup::Action(action) = self.keymap.lookup(
+        if let crate::input::Lookup::Action(action) = self.config.keymap.lookup(
             crate::input::Region::Editor,
             crate::input::Chord::from_event(key),
         ) && matches!(
@@ -142,6 +142,7 @@ impl App {
         if self.ai.prompt.is_some() {
             if mouse.kind == MouseEventKind::Down(MouseButton::Left)
                 && let Some((field, _)) = self
+                    .view
                     .layout
                     .password
                     .iter()
@@ -221,7 +222,7 @@ impl App {
         let Some(last) = runs.last().copied() else {
             return;
         };
-        let area = self.layout.console.editor;
+        let area = self.view.layout.console.editor;
         if area.width > 0 && area.height > 0 {
             self.ai.cancel_button =
                 Rect::new(area.right().saturating_sub(10), area.bottom() - 1, 10, 1);
@@ -233,7 +234,8 @@ impl App {
                 format!("thinking ×{}", runs.len())
             };
             frame.render_widget(
-                Paragraph::new(format!(" AI {spin} {state} · Esc: Cancel ")).style(self.theme.hint),
+                Paragraph::new(format!(" AI {spin} {state} · Esc: Cancel "))
+                    .style(self.view.theme.hint),
                 Rect {
                     x: area.x,
                     y: area.bottom() - 1,
@@ -242,7 +244,8 @@ impl App {
                 },
             );
             frame.render_widget(
-                Paragraph::new(self.theme.button("Cancel")).style(self.theme.dialog_option),
+                Paragraph::new(self.view.theme.button("Cancel"))
+                    .style(self.view.theme.dialog_option),
                 self.ai.cancel_button,
             );
         }

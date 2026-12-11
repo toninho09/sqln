@@ -24,6 +24,6 @@ pub(super) const VIEW: ModalView = ModalView {
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(window) = &app.modals.history {
-        app.layout.history = draw_history(frame, window, &app.theme);
+        app.view.layout.history = draw_history(frame, window, &app.view.theme);
     }
 }

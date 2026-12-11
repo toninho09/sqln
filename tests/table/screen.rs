@@ -117,7 +117,7 @@ fn a_database_name_cannot_send_terminal_sequences_through_a_table_tab() {
     let mut f = Fixture::sqlite("table-escape", setup, Settings::default());
     f.prefix('h');
     f.code(KeyCode::Right);
-    f.pump_until(|f| f.app.connections()[0].catalog.is_some());
+    f.pump_until(|f| f.app.connections()[0].catalog().is_some());
     f.code(KeyCode::Down);
     f.code(KeyCode::Down);
     f.code(KeyCode::Right);

@@ -5,7 +5,7 @@ use super::*;
 impl App {
     /// Returns the script of the console, and it creates the script at the first edit.
     pub(in crate::app) fn ensure_file(&mut self, index: usize) {
-        if self.persist.is_none()
+        if self.config.persist.is_none()
             || self.tabs.consoles[index].file.is_some()
             || self.tabs.consoles[index].external.is_some()
             || self.agent.owns(self.tabs.consoles[index].id)
@@ -17,7 +17,7 @@ impl App {
         let Some(connection) = console.connection.and_then(|id| self.connection(id)) else {
             return;
         };
-        let Some(key) = connection.key.clone() else {
+        let Some(key) = connection.key().cloned() else {
             return;
         };
         if revision == 0 {
@@ -45,6 +45,7 @@ impl App {
             return Ok(());
         };
         let Some(root) = self
+            .config
             .persist
             .as_ref()
             .and_then(|persist| persist.store.root(file.scope))
@@ -58,7 +59,7 @@ impl App {
         if let Err(Trouble::Failed(message)) = &result {
             self.status = Some(text::save_failed(&name, message));
             // The failure is new, so the message starts its time again.
-            self.notice.shown = None;
+            self.view.notice.shown = None;
         }
         result
     }
@@ -74,7 +75,7 @@ impl App {
             self.save_external_console(index);
             return;
         }
-        if self.persist.is_none() {
+        if self.config.persist.is_none() {
             self.status = Some(text::NOTHING_TO_SAVE.to_owned());
             return;
         }
@@ -86,13 +87,13 @@ impl App {
         };
         if file.trouble.as_ref().is_some_and(Trouble::needs_choice) {
             let id = file.meta.id.clone();
-            if let Some(persist) = &mut self.persist {
+            if let Some(persist) = &mut self.config.persist {
                 persist.presented.remove(&id);
             }
             self.open_conflicts();
             return;
         }
-        if let Some(persist) = self.persist.as_mut() {
+        if let Some(persist) = self.config.persist.as_mut() {
             persist
                 .saves
                 .entry(self.tabs.consoles[index].id)
@@ -104,7 +105,8 @@ impl App {
 
     /// Returns true while a script write or its continuation waits.
     pub fn has_pending_saves(&self) -> bool {
-        self.persist
+        self.config
+            .persist
             .as_ref()
             .is_some_and(|persist| !persist.saves.is_empty())
             || self
@@ -115,7 +117,8 @@ impl App {
     }
 
     pub(in crate::app) fn association_pending(&self, id: ConsoleId) -> bool {
-        self.persist
+        self.config
+            .persist
             .as_ref()
             .and_then(|persist| persist.saves.get(&id))
             .is_some_and(|intent| intent.associate.is_some())
@@ -123,17 +126,19 @@ impl App {
 
     pub(super) fn start_console_save(&mut self, index: usize, autosave: bool) {
         let target = self
+            .config
             .persist
             .as_ref()
             .and_then(|persist| persist.saves.get(&self.tabs.consoles[index].id))
             .and_then(|intent| intent.associate)
             .and_then(|id| {
-                self.connections
+                self.workspace
+                    .connections
                     .iter()
                     .find(|connection| connection.id == id)
             })
-            .and_then(|connection| connection.key.clone());
-        let Some(persist) = &mut self.persist else {
+            .and_then(|connection| connection.key().cloned());
+        let Some(persist) = &mut self.config.persist else {
             return;
         };
         let console = &mut self.tabs.consoles[index];
@@ -218,9 +223,10 @@ impl App {
                 .is_some_and(|file| file.is_dirty(console.editor.revision()));
             if let Err(Trouble::Failed(message)) = &result {
                 self.status = Some(text::save_failed(&name, message));
-                self.notice.shown = None;
+                self.view.notice.shown = None;
             }
             let intent = self
+                .config
                 .persist
                 .as_mut()
                 .and_then(|persist| persist.saves.remove(&id));
@@ -270,7 +276,7 @@ impl App {
                     && !self.tabs.consoles[index].discard_text
                     && (intent.manual || intent.close))
             {
-                if let Some(persist) = self.persist.as_mut() {
+                if let Some(persist) = self.config.persist.as_mut() {
                     persist.saves.insert(id, intent);
                 }
                 continue;
@@ -298,7 +304,7 @@ impl App {
             self.status = Some(text::ASSOCIATE_SAVE_FIRST.to_owned());
             return;
         }
-        if let Some(persist) = self.persist.as_mut() {
+        if let Some(persist) = self.config.persist.as_mut() {
             persist.saves.entry(console.id).or_default().associate = Some(connection);
         }
         self.start_console_save(index, false);
@@ -309,7 +315,7 @@ impl App {
         index: usize,
         rename: Option<(String, String)>,
     ) {
-        let Some(persist) = self.persist.as_mut() else {
+        let Some(persist) = self.config.persist.as_mut() else {
             return;
         };
         let intent = persist
@@ -328,7 +334,7 @@ impl App {
     }
 
     pub(in crate::app) fn rekey_saves(&mut self, previous: ConsoleId, current: ConsoleId) {
-        if let Some(persist) = &mut self.persist
+        if let Some(persist) = &mut self.config.persist
             && let Some(intent) = persist.saves.remove(&previous)
         {
             persist.saves.insert(current, intent);
@@ -337,6 +343,7 @@ impl App {
 
     pub(in crate::app) fn cancel_save_close(&mut self, id: ConsoleId) {
         if let Some(intent) = self
+            .config
             .persist
             .as_mut()
             .and_then(|persist| persist.saves.get_mut(&id))
@@ -356,13 +363,13 @@ impl App {
             self.ask_external_close(index);
             return false;
         }
-        if self.persist.is_none() {
+        if self.config.persist.is_none() {
             return true;
         }
         if self.tabs.consoles[index].discard_text {
             let console = &self.tabs.consoles[index];
             let saving = console.file.as_ref().is_some_and(|file| file.is_saving());
-            let Some(persist) = self.persist.as_mut() else {
+            let Some(persist) = self.config.persist.as_mut() else {
                 return true;
             };
             persist.saves.remove(&console.id);
@@ -378,6 +385,7 @@ impl App {
         let id = console.id;
         let saving = console.file.as_ref().is_some_and(|file| file.is_saving())
             || self
+                .config
                 .persist
                 .as_ref()
                 .and_then(|persist| persist.saves.get(&id))
@@ -404,7 +412,7 @@ impl App {
     }
 
     pub(super) fn queue_save_close(&mut self, index: usize) {
-        if let Some(persist) = self.persist.as_mut() {
+        if let Some(persist) = self.config.persist.as_mut() {
             persist
                 .saves
                 .entry(self.tabs.consoles[index].id)
@@ -452,7 +460,7 @@ impl App {
                 }
             }
         }
-        if self.persist.is_none() {
+        if self.config.persist.is_none() {
             return;
         }
         let now = Instant::now();
@@ -464,12 +472,14 @@ impl App {
         for index in 0..self.tabs.consoles.len() {
             self.ensure_file(index);
             let intent = self
+                .config
                 .persist
                 .as_mut()
                 .and_then(|persist| persist.saves.remove(&self.tabs.consoles[index].id));
             if let Some(intent) = intent
                 && let Some(file) = &mut self.tabs.consoles[index].file
                 && let Some(root) = self
+                    .config
                     .persist
                     .as_ref()
                     .and_then(|persist| persist.store.root(file.scope))

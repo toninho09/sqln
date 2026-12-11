@@ -26,18 +26,15 @@ impl App {
     pub(super) fn is_read_only(&self, connection: ConnectionId) -> bool {
         let definition = self
             .connection(connection)
-            .and_then(|item| item.definition.as_ref());
-        self.settings.read_only
+            .and_then(|item| item.definition());
+        self.config.settings.read_only
             || definition.is_some_and(|definition| definition.read_only)
             || self.is_session_read_only(connection)
     }
 
     /// Returns true for the saved connection of `--connection` with `--read-only`.
     pub(super) fn is_session_read_only(&self, connection: ConnectionId) -> bool {
-        let key = self
-            .connection(connection)
-            .and_then(|item| item.key.as_ref());
-        key.is_some() && key == self.session_read_only.as_ref()
+        self.workspace.is_session_read_only(connection)
     }
 
     /// Says at the start that `--read-only` applies to `connection`.

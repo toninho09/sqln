@@ -11,7 +11,7 @@ use super::export::ExportRead;
 use super::import::ImportStep;
 use super::{App, DialogAction};
 use crate::catalog::RelationRef;
-use crate::connection::{CatalogState, ConnectionKey, Definition};
+use crate::connection::{ConnectionKey, Definition};
 use crate::connector::ConnectError;
 use crate::connector::target::Secret;
 use crate::console::Phase;
@@ -29,6 +29,9 @@ use crate::ui::text;
 
 mod dispatch;
 mod password;
+mod queue;
+mod trust;
+mod vault;
 
 pub(super) enum Use {
     AiSchema(ConnectionId, u64),
@@ -276,12 +279,11 @@ impl App {
     pub(super) fn signed_in(&self, id: ConnectionId) -> bool {
         self.connection(id).is_some_and(|connection| {
             let credentials = connection
-                .definition
-                .as_ref()
-                .is_some_and(Definition::has_credentials);
+                .definition()
+                .is_some_and(|definition| definition.has_credentials());
             !credentials
-                || connection.key.is_none()
-                || (self.auth.ready.get(&id) == Some(&connection.generation)
+                || connection.key().is_none()
+                || (self.auth.ready.get(&id) == Some(&connection.generation())
                     && !self.is_refused(id))
         })
     }
@@ -302,14 +304,14 @@ impl App {
             return;
         };
         let Some(definition) = connection
-            .definition
-            .clone()
-            .filter(Definition::has_credentials)
+            .definition()
+            .filter(|definition| definition.has_credentials())
+            .cloned()
         else {
             self.dispatch_authorized(action, None);
             return;
         };
-        let Some(key) = connection.key.clone() else {
+        let Some(key) = connection.key().cloned() else {
             self.dispatch_authorized(action, Some(definition));
             return;
         };
@@ -319,36 +321,40 @@ impl App {
             self.cancel_auth_use(&action);
             return;
         }
-        if !matches!(action, Use::Save) && self.auth.ready.get(&id) == Some(&connection.generation)
+        if !matches!(action, Use::Save)
+            && self.auth.ready.get(&id) == Some(&connection.generation())
         {
             self.dispatch_authorized(action, Some(definition));
             return;
         }
         let scope = key.scope;
-        let target = Target {
-            connection: Some(id),
-            generation: connection.generation,
-            key,
-            definition,
-            credential: connection.credential,
-            store: self.persist.as_ref().map(|persist| persist.store.clone()),
-            project: self
-                .persist_root(scope)
-                .filter(|_| scope == Scope::Project)
-                .map(|root| root.base),
-            local: self
-                .auth
-                .local
-                .get(&id)
-                .is_some_and(|(generation, _)| *generation == connection.generation),
-            new_identity: self
-                .auth
-                .local
-                .get(&id)
-                .is_some_and(|(generation, new)| *generation == connection.generation && *new),
-            form_snapshot: None,
-            refused,
-        };
+        let target =
+            Target {
+                connection: Some(id),
+                generation: connection.generation(),
+                key,
+                definition,
+                credential: connection.credential(),
+                store: self
+                    .config
+                    .persist
+                    .as_ref()
+                    .map(|persist| persist.store.clone()),
+                project: self
+                    .persist_root(scope)
+                    .filter(|_| scope == Scope::Project)
+                    .map(|root| root.base),
+                local: self
+                    .auth
+                    .local
+                    .get(&id)
+                    .is_some_and(|(generation, _)| *generation == connection.generation()),
+                new_identity: self.auth.local.get(&id).is_some_and(|(generation, new)| {
+                    *generation == connection.generation() && *new
+                }),
+                form_snapshot: None,
+                refused,
+            };
         self.enqueue_auth(target, action);
     }
 
@@ -358,7 +364,7 @@ impl App {
         let Some(form) = &self.modals.form else {
             return;
         };
-        if self.persist.is_none() || !definition.has_credentials() {
+        if self.config.persist.is_none() || !definition.has_credentials() {
             self.dispatch_authorized(Use::Test { test, names }, Some(definition));
             return;
         }
@@ -375,7 +381,11 @@ impl App {
             },
             definition,
             credential: form.credential,
-            store: self.persist.as_ref().map(|persist| persist.store.clone()),
+            store: self
+                .config
+                .persist
+                .as_ref()
+                .map(|persist| persist.store.clone()),
             project: root
                 .filter(|_| scope == Scope::Project)
                 .map(|root| root.base),
@@ -385,502 +395,6 @@ impl App {
             refused: false,
         };
         self.enqueue_auth(target, Use::Test { test, names });
-    }
-
-    fn enqueue_auth(&mut self, target: Target, action: Use) {
-        if let Use::Run { console, plan, .. } = &action {
-            let budget = self.budget.clone();
-            if let Some(console) = self.console_by_id(*console) {
-                console.await_credentials(plan, &budget);
-            }
-        }
-        if let Some(id) = action.console() {
-            if let Some(console) = self.console_by_id(id) {
-                console.phase = Phase::Waiting;
-            }
-            if let Some(tab) = self.tabs.tables.iter_mut().find(|tab| tab.id == id) {
-                tab.phase = Phase::Waiting;
-                tab.run.wait();
-            }
-            if let Some(tab) = self.tabs.compares.iter_mut().find(|tab| tab.owns(id)) {
-                tab.phase = Phase::Waiting;
-            }
-        }
-        let token = self.auth.next;
-        self.auth.next += 1;
-        self.auth.queue.push_back(Attempt {
-            token,
-            target,
-            action,
-            step: Step::Trust,
-            save_reference: false,
-            no_vault: false,
-            verify: None,
-        });
-        self.next_auth();
-    }
-
-    fn auth_current(&self, attempt: &Attempt) -> bool {
-        if self.quit
-            || self
-                .persist
-                .as_ref()
-                .is_some_and(|persist| persist.error.is_some())
-        {
-            return false;
-        }
-        if let Some(id) = attempt.target.connection {
-            return self.connection(id).is_some_and(|connection| {
-                connection.generation == attempt.target.generation
-                    && connection.key.as_ref() == Some(&attempt.target.key)
-            });
-        }
-        match (
-            &attempt.action,
-            &attempt.target.form_snapshot,
-            &self.modals.form,
-        ) {
-            (Use::Test { test, .. }, Some(snapshot), Some(form)) => {
-                form.test == Some(*test)
-                    && form.connection_id == attempt.target.key.id
-                    && self.form_scope() == Some(attempt.target.key.scope)
-                    && form.credential == attempt.target.credential
-                    && self
-                        .form_definition()
-                        .is_some_and(|definition| definition.as_ref() == Ok(snapshot))
-            }
-            _ => false,
-        }
-    }
-
-    fn next_auth(&mut self) {
-        if self.auth.active.is_some() {
-            return;
-        }
-        while let Some(attempt) = self.auth.queue.pop_front() {
-            if !self.auth_current(&attempt) {
-                self.cancel_auth_use(&attempt.action);
-                continue;
-            }
-            self.auth.active = Some(attempt);
-            self.auth_step(Step::Trust);
-            break;
-        }
-    }
-
-    /// Returns the message of a credential step in the background. It has no time limit,
-    /// because the end of the step ends the message.
-    pub(super) fn auth_wait(&self) -> Option<&'static str> {
-        let asks = self.auth.prompt.is_some() || !self.modals.dialogs.is_empty();
-        (self.auth.active.is_some() && !asks).then_some(text::AUTH_WAIT)
-    }
-
-    fn auth_step(&mut self, step: Step) {
-        let Some(attempt) = &mut self.auth.active else {
-            return;
-        };
-        attempt.step = step;
-        let token = attempt.token;
-        let target = attempt.target.clone();
-        let credentials = self.auth.credentials.clone();
-        let sender = self.auth.sender.clone();
-        let job = self.auth.job.clone();
-        job.store(token, Ordering::Release);
-        let Some(manager) = &self.manager else {
-            self.cancel_active_auth();
-            return;
-        };
-        manager.spawn_blocking(move || {
-            if job.load(Ordering::Acquire) != token {
-                return;
-            }
-            let reply = match step {
-                Step::Trust | Step::Confirm => {
-                    let command = target.definition.pre_connect.as_deref();
-                    let result = match target.store.as_ref() {
-                        None => Ok(Required::NONE),
-                        Some(store) => {
-                            let trust = Trust::new(store);
-                            let identity = target.identity();
-                            let project = target.project.as_deref();
-                            if matches!(step, Step::Confirm) {
-                                trust
-                                    .confirm(&identity, project, command)
-                                    .map(|()| Required::NONE)
-                            } else {
-                                trust.required(&identity, project, command).and_then(
-                                    |mut required| {
-                                        if target.local {
-                                            required.destination = false;
-                                            if !required.project_path || target.new_identity {
-                                                // A command always needs a confirmation.
-                                                trust.confirm(&identity, project, None)?;
-                                                required.project_path = false;
-                                            }
-                                        }
-                                        Ok(required)
-                                    },
-                                )
-                            }
-                        }
-                    };
-                    Reply::Trust(result)
-                }
-                Step::Read => {
-                    let reference = target.credential == CredentialName::Vault;
-                    Reply::Lookup(credentials.lock().map_err(|_| VaultError::Failed).and_then(
-                        |mut credentials| credentials.lookup(&target.identity(), reference),
-                    ))
-                }
-                Step::Write => {
-                    Reply::Saved(credentials.lock().map_err(|_| VaultError::Failed).and_then(
-                        |mut credentials| {
-                            credentials.save_to_vault(
-                                &target.identity(),
-                                target.password().ok_or(VaultError::Failed)?,
-                            )
-                        },
-                    ))
-                }
-                Step::WritePlain => {
-                    Reply::Saved(credentials.lock().map_err(|_| VaultError::Failed).and_then(
-                        |mut credentials| {
-                            credentials.save_plain(
-                                &target.identity(),
-                                target.password().ok_or(VaultError::Failed)?,
-                            )
-                        },
-                    ))
-                }
-                Step::Migrate => {
-                    Reply::Migrated(credentials.lock().map_err(|_| VaultError::Failed).and_then(
-                        |mut credentials| {
-                            credentials.save_verified(
-                                &target.identity(),
-                                target.password().ok_or(VaultError::Failed)?,
-                            )
-                        },
-                    ))
-                }
-                Step::RemovePlain => Reply::PlainRemoved(
-                    credentials
-                        .lock()
-                        .map_err(|_| VaultError::Failed)
-                        .and_then(|mut credentials| credentials.remove_plain(&target.identity())),
-                ),
-                Step::Session => {
-                    Reply::Password(credentials.lock().map_err(|_| VaultError::Failed).map(
-                        |mut credentials| {
-                            let password = target.password();
-                            if let Some(password) = &password {
-                                credentials.use_for_session(&target.identity(), password.clone());
-                            }
-                            password
-                        },
-                    ))
-                }
-                Step::Reference | Step::Verify => return,
-            };
-            let _ = sender.send((token, reply));
-        });
-    }
-
-    pub(super) fn poll_auth(&mut self) -> bool {
-        let mut changed = false;
-        if self
-            .auth
-            .active
-            .as_ref()
-            .is_some_and(|attempt| !self.auth_current(attempt))
-        {
-            self.cancel_active_auth();
-            self.status = Some(text::AUTH_CHANGED.to_owned());
-            changed = true;
-        }
-        for _ in 0..64 {
-            let Ok((token, reply)) = self.auth.receiver.try_recv() else {
-                break;
-            };
-            if let Reply::Deleted(result) = reply {
-                self.status = Some(match result {
-                    Ok(true) => text::PASSWORD_DELETED.to_owned(),
-                    Ok(false) => text::PASSWORD_NOT_FOUND.to_owned(),
-                    Err(error) => error.to_string(),
-                });
-                changed = true;
-                continue;
-            }
-            if self
-                .auth
-                .active
-                .as_ref()
-                .is_none_or(|attempt| attempt.token != token)
-            {
-                continue;
-            }
-            changed = true;
-            self.on_auth_reply(token, reply);
-        }
-        changed
-    }
-
-    /// Applies the answer of a step of the active attempt.
-    fn on_auth_reply(&mut self, token: u64, reply: Reply) {
-        match reply {
-            Reply::Trust(Ok(required)) if required.any() => self.show_auth_trust(token, required),
-            Reply::Trust(Ok(_)) => self.after_auth_trust(),
-            Reply::Trust(Err(error)) => self.show_dialog(
-                text::TITLE_TRUST,
-                error.to_string(),
-                vec![
-                    (text::OPTION_CANCEL, DialogAction::AuthCancel(token)),
-                    (text::OPTION_RETRY, DialogAction::AuthRetry(token)),
-                ],
-            ),
-            Reply::Lookup(Ok(Lookup::Found(password))) => self.finish_auth(Some(password)),
-            Reply::Lookup(Ok(Lookup::Missing)) => self.show_auth_password(true),
-            Reply::Lookup(Ok(Lookup::NoVault)) => {
-                if let Some(attempt) = &mut self.auth.active {
-                    attempt.no_vault = true;
-                }
-                self.show_auth_password(true);
-            }
-            Reply::Lookup(Ok(Lookup::Migrate(password))) => self.ask_migration(password),
-            Reply::Password(Ok(Some(password))) => self.finish_auth(Some(password)),
-            Reply::Password(Ok(None)) => self.show_auth_password(true),
-            Reply::Lookup(Err(error)) | Reply::Password(Err(error)) => self.auth_vault_error(error),
-            Reply::Saved(Ok(())) => self.persist_auth_reference(),
-            Reply::Saved(Err(error)) => self.auth_vault_error(error),
-            Reply::Migrated(Ok(())) => self.show_dialog(
-                text::TITLE_MIGRATION,
-                text::MIGRATION_VERIFIED.to_owned(),
-                vec![
-                    (text::OPTION_KEEP_PLAIN, DialogAction::AuthSession(token)),
-                    (
-                        text::OPTION_REMOVE_PLAIN,
-                        DialogAction::AuthRemovePlain(token),
-                    ),
-                ],
-            ),
-            Reply::Migrated(Err(error)) => self.show_dialog(
-                text::TITLE_MIGRATION,
-                format!("{error}\n{}", text::MIGRATION_INCOMPLETE),
-                vec![
-                    (text::OPTION_SESSION, DialogAction::AuthSession(token)),
-                    (text::OPTION_RETRY, DialogAction::AuthRetry(token)),
-                ],
-            ),
-            Reply::PlainRemoved(Ok(_)) => self.persist_auth_reference(),
-            Reply::PlainRemoved(Err(error)) => self.show_dialog(
-                text::TITLE_MIGRATION,
-                format!("{error}\n{}", text::MIGRATION_INCOMPLETE),
-                vec![
-                    (text::OPTION_SESSION, DialogAction::AuthSession(token)),
-                    (text::OPTION_RETRY, DialogAction::AuthRetry(token)),
-                ],
-            ),
-            Reply::Deleted(_) => {}
-        }
-    }
-
-    /// Asks the user to trust the destination, the project path, or the command that
-    /// runs before the connection.
-    fn show_auth_trust(&mut self, token: u64, required: Required) {
-        let Some(attempt) = self.auth.active.as_ref() else {
-            return;
-        };
-        let target = &attempt.target;
-        let path = target.project.as_ref().map_or(String::new(), |path| {
-            format!(
-                "\n{}: {}",
-                text::AUTH_PROJECT_LABEL,
-                printable(&path.display().to_string())
-            )
-        });
-        let command = target
-            .definition
-            .pre_connect
-            .as_ref()
-            .map_or(String::new(), |command| {
-                format!(
-                    "\n{}\n{}: {}",
-                    text::AUTH_COMMAND_BODY,
-                    text::AUTH_COMMAND_LABEL,
-                    printable(command)
-                )
-            });
-        let body = format!(
-            "{}\n{}\n{}{path}{command}",
-            printable(&target.definition.name),
-            printable(&target.definition.summary()),
-            text::AUTH_TRUST_BODY,
-        );
-        let (title, confirm) = if required.command {
-            (text::TITLE_COMMAND_TRUST, text::OPTION_CONFIRM_COMMAND)
-        } else if required.project_path && !required.destination {
-            (text::TITLE_PROJECT_TRUST, text::OPTION_CONFIRM_DESTINATION)
-        } else {
-            (text::TITLE_TRUST, text::OPTION_CONFIRM_DESTINATION)
-        };
-        self.show_dialog(
-            title,
-            body,
-            vec![
-                (text::OPTION_CANCEL, DialogAction::AuthCancel(token)),
-                (confirm, DialogAction::AuthConfirm(token)),
-            ],
-        );
-    }
-
-    fn after_auth_trust(&mut self) {
-        let Some(attempt) = &self.auth.active else {
-            return;
-        };
-        let password = attempt.target.password();
-        if attempt.target.refused {
-            // The stored password is the refused one, so no store can answer.
-            self.show_auth_password(true);
-        } else if matches!(attempt.action, Use::Save) {
-            if attempt.target.credential == CredentialName::Vault && password.is_some() {
-                self.auth_step(Step::Write);
-            } else {
-                self.finish_auth(password);
-            }
-        } else if password.is_some() {
-            self.cache_auth_session();
-        } else {
-            match attempt.target.credential {
-                CredentialName::None => self.finish_auth(None),
-                CredentialName::Session
-                | CredentialName::Vault
-                | CredentialName::GlobalPlainText => {
-                    self.auth_step(Step::Read);
-                }
-            }
-        }
-    }
-
-    fn cache_auth_session(&mut self) {
-        if let Some(attempt) = &self.auth.active
-            && matches!(attempt.action, Use::Test { .. })
-        {
-            let password = attempt.target.password();
-            self.finish_auth(password);
-        } else {
-            self.auth_step(Step::Session);
-        }
-    }
-
-    fn show_auth_password(&mut self, save_allowed: bool) {
-        let Some(attempt) = &self.auth.active else {
-            return;
-        };
-        let mut prompt = PasswordPrompt::new(
-            &attempt.target.definition.name,
-            attempt.target.definition.summary(),
-            save_allowed && attempt.target.connection.is_some(),
-        );
-        prompt.plain = attempt.no_vault;
-        prompt.refused = attempt.target.refused;
-        self.auth.prompt = Some(prompt);
-    }
-
-    /// Asks before a password leaves the plain text file. "Not now" uses it once more.
-    fn ask_migration(&mut self, password: Secret) {
-        let Some(attempt) = &mut self.auth.active else {
-            return;
-        };
-        attempt.target.set_password(Some(password));
-        let token = attempt.token;
-        self.show_dialog(
-            text::TITLE_MIGRATION,
-            text::MIGRATION_QUESTION.to_owned(),
-            vec![
-                (text::OPTION_SESSION, DialogAction::AuthSession(token)),
-                (text::OPTION_MIGRATE, DialogAction::AuthMigrate(token)),
-            ],
-        );
-    }
-
-    fn auth_vault_error(&mut self, error: VaultError) {
-        let Some(attempt) = &self.auth.active else {
-            return;
-        };
-        let token = attempt.token;
-        let writing = matches!(attempt.step, Step::Write | Step::WritePlain);
-        let offer_plain = matches!(attempt.step, Step::Write) && error.no_vault();
-        let note = match (offer_plain, writing) {
-            (true, _) => format!("\n{}", text::AUTH_PLAIN_WARNING),
-            (false, true) => format!("\n{}", text::AUTH_SAVE_FAILED),
-            (false, false) => String::new(),
-        };
-        let mut options = vec![
-            (text::OPTION_CANCEL, DialogAction::AuthCancel(token)),
-            (text::OPTION_RETRY, DialogAction::AuthRetry(token)),
-            (text::OPTION_SESSION, DialogAction::AuthSession(token)),
-        ];
-        // The vault failed, so plain text needs its own choice after the warning.
-        if offer_plain {
-            options.push((text::OPTION_SAVE_PLAIN, DialogAction::AuthPlain(token)));
-        }
-        self.show_dialog(text::TITLE_VAULT, format!("{error}{note}"), options);
-    }
-
-    fn persist_auth_reference(&mut self) {
-        let Some(attempt) = &self.auth.active else {
-            return;
-        };
-        let token = attempt.token;
-        let plain = matches!(attempt.step, Step::WritePlain);
-        let wanted = if plain {
-            CredentialName::GlobalPlainText
-        } else {
-            CredentialName::Vault
-        };
-        // A project cannot name the plain text file, so its reference stays as it is.
-        let keeps_reference = plain && attempt.target.key.scope == Scope::Project;
-        if attempt.save_reference && attempt.target.credential != wanted && !keeps_reference {
-            let (key, definition) = (
-                attempt.target.key.clone(),
-                attempt.target.definition.clone(),
-            );
-            let base = (definition.clone(), attempt.target.credential);
-            if self
-                .save_connection(&key, &definition, wanted, Some(&base))
-                .is_err()
-            {
-                if let Some(attempt) = self.auth.active.as_mut() {
-                    attempt.step = Step::Reference;
-                }
-                self.show_dialog(
-                    text::TITLE_VAULT,
-                    text::AUTH_REFERENCE_FAILED.to_owned(),
-                    vec![
-                        (text::OPTION_CANCEL, DialogAction::AuthCancel(token)),
-                        (text::OPTION_RETRY, DialogAction::AuthRetry(token)),
-                        (text::OPTION_SESSION, DialogAction::AuthSession(token)),
-                    ],
-                );
-                return;
-            }
-            let id = self
-                .auth
-                .active
-                .as_ref()
-                .and_then(|attempt| attempt.target.connection);
-            if let Some(connection) = id.and_then(|id| self.connection_mut(id)) {
-                connection.credential = wanted;
-            }
-            if let Some(attempt) = self.auth.active.as_mut() {
-                attempt.target.credential = wanted;
-            }
-        }
-        let password = self
-            .auth
-            .active
-            .as_ref()
-            .and_then(|attempt| attempt.target.password());
-        self.finish_auth(password);
     }
 
     fn finish_auth(&mut self, password: Option<Secret>) {
@@ -903,10 +417,11 @@ impl App {
             let definition = attempt.target.definition.clone();
             let changed = self
                 .connection(id)
-                .and_then(|connection| connection.definition.as_ref())
+                .and_then(|connection| connection.definition())
                 != Some(&definition);
             if changed {
                 if self
+                    .runtime
                     .manager
                     .as_ref()
                     .is_some_and(|manager| manager.is_connected(id))
@@ -918,11 +433,11 @@ impl App {
                 }
                 let settings = self.connection_settings(Some(id), Some(&definition));
                 self.discard_url_file(id);
-                if let Some(manager) = &mut self.manager {
+                if let Some(manager) = &mut self.runtime.manager {
                     manager.replace_connection(id, crate::connector::open(&definition), settings);
                 }
                 if let Some(connection) = self.connection_mut(id) {
-                    connection.definition = Some(definition);
+                    connection.set_definition(Some(definition));
                 }
             }
             if !matches!(attempt.action, Use::Save) {

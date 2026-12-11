@@ -26,7 +26,7 @@ pub(super) const VIEW: ModalView = ModalView {
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(window) = &app.modals.settings_form {
-        app.layout.settings = draw_settings(frame, window, &app.theme);
+        app.view.layout.settings = draw_settings(frame, window, &app.view.theme);
     }
 }
 

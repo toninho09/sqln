@@ -4,14 +4,10 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::commands::waits_for_edits;
 use super::run_sql::RunTarget;
-use super::tables::Tabs;
 use super::{App, Overlay, Screen};
-use crate::catalog::Catalog;
-use crate::connection::Connection;
 use crate::connector::TransactionCommand;
 use crate::console::{Focus, GridAction};
 use crate::editor::{KeyboardMode, RunScope};
-use crate::exec::ConnectionId;
 use crate::input::{Action, Chord, Lookup, Region};
 use crate::store::config::ExplorerSide;
 use crate::table::TableFocus;
@@ -20,31 +16,15 @@ use crate::ui::wrap::WrappedText;
 
 mod chain;
 
-/// Returns the catalog of the console: the catalog of its connection, or the fallback
-/// catalog when the console has no connection. The borrowed fields serve the call of
-/// the editor with the catalog at hand.
-fn editor_catalog<'a>(
-    connections: &'a [Connection],
-    connection: Option<ConnectionId>,
-    console_connection: Option<ConnectionId>,
-    fallback: Option<&'a Catalog>,
-) -> Option<&'a Catalog> {
-    match connection {
-        Some(id) => App::catalog_of(connections, id),
-        None if console_connection.is_none() => fallback,
-        None => None,
-    }
-}
-
 impl App {
     pub(super) fn vim(&self) -> bool {
-        self.preferences.keyboard == KeyboardMode::Vim
+        self.config.preferences.keyboard == KeyboardMode::Vim
     }
 
     /// Returns the panel that receives keys, without a text field.
     pub(super) fn panel(&self) -> Option<Region> {
-        if self.navigator_focused {
-            return (!self.navigator.filter_is_editing()).then_some(Region::Navigator);
+        if self.workspace.navigator_focused {
+            return (!self.workspace.navigator.filter_is_editing()).then_some(Region::Navigator);
         }
         if self.diagram_index().is_some() {
             return Some(Region::Diagram);
@@ -62,7 +42,7 @@ impl App {
 
     /// Returns true when the grid of the tab on screen has the focus.
     pub(super) fn grid_has_focus(&self) -> bool {
-        if self.navigator_focused || self.diagram_index().is_some() {
+        if self.workspace.navigator_focused || self.diagram_index().is_some() {
             return false;
         }
         if self.compare_index().is_some() {
@@ -133,7 +113,7 @@ impl App {
         match panel {
             Some(Region::Grid) => self.on_shifted_grid_key(chord),
             Some(_) => {}
-            None if self.navigator_focused => self.on_tree_filter_key(key),
+            None if self.workspace.navigator_focused => self.on_tree_filter_key(key),
             // The home screen has no text field.
             None if self.home() => {}
             None if self.compare_index().is_some() => {
@@ -168,7 +148,7 @@ impl App {
 
     /// Returns true when the region has a meaning for the key.
     fn on_chord(&mut self, region: Region, chord: Chord) -> bool {
-        match self.keymap.lookup(region, chord) {
+        match self.config.keymap.lookup(region, chord) {
             Lookup::Action(action) => {
                 if region == Region::Editor
                     && self.vim()
@@ -197,13 +177,13 @@ impl App {
         if chord == Chord::ESC {
             return;
         }
-        match self.keymap.lookup(region, chord) {
+        match self.config.keymap.lookup(region, chord) {
             Lookup::Action(action) if self.context_commands(region).contains(&action) => {
                 self.perform(action, false)
             }
             Lookup::Sequence
                 if self.context_commands(region).iter().any(|action| {
-                    self.keymap.keys(*action).iter().any(|key| {
+                    self.config.keymap.keys(*action).iter().any(|key| {
                         key.split_whitespace()
                             .next()
                             .and_then(|key| Chord::parse(key).ok())
@@ -226,9 +206,9 @@ impl App {
         if keys.last() == Some(&Chord::ESC) {
             return;
         }
-        let mut found = self.keymap.sequence(region, &keys);
+        let mut found = self.config.keymap.sequence(region, &keys);
         if found == Lookup::None && region != Region::Global {
-            found = self.keymap.sequence(Region::Global, &keys);
+            found = self.config.keymap.sequence(Region::Global, &keys);
         }
         match found {
             Lookup::Action(action)
@@ -264,19 +244,11 @@ impl App {
         self.ensure_active_catalog();
         let index = self.tabs.active;
         let connection = self.catalog_for(index);
-        let App {
-            connections,
-            fallback_catalog,
-            tabs: Tabs { consoles, .. },
-            ..
-        } = self;
-        let catalog = editor_catalog(
-            connections,
-            connection,
-            consoles[index].connection,
-            fallback_catalog.as_ref(),
-        );
-        consoles[index].editor.on_command(action, catalog);
+        let console = &mut self.tabs.consoles[index];
+        let catalog = self
+            .workspace
+            .editor_catalog(connection, console.connection);
+        console.editor.on_command(action, catalog);
         self.request_missing_columns(index);
     }
 
@@ -285,7 +257,7 @@ impl App {
         let Some(plain) = chord.without_shift() else {
             return;
         };
-        if let Lookup::Action(action) = self.keymap.lookup(Region::Grid, plain)
+        if let Lookup::Action(action) = self.config.keymap.lookup(Region::Grid, plain)
             && action.extends_selection()
         {
             self.perform(action, true);
@@ -296,20 +268,12 @@ impl App {
         self.ensure_active_catalog();
         let index = self.tabs.active;
         let connection = self.catalog_for(index);
-        // The catalog and the console are separate fields of the application.
-        let App {
-            connections,
-            fallback_catalog,
-            tabs: Tabs { consoles, .. },
-            ..
-        } = self;
-        let catalog = editor_catalog(
-            connections,
-            connection,
-            consoles[index].connection,
-            fallback_catalog.as_ref(),
-        );
-        consoles[index].editor.on_key(key, catalog);
+        // The catalog and the console are separate parts of the application.
+        let console = &mut self.tabs.consoles[index];
+        let catalog = self
+            .workspace
+            .editor_catalog(connection, console.connection);
+        console.editor.on_key(key, catalog);
         self.request_missing_columns(index);
     }
 
@@ -366,7 +330,7 @@ impl App {
             return true;
         }
         if action == Action::Stop
-            && self.navigator_focused
+            && self.workspace.navigator_focused
             && let Some(connection) = self.url_copy_at_focus()
         {
             self.stop_url_copy(connection);
@@ -454,7 +418,7 @@ impl App {
             Action::FocusLeft | Action::FocusRight if action == self.explorer_entry() => {
                 self.focus_navigator();
             }
-            Action::FocusLeft | Action::FocusRight => self.navigator_focused = false,
+            Action::FocusLeft | Action::FocusRight => self.workspace.navigator_focused = false,
             Action::FocusUp => self.focus_console(Focus::Editor),
             Action::FocusDown => self.focus_console(Focus::Results),
             Action::NavigatorUp
@@ -488,7 +452,7 @@ impl App {
     }
 
     fn focus_parameters(&mut self) {
-        self.navigator_focused = false;
+        self.workspace.navigator_focused = false;
         let console = self.console_mut();
         console.parameters.collapsed = false;
         console.editor.close_suggestions();
@@ -504,7 +468,7 @@ impl App {
     }
 
     fn on_grid_action(&mut self, action: Action, extend: bool) {
-        let budget = self.budget.clone();
+        let budget = self.runtime.budget.clone();
         let vim = self.vim();
         let outcome = match self.tabs.screen {
             Screen::Compare(index) => self.tabs.compares[index]
@@ -526,7 +490,11 @@ impl App {
                 footer,
                 json,
             } => {
-                let formatted = self.persist.as_ref().is_none_or(|item| item.format_json);
+                let formatted = self
+                    .config
+                    .persist
+                    .as_ref()
+                    .is_none_or(|item| item.format_json);
                 let (mut contents, footer, other) = match json {
                     Some((json, json_footer)) if formatted => (
                         WrappedText::new(json),
@@ -617,14 +585,14 @@ impl App {
     }
 
     pub(super) fn focus_navigator(&mut self) {
-        if !self.navigator.collapsed {
+        if !self.workspace.navigator.collapsed {
             self.console_mut().editor.close_suggestions();
-            self.navigator_focused = true;
+            self.workspace.navigator_focused = true;
         }
     }
 
     fn focus_console(&mut self, focus: Focus) {
-        self.navigator_focused = false;
+        self.workspace.navigator_focused = false;
         let console = self.console_mut();
         if focus == Focus::Results {
             console.editor.close_suggestions();
@@ -635,7 +603,7 @@ impl App {
     /// Returns the focus key toward the side of the explorer. The other focus key
     /// leaves the explorer.
     pub(super) fn explorer_entry(&self) -> Action {
-        match self.preferences.explorer_side {
+        match self.config.preferences.explorer_side {
             ExplorerSide::Left => Action::FocusLeft,
             ExplorerSide::Right => Action::FocusRight,
         }
@@ -650,9 +618,9 @@ impl App {
     }
 
     fn toggle_navigator(&mut self) {
-        self.navigator.collapsed = !self.navigator.collapsed;
-        if self.navigator.collapsed {
-            self.navigator_focused = false;
+        self.workspace.navigator.collapsed = !self.workspace.navigator.collapsed;
+        if self.workspace.navigator.collapsed {
+            self.workspace.navigator_focused = false;
         } else if self.home() {
             self.focus_navigator();
         }

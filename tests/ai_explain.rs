@@ -727,7 +727,7 @@ fn a_ready_explanation_preserves_active_input_until_escape() {
             app.on_event(Event::Paste("SELECT name FROM users;".into()));
             app.on_event(Event::Key(key(KeyCode::Right)));
             let deadline = Instant::now() + Duration::from_secs(10);
-            while app.connections()[0].catalog.is_none() {
+            while app.connections()[0].catalog().is_none() {
                 app.drain_events();
                 assert!(Instant::now() < deadline, "the catalog does not load");
                 std::thread::sleep(Duration::from_millis(2));

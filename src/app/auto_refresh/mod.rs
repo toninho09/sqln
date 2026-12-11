@@ -105,6 +105,7 @@ impl App {
     /// configuration skips the moment, and closing it takes a key that wakes the loop.
     pub(super) fn auto_refresh_due(&self) -> Option<Instant> {
         let blocked = self
+            .config
             .persist
             .as_ref()
             .is_some_and(|persist| persist.error.is_some());
@@ -213,11 +214,11 @@ impl App {
             ordinals: self.tabs.consoles[index].auto_ordinals.clone(),
             ..RunPlan::default()
         };
-        let Some(manager) = &self.manager else {
+        let Some(manager) = &self.runtime.manager else {
             return false;
         };
         let execution = manager.run(console, plan.statements.clone(), options);
-        let budget = self.budget.clone();
+        let budget = self.runtime.budget.clone();
         self.tabs.consoles[index].auto_execution = Some(execution);
         self.tabs.consoles[index].begin_execution(execution, &plan, &budget);
         // A repetition is no plan, and a full export reread uses its parameters.
@@ -248,7 +249,7 @@ impl App {
             )));
             return true;
         }
-        let budget = self.budget.clone();
+        let budget = self.runtime.budget.clone();
         let request = self.tabs.tables[index].refresh_page(dialect, &budget);
         let fired = request.is_some();
         if fired {

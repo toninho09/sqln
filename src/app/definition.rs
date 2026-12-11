@@ -27,19 +27,18 @@ pub(super) struct DefinitionRead {
 impl App {
     /// Returns the object of the DDL of a navigator row: a table, a view, or an object.
     pub(super) fn row_definition(&self, row: &Row) -> Option<(ConnectionId, Target)> {
-        let item = &self.connections[row.connection];
+        let item = &self.workspace.connections[row.connection];
         let target = match row.kind {
             RowKind::Table | RowKind::View | RowKind::Column => {
-                let relation = row.relation_ref(&self.connections)?;
+                let relation = row.relation_ref(&self.workspace.connections)?;
                 let (_, found) = item
-                    .catalog
-                    .as_ref()?
+                    .catalog()?
                     .relation(Some(&relation.schema), &relation.relation)?;
                 Target::relation(&relation, found.kind)
             }
             RowKind::Object(_) => {
-                let schema = row.schema_name(&self.connections)?;
-                Target::object(schema, row.object(&self.connections)?)
+                let schema = row.schema_name(&self.workspace.connections)?;
+                Target::object(schema, row.object(&self.workspace.connections)?)
             }
             _ => return None,
         };
@@ -68,6 +67,7 @@ impl App {
             return;
         };
         let Some(console) = self
+            .runtime
             .manager
             .as_mut()
             .and_then(|manager| manager.open_console(connection))
@@ -103,7 +103,9 @@ impl App {
         statements: Vec<String>,
         schema: String,
     ) {
-        let Some(manager) = &self.manager else { return };
+        let Some(manager) = &self.runtime.manager else {
+            return;
+        };
         let Some(read) = self
             .background
             .definitions
@@ -130,7 +132,7 @@ impl App {
             .position(|read| read.console == console)
         {
             let read = self.background.definitions.remove(index);
-            if let Some(manager) = &mut self.manager {
+            if let Some(manager) = &mut self.runtime.manager {
                 manager.close_console(read.console);
             }
         }
@@ -167,7 +169,7 @@ impl App {
         match event {
             ExecEvent::Sink(SinkEvent::Rows { key, rows, bytes }) => {
                 // The text is small, and the console holds it, so the rows leave the budget.
-                self.budget.release(*bytes);
+                self.runtime.budget.release(*bytes);
                 if current {
                     if read.results.len() <= key.index {
                         read.results.resize_with(key.index + 1, Vec::new);
@@ -185,7 +187,7 @@ impl App {
                 let end = *end;
                 let message = message.take();
                 let read = self.background.definitions.remove(index);
-                if let Some(manager) = &mut self.manager {
+                if let Some(manager) = &mut self.runtime.manager {
                     manager.close_console(read.console);
                 }
                 self.end_definition(read, end, message);

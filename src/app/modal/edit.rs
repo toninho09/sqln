@@ -28,6 +28,6 @@ pub(super) const VIEW: ModalView = ModalView {
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(form) = &mut app.modals.edit_form {
-        app.layout.edit = crate::ui::data_edit::draw_edit(frame, form, &app.theme);
+        app.view.layout.edit = crate::ui::data_edit::draw_edit(frame, form, &app.view.theme);
     }
 }

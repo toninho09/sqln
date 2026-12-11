@@ -11,14 +11,14 @@ use crate::ui::which_key::KeyGroup;
 
 impl App {
     pub(super) fn editor_has_focus(&self) -> bool {
-        !self.navigator_focused
+        !self.workspace.navigator_focused
             && !self.home()
             && self.console_on_screen()
             && self.console().focus == Focus::Editor
     }
 
     pub(super) fn context_region(&self) -> Option<Region> {
-        if self.navigator_focused {
+        if self.workspace.navigator_focused {
             return Some(Region::Navigator);
         }
         if self.home() {
@@ -48,29 +48,39 @@ impl App {
     /// The explicit explorer page can act on its row from another panel.
     pub(super) fn navigator_command_available(&self, action: Action) -> bool {
         use Action::*;
-        let row = self.navigator.current(&self.connections);
-        let item = row.as_ref().map(|row| &self.connections[row.connection]);
+        let row = self
+            .workspace
+            .navigator
+            .current(&self.workspace.connections);
+        let item = row
+            .as_ref()
+            .map(|row| &self.workspace.connections[row.connection]);
         let on_kind = |kind| row.as_ref().is_some_and(|row| row.kind == kind);
         let on_connection = on_kind(RowKind::Connection);
         let on_console = on_kind(RowKind::Console);
         let on_object = row
             .as_ref()
             .is_some_and(|row| matches!(row.kind, RowKind::Group(_) | RowKind::Object(_)));
-        let filtered = self.navigator.is_filtered();
+        let filtered = self.workspace.navigator.is_filtered();
         let on_folder = on_kind(RowKind::Folder);
-        let saved = item.is_some_and(|item| item.key.is_some());
+        let saved = item.is_some_and(|item| item.key().is_some());
         if on_folder {
             return match action {
-                NavigatorExpand => row
-                    .as_ref()
-                    .is_some_and(|row| !self.navigator.is_open(row, &self.connections)),
-                NavigatorCollapse => row
-                    .as_ref()
-                    .is_some_and(|row| self.navigator.is_open(row, &self.connections)),
+                NavigatorExpand => row.as_ref().is_some_and(|row| {
+                    !self
+                        .workspace
+                        .navigator
+                        .is_open(row, &self.workspace.connections)
+                }),
+                NavigatorCollapse => row.as_ref().is_some_and(|row| {
+                    self.workspace
+                        .navigator
+                        .is_open(row, &self.workspace.connections)
+                }),
                 NavigatorAdd | NavigatorScripts | NavigatorOpen | NavigatorEdit
                 | NavigatorDelete | NavigatorMoveUp | NavigatorMoveDown | NavigatorCopyName => true,
-                NavigatorFilter => !self.navigator.collapsed,
-                NavigatorClearFilter => self.navigator.filter_input().is_some(),
+                NavigatorFilter => !self.workspace.navigator.collapsed,
+                NavigatorClearFilter => self.workspace.navigator.filter_input().is_some(),
                 _ => false,
             };
         }
@@ -82,13 +92,20 @@ impl App {
             NavigatorExpand => {
                 !filtered
                     && row.as_ref().is_some_and(|row| {
-                        Navigator::is_branch(row) && !self.navigator.is_open(row, &self.connections)
+                        Navigator::is_branch(row)
+                            && !self
+                                .workspace
+                                .navigator
+                                .is_open(row, &self.workspace.connections)
                     })
             }
             NavigatorCollapse => {
                 !filtered
                     && row.as_ref().is_some_and(|row| {
-                        self.navigator.is_open(row, &self.connections) || !Navigator::is_branch(row)
+                        self.workspace
+                            .navigator
+                            .is_open(row, &self.workspace.connections)
+                            || !Navigator::is_branch(row)
                     })
             }
             NavigatorEdit => on_connection,
@@ -111,8 +128,8 @@ impl App {
             NavigatorCompare => self.can_compare_row(),
             NavigatorGenerate => self.can_generate(),
             NavigatorImport => self.can_import_row(),
-            NavigatorFilter => !self.navigator.collapsed,
-            NavigatorClearFilter => self.navigator.filter_input().is_some(),
+            NavigatorFilter => !self.workspace.navigator.collapsed,
+            NavigatorClearFilter => self.workspace.navigator.filter_input().is_some(),
             _ => row.is_some(),
         }
     }
@@ -197,8 +214,9 @@ impl App {
                     || (self.tabs.screen == Screen::Console && self.console().range_bar_shown())
             }
             GridSortColumn => rows && tab.is_some_and(|tab| tab.filters && !tab.is_busy()),
-            GridLoadMore => tab
-                .is_some_and(|tab| tab.has_more && !tab.is_busy() && !tab.is_blocked(&self.budget)),
+            GridLoadMore => tab.is_some_and(|tab| {
+                tab.has_more && !tab.is_busy() && !tab.is_blocked(&self.runtime.budget)
+            }),
             GridCountRows => tab.is_some_and(|tab| tab.filters && tab.has_more && !tab.is_busy()),
             GridStructure => tab.is_some_and(|tab| tab.filters),
             GridReload => {
@@ -246,7 +264,10 @@ impl App {
             return text::COMMAND_LOAD_GRID;
         }
         if action == NavigatorOpen
-            && let Some(row) = self.navigator.current(&self.connections)
+            && let Some(row) = self
+                .workspace
+                .navigator
+                .current(&self.workspace.connections)
         {
             return match row.kind {
                 RowKind::Connection | RowKind::Console => text::COMMAND_OPEN_CONSOLE,
@@ -257,8 +278,9 @@ impl App {
         }
         if action.region() == Region::Navigator {
             let console = self
+                .workspace
                 .navigator
-                .current(&self.connections)
+                .current(&self.workspace.connections)
                 .is_some_and(|row| row.kind == RowKind::Console);
             match action {
                 NavigatorRefresh if console => return text::MENU_RENAME_CONSOLE,
@@ -281,9 +303,16 @@ impl App {
             && !matches!(action, Action::NavigatorAdd | Action::NavigatorScripts)
         {
             return self
+                .workspace
                 .navigator
-                .current(&self.connections)
-                .map(|row| fit(&crate::grid::printable(row.name(&self.connections)), 48).0);
+                .current(&self.workspace.connections)
+                .map(|row| {
+                    fit(
+                        &crate::grid::printable(row.name(&self.workspace.connections)),
+                        48,
+                    )
+                    .0
+                });
         }
         let target = if action.region() == Region::Grid || action == Action::CloseTab {
             if let Some(tab) = self.table() {
@@ -373,7 +402,7 @@ impl App {
             .unwrap_or_default();
         // These commands do not depend on the row of the explorer.
         actions.extend([NavigatorAdd, NavigatorScripts]);
-        if !self.navigator_focused {
+        if !self.workspace.navigator_focused {
             actions.extend([
                 GridExport,
                 GridImport,

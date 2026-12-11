@@ -313,7 +313,7 @@ impl App {
     }
     fn ai_location(&self) -> Result<(String, PathBuf, Option<PathBuf>), String> {
         let scope = self.ai_provider_scope();
-        match &self.persist {
+        match &self.config.persist {
             Some(p) => {
                 let project = p
                     .store
@@ -347,7 +347,8 @@ impl App {
         }
     }
     fn ai_provider_scope(&self) -> Scope {
-        self.persist
+        self.config
+            .persist
             .as_ref()
             .and_then(|p| p.store.project.as_ref())
             .and_then(|r| crate::store::config::preferences(r, Scope::Project).ok())
@@ -447,7 +448,7 @@ impl App {
             ));
             return;
         }
-        let mut memory = Memory::new(&self.budget);
+        let mut memory = Memory::new(&self.runtime.budget);
         if let Err(e) = memory.charge(
             (target.context.prefix.len()
                 + target.context.original.len()
@@ -460,7 +461,7 @@ impl App {
                 * 2
                 + 1024,
         ) {
-            self.status = Some(e);
+            self.status = Some(e.to_string());
             return;
         }
         self.push_ai_run(
@@ -489,8 +490,7 @@ impl App {
             return;
         };
         let identity = c
-            .key
-            .as_ref()
+            .key()
             .map(|k| format!("{:?}/{}", k.scope, k.id))
             .unwrap_or_else(|| format!("session/{connection}"));
         let endpoint = match provider.endpoint() {
@@ -544,9 +544,13 @@ impl App {
             self.ai_consent_ready(id, true);
             return;
         }
-        let root = self.persist.as_ref().map(|p| p.store.global.dir.clone());
+        let root = self
+            .config
+            .persist
+            .as_ref()
+            .map(|p| p.store.global.dir.clone());
         let sender = self.ai.sender.clone();
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.spawn_blocking(move || {
                 let result =
                     root.map_or(Ok(false), |root| ai::trust::approved(&root, &destination));
@@ -640,9 +644,13 @@ impl App {
             return;
         }
         let destination = run.destination.clone();
-        let root = self.persist.as_ref().map(|p| p.store.global.dir.clone());
+        let root = self
+            .config
+            .persist
+            .as_ref()
+            .map(|p| p.store.global.dir.clone());
         let sender = self.ai.sender.clone();
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.spawn_blocking(move || {
                 let result = root.map_or(Ok(()), |root| ai::trust::confirm(&root, destination));
                 let _ = sender.send(Work::Approved(id, result));
@@ -693,7 +701,7 @@ impl App {
             run.sending = true;
             run.message = "Reading API key";
         }
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.spawn_blocking(move || {
                 if cancel.is_cancelled() {
                     return;
@@ -725,8 +733,8 @@ impl App {
             run.message = "AI thinking";
         }
         let sender = self.ai.sender.clone();
-        let budget = self.budget.clone();
-        let Some(manager) = &self.manager else {
+        let budget = self.runtime.budget.clone();
+        let Some(manager) = &self.runtime.manager else {
             return;
         };
         match kind {
@@ -762,7 +770,7 @@ impl App {
                         .await
                         {
                             Ok(text) => Ok(Completed { text, memory: None }),
-                            Err(e) => Err(e),
+                            Err(e) => Err(e.to_string()),
                         },
                         Err(e) => Err(e),
                     };
@@ -778,7 +786,7 @@ impl App {
                     + provider.context_window_tokens * 4
                     + ai::client::RESPONSE_LIMIT * 4;
                 if let Err(error) = hold.charge(working) {
-                    let _ = sender.send(Work::Done(id, Err(error)));
+                    let _ = sender.send(Work::Done(id, Err(error.to_string())));
                     return;
                 }
                 manager.spawn_ai(async move {
@@ -812,10 +820,11 @@ impl App {
     /// Draws the dialogs of the AI runs: the vault key prompt and the request input.
     pub(super) fn draw_ai_prompts(&mut self, frame: &mut Frame) {
         if let Some(prompt) = &self.ai.request {
-            crate::ui::prompt::draw_request(frame, prompt, &self.theme);
+            crate::ui::prompt::draw_request(frame, prompt, &self.view.theme);
         }
         if let Some(prompt) = &self.ai.prompt {
-            self.layout.password = crate::ui::prompt::draw_password(frame, prompt, &self.theme);
+            self.view.layout.password =
+                crate::ui::prompt::draw_password(frame, prompt, &self.view.theme);
         }
     }
 }

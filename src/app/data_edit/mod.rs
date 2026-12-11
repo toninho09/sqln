@@ -126,19 +126,19 @@ impl App {
         if self.table().is_none_or(|tab| tab.id != id) {
             return;
         }
-        let budget = self.budget.clone();
+        let budget = &self.runtime.budget;
         let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
             return;
         };
         let tab = &mut self.tabs.tables[index];
-        match tab.result.edits.new_row(&mut tab.result.table, &budget) {
+        match tab.result.edits.new_row(&mut tab.result.table, budget) {
             Ok(row) => {
                 let col = tab.result.view.col;
                 tab.result.view.move_to(row, col, &tab.result.table, false);
                 self.reset_table_search(index);
                 self.status = Some(text::EDIT_ROW_ADDED.to_owned());
             }
-            Err(reason) => self.status = Some(reason),
+            Err(reason) => self.status = Some(reason.to_string()),
         }
     }
 
@@ -178,7 +178,7 @@ impl App {
         if self.table().is_none_or(|tab| tab.id != id) {
             return;
         }
-        let budget = self.budget.clone();
+        let budget = &self.runtime.budget;
         let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
             return;
         };
@@ -186,7 +186,7 @@ impl App {
         let result = tab
             .result
             .edits
-            .toggle_delete(&mut tab.result.table, row, &budget);
+            .toggle_delete(&mut tab.result.table, row, budget);
         let note = match result {
             Ok(DeleteToggle::Marked) => Some(text::EDIT_ROW_MARKED),
             Ok(DeleteToggle::Unmarked) => Some(text::EDIT_ROW_UNMARKED),
@@ -197,7 +197,7 @@ impl App {
                 Some(text::EDIT_INSERT_REMOVED)
             }
             Err(reason) => {
-                self.status = Some(reason);
+                self.status = Some(reason.to_string());
                 None
             }
         };
@@ -233,7 +233,7 @@ impl App {
             metadata.editable(&tab.result.table.columns, values, col)
         };
         if let Err(reason) = check {
-            self.status = Some(reason);
+            self.status = Some(reason.to_string());
             return;
         }
         if null {
@@ -271,7 +271,7 @@ impl App {
         col: usize,
         value: Option<&str>,
     ) -> bool {
-        let budget = self.budget.clone();
+        let budget = &self.runtime.budget;
         let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
             return false;
         };
@@ -318,11 +318,11 @@ impl App {
         let result = if insert {
             tab.result
                 .edits
-                .set_insert(&mut tab.result.table, row, col, value, &budget)
+                .set_insert(&mut tab.result.table, row, col, value, budget)
         } else {
             tab.result
                 .edits
-                .set(&mut tab.result.table, row, col, value, &budget)
+                .set(&mut tab.result.table, row, col, value, budget)
         };
         match result {
             Ok(()) => {
@@ -335,7 +335,7 @@ impl App {
                 true
             }
             Err(reason) => {
-                self.edit_error(reason);
+                self.edit_error(reason.to_string());
                 false
             }
         }
@@ -423,20 +423,19 @@ impl App {
             return;
         }
         let connection = tab.connection;
-        let snapshot = |index: usize| {
-            tab.result
-                .edits
-                .rows
-                .get(&index)
-                .map(|pending| pending.current.clone())
-                .or_else(|| {
-                    tab.result
-                        .table
-                        .rows
-                        .get(index)
-                        .and_then(|row| SavedRow::reserve(row.clone(), &self.budget).ok())
-                })
-        };
+        let snapshot =
+            |index: usize| {
+                tab.result
+                    .edits
+                    .rows
+                    .get(&index)
+                    .map(|pending| pending.current.clone())
+                    .or_else(|| {
+                        tab.result.table.rows.get(index).and_then(|row| {
+                            SavedRow::reserve(row.clone(), &self.runtime.budget).ok()
+                        })
+                    })
+            };
         let restore = snapshot(tab.result.view.row).map(|cursor| Restore {
             view: tab.result.view,
             cursor,
@@ -470,7 +469,9 @@ impl App {
             self.status = Some(text::EDIT_UNAVAILABLE.to_owned());
             return;
         }
-        let Some(manager) = &self.manager else { return };
+        let Some(manager) = &self.runtime.manager else {
+            return;
+        };
         let tab = &mut self.tabs.tables[index];
         let execution = manager.edit(id, job);
         tab.edit_execution = Some(execution);
@@ -596,7 +597,7 @@ impl App {
     }
 
     pub(super) fn discard_edits(&mut self, id: ConsoleId) {
-        let budget = self.budget.clone();
+        let budget = &self.runtime.budget;
         let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
             return;
         };
@@ -605,8 +606,8 @@ impl App {
             self.status = Some(text::TABLE_BUSY.to_owned());
             return;
         }
-        match tab.result.edits.discard(&mut tab.result.table, &budget) {
-            Err(reason) => self.status = Some(reason),
+        match tab.result.edits.discard(&mut tab.result.table, budget) {
+            Err(reason) => self.status = Some(reason.to_string()),
             Ok(()) => {
                 // The removed rows of an insert can hold the cursor or the selection.
                 let (at, col) = (tab.result.view.row, tab.result.view.col);
@@ -744,8 +745,8 @@ impl App {
                     } else {
                         let mut keys = std::mem::take(&mut form.keys);
                         keys.push(Chord::from_event(key));
-                        let lookup = match self.keymap.sequence(Region::Editor, &keys) {
-                            Lookup::None => self.keymap.sequence(Region::Global, &keys),
+                        let lookup = match self.config.keymap.sequence(Region::Editor, &keys) {
+                            Lookup::None => self.config.keymap.sequence(Region::Global, &keys),
                             found => found,
                         };
                         match lookup {
@@ -814,9 +815,10 @@ impl App {
         }
         let position = Position::new(mouse.column, mouse.row);
         if mouse.kind == MouseEventKind::Down(MouseButton::Left)
-            && self.layout.edit.controls.contains(position)
+            && self.view.layout.edit.controls.contains(position)
         {
             if let Some((button, _)) = self
+                .view
                 .layout
                 .edit
                 .buttons
@@ -829,7 +831,7 @@ impl App {
         }
         if let Some(form) = &mut self.modals.edit_form {
             match &mut form.body {
-                Body::Cell { editor, .. } if self.layout.edit.contents.contains(position) => {
+                Body::Cell { editor, .. } if self.view.layout.edit.contents.contains(position) => {
                     form.focus = 0;
                     editor.on_mouse(mouse);
                 }

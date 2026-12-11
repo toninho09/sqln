@@ -144,9 +144,9 @@ impl App {
             self.status = Some(text::AI_EXPLAIN_BUSY.to_owned());
             return;
         }
-        let mut memory = Memory::new(&self.budget);
+        let mut memory = Memory::new(&self.runtime.budget);
         if let Err(error) = memory.charge(explanation.memory_bytes()) {
-            self.status = Some(error);
+            self.status = Some(error.to_string());
             return;
         }
         self.push_ai_run(

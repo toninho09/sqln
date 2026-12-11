@@ -65,7 +65,7 @@ The scenarios of the command line run SQLN without the interface in a shell that
 ## Check the result
 
 The longest scenario sets the time of a run. A file changes only when its screen changes.
-Other symbol fonts draw some symbols with other pixels, so a run on Linux can change images whose screen is the same. Keep the images of one system, or check each changed image.
+Each image holds a signature of its screen in a PNG text field, `sqln-screen`: a hash of the text, the colors, and the styles of the cells. The run compares the signatures, not the pixels, so other fonts do not change an image whose screen is the same. An image without a signature compares by its bytes, and its first run on another system can change it. After that run, the image holds a signature.
 For that, `CLOCK` in `terminal.py` replaces the run durations and the dates of export file names with fixed texts.
 A new version changes `home.png`.
 

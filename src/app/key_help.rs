@@ -29,7 +29,7 @@ impl App {
     pub(super) fn help(&self) -> Help {
         let in_table = self.table_index().is_some() || self.compare_index().is_some();
         // The explorer is the only panel of the home screen.
-        let panel = if self.navigator_focused || self.home() {
+        let panel = if self.workspace.navigator_focused || self.home() {
             Some(Region::Navigator)
         } else if self.context_region() == Some(Region::Review) {
             Some(Region::Review)
@@ -144,7 +144,8 @@ impl App {
         };
         let in_table = grid != Grid::Console;
         let sections = self.table().is_some_and(|tab| tab.section().is_some());
-        self.keymap
+        self.config
+            .keymap
             .actions(region)
             .filter(|action| {
                 // Each grid shows only the keys that it has. A key of the table or of a
@@ -154,7 +155,7 @@ impl App {
                         || self.command_available(*action))
             })
             .filter_map(|action| {
-                let keys = self.keymap.keys(action);
+                let keys = self.config.keymap.keys(action);
                 let label = text::grid_action_text(action, in_table, sections);
                 (!keys.is_empty()).then(|| (action, keys.join(", "), label))
             })

@@ -5,23 +5,25 @@ use super::*;
 impl App {
     pub(super) fn dispatch_authorized(&mut self, action: Use, definition: Option<Definition>) {
         self.sync_command_history();
-        let Some(manager) = &self.manager else { return };
+        let Some(manager) = &self.runtime.manager else {
+            return;
+        };
         match action {
             Use::AiSchema(id, generation) => self.dispatch_ai_schema(id, generation),
             Use::Agent { job, .. } => self.dispatch_agent_job(&job),
             Use::Catalog(id, read) => {
                 let schemas = self
                     .connection(id)
-                    .and_then(|connection| connection.definition.as_ref())
+                    .and_then(|connection| connection.definition())
                     .map(|definition| definition.schemas.clone())
                     .unwrap_or_default();
                 manager.load_catalog(id, read, schemas);
                 // The answer of an older read does not end the state, so it cannot start it.
                 if let Some(connection) = self
                     .connection_mut(id)
-                    .filter(|item| item.catalog_read == read)
+                    .filter(|item| item.is_current_read(read))
                 {
-                    connection.catalog_state = CatalogState::Loading;
+                    connection.begin_catalog_read(read);
                 }
             }
             Use::Columns(id, relation) => manager.load_columns(id, relation),
@@ -59,7 +61,7 @@ impl App {
                     .ran_parameters
                     .clone_from(&options.parameters);
                 let execution = manager.run(console, statements, options);
-                self.tabs.consoles[index].begin_execution(execution, &plan, &self.budget);
+                self.tabs.consoles[index].begin_execution(execution, &plan, &self.runtime.budget);
                 self.tabs.consoles[index].explain = explain;
                 if self.tabs.consoles[index].editor.revision() != revision {
                     self.tabs.consoles[index]
@@ -169,9 +171,9 @@ impl App {
             Use::Catalog(id, read) => {
                 if let Some(connection) = self
                     .connection_mut(*id)
-                    .filter(|item| item.catalog_read == *read)
+                    .filter(|item| item.is_current_read(*read))
                 {
-                    connection.catalog_state = CatalogState::Failed;
+                    connection.catalog_failed();
                 }
             }
             Use::Columns(id, relation) => {

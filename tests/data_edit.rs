@@ -15,7 +15,7 @@ use sqln::clipboard::MemoryClipboard;
 use sqln::compare::schema::{Column, Table};
 use sqln::connection::Definition;
 use sqln::connector::sqlite::SqliteTarget;
-use sqln::data_edit::{Edits, Metadata, Patch, SavedRow};
+use sqln::data_edit::{EditError, Edits, Metadata, Patch, SavedRow};
 use sqln::editor::KeyboardMode;
 use sqln::grid::{Budget, Reservation, ResultTable, Row, Value};
 use sqln::sql::Dialect;
@@ -94,8 +94,9 @@ fn updates_use_original_composite_keys_and_never_expressions() {
         protected.columns = BTreeSet::from([0]);
         assert_eq!(
             metadata.update_sql(&protected).unwrap_err(),
-            text::EDIT_PROTECTED
+            EditError::Protected
         );
+        assert_eq!(EditError::Protected.to_string(), text::EDIT_PROTECTED);
     }
     assert_eq!(budget.used(), 0);
 }
@@ -635,7 +636,10 @@ fn a_budget_refusal_of_a_delete_mark_keeps_the_cell_changes() {
         .set(&mut table, 0, 0, Value::Text("new"), &budget)
         .unwrap();
     budget.set_limit(budget.used());
-    assert!(edits.toggle_delete(&mut table, 0, &budget).is_err());
+    assert_eq!(
+        edits.toggle_delete(&mut table, 0, &budget),
+        Err(EditError::Budget)
+    );
     assert_eq!(table.rows[0].get(0), Some(Value::Text("new")));
     assert_eq!(edits.rows[&0].original.row, original);
     assert!(edits.changed(0, 0));
@@ -901,4 +905,31 @@ fn editing_a_cell_of_a_deleted_row_refuses_and_shows_the_reason() {
     f.press(KeyCode::F(2));
     assert!(f.screen(100, 30).contains("marked for delete"));
     assert_eq!(f.app.table().unwrap().result.edits.cells(), 0);
+}
+
+#[test]
+fn each_edit_refusal_keeps_its_message() {
+    let cases = [
+        (EditError::Budget, text::EDIT_BUDGET.to_owned()),
+        (EditError::RowDeleted, text::EDIT_ROW_DELETED.to_owned()),
+        (EditError::TableBusy, text::TABLE_BUSY.to_owned()),
+        (EditError::NoKey, text::EDIT_NO_KEY.to_owned()),
+        (
+            EditError::SchemaChanged,
+            text::EDIT_SCHEMA_CHANGED.to_owned(),
+        ),
+        (EditError::Protected, text::EDIT_PROTECTED.to_owned()),
+        (EditError::Binary, text::EDIT_BINARY.to_owned()),
+        (EditError::NotNull, text::EDIT_NOT_NULL.to_owned()),
+        (EditError::NoChanges, text::EDIT_NO_CHANGES.to_owned()),
+        (EditError::NoCell, text::EDIT_NO_CELL.to_owned()),
+        (
+            EditError::InsertNeeds("id".to_owned()),
+            text::edit_insert_needs("id"),
+        ),
+    ];
+    for (error, message) in cases {
+        assert_eq!(error.to_string(), message);
+        assert_eq!(String::from(error), message);
+    }
 }

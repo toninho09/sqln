@@ -52,7 +52,7 @@ fn a_refused_connection_shows_its_error_in_the_table() {
     });
     f.prefix('h');
     f.code(KeyCode::Right);
-    f.pump_until(|f| f.app.connections()[0].catalog.is_some());
+    f.pump_until(|f| f.app.connections()[0].catalog().is_some());
     // The catalog read left an idle session, so the test closes it first.
     f.code(KeyCode::Char('D'));
     f.pump_until(|f| f.sees_text("Disconnected."));

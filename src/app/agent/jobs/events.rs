@@ -245,7 +245,7 @@ impl App {
                 continue;
             }
             let sender = self.agent.sender.clone();
-            let budget = self.budget.clone();
+            let budget = self.runtime.budget.clone();
             let key = id.clone();
             let result: Result<Option<Box<dyn FnOnce() + Send>>, Error> = match &job.output {
                 Output::Query => {
@@ -319,7 +319,7 @@ impl App {
                     if let Some(item) = self.agent.jobs.get_mut(&id) {
                         item.state = "building_artifact";
                     }
-                    match self.manager.as_ref() {
+                    match self.runtime.manager.as_ref() {
                         Some(manager) => manager.spawn_blocking(work),
                         None => {
                             self.fail_agent_job(&id, "The execution manager is not available.");

@@ -753,10 +753,36 @@ fn navigator(bench: &mut Bench) {
         |app| {
             app.on_event(Event::Key(key(KeyCode::Right)));
             let deadline = Instant::now() + Duration::from_secs(60);
-            while app.connections()[0].catalog.is_none() {
+            while app.connections()[0].catalog().is_none() {
                 app.drain_events();
                 assert!(Instant::now() < deadline, "the catalog did not arrive");
             }
+        },
+    );
+    // Each frame lists the tree again, so a filter reads each name of the catalog.
+    bench.key(
+        "navigator/key and frame, filter on 20,000 tables",
+        || {
+            let mut run = Run::new(database_options(path()), "");
+            let app = &mut run.app;
+            app.on_event(Event::Key(ctrl('w')));
+            app.on_event(Event::Key(key(KeyCode::Char('h'))));
+            app.on_event(Event::Key(key(KeyCode::Right)));
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while app.connections()[0].catalog().is_none() {
+                app.drain_events();
+                assert!(Instant::now() < deadline, "the catalog did not arrive");
+            }
+            for letter in "/table_1".chars() {
+                app.on_event(Event::Key(key(KeyCode::Char(letter))));
+            }
+            assert!(app.navigator().is_filtered());
+            run.frame();
+            run
+        },
+        |run| {
+            run.app.on_event(Event::Key(key(KeyCode::Down)));
+            run.frame();
         },
     );
 }

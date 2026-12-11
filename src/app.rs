@@ -39,6 +39,7 @@ mod scripts;
 mod session;
 mod settings;
 mod sql_file;
+mod state;
 mod tables;
 use tables::{Screen, Tabs};
 
@@ -51,6 +52,7 @@ use tokio::sync::mpsc::Receiver;
 
 use self::mouse::Drag;
 use self::run_sql::RunTarget;
+use self::state::*;
 use crate::catalog::{Catalog, RelationRef};
 use crate::clipboard::SharedClipboard;
 use crate::connection::{Connection, ConnectionKey, Definition};
@@ -398,70 +400,6 @@ struct Picker {
     loading: bool,
 }
 
-/// The screen areas of the last frame. The mouse uses them.
-#[derive(Clone, Debug, Default)]
-struct ScreenLayout {
-    navigator_title: Rect,
-    /// The field of the filter of the tree.
-    navigator_filter: Rect,
-    /// The rows of the tree, without its title and without the field of its filter.
-    navigator: Rect,
-    divider: Option<u16>,
-    main_tabs: Vec<MainTab>,
-    /// The **Quit** button at the right end of the main tabs.
-    quit: Rect,
-    agent_bar: crate::ui::agent::BarTargets,
-    agent_card: crate::ui::agent::CardTargets,
-    /// The item of the card in the last frame. A click acts on this item.
-    agent_notice: Option<agent::Notice>,
-    body: Rect,
-    console: ConsoleLayout,
-    table: TableLayout,
-    /// The picture of the diagram on screen.
-    diagram: Rect,
-    /// The grid of the compare on screen.
-    compare: Rect,
-    compare_form: CompareLayout,
-    overlay: Rect,
-    form: FormLayout,
-    settings: SettingsLayout,
-    export: ExportLayout,
-    import: ImportLayout,
-    edit: crate::ui::data_edit::EditLayout,
-    conflicts: ConflictLayout,
-    password: Vec<(usize, Rect)>,
-    /// The options of the open dialog, with the row of those options and the
-    /// serial of the dialog that the frame drew.
-    dialog: (Vec<(u16, u16, usize)>, u16, u64),
-    /// The area of the open list, with the index of its first row.
-    picker: (Rect, usize),
-    /// The list of the command palette, with the index of its first row.
-    palette: (Rect, usize),
-    /// The list of the query history, with the index of its first row.
-    history: (Rect, usize),
-    /// The list of the file browser, with the index of its first row.
-    browser: (Rect, usize),
-}
-
-/// The settings of `config.json` that the application reads on each use. A reload of the
-/// configuration writes them together in `apply_config`.
-struct Preferences {
-    keyboard: KeyboardMode,
-    undo_limit: usize,
-    suggestion_keys: SuggestionKeys,
-    explorer_side: ExplorerSide,
-    show_system_commands: bool,
-}
-
-/// The state of the message on the clock and of the bell.
-#[derive(Default)]
-struct Notice {
-    /// The message on the clock, with the time of its first frame.
-    shown: Option<(String, Instant)>,
-    /// True when a long run ended and the main loop did not ring the bell yet.
-    bell: bool,
-}
-
 pub struct App {
     ai: ai::State,
     modals: Modals,
@@ -469,9 +407,10 @@ pub struct App {
     appearance: Appearance,
     time: Clock,
     input: InputState,
-    connections: Vec<Connection>,
-    navigator: Navigator,
-    navigator_focused: bool,
+    workspace: Workspace,
+    runtime: Runtime,
+    config: Config,
+    view: View,
     /// Work that waits for a read or an answer before it continues.
     pending: Pending,
     /// Reads, exports, imports, and vault writes in progress.
@@ -480,130 +419,12 @@ pub struct App {
     url_file: Option<connections::UrlFile>,
     choices: Choices,
     counters: Counters,
-    /// The catalog of a console without a connection.
-    fallback_catalog: Option<Catalog>,
-    manager: Option<Manager>,
-    /// The hash of the consoles, names, and active console that the manager knows for the
-    /// command history. An equal hash skips the update.
-    history_signature: Option<u64>,
-    events: Option<Receiver<ExecEvent>>,
-    budget: Arc<Budget>,
-    settings: Settings,
-    preferences: Preferences,
-    keymap: Keymap,
-    database: Option<PathBuf>,
-    /// The connection options of the command line for `database`.
-    target_options: crate::connector::target::ConnectionOptions,
     clipboard: SharedClipboard,
-    /// The theme of the current frame. `choose_theme` writes it at the start of each
-    /// frame, so a change of tab or of a choice needs no other step.
-    theme: Theme,
-    layout: ScreenLayout,
-    editor_ratio: u16,
     status: Option<String>,
-    notice: Notice,
-    /// True when the last read found execution events.
-    events_flow: bool,
-    /// Wakes the main loop when background work delivers a result.
-    wake: crate::wake::Wake,
-    /// The files of the application. It is `None` when nothing loads or saves.
-    persist: Option<persist::Persist>,
     auth: auth::Auth,
     agent: agent::State,
-    /// The saved connection that `--read-only` keeps read-only. Its definition does
-    /// not change, so no save writes the option.
-    session_read_only: Option<ConnectionKey>,
-    /// The SQL rules of a console that has no connection.
-    fallback_dialect: Dialect,
     exiting: bool,
     quit: bool,
-}
-
-/// Work that waits for a read or an answer before it continues.
-struct Pending {
-    /// A SQL template that waits for the columns of its relation.
-    sql: Option<(SqlRequest, Template)>,
-    /// The connections whose diagrams wait for their catalogs, which give the current
-    /// schemas.
-    diagrams: Vec<ConnectionId>,
-    /// The connection that waits for the `.sql` file of an open.
-    sql_file_open: Option<ConnectionId>,
-    /// The file that waits for the answer of the copy-or-linked question.
-    sql_file: Option<sql_file::PendingSqlFile>,
-    /// A table tab whose key `F` waits for the keys of its table.
-    follow: Option<ConsoleId>,
-    /// A table tab that opens the import dialog after its first page.
-    import: Option<ConsoleId>,
-    /// The runs that wait for a session to read the dialect of the server.
-    dialects: Vec<run_sql::DialectWait>,
-    /// The reason of the last failed read of the server mode of each connection, until
-    /// an agent request takes it.
-    dialect_failures: Vec<(ConnectionId, String)>,
-}
-
-/// The reads, exports, imports, and vault writes in progress.
-#[derive(Default)]
-struct Background {
-    analysis: Option<crate::analysis::Job>,
-    exports: export::Exports,
-    /// The imports in progress, with at most one for each tab.
-    imports: Vec<import::ImportRun>,
-    /// The reads of a DDL in progress.
-    definitions: Vec<definition::DefinitionRead>,
-    /// The answers of the file reads of the import dialog.
-    import_probes: import::ProbeChannel,
-    /// The answers of the vault writes of Schema Registry passwords.
-    registry_writes: connections::VaultWrites,
-    /// The answers of the downloads of a DuckDB extension.
-    installs: connections::Installs,
-}
-
-/// The first choices of the next export and import dialogs.
-struct Choices {
-    export: ExportChoices,
-    import: ImportChoices,
-}
-
-/// The counters that name new consoles, tests, and catalog reads.
-struct Counters {
-    next_console_number: usize,
-    next_unbound_console: ConsoleId,
-    next_test: u64,
-    /// The count of catalog reads. A new `Connection` keeps its id, so one count serves all.
-    catalog_reads: u64,
-}
-
-/// The theme sources: the terminal, the environment, the choices of the files, and the custom themes.
-struct Appearance {
-    /// The theme of the terminal, before the choices of the configuration.
-    terminal_theme: Theme,
-    color_env: ColorEnv,
-    /// The `theme` and `icons` choices of the files.
-    choices: (Option<ThemeName>, Option<IconName>),
-    /// The custom themes of both scopes, after the precedence.
-    custom_themes: ThemeCatalog,
-}
-
-/// The times of the main loop.
-struct Clock {
-    /// The start of the application, for the pictures of the mark of a run.
-    started: Instant,
-    /// The time of the last step of the main loop. The screen uses it for each run.
-    now: Instant,
-    run_frame: usize,
-    /// The whole minutes of the open transaction on screen in the last frame.
-    transaction_minute: Option<u64>,
-}
-
-/// The state of a key sequence, a command page, and the mouse.
-struct InputState {
-    /// The region and keys of a sequence that needs more keys.
-    pending_key: Option<(Region, Vec<Chord>)>,
-    /// The region of the command page that waits for its next key.
-    command_page: Option<Region>,
-    drag: Option<Drag>,
-    /// The time and the place of the last click in the navigator.
-    last_click: Option<(Instant, u16, u16)>,
 }
 
 impl App {
@@ -635,8 +456,6 @@ impl App {
             .map(|persist| PlainFile::new(&persist.store.global));
         let color_env = ColorEnv::read();
         let mut app = Self {
-            connections: Vec::new(),
-            navigator: Navigator::default(),
             pending: Pending {
                 sql: None,
                 diagrams: Vec::new(),
@@ -659,21 +478,45 @@ impl App {
                 next_test: 1,
                 catalog_reads: 0,
             },
-            navigator_focused: false,
-            fallback_catalog: options.catalog,
-            manager: None,
-            history_signature: None,
-            events: None,
-            budget,
-            settings: options.settings,
-            preferences: Preferences {
-                keyboard: options.keyboard,
-                undo_limit: options.undo_limit,
-                suggestion_keys: options.suggestion_keys,
-                explorer_side: options.explorer_side,
-                show_system_commands: options.show_system_commands,
+            workspace: Workspace {
+                connections: Vec::new(),
+                navigator: Navigator::default(),
+                navigator_focused: false,
+                fallback_catalog: options.catalog,
+                fallback_dialect: options.dialect,
+                session_read_only: options
+                    .start_connection
+                    .clone()
+                    .filter(|_| options.start_read_only),
             },
-            keymap,
+            runtime: Runtime {
+                manager: None,
+                events: None,
+                events_flow: false,
+                wake: crate::wake::Wake::new(),
+                budget,
+                history_signature: None,
+            },
+            config: Config {
+                settings: options.settings,
+                preferences: Preferences {
+                    keyboard: options.keyboard,
+                    undo_limit: options.undo_limit,
+                    suggestion_keys: options.suggestion_keys,
+                    explorer_side: options.explorer_side,
+                    show_system_commands: options.show_system_commands,
+                },
+                keymap,
+                database: options.database,
+                target_options: options.target_options,
+                persist,
+            },
+            view: View {
+                theme,
+                layout: ScreenLayout::default(),
+                editor_ratio: DEFAULT_EDITOR_RATIO,
+                notice: Notice::default(),
+            },
             ai: ai::State::new(options.ai_completion, options.ai_vault),
             modals: Modals::default(),
             tabs: Tabs::default(),
@@ -695,24 +538,10 @@ impl App {
                 choices: options.appearance,
                 custom_themes: options.custom_themes.clone(),
             },
-            database: options.database,
-            target_options: options.target_options,
             clipboard,
-            theme,
-            layout: ScreenLayout::default(),
-            editor_ratio: DEFAULT_EDITOR_RATIO,
             status: None,
-            notice: Notice::default(),
-            events_flow: false,
-            wake: crate::wake::Wake::new(),
-            persist,
             auth: auth::Auth::new(options.vault.take(), plain),
             agent: agent::State::default(),
-            session_read_only: options
-                .start_connection
-                .clone()
-                .filter(|_| options.start_read_only),
-            fallback_dialect: options.dialect,
             exiting: false,
             quit: false,
         };
@@ -732,7 +561,7 @@ impl App {
             app.add_definition(definition);
         }
         // A file that does not exist binds the console after the answer of its dialog.
-        let waits_for_target = options.session_target && app.connections.is_empty();
+        let waits_for_target = options.session_target && app.workspace.connections.is_empty();
         for item in stored {
             app.add_stored(item);
         }
@@ -741,7 +570,8 @@ impl App {
             .take()
             .and_then(|key| app.connection_by_key(key.scope, &key.id))
             .map(|connection| connection.id);
-        let first_connection = named.or_else(|| app.connections.first().map(|item| item.id));
+        let first_connection =
+            named.or_else(|| app.workspace.connections.first().map(|item| item.id));
         if let Some(connection) = first_connection
             && !waits_for_target
         {
@@ -751,7 +581,7 @@ impl App {
         // The empty console of the start stays only when no tab of the last session came
         // back. Without a connection, it gives its place to the home screen.
         if start_home
-            && app.connections.is_empty()
+            && app.workspace.connections.is_empty()
             && let Some(index) = app.console_index(first)
         {
             app.tabs.consoles[index].hidden = true;
@@ -793,11 +623,11 @@ impl App {
     fn new_editor(&self, text: &str, dialect: Dialect) -> SqlEditor {
         let mut editor = SqlEditor::new(
             text,
-            self.preferences.keyboard,
+            self.config.preferences.keyboard,
             dialect,
             self.clipboard.clone(),
         );
-        editor.set_undo_limit(self.preferences.undo_limit);
+        editor.set_undo_limit(self.config.preferences.undo_limit);
         editor
     }
 
@@ -822,7 +652,7 @@ impl App {
 
     /// The handle that background work uses to wake the main loop.
     pub fn wake(&self) -> crate::wake::Wake {
-        self.wake.clone()
+        self.runtime.wake.clone()
     }
 
     /// Ends the runtime without a wait for a statement that does not answer.
@@ -833,7 +663,7 @@ impl App {
         self.drain_agent();
         self.auth.shutdown();
         self.save_session();
-        if let Some(manager) = self.manager.take() {
+        if let Some(manager) = self.runtime.manager.take() {
             manager.shutdown();
         }
     }
@@ -852,15 +682,15 @@ impl App {
     }
 
     pub fn connections(&self) -> &[Connection] {
-        &self.connections
+        &self.workspace.connections
     }
 
     pub fn navigator(&self) -> &Navigator {
-        &self.navigator
+        &self.workspace.navigator
     }
 
     pub fn navigator_focused(&self) -> bool {
-        self.navigator_focused
+        self.workspace.navigator_focused
     }
 
     pub fn form(&self) -> Option<&ConnectionForm> {
@@ -872,44 +702,24 @@ impl App {
     }
 
     fn console_index(&self, id: ConsoleId) -> Option<usize> {
-        self.tabs
-            .consoles
-            .iter()
-            .position(|console| console.id == id)
+        self.tabs.console_index(id)
     }
 
     fn console_by_id(&mut self, id: ConsoleId) -> Option<&mut Console> {
-        self.tabs
-            .consoles
-            .iter_mut()
-            .find(|console| console.id == id)
+        self.tabs.console_by_id(id)
     }
 
     fn connection(&self, id: ConnectionId) -> Option<&Connection> {
-        self.connections
-            .iter()
-            .find(|connection| connection.id == id)
+        self.workspace.connection(id)
     }
 
     /// Returns the catalog that a connection already read.
     fn catalog(&self, id: ConnectionId) -> Option<&Catalog> {
-        Self::catalog_of(&self.connections, id)
-    }
-
-    /// Finds a catalog among the connections. A call of the borrowed fields serves the
-    /// places that hold another field of `App` at the same time.
-    fn catalog_of(connections: &[Connection], id: ConnectionId) -> Option<&Catalog> {
-        connections
-            .iter()
-            .find(|connection| connection.id == id)?
-            .catalog
-            .as_ref()
+        self.workspace.catalog(id)
     }
 
     fn connection_mut(&mut self, id: ConnectionId) -> Option<&mut Connection> {
-        self.connections
-            .iter_mut()
-            .find(|connection| connection.id == id)
+        self.workspace.connection_mut(id)
     }
 
     fn active_connection(&self) -> Option<&Connection> {
@@ -941,7 +751,7 @@ impl App {
             .form
             .as_ref()
             .and_then(|form| form.theme.clone());
-        let connection = || self.tab_connection()?.definition.as_ref()?.theme.clone();
+        let connection = || self.tab_connection()?.definition()?.theme.clone();
         chosen
             .or_else(connection)
             .or_else(|| self.appearance.choices.0.clone())
@@ -966,7 +776,7 @@ impl App {
         let base = self.appearance.terminal_theme;
         let (_, icons) = self.appearance.choices;
         let env = self.appearance.color_env;
-        self.theme = base.with_choices(name, |id| self.draft_scheme(id), icons, env);
+        self.view.theme = base.with_choices(name, |id| self.draft_scheme(id), icons, env);
     }
 
     /// Adds a question. It opens now, or after the questions before it.
@@ -991,17 +801,17 @@ impl App {
             .console_on_screen()
             .then(|| self.tabs.consoles[self.tabs.active].id);
         let signature = self.history_signature(active);
-        if self.history_signature == Some(signature) {
+        if self.runtime.history_signature == Some(signature) {
             return;
         }
-        let Some(manager) = &mut self.manager else {
+        let Some(manager) = &mut self.runtime.manager else {
             return;
         };
-        self.history_signature = Some(signature);
+        self.runtime.history_signature = Some(signature);
         for console in &self.tabs.consoles {
             if let Some(connection) = console
                 .connection
-                .and_then(|id| self.connections.iter().find(|item| item.id == id))
+                .and_then(|id| self.workspace.connections.iter().find(|item| item.id == id))
             {
                 manager.set_console_history(
                     console.id,
@@ -1021,7 +831,7 @@ impl App {
         for console in &self.tabs.consoles {
             let Some(connection) = console
                 .connection
-                .and_then(|id| self.connections.iter().find(|item| item.id == id))
+                .and_then(|id| self.workspace.connections.iter().find(|item| item.id == id))
             else {
                 continue;
             };

@@ -31,10 +31,10 @@ fn connections(items: &[(Scope, &str, Option<&str>)]) -> Vec<Connection> {
             definition.folder = folder.map(str::to_owned);
             let mut connection =
                 Connection::new(index as u64, (*id).to_owned(), Some(definition), &connector);
-            connection.key = Some(ConnectionKey {
+            connection.set_key(Some(ConnectionKey {
                 scope: *scope,
                 id: (*id).to_owned(),
-            });
+            }));
             connection
         })
         .collect()
@@ -290,7 +290,7 @@ fn a_drop_on_the_other_scope_refuses() {
 #[test]
 fn a_connection_without_a_file_cannot_move() {
     let mut list = connections(&[(G, "a", None)]);
-    list[0].key = None;
+    list[0].set_key(None);
     assert_eq!(
         move_by(&list, &Target::Connection(0), true),
         Err(sqln_core::text::MOVE_NOT_SAVED)

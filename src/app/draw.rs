@@ -34,12 +34,12 @@ impl App {
     pub fn draw(&mut self, frame: &mut Frame) {
         self.choose_theme();
         let area = frame.area();
-        self.layout.agent_bar = Default::default();
-        self.layout.agent_card = Default::default();
-        self.layout.agent_notice = None;
-        frame.render_widget(Block::new().style(self.theme.base), area);
+        self.view.layout.agent_bar = Default::default();
+        self.view.layout.agent_card = Default::default();
+        self.view.layout.agent_notice = None;
+        frame.render_widget(Block::new().style(self.view.theme.base), area);
         if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
-            draw_small_terminal(frame, area, (MIN_WIDTH, MIN_HEIGHT), &self.theme);
+            draw_small_terminal(frame, area, (MIN_WIDTH, MIN_HEIGHT), &self.view.theme);
             return;
         }
         let tall = area.height >= TALL_HEIGHT;
@@ -53,12 +53,12 @@ impl App {
             Constraint::Length(1),
         ])
         .areas(area);
-        self.layout.body = body;
+        self.view.layout.body = body;
         let views = self.tab_views();
-        (self.layout.main_tabs, self.layout.quit) =
-            draw_main_tabs(frame, tabs, views, self.active_tab(), &self.theme);
+        (self.view.layout.main_tabs, self.view.layout.quit) =
+            draw_main_tabs(frame, tabs, views, self.active_tab(), &self.view.theme);
         if tall {
-            draw_rule(frame, rule, &self.theme);
+            draw_rule(frame, rule, &self.view.theme);
         }
         let main = self.draw_side(frame, body);
         match self.tabs.screen {
@@ -69,11 +69,13 @@ impl App {
             Screen::Console => self.draw_active_console(frame, main, tall),
         }
         if let Some(bar) = agent_bar {
-            self.layout.agent_bar = crate::ui::agent::draw_bar(frame, notice, &bar, &self.theme);
+            self.view.layout.agent_bar =
+                crate::ui::agent::draw_bar(frame, notice, &bar, &self.view.theme);
         }
         if let Some((notice, card)) = self.agent_card() {
-            self.layout.agent_card = crate::ui::agent::draw_card(frame, main, &card, &self.theme);
-            self.layout.agent_notice = Some(notice);
+            self.view.layout.agent_card =
+                crate::ui::agent::draw_card(frame, main, &card, &self.view.theme);
+            self.view.layout.agent_notice = Some(notice);
         }
         self.draw_status(frame, status);
         self.draw_hint(frame, hints);
@@ -89,18 +91,19 @@ impl App {
 
     /// Draws the navigator and its divider. It returns the area for the console.
     pub(super) fn draw_side(&mut self, frame: &mut Frame, body: Rect) -> Rect {
-        if self.navigator.collapsed {
-            self.layout.navigator_title = Rect::default();
-            self.layout.navigator_filter = Rect::default();
-            self.layout.navigator = Rect::default();
-            self.layout.divider = None;
+        if self.workspace.navigator.collapsed {
+            self.view.layout.navigator_title = Rect::default();
+            self.view.layout.navigator_filter = Rect::default();
+            self.view.layout.navigator = Rect::default();
+            self.view.layout.divider = None;
             return body;
         }
         let width = self
+            .workspace
             .navigator
             .width
             .min(body.width.saturating_sub(MIN_MAIN_WIDTH));
-        let [side, divider, main] = match self.preferences.explorer_side {
+        let [side, divider, main] = match self.config.preferences.explorer_side {
             ExplorerSide::Left => {
                 let [side, divider, main] = Layout::horizontal([
                     Constraint::Length(width),
@@ -122,33 +125,41 @@ impl App {
         };
         let [title, tree] =
             Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(side);
-        let focused = self.navigator_focused;
+        let focused = self.workspace.navigator_focused;
         let connected: Vec<bool> = self
+            .workspace
             .connections
             .iter()
             .map(|connection| {
-                self.manager
+                self.runtime
+                    .manager
                     .as_ref()
                     .is_some_and(|manager| manager.is_connected(connection.id))
             })
             .collect();
-        frame.buffer_mut().set_style(side, self.theme.panel);
-        draw_panel_title(frame, title, text::TITLE_EXPLORER, focused, &self.theme);
+        frame.buffer_mut().set_style(side, self.view.theme.panel);
+        draw_panel_title(
+            frame,
+            title,
+            text::TITLE_EXPLORER,
+            focused,
+            &self.view.theme,
+        );
         let (filter, rows) = draw_navigator(
             frame,
             tree,
-            &mut self.navigator,
-            &self.connections,
+            &mut self.workspace.navigator,
+            &self.workspace.connections,
             &connected,
             focused,
-            &self.theme,
+            &self.view.theme,
         );
         let line = vec![Line::raw("│"); usize::from(divider.height)];
-        frame.render_widget(Paragraph::new(line).style(self.theme.divider), divider);
-        self.layout.navigator_title = title;
-        self.layout.navigator_filter = filter;
-        self.layout.navigator = rows;
-        self.layout.divider = Some(divider.x);
+        frame.render_widget(Paragraph::new(line).style(self.view.theme.divider), divider);
+        self.view.layout.navigator_title = title;
+        self.view.layout.navigator_filter = filter;
+        self.view.layout.navigator = rows;
+        self.view.layout.divider = Some(divider.x);
         main
     }
 
@@ -161,6 +172,7 @@ impl App {
         let transactions = connection.is_none_or(|item| item.capabilities.transactions);
         let default_schema = connection.and_then(|item| item.default_schema.clone());
         let parameters_shortcut = self
+            .config
             .keymap
             .keys(crate::input::Action::FocusParameters)
             .join(", ");
@@ -172,7 +184,7 @@ impl App {
             transactions,
             title: tall,
             welcome: self.welcome(),
-            show_system_commands: self.preferences.show_system_commands,
+            show_system_commands: self.config.preferences.show_system_commands,
             agent: self.agent_tab_without_sql(self.tabs.consoles[self.tabs.active].id),
             agent_sql: self.agent.owns(self.tabs.consoles[self.tabs.active].id),
             agent_access: self
@@ -182,17 +194,18 @@ impl App {
                 .agent
                 .tab_tasks(self.tabs.consoles[self.tabs.active].id),
         };
-        let ratio = self.editor_ratio;
-        let focused = !self.navigator_focused;
+        let ratio = self.view.editor_ratio;
+        let focused = !self.workspace.navigator_focused;
         let console = &mut self.tabs.consoles[self.tabs.active];
-        self.layout.console = draw_console(frame, area, console, &bar, ratio, focused, &self.theme);
+        self.view.layout.console =
+            draw_console(frame, area, console, &bar, ratio, focused, &self.view.theme);
     }
 
     /// Draws the screen without a tab. The console areas stay empty, so the mouse finds
     /// no editor.
     pub(super) fn draw_home(&mut self, frame: &mut Frame, area: Rect) {
-        self.layout.console = ConsoleLayout::default();
-        draw_welcome(frame, area, &self.home_screen(), &self.theme);
+        self.view.layout.console = ConsoleLayout::default();
+        draw_welcome(frame, area, &self.home_screen(), &self.view.theme);
     }
 
     pub(super) fn draw_active_table(&mut self, frame: &mut Frame, area: Rect, tall: bool) {
@@ -205,17 +218,17 @@ impl App {
             .map_or_else(String::new, |item| item.name.clone());
         let bar = TableBar {
             connection: &name,
-            blocked: self.tabs.tables[index].is_blocked(&self.budget),
+            blocked: self.tabs.tables[index].is_blocked(&self.runtime.budget),
             title: tall,
         };
-        let focused = !self.navigator_focused;
-        self.layout.table = draw_table(
+        let focused = !self.workspace.navigator_focused;
+        self.view.layout.table = draw_table(
             frame,
             area,
             &mut self.tabs.tables[index],
             &bar,
             focused,
-            &self.theme,
+            &self.view.theme,
         );
     }
 
@@ -223,14 +236,14 @@ impl App {
         let Some(index) = self.compare_index() else {
             return;
         };
-        let focused = !self.navigator_focused;
-        self.layout.compare = draw_compare(
+        let focused = !self.workspace.navigator_focused;
+        self.view.layout.compare = draw_compare(
             frame,
             area,
             &mut self.tabs.compares[index],
             tall,
             focused,
-            &self.theme,
+            &self.view.theme,
         );
     }
 
@@ -246,21 +259,21 @@ impl App {
             connection: &name,
             title: tall,
         };
-        let focused = !self.navigator_focused;
-        self.layout.diagram = draw_diagram(
+        let focused = !self.workspace.navigator_focused;
+        self.view.layout.diagram = draw_diagram(
             frame,
             area,
             &mut self.tabs.diagrams[index],
             &bar,
             focused,
-            &self.theme,
+            &self.view.theme,
         );
     }
 
     /// Returns the name of the place that receives keys, for the status line.
     pub(super) fn status_panel(&self) -> StatusPanel {
-        if self.navigator_focused {
-            return if self.navigator.filter_is_editing() {
+        if self.workspace.navigator_focused {
+            return if self.workspace.navigator.filter_is_editing() {
                 StatusPanel::Filter
             } else {
                 StatusPanel::Explorer
@@ -346,7 +359,7 @@ impl App {
 
     pub(super) fn draw_status(&self, frame: &mut Frame, area: Rect) {
         let panel = self.status_panel();
-        let data = (self.budget.used(), self.budget.limit());
+        let data = (self.runtime.budget.used(), self.runtime.budget.limit());
         let agent = self.agent.status_label();
         let agent = agent.as_deref();
         if let Some(tab) = self.compare() {
@@ -367,6 +380,7 @@ impl App {
                 live: false,
                 run_time: run_time(tab.phase, &tab.run, self.time.now),
                 pool: self
+                    .runtime
                     .manager
                     .as_ref()
                     .map(|manager| manager.usage(target.connection)),
@@ -375,7 +389,7 @@ impl App {
                 agent,
                 auto: None,
             };
-            draw_statusline(frame, area, &status, &self.theme);
+            draw_statusline(frame, area, &status, &self.view.theme);
             return;
         }
         if let Some(tab) = self.diagram() {
@@ -392,6 +406,7 @@ impl App {
                 live: false,
                 run_time: run_time(tab.phase, &tab.run, self.time.now),
                 pool: self
+                    .runtime
                     .manager
                     .as_ref()
                     .map(|manager| manager.usage(tab.connection)),
@@ -400,7 +415,7 @@ impl App {
                 agent,
                 auto: None,
             };
-            draw_statusline(frame, area, &status, &self.theme);
+            draw_statusline(frame, area, &status, &self.view.theme);
             return;
         }
         if let Some(tab) = self.table() {
@@ -420,6 +435,7 @@ impl App {
                 live: false,
                 run_time: run_time(tab.phase, &tab.run, self.time.now),
                 pool: self
+                    .runtime
                     .manager
                     .as_ref()
                     .map(|manager| manager.usage(tab.connection)),
@@ -428,7 +444,7 @@ impl App {
                 agent,
                 auto: tab.auto_refresh.map(|auto| auto.every.as_secs()),
             };
-            draw_statusline(frame, area, &status, &self.theme);
+            draw_statusline(frame, area, &status, &self.view.theme);
             return;
         }
         if self.home() {
@@ -449,7 +465,7 @@ impl App {
                 agent,
                 auto: None,
             };
-            draw_statusline(frame, area, &status, &self.theme);
+            draw_statusline(frame, area, &status, &self.view.theme);
             return;
         }
         let console = self.console();
@@ -471,7 +487,9 @@ impl App {
         let status = StatusData {
             panel,
             connection: connection.map_or(text::NO_DATABASE_LABEL, |item| item.name.as_str()),
-            selected_characters: if console.focus == Focus::Editor && !self.navigator_focused {
+            selected_characters: if console.focus == Focus::Editor
+                && !self.workspace.navigator_focused
+            {
                 console.editor.selected_character_count()
             } else {
                 0
@@ -487,14 +505,14 @@ impl App {
             run_time: run_time(console.phase, &console.run, self.time.now),
             pool: console
                 .connection
-                .zip(self.manager.as_ref())
+                .zip(self.runtime.manager.as_ref())
                 .map(|(id, manager)| manager.usage(id)),
             data,
             position,
             agent,
             auto: console.auto_refresh.map(|auto| auto.every.as_secs()),
         };
-        draw_statusline(frame, area, &status, &self.theme);
+        draw_statusline(frame, area, &status, &self.view.theme);
     }
 
     pub(super) fn draw_hint(&self, frame: &mut Frame, area: Rect) {
@@ -511,10 +529,10 @@ impl App {
             ..area
         };
         let line = match message {
-            Some(status) => Line::styled(printable(&status), self.theme.status),
+            Some(status) => Line::styled(printable(&status), self.view.theme.status),
             None => {
                 let items = self.fitted_hints(usize::from(area.width));
-                hint_line(&items, &self.theme)
+                hint_line(&items, &self.view.theme)
             }
         };
         frame.render_widget(Paragraph::new(line), area);
@@ -534,10 +552,10 @@ impl App {
             } else {
                 (self.context_menu_title(), self.context_menu())
             };
-            draw_which_key(frame, bounds, &title, &menu, &self.theme);
+            draw_which_key(frame, bounds, &title, &menu, &self.view.theme);
         } else if self.pending_prefix() {
             let title = text::TITLE_PREFIX;
-            draw_which_key(frame, bounds, title, &self.prefix_menu(), &self.theme);
+            draw_which_key(frame, bounds, title, &self.prefix_menu(), &self.view.theme);
         }
         // The windows are drawn from the bottom to the top. The AI prompts are under the
         // question dialog.

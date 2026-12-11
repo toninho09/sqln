@@ -85,7 +85,7 @@ fn the_schema_choice_changes_where_a_name_resolves() {
              INSERT INTO app_choice.only_there VALUES (41);",
             create_namespace(&server),
         ));
-        s.wait_until(|s| s.app.connections()[0].catalog.is_some());
+        s.wait_until(|s| s.app.connections()[0].catalog().is_some());
         s.choose_schema(Some("app_choice"));
         s.wait_for("real › app_choice › console-1");
 
@@ -133,8 +133,8 @@ fn the_navigator_reads_a_real_catalog() {
         ));
         s.prefix('h');
         s.code(KeyCode::Right);
-        s.wait_until(|s| s.app.connections()[0].catalog.is_some());
-        let catalog = s.app.connections()[0].catalog.as_ref().unwrap();
+        s.wait_until(|s| s.app.connections()[0].catalog().is_some());
+        let catalog = s.app.connections()[0].catalog().unwrap();
         let index = catalog
             .schemas
             .iter()
@@ -168,7 +168,7 @@ fn a_connected_definition_changes_only_its_name() {
         assert!(s.app.form().is_none());
         s.wait_for("● real-renamed");
         assert_eq!(
-            s.app.connections()[0].definition.as_ref().unwrap().name,
+            s.app.connections()[0].definition().unwrap().name,
             "real-renamed"
         );
         s.app.shutdown();

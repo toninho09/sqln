@@ -20,6 +20,7 @@ impl App {
     /// Writes the list of tabs. A console without a script has nothing to reopen.
     pub(super) fn save_open_tabs(&mut self) {
         if !self
+            .config
             .persist
             .as_ref()
             .is_some_and(|persist| persist.tabs_known)
@@ -58,7 +59,7 @@ impl App {
             Tab::Diagram(_) | Tab::Compare(_) => None,
             Tab::Table(index) => {
                 let tab = &self.tabs.tables[index];
-                let key = self.connection(tab.connection)?.key.clone()?;
+                let key = self.connection(tab.connection)?.key().cloned()?;
                 Some(OpenTab::Table {
                     scope: key.scope,
                     connection: key.id,
@@ -72,7 +73,7 @@ impl App {
 
     /// Opens the tabs of the last session. No tab runs SQL or opens a connection.
     pub(super) fn reopen_tabs(&mut self) {
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return;
         };
         // An invalid configuration has no connections, so the list waits for a later start.
@@ -145,7 +146,7 @@ impl App {
                 view,
             } => {
                 let connection = self.connection_by_key(scope, &connection)?.id;
-                let id = self.manager.as_mut()?.open_console(connection)?;
+                let id = self.runtime.manager.as_mut()?.open_console(connection)?;
                 let relation = RelationRef { schema, relation };
                 let mut tab = self.new_table_tab(id, connection, relation, view);
                 tab.wait_for_use(text::table_pending(
@@ -166,7 +167,7 @@ impl App {
             Err(message) => {
                 self.status = Some(message);
                 // The tab can open at a later start, so the list stays in the file.
-                if let Some(persist) = &mut self.persist {
+                if let Some(persist) = &mut self.config.persist {
                     persist.tabs_known = false;
                 }
                 None

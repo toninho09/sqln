@@ -38,6 +38,7 @@ impl App {
             return HintItem::of(text::HINT_SEQUENCE);
         }
         if self
+            .config
             .persist
             .as_ref()
             .is_some_and(|persist| persist.error.is_some())
@@ -46,15 +47,15 @@ impl App {
             items.extend(self.hint_parts(&[(Action::ReloadConfig, "loads it again")]));
             return items;
         }
-        if self.navigator_focused && self.navigator.filter_is_editing() {
+        if self.workspace.navigator_focused && self.workspace.navigator.filter_is_editing() {
             return HintItem::of(text::HINT_TREE_FILTER);
         }
-        if self.navigator_focused {
+        if self.workspace.navigator_focused {
             return self.with_commands(self.navigator_hint());
         }
         // Without the focus in the explorer, the row names the way to it.
         if self.home() {
-            let explorer = if self.navigator.collapsed {
+            let explorer = if self.workspace.navigator.collapsed {
                 Action::ToggleNavigator
             } else {
                 self.explorer_entry()
@@ -119,7 +120,7 @@ impl App {
                 }
             }
         }
-        if self.keymap.lookup(Region::Global, Chord::ctrl('w')) == Lookup::Sequence {
+        if self.config.keymap.lookup(Region::Global, Chord::ctrl('w')) == Lookup::Sequence {
             items.extend(HintItem::of(text::HINT_PREFIX_MENU));
         }
         items.extend(self.hint_parts(&[(Action::OpenPalette, "commands")]));
@@ -167,7 +168,10 @@ impl App {
     }
 
     fn list_hint(&self, others: (text::HintPart, text::HintPart)) -> Vec<HintItem> {
-        HintItem::of(&text::hint_list(self.preferences.suggestion_keys, others))
+        HintItem::of(&text::hint_list(
+            self.config.preferences.suggestion_keys,
+            others,
+        ))
     }
 
     /// The commands that end a run or a transaction. They lead the row of a console,
@@ -254,7 +258,7 @@ impl App {
             (
                 Action::ChangeConnection,
                 "connection",
-                !console.can_run() && !self.connections.is_empty(),
+                !console.can_run() && !self.workspace.connections.is_empty(),
             ),
             (self.explorer_entry(), "navigator", !console.can_run()),
             (Action::FocusDown, "results", !console.results.is_empty()),
@@ -446,7 +450,10 @@ impl App {
     /// many commands, so this row keeps the main ones. `Ctrl+W` lists the others, and
     /// `explorer_commands` is the full list.
     fn navigator_hint(&self) -> Vec<HintItem> {
-        let row = self.navigator.current(&self.connections);
+        let row = self
+            .workspace
+            .navigator
+            .current(&self.workspace.connections);
         let kind = row.as_ref().map(|row| row.kind);
         let console = kind == Some(RowKind::Console);
         let connection = kind == Some(RowKind::Connection);
@@ -505,7 +512,7 @@ impl App {
             (
                 Action::NavigatorFilter,
                 "filter",
-                row.is_some() || self.navigator.is_filtered(),
+                row.is_some() || self.workspace.navigator.is_filtered(),
             ),
             (Action::NavigatorStructure, "struct", !relation),
             (Action::NavigatorSessions, "sessions", true),

@@ -54,7 +54,7 @@ pub(super) fn focus_target(
     focus: Focus,
 ) -> Result<Target, &'static str> {
     if let Focus::Table(table) = &focus {
-        let catalog = find(connections, connection).and_then(|item| item.catalog.as_ref());
+        let catalog = find(connections, connection).and_then(|item| item.catalog());
         let found =
             catalog.and_then(|catalog| catalog.relation(Some(&table.schema), &table.relation));
         if found.is_some_and(|(_, relation)| relation.kind == RelationKind::View) {
@@ -75,7 +75,7 @@ pub(super) fn schema_target(
     match chosen.or_else(|| item.default_schema.clone()) {
         Some(schema) => Ok(Target::Open(connection, Focus::Schema(schema))),
         None if matches!(
-            item.catalog_state,
+            item.catalog_state(),
             CatalogState::NotLoaded | CatalogState::Loading
         ) =>
         {
@@ -162,7 +162,7 @@ mod tests {
         let mut item = connection(1, Dialect::Sqlite);
         let target = row_target(std::slice::from_ref(&item), &row(RowKind::Connection));
         assert_eq!(target, Ok(Target::Wait(1)));
-        item.catalog_state = CatalogState::Loaded;
+        item.set_catalog(Catalog::default());
         let target = row_target(std::slice::from_ref(&item), &row(RowKind::Connection));
         assert_eq!(target, Err(text::DIAGRAM_NO_SCHEMA));
         item.default_schema = Some("main".to_owned());
@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn a_view_of_the_catalog_has_no_diagram() {
         let mut item = connection(1, Dialect::Sqlite);
-        item.catalog = Some(Catalog {
+        item.set_catalog(Catalog {
             schemas: vec![Schema {
                 name: "main".to_owned(),
                 relations: vec![Relation {

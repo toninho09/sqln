@@ -673,13 +673,19 @@ fn a_merge_keeps_the_values_that_another_program_changed() {
     let mut other = wanted.clone();
     other.name = "mine".to_owned();
     let error = config::merge_connection(root, Scope::Global, &base, &other).unwrap_err();
-    assert_eq!(error, sqln_core::text::CONNECTION_CHANGED_OUTSIDE);
+    assert_eq!(
+        error,
+        config::ChangeError::Changed(sqln_core::text::CONNECTION_CHANGED_OUTSIDE.to_owned())
+    );
     assert_eq!(loaded(&store).connections[0].definition.name, "renamed");
 
     // A removed entry stays removed.
     config::change_connections(root, Scope::Global, Change::Remove("a".into())).unwrap();
     let error = config::merge_connection(root, Scope::Global, &wanted, &other).unwrap_err();
-    assert_eq!(error, sqln_core::text::CONNECTION_CHANGED_OUTSIDE);
+    assert_eq!(
+        error,
+        config::ChangeError::Changed(sqln_core::text::CONNECTION_CHANGED_OUTSIDE.to_owned())
+    );
     assert!(loaded(&store).connections.is_empty());
 }
 
@@ -705,7 +711,10 @@ fn a_change_replaces_an_entry_by_id_and_refuses_a_duplicate_name() {
         Change::Upsert(Box::new(entry("b", "TWO"))),
     )
     .unwrap_err();
-    assert!(error.contains("name"), "{error}");
+    assert!(
+        matches!(&error, config::ChangeError::Invalid(message) if message.contains("name")),
+        "{error}"
+    );
     assert_eq!(loaded(&store).connections.len(), 1);
 }
 
@@ -793,7 +802,10 @@ fn a_folder_name_needs_text_without_edge_spaces_or_control_characters() {
             Change::Upsert(Box::new(item)),
         )
         .unwrap_err();
-        assert!(error.contains("folder"), "{name:?}: {error}");
+        assert!(
+            matches!(&error, config::ChangeError::Invalid(message) if message.contains("folder")),
+            "{name:?}: {error}"
+        );
     }
     let mut item = entry("a", "one");
     item.folder = Some("Work and tests".to_owned());
@@ -811,7 +823,10 @@ fn a_change_does_not_overwrite_an_invalid_file() {
         Change::Upsert(Box::new(entry("a", "one"))),
     )
     .unwrap_err();
-    assert!(error.contains("config.json"), "{error}");
+    assert!(
+        matches!(&error, config::ChangeError::Failed(message) if message.contains("config.json")),
+        "{error}"
+    );
     assert_eq!(fs::read_to_string(store.global.config_file()).unwrap(), "{");
 }
 

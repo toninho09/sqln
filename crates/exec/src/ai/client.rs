@@ -1,4 +1,5 @@
 //! Bounded HTTP calls. External response bodies never enter error messages.
+use super::error::{AiError, AiTask};
 use super::{Prepared, Provider};
 use crate::connector::target::Secret;
 use serde_json::Value;
@@ -7,14 +8,14 @@ use tokio_util::sync::CancellationToken;
 
 pub const RESPONSE_LIMIT: usize = 1024 * 1024;
 
-fn client(provider: &Provider) -> Result<reqwest::Client, String> {
+fn client(provider: &Provider) -> Result<reqwest::Client, AiError> {
     let mut roots = rustls::RootCertStore::empty();
     roots.add_parsable_certificates(crate::connector::tls::system_roots().iter().cloned());
     let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
         rustls::crypto::ring::default_provider(),
     ))
     .with_safe_default_protocol_versions()
-    .map_err(|_| "Cannot configure API TLS. Check the system TLS configuration.")?
+    .map_err(|_| AiError::Tls)?
     .with_root_certificates(roots)
     .with_no_client_auth();
     reqwest::Client::builder()
@@ -23,40 +24,29 @@ fn client(provider: &Provider) -> Result<reqwest::Client, String> {
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(provider.timeout_seconds))
         .build()
-        .map_err(|_| "Cannot create the API client. Check the system TLS configuration.".into())
+        .map_err(|_| AiError::Client)
 }
-fn request_error(error: reqwest::Error) -> String {
+fn request_error(error: reqwest::Error) -> AiError {
     if error.is_timeout() {
-        "The AI time limit ended. Try again or increase the timeout."
+        AiError::Timeout
     } else {
-        "Cannot contact the AI endpoint. Check the endpoint, network, and TLS certificates."
+        AiError::Unreachable
     }
-    .into()
 }
-async fn receive(mut response: reqwest::Response) -> Result<Vec<u8>, String> {
+async fn receive(mut response: reqwest::Response) -> Result<Vec<u8>, AiError> {
     if !response.status().is_success() {
-        return Err(match response.status().as_u16() {
-            401 | 403 => "The API refuses this key. Check the credential and model access.",
-            402 => {
-                "The API balance is insufficient (HTTP 402). Check the provider account balance."
-            }
-            404 => "The API route is not found (HTTP 404). Check the endpoint.",
-            429 => "The API limit is reached. Wait before trying again.",
-            300..=399 => "The API redirects this request. Configure the final endpoint explicitly.",
-            _ => "The API refuses this request. Check the model, endpoint, and context limits.",
-        }
-        .into());
+        return Err(AiError::Status(response.status().as_u16()));
     }
     if response
         .content_length()
         .is_some_and(|n| n > RESPONSE_LIMIT as u64)
     {
-        return Err("The API response exceeds 1 MiB. Use a smaller output limit.".into());
+        return Err(AiError::TooLarge);
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(request_error)? {
         if bytes.len() + chunk.len() > RESPONSE_LIMIT {
-            return Err("The API response exceeds 1 MiB. Use a smaller output limit.".into());
+            return Err(AiError::TooLarge);
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -68,7 +58,7 @@ async fn answer(
     provider: &Provider,
     prepared: &Prepared,
     key: Option<&Secret>,
-) -> Result<(String, Option<String>), String> {
+) -> Result<(String, Option<String>), AiError> {
     let mut request = client(provider)?
         .post(provider.completion_url()?)
         .json(&prepared.body);
@@ -76,17 +66,16 @@ async fn answer(
         request = request.bearer_auth(key.expose());
     }
     let bytes = receive(request.send().await.map_err(request_error)?).await?;
-    let json: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| "The API returns invalid JSON. Check its protocol.")?;
+    let json: Value = serde_json::from_slice(&bytes).map_err(|_| AiError::InvalidJson)?;
     let choice = json
         .get("choices")
         .and_then(|choices| choices.get(0))
-        .ok_or("The API returns no choice. Check the model and protocol.")?;
+        .ok_or(AiError::NoChoice)?;
     let text = choice
         .get("message")
         .and_then(|message| message.get("content"))
         .and_then(Value::as_str)
-        .ok_or("The API returns no answer text. Choose a chat model.")?;
+        .ok_or(AiError::NoText)?;
     let reason = choice.get("finish_reason").and_then(Value::as_str);
     Ok((text.to_owned(), reason.map(str::to_owned)))
 }
@@ -97,19 +86,19 @@ pub async fn complete(
     key: Option<&Secret>,
     original: &str,
     cancel: &CancellationToken,
-) -> Result<String, String> {
+) -> Result<String, AiError> {
     let operation = async {
         let (text, reason) = answer(provider, prepared, key).await?;
         super::replacement(&text, reason.as_deref(), original)
     };
-    tokio::select! { result = operation => result, () = cancel.cancelled() => Err("AI completion cancelled.".into()) }
+    tokio::select! { result = operation => result, () = cancel.cancelled() => Err(AiError::Cancelled(AiTask::Completion)) }
 }
 
 pub async fn test(
     provider: &Provider,
     key: Option<&Secret>,
     cancel: &CancellationToken,
-) -> Result<(), String> {
+) -> Result<(), AiError> {
     let operation = async {
         let mut request = client(provider)?.get(provider.models_url()?);
         if let Some(key) = key {
@@ -118,7 +107,7 @@ pub async fn test(
         let _ = receive(request.send().await.map_err(request_error)?).await?;
         Ok(())
     };
-    tokio::select! { result = operation => result, () = cancel.cancelled() => Err("AI connection test cancelled.".into()) }
+    tokio::select! { result = operation => result, () = cancel.cancelled() => Err(AiError::Cancelled(AiTask::Test)) }
 }
 
 /// Sends one chat question. The caller shows the answer in a window, never in the editor.
@@ -127,18 +116,16 @@ pub async fn ask(
     prepared: &Prepared,
     key: Option<&Secret>,
     cancel: &CancellationToken,
-) -> Result<String, String> {
+) -> Result<String, AiError> {
     let operation = async {
         let (text, reason) = answer(provider, prepared, key).await?;
         if reason.as_deref() != Some("stop") {
-            return Err(
-                "The AI answer is incomplete. Increase Output tokens or try another model.".into(),
-            );
+            return Err(AiError::Incomplete);
         }
         if text.trim().is_empty() {
-            return Err("The API returns an empty answer. Choose a chat model.".into());
+            return Err(AiError::Empty);
         }
         Ok(text)
     };
-    tokio::select! { result = operation => result, () = cancel.cancelled() => Err("AI explanation cancelled.".into()) }
+    tokio::select! { result = operation => result, () = cancel.cancelled() => Err(AiError::Cancelled(AiTask::Explanation)) }
 }

@@ -78,7 +78,7 @@ crates/connector/  sqln-connector: facade of the contract and drivers, and the c
 crates/store/      sqln-store: configuration, scripts, credentials, and persistence. ← core, session, vault, lang
 crates/agent/      sqln-agent: the protocol, the access policy, and the socket of the local assistant. ← core, sql, session, lang
 crates/export/     sqln-export: export writers and copy formats. ← core, sql, store
-crates/exec/       sqln-exec: jobs, completion, models, and execution event types. ← core, sql, session, lang, store, agent, export
+crates/exec/       sqln-exec: jobs, completion, models, execution event types, the navigator tree, and the SQL of a table tab. ← core, sql, session, lang, store, agent, export
 crates/runtime/    sqln-runtime: execution manager, console tasks, and pools in use. ← core, sql, session, lang, exec, agent, export
 crates/ui/         sqln-ui: drawing, themes, editor, and screen states. ← core, sql, session, lang, store, exec, agent, export
 src/               sqln: application state, commands, coordination, and the binary. ← all

@@ -36,11 +36,11 @@ impl App {
         if self.config_blocked() {
             return;
         }
-        if self.connections.is_empty() {
+        if self.workspace.connections.is_empty() {
             self.status = Some(text::NO_CONNECTION.to_owned());
             return;
         }
-        match rules::connection_for(&self.connections, self.console().connection) {
+        match rules::connection_for(&self.workspace.connections, self.console().connection) {
             Some(connection) => self.continue_sql_file(connection, path),
             None => self.pick_sql_file_connection(path),
         }
@@ -62,6 +62,7 @@ impl App {
 
     fn pick_sql_file_connection(&mut self, path: Option<PathBuf>) {
         let rows: Vec<(ConnectionId, String)> = self
+            .workspace
             .connections
             .iter()
             .map(|item| {
@@ -184,7 +185,7 @@ impl App {
             Ok(()) => self.status = Some(text::SAVED.to_owned()),
             Err(Trouble::Failed(message)) => {
                 self.status = Some(text::save_failed(&name, &message));
-                self.notice.shown = None;
+                self.view.notice.shown = None;
             }
             Err(problem) => self.ask_external_conflict(id, &problem),
         }
@@ -293,7 +294,7 @@ impl App {
                 // The quit stops with the close, as after Cancel.
                 self.exiting = false;
                 self.status = Some(text::save_failed(&name, &message));
-                self.notice.shown = None;
+                self.view.notice.shown = None;
             }
             // `Expect::Any` accepts any content, so the other troubles cannot happen.
             Err(problem) => self.ask_external_conflict(id, &problem),
@@ -345,7 +346,7 @@ impl App {
                 // The quit stops with the close, as after Cancel.
                 self.exiting = false;
                 self.status = Some(text::save_failed(&name, &message));
-                self.notice.shown = None;
+                self.view.notice.shown = None;
             }
             Err(problem) => self.ask_external_conflict(id, &problem),
         }

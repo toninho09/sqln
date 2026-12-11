@@ -17,7 +17,7 @@ use crate::filter_list::{holds_words, words_of};
 use crate::line_input::{Edit, LineInput};
 use crate::sql::hidden_schema;
 use crate::store::config::FolderRef;
-use crate::ui::text;
+use crate::text;
 
 pub const DEFAULT_WIDTH: u16 = 24;
 pub const MIN_WIDTH: u16 = 12;
@@ -25,249 +25,12 @@ pub const MIN_WIDTH: u16 = 12;
 pub const MIN_MAIN_WIDTH: u16 = 40;
 const PAGE_ROWS: isize = 20;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowKind {
-    /// A folder of saved connections. `Row::connection` is its first connection.
-    Folder,
-    Connection,
-    /// The node above the consoles of a connection.
-    Consoles,
-    /// `Row::relation` is the position in the consoles of the connection.
-    Console,
-    Schema,
-    Table,
-    View,
-    Column,
-    /// The node above the objects of one group of a schema.
-    Group(Group),
-    /// `Row::relation` is the position in the objects of the schema.
-    Object(Group),
-}
+mod filter;
+mod row;
 
-/// One visible row. The positions index the connection list and its catalog.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Row {
-    pub kind: RowKind,
-    pub connection: usize,
-    pub schema: usize,
-    pub relation: usize,
-    pub column: usize,
-    /// True for the rows of a connection in a folder.
-    pub in_folder: bool,
-}
-
-impl Row {
-    /// Returns the level of the row below its connection.
-    pub fn depth(&self) -> usize {
-        match self.kind {
-            RowKind::Folder | RowKind::Connection => 0,
-            RowKind::Consoles | RowKind::Schema => 1,
-            RowKind::Console | RowKind::Table | RowKind::View | RowKind::Group(_) => 2,
-            RowKind::Column | RowKind::Object(_) => 3,
-        }
-    }
-
-    /// Returns the level of the row on screen. A folder adds one level.
-    pub fn indent(&self) -> usize {
-        self.depth() + usize::from(self.in_folder)
-    }
-
-    /// Returns the folder of a folder row.
-    pub fn folder(&self, connections: &[Connection]) -> Option<FolderRef> {
-        if self.kind != RowKind::Folder {
-            return None;
-        }
-        arrange::folder_of(&connections[self.connection])
-    }
-
-    /// Returns the group of a group row or of an object row.
-    fn group(&self) -> Option<Group> {
-        match self.kind {
-            RowKind::Group(group) | RowKind::Object(group) => Some(group),
-            _ => None,
-        }
-    }
-
-    /// Returns the name of the schema of a row of the catalog.
-    pub fn schema_name<'a>(&self, connections: &'a [Connection]) -> Option<&'a str> {
-        if self.kind == RowKind::Connection {
-            return None;
-        }
-        self.catalog_schema(connections)
-            .map(|schema| schema.name.as_str())
-    }
-
-    /// Returns the object of an object row.
-    pub fn object<'a>(&self, connections: &'a [Connection]) -> Option<&'a Object> {
-        if !matches!(self.kind, RowKind::Object(_)) {
-            return None;
-        }
-        self.catalog_schema(connections)?.objects.get(self.relation)
-    }
-
-    /// Returns true for a row without a place in the catalog.
-    fn in_consoles(&self) -> bool {
-        matches!(self.kind, RowKind::Consoles | RowKind::Console)
-    }
-
-    fn catalog_schema<'a>(&self, connections: &'a [Connection]) -> Option<&'a Schema> {
-        if self.in_consoles() || self.kind == RowKind::Folder {
-            return None;
-        }
-        connections[self.connection]
-            .catalog
-            .as_ref()?
-            .schemas
-            .get(self.schema)
-    }
-
-    /// Returns the name of the row.
-    pub fn name<'a>(&self, connections: &'a [Connection]) -> &'a str {
-        let schema = self.catalog_schema(connections);
-        let relation = schema.and_then(|schema| schema.relations.get(self.relation));
-        match self.kind {
-            RowKind::Folder => connections[self.connection].folder().unwrap_or(""),
-            RowKind::Connection => &connections[self.connection].name,
-            RowKind::Consoles => text::NODE_CONSOLES,
-            RowKind::Console => connections[self.connection]
-                .consoles
-                .get(self.relation)
-                .map_or("", |console| &console.name),
-            RowKind::Schema => schema.map_or("", |schema| &schema.name),
-            RowKind::Table | RowKind::View => relation.map_or("", |relation| &relation.name),
-            RowKind::Group(group) => text::group_name(group),
-            RowKind::Object(_) => self
-                .object(connections)
-                .map_or("", |object| object.label.as_str()),
-            RowKind::Column => match relation.map(|relation| &relation.columns) {
-                Some(Columns::Loaded(columns)) => {
-                    columns.get(self.column).map_or("", String::as_str)
-                }
-                _ => "",
-            },
-        }
-    }
-
-    pub fn relation_ref(&self, connections: &[Connection]) -> Option<RelationRef> {
-        if self.group().is_some() {
-            return None;
-        }
-        let schema = self.catalog_schema(connections)?;
-        let relation = schema.relations.get(self.relation)?;
-        Some(RelationRef {
-            schema: schema.name.clone(),
-            relation: relation.name.clone(),
-        })
-    }
-
-    fn key(&self, connections: &[Connection]) -> Key {
-        if self.kind == RowKind::Folder {
-            return Key {
-                connection: connections[self.connection].id,
-                folder: self.folder(connections),
-                ..Key::default()
-            };
-        }
-        if self.in_consoles() {
-            return Key {
-                connection: connections[self.connection].id,
-                consoles: true,
-                relation: (self.kind == RowKind::Console)
-                    .then(|| self.name(connections).to_owned()),
-                ..Key::default()
-            };
-        }
-        let schema = self.catalog_schema(connections);
-        let schema_name = (self.kind != RowKind::Connection)
-            .then(|| schema.map(|schema| schema.name.clone()))
-            .flatten();
-        if let Some(group) = self.group() {
-            return Key {
-                connection: connections[self.connection].id,
-                schema: schema_name,
-                group: Some(group),
-                relation: matches!(self.kind, RowKind::Object(_))
-                    .then(|| self.name(connections).to_owned()),
-                ..Key::default()
-            };
-        }
-        let relation = schema.and_then(|schema| schema.relations.get(self.relation));
-        let name = || Some(self.name(connections).to_owned());
-        Key {
-            connection: connections[self.connection].id,
-            folder: None,
-            consoles: false,
-            schema: schema_name,
-            group: None,
-            relation: (self.depth() >= 2)
-                .then(|| relation.map(|relation| relation.name.clone()))
-                .flatten(),
-            column: if self.kind == RowKind::Column {
-                name()
-            } else {
-                None
-            },
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Key {
-    connection: ConnectionId,
-    /// The folder of a folder row. There, `connection` is its first connection.
-    folder: Option<FolderRef>,
-    /// True on the `Consoles` node and below it. There, `relation` is the console name.
-    consoles: bool,
-    schema: Option<String>,
-    /// The group of a group row and of an object row. There, `relation` is the label of
-    /// the object.
-    group: Option<Group>,
-    relation: Option<String>,
-    column: Option<String>,
-}
-
-impl Key {
-    fn depth(&self) -> usize {
-        if self.consoles {
-            return 1 + usize::from(self.relation.is_some());
-        }
-        match (&self.schema, self.group, &self.relation, &self.column) {
-            (None, ..) => 0,
-            (_, None, None, _) => 1,
-            (_, Some(_), None, _) => 2,
-            (_, Some(_), Some(_), _) => 3,
-            (_, None, Some(_), None) => 2,
-            _ => 3,
-        }
-    }
-
-    /// Returns how many levels of the row match this key. It copies no name.
-    fn matching_levels(&self, row: &Row, connections: &[Connection]) -> usize {
-        if self.consoles != row.in_consoles() {
-            return 1;
-        }
-        if self.consoles {
-            let named = row.kind == RowKind::Console
-                && self.relation.as_deref() == Some(row.name(connections));
-            return 2 + usize::from(named);
-        }
-        let schema = row.catalog_schema(connections);
-        let schema_name = schema.map(|schema| schema.name.as_str());
-        let level_matches = |level: usize| match (level, row.group()) {
-            (0, _) => schema_name == self.schema.as_deref(),
-            (1, Some(group)) => self.group == Some(group),
-            (1, None) => {
-                let relation = schema.and_then(|schema| schema.relations.get(row.relation));
-                self.group.is_none()
-                    && relation.map(|relation| relation.name.as_str()) == self.relation.as_deref()
-            }
-            (_, Some(_)) => Some(row.name(connections)) == self.relation.as_deref(),
-            (_, None) => Some(row.name(connections)) == self.column.as_deref(),
-        };
-        let matching = (0..row.depth()).take_while(|level| level_matches(*level));
-        1 + matching.count()
-    }
-}
+use filter::{TreeFilter, filtered_rows, is_match, push_groups, row_kind};
+use row::Key;
+pub use row::{Row, RowKind, RowNote};
 
 /// The open items of one connection. A key of `schemas` is an open schema, and its
 /// value holds the open relations of that schema. `groups` holds the open groups of each
@@ -278,17 +41,6 @@ struct Expansion {
     consoles: bool,
     schemas: HashMap<String, HashSet<String>>,
     groups: HashMap<String, HashSet<Group>>,
-}
-
-/// The filter of the tree. With text, the tree lists only the relations that match, from
-/// the catalogs in memory. The filter never opens a connection.
-#[derive(Debug)]
-struct TreeFilter {
-    input: LineInput,
-    /// True while the keys write in the field. False while they act on the filtered tree.
-    editing: bool,
-    /// The cursor before the filter. `Esc` in the field returns to it.
-    before: Key,
 }
 
 #[derive(Debug)]
@@ -326,104 +78,6 @@ impl Default for Navigator {
 
 pub fn is_relation(row: &Row) -> bool {
     matches!(row.kind, RowKind::Table | RowKind::View)
-}
-
-/// Returns true for a row that the filter of the tree can find: a relation or an object.
-fn is_match(row: &Row) -> bool {
-    is_relation(row) || matches!(row.kind, RowKind::Object(_))
-}
-
-/// Adds the rows of the groups of a schema. A group holds the objects for which `keep` is
-/// true, and it lists them when `open` is true for it. A group without such objects stays
-/// out.
-fn push_groups(
-    rows: &mut Vec<Row>,
-    parent: Row,
-    schema: &Schema,
-    open: impl Fn(Group) -> bool,
-    keep: impl Fn(&Object) -> bool,
-) {
-    for group in Group::ALL {
-        let mut objects = schema
-            .objects_of(group)
-            .filter(|(_, object)| keep(object))
-            .peekable();
-        if objects.peek().is_none() {
-            continue;
-        }
-        rows.push(Row {
-            kind: RowKind::Group(group),
-            ..parent
-        });
-        if open(group) {
-            rows.extend(objects.map(|(relation, _)| Row {
-                kind: RowKind::Object(group),
-                relation,
-                ..parent
-            }));
-        }
-    }
-}
-
-/// Lists the relations and the objects that match, under their connections, schemas, and
-/// groups. It ignores the open items, because a match can stand under a closed schema.
-fn filtered_rows(connections: &[Connection], words: &[String]) -> Vec<Row> {
-    let mut rows = Vec::new();
-    for (connection, item) in connections.iter().enumerate() {
-        let Some(catalog) = &item.catalog else {
-            continue;
-        };
-        let parent = Row {
-            kind: RowKind::Connection,
-            connection,
-            schema: 0,
-            relation: 0,
-            column: 0,
-            in_folder: false,
-        };
-        let first = rows.len();
-        for (schema, schema_item) in catalog.schemas.iter().enumerate() {
-            if hidden_schema(item.dialect.language(), &schema_item.name) {
-                continue;
-            }
-            let schema_name = schema_item.name.to_lowercase();
-            let holds = |name: &str| holds_words(&[&name.to_lowercase(), &schema_name], words);
-            let matches = schema_item
-                .relations
-                .iter()
-                .enumerate()
-                .filter(|(_, relation)| holds(&relation.name));
-            let start = rows.len();
-            let schema_row = Row {
-                kind: RowKind::Schema,
-                schema,
-                ..parent
-            };
-            for (relation, relation_item) in matches {
-                rows.push(Row {
-                    kind: row_kind(relation_item.kind),
-                    relation,
-                    ..schema_row
-                });
-            }
-            let keep = |object: &Object| holds(&object.name);
-            push_groups(&mut rows, schema_row, schema_item, |_| true, keep);
-            if rows.len() > start {
-                rows.insert(start, schema_row);
-            }
-        }
-        if rows.len() > first {
-            rows.insert(first, parent);
-        }
-    }
-    rows
-}
-
-fn row_kind(kind: RelationKind) -> RowKind {
-    match kind {
-        RelationKind::Table => RowKind::Table,
-        RelationKind::View => RowKind::View,
-    }
 }
 
 impl Navigator {
@@ -536,7 +190,7 @@ impl Navigator {
                 ..row
             }));
         }
-        let Some(catalog) = &item.catalog else {
+        let Some(catalog) = &item.catalog() else {
             return;
         };
         for (schema, schema_item) in catalog.schemas.iter().enumerate() {
@@ -948,12 +602,11 @@ impl Navigator {
             }
             RowKind::Connection => {
                 let connection = &connections[row.connection];
-                match connection.catalog_state {
+                match connection.catalog_state() {
                     CatalogState::Loading => Some(RowNote::Loading),
                     CatalogState::Failed => Some(RowNote::Failed),
                     _ => connection
-                        .definition
-                        .as_ref()
+                        .definition()
                         .is_some_and(|definition| !definition.schemas.is_empty())
                         .then_some(RowNote::Filtered),
                 }
@@ -989,18 +642,4 @@ impl Navigator {
             RowKind::Console | RowKind::Column | RowKind::Object(_)
         )
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowNote {
-    Loading,
-    Failed,
-    /// The list of a schema holds only a part of its relations.
-    Partial,
-    /// A tab shows the console of the row.
-    Open,
-    /// The connection shows only the schemas of its list.
-    Filtered,
-    /// The objects of a group.
-    Count(usize),
 }

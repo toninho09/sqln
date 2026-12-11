@@ -184,8 +184,7 @@ fn d_on_a_column_shows_the_diagram_of_its_table() {
         f.code(KeyCode::Up);
         assert!(Instant::now() < deadline, "the columns did not arrive");
         if f.app.connections()[0]
-            .catalog
-            .as_ref()
+            .catalog()
             .and_then(|catalog| catalog.relation(Some("main"), "notes"))
             .is_some_and(|(_, relation)| {
                 matches!(relation.columns, sqln::catalog::Columns::Loaded(_))
@@ -550,7 +549,7 @@ fn d_on_a_connection_reads_its_catalog_and_then_opens_its_schema() {
         f.app.navigator().current(f.app.connections()).unwrap().kind,
         RowKind::Connection
     );
-    assert!(f.app.connections()[0].catalog.is_none());
+    assert!(f.app.connections()[0].catalog().is_none());
     assert!(f.app.hint().contains("d diagram"), "{}", f.app.hint());
     f.code(KeyCode::Char('d'));
     f.opened();

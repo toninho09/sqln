@@ -9,14 +9,14 @@ impl App {
     pub(in crate::app) fn add_stored(&mut self, item: Stored) -> Option<ConnectionId> {
         let id = self.add_definition(item.definition)?;
         if let Some(connection) = self.connection_mut(id) {
-            connection.key = Some(ConnectionKey {
+            connection.set_key(Some(ConnectionKey {
                 scope: item.scope,
                 id: item.id,
-            });
-            connection.credential = item.credential;
+            }));
+            connection.set_credential(item.credential);
         }
-        crate::arrange::sort_by_scope(&mut self.connections);
-        refresh_labels(&mut self.connections);
+        crate::arrange::sort_by_scope(&mut self.workspace.connections);
+        refresh_labels(&mut self.workspace.connections);
         // The key tells whether `--read-only` applies, so the limits come after it.
         if self.is_session_read_only(id) {
             self.update_connection_settings();
@@ -26,7 +26,7 @@ impl App {
 
     /// Reads the files again. Open sessions do not change.
     pub(in crate::app) fn reload_config(&mut self) {
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             self.status = Some(text::NO_STORE.to_owned());
             return;
         };
@@ -55,25 +55,25 @@ impl App {
 
     pub(in crate::app) fn apply_config(&mut self, config: Config) {
         self.set_ai_preferences(config.ai_completion.clone());
-        self.settings.page_size = config.page_size.unwrap_or(self.settings.page_size);
-        self.settings.row_cap = config.row_cap.unwrap_or(self.settings.row_cap);
-        self.settings.max_scan = config.max_scan.unwrap_or(DEFAULT_SCAN);
-        self.settings.cap_in_sql = config.cap_in_sql;
+        self.config.settings.page_size = config.page_size.unwrap_or(self.config.settings.page_size);
+        self.config.settings.row_cap = config.row_cap.unwrap_or(self.config.settings.row_cap);
+        self.config.settings.max_scan = config.max_scan.unwrap_or(DEFAULT_SCAN);
+        self.config.settings.cap_in_sql = config.cap_in_sql;
         if let Some(bytes) = config.budget_bytes {
-            self.settings.budget_bytes = bytes;
-            self.budget.set_limit(bytes);
+            self.config.settings.budget_bytes = bytes;
+            self.runtime.budget.set_limit(bytes);
         }
-        self.preferences.undo_limit = config.undo_limit_bytes;
+        self.config.preferences.undo_limit = config.undo_limit_bytes;
         for console in &mut self.tabs.consoles {
             console.editor.set_undo_limit(config.undo_limit_bytes);
         }
         self.input.pending_key = None;
         self.input.command_page = None;
-        self.keymap = config.keymap;
-        self.preferences.suggestion_keys = config.suggestion_keys;
-        self.preferences.explorer_side = config.explorer_side;
-        self.preferences.show_system_commands = config.show_system_commands;
-        if let Some(persist) = &mut self.persist {
+        self.config.keymap = config.keymap;
+        self.config.preferences.suggestion_keys = config.suggestion_keys;
+        self.config.preferences.explorer_side = config.explorer_side;
+        self.config.preferences.show_system_commands = config.show_system_commands;
+        if let Some(persist) = &mut self.config.persist {
             persist.query_history = config.query_history;
             persist.format_json = config.format_json;
             persist.chart_auto_open = config.chart_auto_open;
@@ -82,7 +82,7 @@ impl App {
         self.choices.export = config.export;
         self.choices.import = config.import;
         self.appearance.choices = (config.theme, config.icons);
-        if config.keyboard != self.preferences.keyboard {
+        if config.keyboard != self.config.preferences.keyboard {
             self.set_keyboard(config.keyboard);
         }
         self.apply_connections(config.connections);
@@ -91,7 +91,7 @@ impl App {
     }
 
     pub(in crate::app) fn set_keyboard(&mut self, keyboard: KeyboardMode) {
-        self.preferences.keyboard = keyboard;
+        self.config.preferences.keyboard = keyboard;
         for console in &mut self.tabs.consoles {
             console.editor.set_keyboard(keyboard);
         }
@@ -149,9 +149,10 @@ impl App {
             };
             keys.insert(key.clone());
             match self
+                .workspace
                 .connections
                 .iter()
-                .position(|c| c.key.as_ref() == Some(&key))
+                .position(|c| c.key() == Some(&key))
             {
                 None => {
                     self.add_stored(item);
@@ -160,9 +161,10 @@ impl App {
             }
         }
         let stale: Vec<ConnectionId> = self
+            .workspace
             .connections
             .iter()
-            .filter(|c| c.key.as_ref().is_some_and(|key| !keys.contains(key)))
+            .filter(|c| c.key().is_some_and(|key| !keys.contains(key)))
             .map(|c| c.id)
             .collect();
         for id in stale {
@@ -172,17 +174,19 @@ impl App {
         }
         // The list follows the files, also after a change by another program. A
         // connection without a file stays first, and one that left the files goes last.
-        self.connections
-            .sort_by_key(|connection| match &connection.key {
+        self.workspace
+            .connections
+            .sort_by_key(|connection| match &connection.key() {
                 None => 0,
                 Some(key) => order.get(key).map_or(usize::MAX, |place| place + 1),
             });
-        refresh_labels(&mut self.connections);
+        refresh_labels(&mut self.workspace.connections);
         self.refresh_tree_consoles();
     }
 
     pub(in crate::app) fn is_in_use(&self, id: ConnectionId) -> bool {
         let connected = self
+            .runtime
             .manager
             .as_ref()
             .is_some_and(|manager| manager.is_connected(id));
@@ -190,10 +194,10 @@ impl App {
     }
 
     pub(in crate::app) fn update_stored(&mut self, index: usize, item: Stored) {
-        let id = self.connections[index].id;
+        let id = self.workspace.connections[index].id;
         let mut definition = item.definition;
-        let same_credential = self.connections[index].credential == item.credential;
-        if let Some(current) = &mut self.connections[index].definition {
+        let same_credential = self.workspace.connections[index].credential() == item.credential;
+        if let Some(current) = self.workspace.connections[index].definition_mut() {
             // These values need no new session, so they apply to a connection in use too.
             current.theme = definition.theme.clone();
             current.icon = definition.icon;
@@ -208,7 +212,7 @@ impl App {
         if !self.is_in_use(id) {
             self.replace_definition(id, definition);
             if let Some(connection) = self.connection_mut(id) {
-                connection.credential = item.credential;
+                connection.set_credential(item.credential);
             }
         }
     }
@@ -237,7 +241,7 @@ impl App {
             return Ok(definition.clone());
         };
         let base = entry_of(base, *base_credential);
-        if self.persist.is_none() {
+        if self.config.persist.is_none() {
             return Ok(definition.clone());
         }
         let root = self
@@ -259,7 +263,7 @@ impl App {
     /// Records the hash of a file that this instance wrote, so the write does not show as a
     /// change of another program.
     pub(in crate::app) fn know_hash(&mut self, scope: Scope, hash: u64) {
-        if let Some(persist) = &mut self.persist
+        if let Some(persist) = &mut self.config.persist
             && let Some((_, known)) = persist.hashes.iter_mut().find(|(item, _)| *item == scope)
         {
             *known = Some(hash);
@@ -279,7 +283,7 @@ impl App {
                 return false;
             }
         };
-        let base = crate::arrange::current(&self.connections, arrangement.scope);
+        let base = crate::arrange::current(&self.workspace.connections, arrangement.scope);
         if arrangement == base {
             return true;
         }
@@ -294,8 +298,8 @@ impl App {
             self.status = Some(text::arrange_failed(&message));
             return false;
         }
-        crate::arrange::apply(&mut self.connections, &arrangement);
-        refresh_labels(&mut self.connections);
+        crate::arrange::apply(&mut self.workspace.connections, &arrangement);
+        refresh_labels(&mut self.workspace.connections);
         true
     }
 
@@ -304,7 +308,7 @@ impl App {
         scope: Scope,
         change: Change,
     ) -> Result<(), String> {
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return Ok(());
         };
         let Some(root) = persist.store.root(scope) else {

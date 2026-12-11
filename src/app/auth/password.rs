@@ -17,6 +17,7 @@ impl App {
             return;
         }
         let field = self
+            .view
             .layout
             .password
             .iter()
@@ -71,7 +72,9 @@ impl App {
     }
 
     pub(super) fn is_refused(&self, id: ConnectionId) -> bool {
-        let generation = self.connection(id).map(|connection| connection.generation);
+        let generation = self
+            .connection(id)
+            .map(|connection| connection.generation());
         self.auth
             .refused
             .get(&id)
@@ -81,6 +84,7 @@ impl App {
     /// One wrong password can fail several sessions, so only the first event counts.
     pub(in crate::app) fn on_password_refused(&mut self, id: ConnectionId, pool: u64) {
         let current = self
+            .runtime
             .manager
             .as_ref()
             .and_then(|manager| manager.pool_serial(id))
@@ -91,11 +95,10 @@ impl App {
         let Some(connection) = self.connection(id) else {
             return;
         };
-        let generation = connection.generation;
+        let generation = connection.generation();
         let identity = connection
-            .key
-            .as_ref()
-            .zip(connection.definition.as_ref())
+            .key()
+            .zip(connection.definition())
             .and_then(|(key, definition)| Identity::of(key, definition));
         let Some(identity) = identity else {
             return;
@@ -109,7 +112,7 @@ impl App {
             },
         );
         let credentials = self.auth.credentials.clone();
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.spawn_blocking(move || {
                 if let Ok(mut credentials) = credentials.lock() {
                     credentials.forget_session(&identity);
@@ -138,7 +141,7 @@ impl App {
         attempt.step = Step::Verify;
         attempt.verify = Some(test);
         let definition = attempt.target.definition.clone();
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.test_connection(
                 test,
                 crate::connector::open(&definition),
@@ -196,7 +199,7 @@ impl App {
     pub(in crate::app) fn delete_password(&mut self, identity: Identity) {
         let credentials = self.auth.credentials.clone();
         let sender = self.auth.sender.clone();
-        let Some(manager) = &self.manager else {
+        let Some(manager) = &self.runtime.manager else {
             return;
         };
         manager.spawn_blocking(move || {

@@ -77,7 +77,7 @@ impl App {
             .cloned()
             .or_else(|| DataUrl::parse(url).ok())?;
         let pool = if test.is_none() {
-            Some(self.manager.as_ref()?.pool_serial(connection)?)
+            Some(self.runtime.manager.as_ref()?.pool_serial(connection)?)
         } else {
             None
         };
@@ -111,14 +111,9 @@ impl App {
         let Some(item) = self.connection(connection) else {
             return;
         };
-        let Some(pending) = self.url_file(
-            connection,
-            item.definition.as_ref(),
-            &url,
-            extension,
-            size,
-            None,
-        ) else {
+        let Some(pending) =
+            self.url_file(connection, item.definition(), &url, extension, size, None)
+        else {
             return;
         };
         if pending.display != url {
@@ -129,7 +124,8 @@ impl App {
     }
 
     pub(in crate::app) fn is_current_pool(&self, connection: ConnectionId, pool: u64) -> bool {
-        self.manager
+        self.runtime
+            .manager
             .as_ref()
             .and_then(|manager| manager.pool_serial(connection))
             == Some(pool)
@@ -150,7 +146,7 @@ impl App {
                     .any(|(_, action)| matches!(action, DialogAction::CancelUrlFile))
             });
         }
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.remove_copy(connection);
         }
     }
@@ -192,7 +188,7 @@ impl App {
 
     /// Downloads the DuckDB extension that the data file needs.
     pub(in crate::app) fn download_extension(&mut self) {
-        let (Some(pending), Some(manager)) = (&mut self.url_file, &self.manager) else {
+        let (Some(pending), Some(manager)) = (&mut self.url_file, &self.runtime.manager) else {
             return;
         };
         if pending.install.is_some() {
@@ -295,7 +291,7 @@ impl App {
             );
             return;
         }
-        let (Some(manager), Some(pending)) = (&self.manager, &mut self.url_file) else {
+        let (Some(manager), Some(pending)) = (&self.runtime.manager, &mut self.url_file) else {
             return;
         };
         let limit = text::url_copy_limit(pending.size);
@@ -317,9 +313,12 @@ impl App {
     }
 
     pub(in crate::app) fn url_copy_at_focus(&self) -> Option<ConnectionId> {
-        let connection = if self.navigator_focused {
-            let row = self.navigator.current(&self.connections)?;
-            self.connections.get(row.connection)?.id
+        let connection = if self.workspace.navigator_focused {
+            let row = self
+                .workspace
+                .navigator
+                .current(&self.workspace.connections)?;
+            self.workspace.connections.get(row.connection)?.id
         } else {
             self.console().connection?
         };
@@ -334,7 +333,7 @@ impl App {
 
     /// Stops the copy of a data file of the current connection.
     pub(in crate::app) fn stop_url_copy(&mut self, connection: ConnectionId) -> bool {
-        let Some(manager) = &self.manager else {
+        let Some(manager) = &self.runtime.manager else {
             return false;
         };
         if !self.url_copy_running(connection) {
@@ -379,7 +378,7 @@ impl App {
             self.status = result.err();
             return;
         };
-        if let Some(manager) = &self.manager
+        if let Some(manager) = &self.runtime.manager
             && manager.is_connected(connection)
         {
             manager.remove_copy(connection);
@@ -389,7 +388,7 @@ impl App {
         self.status = None;
         let Some(mut definition) = self
             .connection(connection)
-            .and_then(|connection| connection.definition.clone())
+            .and_then(|connection| connection.definition().cloned())
         else {
             return;
         };
@@ -399,7 +398,7 @@ impl App {
         target.source = DuckdbSource::Data(path.clone());
         let settings = self.connection_settings(Some(connection), Some(&definition));
         let connector = crate::connector::open(&definition);
-        if let Some(manager) = &mut self.manager {
+        if let Some(manager) = &mut self.runtime.manager {
             manager.replace_connection(connection, connector, settings);
         }
         self.reload_catalog(connection);
@@ -508,7 +507,8 @@ mod tests {
     }
 
     fn pool(app: &App, connection: ConnectionId) -> u64 {
-        app.manager
+        app.runtime
+            .manager
             .as_ref()
             .unwrap()
             .pool_serial(connection)
@@ -567,7 +567,7 @@ mod tests {
         );
         app.modals.dialogs.clear();
         app.url_file.as_mut().unwrap().copying = true;
-        app.navigator_focused = false;
+        app.workspace.navigator_focused = false;
 
         app.tabs.consoles[0].connection = Some(other);
         assert!(!app.command_available(Action::Stop));
@@ -612,7 +612,7 @@ mod tests {
 
         let deadline = Instant::now() + Duration::from_secs(10);
         let path = loop {
-            let event = app.events.as_mut().unwrap().try_recv();
+            let event = app.runtime.events.as_mut().unwrap().try_recv();
             if let Ok(event) = event
                 && let ExecEvent::UrlCopied { result, .. } = &event
             {
@@ -627,7 +627,7 @@ mod tests {
         assert_ne!(local, original);
         assert!(path.is_file());
         let deadline = Instant::now() + Duration::from_secs(10);
-        while app.connection(connection).unwrap().catalog_state
+        while app.connection(connection).unwrap().catalog_state()
             == crate::connection::CatalogState::Loading
         {
             app.drain_events();
@@ -648,15 +648,9 @@ mod tests {
         assert!(!path.exists());
         assert!(!app.can_disconnect(connection));
         assert_eq!(
-            data_url(
-                app.connection(connection)
-                    .unwrap()
-                    .definition
-                    .as_ref()
-                    .unwrap()
-            )
-            .unwrap()
-            .url,
+            data_url(app.connection(connection).unwrap().definition().unwrap())
+                .unwrap()
+                .url,
             address
         );
     }

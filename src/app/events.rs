@@ -86,17 +86,17 @@ impl App {
 
     pub(super) fn clear_status(&mut self) {
         self.status = None;
-        self.notice.shown = None;
+        self.view.notice.shown = None;
     }
 
     /// Starts the time of a new message, and removes a message at the end of its time.
     /// It returns true when a message goes.
     pub(super) fn expire_status(&mut self, now: Instant) -> bool {
         let Some(status) = &self.status else {
-            self.notice.shown = None;
+            self.view.notice.shown = None;
             return false;
         };
-        match &self.notice.shown {
+        match &self.view.notice.shown {
             Some((shown, since)) if shown == status => {
                 let done = now.saturating_duration_since(*since) >= STATUS_TIME;
                 if done {
@@ -105,7 +105,7 @@ impl App {
                 done
             }
             _ => {
-                self.notice.shown = Some((status.clone(), now));
+                self.view.notice.shown = Some((status.clone(), now));
                 false
             }
         }
@@ -152,9 +152,11 @@ impl App {
     }
 
     pub(super) fn on_paste(&mut self, text: &str) {
-        if self.navigator_focused {
-            if self.navigator.filter_is_editing() {
-                self.navigator.paste_in_filter(text, &self.connections);
+        if self.workspace.navigator_focused {
+            if self.workspace.navigator.filter_is_editing() {
+                self.workspace
+                    .navigator
+                    .paste_in_filter(text, &self.workspace.connections);
             }
             return;
         }
@@ -198,7 +200,7 @@ impl App {
     /// Returns true once after a long run ends. The main loop rings the bell, so a
     /// test reads the request and writes nothing to the terminal.
     pub fn take_bell(&mut self) -> bool {
-        std::mem::take(&mut self.notice.bell)
+        std::mem::take(&mut self.view.notice.bell)
     }
 
     pub fn has_work(&self) -> bool {
@@ -225,7 +227,7 @@ impl App {
     /// as an auto-refresh behind an open dialog, returns a short poll. Nothing waits longer
     /// than `IDLE_LIMIT`, so a missed wake only delays the screen.
     pub fn next_wakeup(&self, now: Instant) -> Instant {
-        if self.events_flow || self.has_work() {
+        if self.runtime.events_flow || self.has_work() {
             return now;
         }
         let mut next = now + IDLE_LIMIT;
@@ -243,7 +245,7 @@ impl App {
                 + Duration::from_nanos(u64::from(age.subsec_nanos()));
             at(now + (minute - into));
         }
-        match (&self.status, &self.notice.shown) {
+        match (&self.status, &self.view.notice.shown) {
             (Some(status), Some((shown, since))) if shown == status => at(*since + STATUS_TIME),
             // The next step starts the time of a new message.
             (Some(_), _) => return now,
@@ -252,7 +254,7 @@ impl App {
         if let Some(moment) = self.auto_refresh_due() {
             at(moment);
         }
-        if self.console_on_screen() && self.manager.is_some() {
+        if self.console_on_screen() && self.runtime.manager.is_some() {
             let console = self.console();
             if let Some(moment) = console.editor.syntax_due() {
                 at(moment);
@@ -295,7 +297,7 @@ impl App {
                 }
                 Screen::Table(index) => self.tabs.tables[index].result.continue_search(deadline),
                 Screen::Console | Screen::Diagram(_) => {
-                    let budget = self.budget.clone();
+                    let budget = self.runtime.budget.clone();
                     let console = self.console_mut();
                     console.continue_search(deadline);
                     console.continue_chart(&budget, deadline);
@@ -306,21 +308,22 @@ impl App {
         }
         // The number of frames must not grow with the events, because a frame has a cost.
         let deadline = Instant::now() + WORK_SLICE;
-        self.events_flow = false;
+        self.runtime.events_flow = false;
         while let Some(event) = self
+            .runtime
             .events
             .as_mut()
             .and_then(|events| events.try_recv().ok())
         {
             self.on_exec_event(event);
-            self.events_flow = true;
+            self.runtime.events_flow = true;
             if Instant::now() >= deadline {
                 break;
             }
         }
         self.poll_agent_jobs();
         self.flush_history();
-        changed || self.events_flow
+        changed || self.runtime.events_flow
     }
 
     pub(super) fn on_exec_event(&mut self, event: ExecEvent) {
@@ -407,7 +410,7 @@ impl App {
             return;
         }
         let Some(id) = event.console() else { return };
-        let budget = self.budget.clone();
+        let budget = self.runtime.budget.clone();
         if let Some(tab) = self.tabs.compares.iter_mut().find(|tab| tab.owns(id)) {
             tab.on_event(event, &budget);
             self.continue_compare(id);

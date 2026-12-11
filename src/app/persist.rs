@@ -231,12 +231,13 @@ fn editor_state(editor: &SqlEditor) -> EditorState {
 
 impl App {
     pub(super) fn persist_root(&self, scope: Scope) -> Option<Root> {
-        self.persist.as_ref()?.store.root(scope).cloned()
+        self.config.persist.as_ref()?.store.root(scope).cloned()
     }
 
     /// Returns true when a project is open, so a connection can have its scope.
     pub(super) fn has_project(&self) -> bool {
-        self.persist
+        self.config
+            .persist
             .as_ref()
             .is_some_and(|persist| persist.store.project.is_some())
     }
@@ -244,6 +245,7 @@ impl App {
     /// Returns true, with a message, while an invalid configuration blocks the databases.
     pub(super) fn config_blocked(&mut self) -> bool {
         let blocked = self
+            .config
             .persist
             .as_ref()
             .is_some_and(|persist| persist.error.is_some());
@@ -255,7 +257,7 @@ impl App {
 
     /// The last steps of the start: old temporary files, the layout, and the questions.
     pub(super) fn finish_start(&mut self) {
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return;
         };
         for (_, root) in persist.store.scopes() {
@@ -296,7 +298,7 @@ impl App {
 
     /// Creates the project that the start offered.
     pub(super) fn create_project(&mut self) {
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return;
         };
         let Some(folder) = persist.project_offer.take() else {

@@ -418,7 +418,7 @@ fn hold_a_session_in_a_catalog_read(f: &mut Fixture, sessions: &Sessions) {
 }
 
 fn has_new_table(f: &Fixture) -> bool {
-    let catalog = f.app.connections()[0].catalog.as_ref();
+    let catalog = f.app.connections()[0].catalog();
     catalog.is_some_and(|item| {
         item.schemas[0]
             .relations

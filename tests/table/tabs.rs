@@ -102,7 +102,7 @@ fn a_double_click_opens_a_table_and_one_click_does_not() {
     let mut f = Fixture::sqlite("double-click", &numbered(3), Settings::default());
     f.prefix('h');
     f.code(KeyCode::Right);
-    f.pump_until(|f| f.app.connections()[0].catalog.is_some());
+    f.pump_until(|f| f.app.connections()[0].catalog().is_some());
     f.code(KeyCode::Down);
     f.code(KeyCode::Down);
     f.code(KeyCode::Right);
@@ -126,7 +126,7 @@ fn right_still_opens_the_columns_of_a_table_in_the_navigator() {
     let mut f = Fixture::sqlite("columns", &numbered(3), Settings::default());
     f.prefix('h');
     f.code(KeyCode::Right);
-    f.pump_until(|f| f.app.connections()[0].catalog.is_some());
+    f.pump_until(|f| f.app.connections()[0].catalog().is_some());
     f.code(KeyCode::Down);
     f.code(KeyCode::Down);
     f.code(KeyCode::Right);
@@ -263,7 +263,7 @@ fn a_catalog_that_changes_while_a_table_is_open_keeps_its_rows() {
     f.open_table("t");
     f.prefix('h');
     f.code(KeyCode::Char('r'));
-    f.pump_until(|f| f.app.connections()[0].catalog.is_some());
+    f.pump_until(|f| f.app.connections()[0].catalog().is_some());
     assert_eq!(f.app.tables().len(), 1);
     assert_eq!(f.rows_loaded(), 3);
 }

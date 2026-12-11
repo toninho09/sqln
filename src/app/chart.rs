@@ -29,7 +29,8 @@ impl App {
     /// True when a range result of PromQL or LogQL opens as a chart. Without a store, the
     /// default applies.
     pub(super) fn chart_auto_open(&self) -> bool {
-        self.persist
+        self.config
+            .persist
             .as_ref()
             .map_or(crate::store::config::DEFAULT_CHART_AUTO_OPEN, |persist| {
                 persist.chart_auto_open

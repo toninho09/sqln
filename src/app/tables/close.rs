@@ -136,8 +136,8 @@ impl App {
             self.cancel_auth_console(*id);
         }
         let mut item = list(self).remove(index);
-        item.release(&self.budget);
-        if let Some(manager) = &mut self.manager {
+        item.release(&self.runtime.budget);
+        if let Some(manager) = &mut self.runtime.manager {
             for id in ids {
                 manager.close_console(id);
             }

@@ -46,7 +46,8 @@ fn a_project_save_refuses_a_link_outside_the_project() {
     let (_, known) = config::preferences_and_hash(&root, Scope::Project).unwrap();
     let error =
         config::change_preferences(&root, Scope::Project, preferences.clone(), known).unwrap_err();
-    assert!(error.contains("outside the project"), "{error}");
+    assert_eq!(error, config::ChangeError::OutsideProject);
+    assert!(error.to_string().contains("outside the project"), "{error}");
     assert_eq!(fs::read_to_string(&outside).unwrap(), "{\"version\": 1}\n");
     // A link inside the project still works.
     fs::remove_file(root.config_file()).unwrap();
@@ -518,4 +519,23 @@ fn a_loki_entry_uses_its_own_http_keys() {
     assert_eq!(saved["lokiAuth"], "header");
     assert_eq!(saved["lokiHeader"], "X-Scope-OrgID: team");
     assert!(saved.get("promAuth").is_none());
+}
+
+#[test]
+fn a_save_refuses_a_file_that_another_program_changed_after_the_read() {
+    let dir = temp_dir!("config-changed");
+    let root = Root::global(dir.join("global"));
+    fs::create_dir_all(root.config_file().parent().unwrap()).unwrap();
+    fs::write(root.config_file(), "{\"version\": 1}\n").unwrap();
+    let (_, known) = config::preferences_and_hash(&root, Scope::Global).unwrap();
+    let outside = "{\"version\": 1, \"preferences\": {\"pageSize\": 5}}\n";
+    fs::write(root.config_file(), outside).unwrap();
+    let preferences = Preferences {
+        page_size: Some(777),
+        ..Preferences::default()
+    };
+    let error = config::change_preferences(&root, Scope::Global, preferences, known).unwrap_err();
+    assert!(matches!(error, config::ChangeError::Changed(_)), "{error}");
+    assert_eq!(error.to_string(), sqln_core::text::SETTINGS_CHANGED_OUTSIDE);
+    assert_eq!(fs::read_to_string(root.config_file()).unwrap(), outside);
 }

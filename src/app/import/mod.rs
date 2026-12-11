@@ -91,11 +91,14 @@ impl App {
 
     /// Returns true when the row under the cursor of the navigator can receive a file.
     pub(super) fn can_import_row(&self) -> bool {
-        let row = self.navigator.current(&self.connections);
+        let row = self
+            .workspace
+            .navigator
+            .current(&self.workspace.connections);
         let Some(row) = row.filter(|row| row.kind == RowKind::Table) else {
             return false;
         };
-        self.connection_can_import(self.connections[row.connection].id)
+        self.connection_can_import(self.workspace.connections[row.connection].id)
     }
 
     fn connection_can_import(&self, id: ConnectionId) -> bool {
@@ -167,7 +170,7 @@ impl App {
 
     /// Runs a step after the credentials.
     pub(super) fn start_import_step(&mut self, id: ConsoleId, step: ImportStep) {
-        let Some(manager) = &self.manager else {
+        let Some(manager) = &self.runtime.manager else {
             return;
         };
         if !self.tabs.tables.iter().any(|tab| tab.id == id) {
@@ -223,7 +226,7 @@ impl App {
                 }
             }
             ExecEvent::Sink(SinkEvent::Rows { rows, bytes, .. }) => {
-                self.budget.release(*bytes);
+                self.runtime.budget.release(*bytes);
                 if let Work::Columns { rows: kept, .. } = &mut self.background.imports[index].work {
                     kept.append(rows);
                 }
@@ -360,7 +363,7 @@ impl App {
         let Some(request) = form.probe_request() else {
             return;
         };
-        let Some(manager) = &self.manager else {
+        let Some(manager) = &self.runtime.manager else {
             return;
         };
         let ProbeRequest {

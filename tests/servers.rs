@@ -348,10 +348,10 @@ impl Screen {
         self.prefix('d');
         self.wait_for("default of the connection");
         self.wait_until(|s| {
-            let catalog = s.app.connections()[0].catalog.as_ref();
+            let catalog = s.app.connections()[0].catalog();
             catalog.is_some() && !s.screen().contains("Reading the catalog")
         });
-        let catalog = self.app.connections()[0].catalog.as_ref().unwrap();
+        let catalog = self.app.connections()[0].catalog().unwrap();
         let index = catalog
             .schemas
             .iter()

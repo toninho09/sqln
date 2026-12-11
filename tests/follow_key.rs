@@ -132,7 +132,7 @@ impl Fixture {
     }
 
     fn table_columns(&self, name: &str) -> Columns {
-        let catalog = self.app.connections()[0].catalog.as_ref().unwrap();
+        let catalog = self.app.connections()[0].catalog().unwrap();
         catalog.relation(None, name).unwrap().1.columns.clone()
     }
 }

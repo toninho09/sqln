@@ -145,7 +145,7 @@ fn a_connection_without_a_catalog_stays_closed_and_out_of_the_list() {
     let mut tree = Tree::conventional("filter-unread");
     tree.filter("orders");
     assert_eq!(tree.names(), ["orders", "v_orders"]);
-    assert!(tree.app.connections()[1].catalog.is_none());
+    assert!(tree.app.connections()[1].catalog().is_none());
     let connections = tree.app.connections();
     let rows = tree.app.navigator().rows(connections);
     assert!(rows.iter().all(|row| row.connection == 0));

@@ -313,12 +313,7 @@ impl Harness {
     }
     /// Reads one number from the SQLite file, outside SQLN.
     fn sql_value(&self, sql: &str) -> i64 {
-        let path = match &self.app.connections()[0]
-            .definition
-            .as_ref()
-            .unwrap()
-            .source
-        {
+        let path = match &self.app.connections()[0].definition().unwrap().source {
             sqln::connection::Source::Sqlite(target) => target.path().to_path_buf(),
             sqln::connection::Source::Duckdb(_) | sqln::connection::Source::Network(_) => {
                 unreachable!()

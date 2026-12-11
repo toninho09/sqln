@@ -99,7 +99,7 @@ fn an_edited_plaintext_connection_keeps_its_credential_reference() {
     assert!(config.contains(".changed"), "{config}");
     assert!(config.contains("globalPlainText"), "{config}");
     assert_eq!(
-        f.app.connections()[0].credential,
+        f.app.connections()[0].credential(),
         CredentialName::GlobalPlainText
     );
 }
@@ -116,7 +116,7 @@ fn a_new_password_on_a_plaintext_connection_does_not_keep_the_old_reference() {
     // The file of plain text keeps the old password, so the reference leaves it.
     let config = fs::read_to_string(f.store.global.config_file()).unwrap();
     assert!(!config.contains("globalPlainText"), "{config}");
-    assert_eq!(f.app.connections()[0].credential, CredentialName::Session);
+    assert_eq!(f.app.connections()[0].credential(), CredentialName::Session);
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn a_renamed_plaintext_connection_keeps_its_credential_reference() {
     f.wait(|f| f.app.form().is_none());
     // The name is not a part of the identity of the credential.
     assert_eq!(
-        f.app.connections()[0].credential,
+        f.app.connections()[0].credential(),
         CredentialName::GlobalPlainText
     );
 }

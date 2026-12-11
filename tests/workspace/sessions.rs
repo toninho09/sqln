@@ -25,7 +25,7 @@ fn disconnect_closes_the_sessions_and_the_next_run_opens_one() {
     f.run("SELECT 1;");
     f.pump_sees("● server");
     // The editor also reads the catalog, so this start can open two sessions.
-    f.pump_until(|f| f.app.connections()[0].catalog.is_some());
+    f.pump_until(|f| f.app.connections()[0].catalog().is_some());
     let opened = sessions.opened.load(Ordering::SeqCst);
 
     f.navigator();
@@ -51,10 +51,13 @@ fn an_old_catalog_answer_does_not_end_a_newer_read() {
     sessions.catalog_release.notify_one();
     std::thread::sleep(Duration::from_millis(100));
     f.app.drain_events();
-    assert_eq!(f.app.connections()[0].catalog_state, CatalogState::Loading);
+    assert_eq!(
+        f.app.connections()[0].catalog_state(),
+        CatalogState::Loading
+    );
 
     sessions.catalog_release.notify_one();
-    f.pump_until(|f| f.app.connections()[0].catalog_state == CatalogState::Loaded);
+    f.pump_until(|f| f.app.connections()[0].catalog_state() == CatalogState::Loaded);
     assert!(has_new_table(&f));
 }
 

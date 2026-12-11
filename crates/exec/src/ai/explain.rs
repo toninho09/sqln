@@ -1,6 +1,6 @@
 //! Bounded prompts for database errors and query plans. Answers never run SQL.
 
-use super::{Prepared, Provider, Snapshot};
+use super::{AiError, Prepared, Provider, Snapshot};
 use crate::sql::Dialect;
 use serde_json::{Value, json};
 
@@ -95,7 +95,7 @@ impl Explanation {
         &self,
         provider: &Provider,
         snapshot: Option<&Snapshot>,
-    ) -> Result<Prepared, String> {
+    ) -> Result<Prepared, AiError> {
         provider.validate()?;
         let limit = provider
             .context_window_tokens
@@ -105,15 +105,15 @@ impl Explanation {
         let mut user = self.user();
         let used = user.to_string().len() + system.len();
         if used > limit {
-            return Err("The explanation exceeds the context limit. Increase Context tokens in Settings > Autocomplete.".into());
+            return Err(AiError::ExplanationLimit);
         }
         let mut remaining = limit.saturating_sub(used + 128).min(METADATA_LIMIT);
         let mut objects = Vec::new();
         let mut reduced = false;
         if let Some(snapshot) = snapshot {
             for object in &snapshot.objects {
-                let full =
-                    serde_json::to_value(object).map_err(|_| "Cannot encode AI metadata.")?;
+                let full = serde_json::to_value(object)
+                    .map_err(|_| AiError::Encode("Cannot encode AI metadata."))?;
                 let size = full.to_string().len() + 1;
                 if size <= remaining {
                     remaining -= size;
@@ -132,7 +132,7 @@ impl Explanation {
             user["metadata"] = json!({"objects": objects, "reduced": reduced});
         }
         if user.to_string().len() + system.len() > limit {
-            return Err("The explanation exceeds the context limit. Increase Context tokens in Settings > Autocomplete.".into());
+            return Err(AiError::ExplanationLimit);
         }
         let mut body = json!({
             "model": provider.model,
@@ -211,11 +211,9 @@ mod tests {
         let mut provider = provider();
         provider.context_window_tokens = provider.max_output_tokens + 2048;
         let request = Explanation::error(Dialect::Sqlite, &"x".repeat(8192), "error");
-        assert!(
-            request
-                .prepare(&provider, None)
-                .unwrap_err()
-                .contains("context limit")
+        assert_eq!(
+            request.prepare(&provider, None).unwrap_err(),
+            super::AiError::ExplanationLimit
         );
     }
 
