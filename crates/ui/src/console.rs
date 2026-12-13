@@ -408,6 +408,32 @@ impl Console {
         self.active = self.active.min(self.results.len());
     }
 
+    /// Shows the differences of two results in a new tab after the grids of statement
+    /// `number`, and selects it. The rows hold `bytes` in the budget, and the tab owns them.
+    pub fn show_diff(
+        &mut self,
+        number: usize,
+        columns: Vec<String>,
+        rows: Vec<Row>,
+        bytes: usize,
+        summary: String,
+    ) {
+        let part = self
+            .results
+            .iter()
+            .filter(|result| result.number == number && !result.explained)
+            .map(|result| result.part)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let mut result = ResultTab::new(number, columns);
+        result.part = part;
+        result.diff = true;
+        result.table.append(rows, bytes);
+        result.summary = summary;
+        self.active = self.insert_result(result);
+    }
+
     /// Puts a tab at its place in the row, and keeps the selected tab.
     fn insert_result(&mut self, result: ResultTab) -> usize {
         let place = result.place();

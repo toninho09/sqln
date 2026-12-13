@@ -63,6 +63,8 @@ pub enum KeyboardName {
 /// The start opens the tabs of the last session unless a file says otherwise.
 pub const DEFAULT_REOPEN_TABS: bool = true;
 pub const DEFAULT_QUERY_HISTORY: bool = true;
+/// The audit log of the production connections is off until the user turns it on.
+pub const DEFAULT_AUDIT_PRODUCTION: bool = false;
 pub const DEFAULT_FORMAT_JSON: bool = true;
 /// A range result of PromQL or LogQL opens as a chart.
 pub const DEFAULT_CHART_AUTO_OPEN: bool = true;
@@ -317,6 +319,8 @@ pub struct Preferences {
     pub reopen_tabs: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query_history: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_production: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format_json: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -591,6 +595,8 @@ pub struct Config {
     pub reopen_tabs: bool,
     /// True when each statement of a console goes to the history file.
     pub query_history: bool,
+    /// True when each statement on a production connection goes to the audit log.
+    pub audit_production: bool,
     /// True when the value window opens a JSON value in its formatted form.
     pub format_json: bool,
     /// True when a range result of PromQL or LogQL opens as a chart.

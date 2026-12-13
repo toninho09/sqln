@@ -263,6 +263,7 @@ See [local syntax warnings](UI.md#local-sql-syntax-warnings) for coverage and li
 | `store::themes` | `themes/<id>.json`: one custom theme per file, load with notes, save and removal under `locks/themes.lock` with the hash of the load, the manifest hash of the folder, and its stamp of names, sizes, and dates |
 | `store::scripts` | `.sql` and `.json` files of a console, list and its cache (`ListCache`), lock per console, copy between scopes, and line ending |
 | `store::workspace` | `workspace.json`, optional state with invalid-file detection, written under `config.lock` |
+| `store::audit` | `audit.jsonl`: one JSON line per statement of a production connection, written by one thread, rotated at 8 MiB, with ten files kept. The runtime holds only the sink of `AuditSink` in `Settings` |
 | `store::history` | `history.jsonl`: one JSON line per statement, appended at the end of the file, read per connection, and truncated at the start of the file |
 | `script_file::ScriptFile` | Hash, 500 ms wait, 5 s retry, pending write, and problem (`Failed`, `Changed`, or `Removed`) |
 | `script_file::worker` | One bounded worker for script text, metadata, and moves between scopes |
@@ -779,6 +780,7 @@ No scope receives `password`. The plain-text authorized password stays in `crede
     "explorerSide": "left",
     "reopenTabs": true,
     "queryHistory": true,
+    "auditProduction": false,
     "formatJson": true,
     "showSystemCommands": false,
     "bellAfterSeconds": 10,
@@ -917,6 +919,7 @@ Example:
 | `trust.json` | Global only | Outside the project |
 | `credentials.json` | Global only | Outside the project |
 | `history.jsonl` | Global only | Outside the project |
+| `audit.jsonl`, `audit.jsonl.1` to `.10` | Global only | Outside the project |
 
 Content of `.sqln/.gitignore`:
 
@@ -927,6 +930,7 @@ locks/
 ```
 
 `history.jsonl` keeps one line per statement, with `at`, `connection`, `ok`, and `sql`.
+`audit.jsonl` keeps one line per statement of a production connection, with `at`, `connection`, `source`, `sql`, `truncated`, `status`, `rows`, and `elapsedMs`. The option `auditProduction` turns it on.
 A connection receives `"production": true` to show the badge and confirm the changes. The field leaves the file when it equals `false`.
 
 `trust.json` keeps the confirmed destinations and the known paths of the projects.

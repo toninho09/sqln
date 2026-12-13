@@ -43,7 +43,7 @@ Formatting changes only line breaks and spaces. One undo reverts it.
 
 ![Autocomplete list with the columns of the customers table](images/autocomplete.png)
 
-Suggestions use the catalog of the connection: schemas, tables, views, columns, aliases, keywords, types, and functions.
+Suggestions use the catalog of the connection: schemas, tables, views, columns, aliases, keywords, types, and functions (the built-in ones and, on PostgreSQL and MySQL, yours). After `JOIN`, a table that a foreign key relates to the ones in the query comes with its alias and the condition.
 
 ### Syntax warnings
 
@@ -139,7 +139,7 @@ Press `Ctrl+W H`.
 
 ![Plan tab with the steps of a SQLite query](images/query-plan.png)
 
-`Ctrl+W E` shows the plan without running the statement. `Ctrl+W A` runs it and shows real time and rows.
+`Ctrl+W E` shows the plan without running the statement. `Ctrl+W A` runs it and shows real time and rows. The **Hint** column marks `hot`, `seq scan`, and `estimate off` nodes.
 See [Query plans](../README.md#query-plans) for the support of each database.
 
 ## Transactions

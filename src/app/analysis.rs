@@ -32,7 +32,8 @@ impl App {
             .table()
             .map_or_else(|| !self.console().is_busy(), |tab| !tab.is_busy());
         let result = self.active_result();
-        let usable = idle && result.is_some_and(|result| !result.plan && result.edits.is_empty());
+        let usable = idle
+            && result.is_some_and(|result| !result.plan && !result.diff && result.edits.is_empty());
         match action {
             Action::GridComparePrevious => {
                 usable
@@ -90,6 +91,7 @@ impl App {
             .filter(|result| {
                 result.table.generation != active.table.generation
                     && !result.plan
+                    && !result.diff
                     && result.is_complete()
                     && result.table.columns == active.table.columns
             })
@@ -281,6 +283,18 @@ impl App {
             Ok(false) => self.background.analysis = Some(job),
             Ok(true) => {
                 let report = job.finish();
+                if let Some(diff) = report.table {
+                    self.modals.overlay = None;
+                    let number = self.active_result().map_or(1, |result| result.number);
+                    self.console_mut().show_diff(
+                        number,
+                        diff.columns,
+                        diff.rows,
+                        diff.bytes,
+                        diff.summary,
+                    );
+                    return;
+                }
                 self.modals.overlay = Some(Overlay {
                     _analysis_memory: Some(report.memory),
                     _ai_memory: None,

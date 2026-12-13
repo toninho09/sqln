@@ -146,6 +146,9 @@ impl SqlDialect for MySql {
             (Scope::Connection, _) => all_columns(None),
             (Scope::Sessions, _) => SESSIONS.to_owned(),
             (Scope::Locks, _) => LOCKS.to_owned(),
+            (Scope::Queries, _) => QUERIES.to_owned(),
+            (Scope::TableSizes, _) => TABLE_SIZES.to_owned(),
+            (Scope::UnusedIndexes, _) => UNUSED_INDEXES.to_owned(),
         })
     }
 
@@ -164,6 +167,36 @@ const SESSIONS: &str = "\
     FROM information_schema.PROCESSLIST \
     WHERE ID <> CONNECTION_ID() AND COMMAND <> 'Daemon' \
     ORDER BY COMMAND = 'Sleep', TIME DESC, ID";
+
+/// The statements that run now, the oldest first. A session that sleeps has no statement,
+/// so it stays out.
+const QUERIES: &str = "\
+    SELECT ID AS id, USER AS `user`, HOST AS host, DB AS `database`, COMMAND AS command, \
+    TIME AS age, STATE AS state, INFO AS query \
+    FROM information_schema.PROCESSLIST \
+    WHERE ID <> CONNECTION_ID() AND COMMAND NOT IN ('Sleep', 'Daemon') \
+    ORDER BY TIME DESC, ID";
+
+/// The tables of the user with their sizes, the largest first. The count of rows is an
+/// estimate of the storage engine.
+const TABLE_SIZES: &str = concat!(
+    "SELECT TABLE_SCHEMA AS `schema`, TABLE_NAME AS `table`, \
+     COALESCE(DATA_LENGTH, 0) + COALESCE(INDEX_LENGTH, 0) AS total_bytes, \
+     COALESCE(DATA_LENGTH, 0) AS data_bytes, \
+     COALESCE(INDEX_LENGTH, 0) AS index_bytes, TABLE_ROWS AS estimated_rows \
+     FROM information_schema.TABLES \
+     WHERE TABLE_TYPE = 'BASE TABLE' AND ",
+    mysql_user_schemas!("TABLE_SCHEMA"),
+    " ORDER BY COALESCE(DATA_LENGTH, 0) + COALESCE(INDEX_LENGTH, 0) DESC, TABLE_SCHEMA, TABLE_NAME"
+);
+
+/// The indexes that no statement has read since the server started, from the `sys` schema.
+/// MySQL 5.7, MySQL 8, and MariaDB 10.6 or newer give this view; it needs the
+/// `performance_schema` and grants on `sys`.
+const UNUSED_INDEXES: &str = "\
+    SELECT object_schema AS `schema`, object_name AS `table`, index_name AS `index` \
+    FROM sys.schema_unused_indexes \
+    ORDER BY object_schema, object_name, index_name";
 
 /// The InnoDB lock waits of the `sys` schema, one row for each lock. The first column is
 /// the session that blocks, the second is its user, and the last is its query. MySQL 5.7,

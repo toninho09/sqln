@@ -208,6 +208,7 @@ impl App {
             untimed: false,
             parameters,
             live: false,
+            skip_audit: false,
         };
         let plan = RunPlan {
             statements,

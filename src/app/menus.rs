@@ -15,7 +15,7 @@ use crate::palette::{Command, Palette, PaletteRequest, Target};
 use crate::plan::Explain;
 use crate::settings::{self, SECTIONS};
 use crate::sql::dialect::Language;
-use crate::structure::{has_locks, has_sessions};
+use crate::structure::{Scope, has_locks, has_sessions};
 use crate::table::TableFocus;
 use crate::ui::form as form_ui;
 use crate::ui::kit::measure::fit;
@@ -93,6 +93,9 @@ impl App {
                     (&[NavigatorDeletePassword], text::MENU_DELETE_PASSWORD),
                     (&[NavigatorSessions], text::MENU_SESSIONS),
                     (&[NavigatorLocks], text::MENU_LOCKS),
+                    (&[NavigatorQueries], text::MENU_QUERIES),
+                    (&[NavigatorTableSizes], text::MENU_TABLE_SIZES),
+                    (&[NavigatorUnusedIndexes], text::MENU_UNUSED_INDEXES),
                     (&[NavigatorMoveUp], text::MENU_MOVE_UP),
                     (&[NavigatorMoveDown], text::MENU_MOVE_DOWN),
                     (&[NavigatorMoveToFolder], text::MENU_MOVE_TO_FOLDER),
@@ -260,6 +263,9 @@ impl App {
                     (&[ChangeConnection], text::MENU_CHANGE),
                     (&[OpenSessions], text::MENU_SESSIONS),
                     (&[OpenLocks], text::MENU_LOCKS),
+                    (&[OpenQueries], text::MENU_QUERIES),
+                    (&[OpenTableSizes], text::MENU_TABLE_SIZES),
+                    (&[OpenUnusedIndexes], text::MENU_UNUSED_INDEXES),
                     (&[OpenDiagram], text::MENU_DIAGRAM),
                     (&[OpenCompare], text::MENU_COMPARE),
                     (&[FollowKey], text::MENU_FOLLOW),
@@ -407,6 +413,9 @@ impl App {
                 let dialect = self.connection(id).map(|item| item.dialect);
                 dialect.is_some_and(has_locks)
             }),
+            Action::OpenQueries => self.can_open_monitor(Scope::Queries),
+            Action::OpenTableSizes => self.can_open_monitor(Scope::TableSizes),
+            Action::OpenUnusedIndexes => self.can_open_monitor(Scope::UnusedIndexes),
             Action::RenameConsole | Action::ChangeConnection => !in_table,
             Action::OpenSqlFile => !self.workspace.connections.is_empty(),
             Action::FocusParameters | Action::ToggleParameters => {

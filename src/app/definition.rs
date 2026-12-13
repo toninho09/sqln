@@ -118,6 +118,7 @@ impl App {
             row_cap: Some(usize::MAX),
             schema: Some(schema),
             only_schema: true,
+            skip_audit: true,
             ..RunOptions::default()
         };
         read.execution = Some(manager.run(console, statements, options));

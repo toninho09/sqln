@@ -8,15 +8,16 @@ mod statement;
 
 use std::pin::pin;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::{Sender, UnboundedReceiver};
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
 use super::{
-    AgentRun, Binding, Command, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ResultSink,
-    RunOptions, RunRequest, Settings, StatementKey, StatementStatus, StreamControl, context,
+    AgentRun, AuditSink, AuditSource, AuditStatus, Binding, Command, ConsoleId, ExecEvent,
+    ExecutionEnd, ExecutionId, ResultSink, RunOptions, RunRequest, Settings, StatementKey,
+    StatementStatus, StreamControl, context,
 };
 use crate::command_log::TraceContext;
 use crate::connector::{
@@ -89,6 +90,8 @@ struct Delivery {
     /// True for a continuous statement: no time limit, a live result, and a stop that
     /// only the connector handles.
     live: bool,
+    /// The source that the audit log records for this statement. `None` records nothing.
+    audit: Option<AuditSource>,
 }
 
 pub struct ConsoleTask {
@@ -281,6 +284,13 @@ impl ConsoleTask {
                 capture: None,
                 parameters: options.parameters.clone(),
                 live: options.live && is_continuous(sql, self.binding.pool.dialect()),
+                audit: (!options.skip_audit).then(|| {
+                    script_source(
+                        admission.agent_run,
+                        options.stream,
+                        self.settings.audit.as_ref(),
+                    )
+                }),
             };
             let (waited, reason) = self
                 .run_statement(key, active, sql, delivery, commands)
@@ -424,7 +434,22 @@ impl ConsoleTask {
             .await;
             return;
         };
+        let started = Instant::now();
         let result = lease.session().control(command).await;
+        if let Some(sink) = self.settings.audit.as_ref() {
+            let status = if result.is_ok() {
+                AuditStatus::Ok
+            } else {
+                AuditStatus::Error
+            };
+            sink.record(
+                AuditSource::Interface,
+                crate::connector::worker::control_sql(command),
+                status,
+                None,
+                started.elapsed(),
+            );
+        }
         // The failure goes before the new state, and it carries that state. A failed
         // `COMMIT` can end the transaction, and the end alone would look like a success
         // to a waiting close.
@@ -486,6 +511,17 @@ fn continuous_refusal(
         Some(crate::text::CONTINUOUS_NOT_LAST)
     } else {
         None
+    }
+}
+
+/// The source of a statement of a script, for the audit log.
+fn script_source(agent: bool, batch: bool, sink: Option<&AuditSink>) -> AuditSource {
+    if agent {
+        AuditSource::Agent
+    } else if batch {
+        sink.map_or(AuditSource::Batch, AuditSink::batch_source)
+    } else {
+        AuditSource::Interface
     }
 }
 

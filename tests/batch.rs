@@ -6,6 +6,7 @@ mod saved;
 mod script;
 mod sources;
 mod timeout;
+mod watch;
 
 use std::fs;
 use std::io::{Read, Write};
@@ -64,11 +65,15 @@ impl Home {
     }
 
     pub(crate) fn config(&self, project: bool, connections: Value) {
+        self.config_with(project, json!({}), connections);
+    }
+
+    pub(crate) fn config_with(&self, project: bool, preferences: Value, connections: Value) {
         let folder = self.0.join(if project { ".sqln" } else { "sqln" });
         fs::create_dir_all(&folder).unwrap();
         fs::write(
             folder.join("config.json"),
-            json!({"version":1,"connections":connections}).to_string(),
+            json!({"version":1,"preferences":preferences,"connections":connections}).to_string(),
         )
         .unwrap();
     }

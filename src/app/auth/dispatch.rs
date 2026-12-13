@@ -31,7 +31,7 @@ impl App {
                 console,
                 connection,
                 plan,
-                options,
+                mut options,
                 revision,
                 explain,
             } => {
@@ -60,6 +60,7 @@ impl App {
                 self.tabs.consoles[index]
                     .ran_parameters
                     .clone_from(&options.parameters);
+                options.skip_audit |= explain.is_some();
                 let execution = manager.run(console, statements, options);
                 self.tabs.consoles[index].begin_execution(execution, &plan, &self.runtime.budget);
                 self.tabs.consoles[index].explain = explain;
@@ -94,6 +95,7 @@ impl App {
                     untimed: false,
                     parameters: Vec::new(),
                     live: false,
+                    skip_audit: false,
                 };
                 let (first, show, kind) = (request.first, request.show, request.kind);
                 let execution = manager.run(console, vec![request.sql], options);

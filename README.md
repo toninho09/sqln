@@ -56,7 +56,7 @@ Start here if SQLN is new to you.
 - **Several connections and consoles.** Keep independent scripts and table tabs open together. The command palette goes to a loaded table or a saved console.
 - **Data files.** Query a CSV, TSV, JSON, JSON Lines, or Parquet file with `sqln sales.csv`.
 - **Two editor modes.** Use conventional keys or Vim, with search, replace, undo, and SQL highlighting.
-- **Catalog autocomplete.** Complete schemas, tables, views, columns, aliases, SQL keywords, built-in types, and functions with signatures.
+- **Catalog autocomplete.** Complete schemas, tables, views, columns, aliases, SQL keywords, built-in types, and functions with signatures. After `JOIN`, it suggests the related table with its alias and the condition of the foreign key.
 - **SQL tools.** Format statements, toggle comments, and generate SQL templates from the explorer.
 - **Local syntax warnings.** Check SQL after a typing pause, without executing it. Open full warnings from the command palette.
 - **AI explanations.** Ask the configured AI provider to explain the last error of a console, or the plan on screen. The answer shows in a window, never in the editor.
@@ -67,7 +67,7 @@ Start here if SQLN is new to you.
 - **Database objects.** See routines, sequences, triggers, and types in the explorer, and open the DDL of an object in a new console.
 - **Table statistics.** See sizes, row estimates, scan counts, and maintenance dates of a table in its structure tab. PostgreSQL and MySQL only.
 - **Results inspection.** Select cells, search loaded rows, inspect a row vertically, and format JSON values.
-- **Local analysis.** Profile a column, draw text charts, chart time series of Prometheus and Loki, and compare two console executions without another query.
+- **Local analysis.** Profile a column, draw text charts, chart time series of Prometheus and Loki, and compare two result tabs as a grid of differences without another query.
 - **Export.** Write CSV, TSV, JSON, JSON Lines, or SQL inserts from the export dialog.
 - **Copy as.** Copy cells as CSV, JSON, a Markdown table, SQL inserts, or an `IN` list.
 - **Import.** Load CSV, TSV, JSON, or JSON Lines into a table, with column mapping and a preview.
@@ -76,6 +76,7 @@ Start here if SQLN is new to you.
 - **Query plans.** See the plan of a statement as a tree, with the share of each node.
 - **Server sessions.** List the sessions of PostgreSQL or MySQL, cancel a query, or end a session.
 - **Lock waits.** See which session blocks which on PostgreSQL or MySQL, and cancel or end the session that blocks.
+- **Server monitor.** List the running queries, the size of each table, and the indexes that no statement reads on PostgreSQL or MySQL.
 - **ER diagrams.** Draw the tables and foreign keys of a schema or a table, and copy the diagram as Mermaid text.
 - **Compare.** Compare table structures or data across SQL connections, and open a sync script without running it.
 - **Transactions.** Use autocommit or manual mode, with transaction state and age on screen.
@@ -436,6 +437,9 @@ Uppercase keys matter: `Ctrl+W C` and `Ctrl+W c` are different actions.
 | Run the whole script | `Shift+F5` or `Ctrl+W s` |
 | Show the sessions of the server | `Ctrl+W S` |
 | Show the lock waits of the server | `Ctrl+W L` |
+| Show the running queries of the server | `Ctrl+W Q` |
+| Show the table sizes of the server | `Ctrl+W Z` |
+| Show the unused indexes of the server | `Ctrl+W U` |
 | Show the ER diagram of the tab or the row | `Ctrl+W D` |
 | Compare the tab or the row | `Ctrl+W v` |
 | Follow a key of the row of a table tab | `Ctrl+W F` |
@@ -644,10 +648,9 @@ For result comparison:
 3. Select key columns with `Enter`, and choose **Compare with selected key columns**.
 
 Comparison requires complete data results, the same column names and order, and unique selected keys.
-It reports added, removed, and changed rows; row order alone does not count as a change.
-An analysis failure or memory limit cancels the report without partial differences, retries, or another query.
-The current grid remains available. Pending table edits block analysis.
-Press `Esc` to cancel or close, use arrows, PageUp/PageDown, or the mouse wheel to scroll, and `Ctrl+C` to copy.
+The result opens as a new read-only tab `Diff #N.P`, after the grids of the statement. Its first column, `Change`, marks each row: `+ added`, `- removed`, and a pair `~ before` and `~ after` for a changed row, with `*` on each cell that differs. The grid keeps the search, the copy, and the export. Row order alone does not count as a change.
+A memory limit or a failure cancels the comparison without a partial grid, a retry, or another query. The source grids remain available. Pending table edits block analysis.
+A new run of the statement removes the diff tab. Close it with the usual close command to free its memory.
 
 ### Import a file
 
@@ -674,7 +677,7 @@ For a `.sql` file, use **Open a SQL file as a console** in the command palette o
 ### Query plans
 
 Press `Ctrl+W E` to see the plan of the selection or of the statement at the cursor.
-The **Plan** tab shows a tree. The **Share** column shows the part of the work of each node.
+The **Plan** tab shows a tree. The **Share** column shows the part of the work of each node. The **Hint** column names what to look at: `hot` for the node that does most of the work, `seq scan` for a full scan of 10 000 rows or more, and `estimate off` when the real rows are more than ten times away from the estimate.
 The database does not run the statement for this plan.
 
 ![The plan of a statement](docs/images/query-plan.png)
@@ -685,7 +688,7 @@ SQLN asks first when the statement can write. On PostgreSQL, the change stays.
 
 | Database | `Ctrl+W E` | `Ctrl+W A` |
 |---|---|---|
-| PostgreSQL | Cost and rows | Cost, rows, time, and loops |
+| PostgreSQL | Cost and rows | Cost, rows, time, loops, rows removed by a filter, and buffers |
 | MySQL 8.0.16 or newer | Cost and rows | Cost, rows, time, and loops |
 | SQLite | Steps only | Not available |
 
@@ -713,6 +716,18 @@ Each row is one wait: the session that blocks comes first, then the session that
 - Press `R` to read the waits again. An empty list means that no session waits.
 
 PostgreSQL reads `pg_blocking_pids`. MySQL and MariaDB read `sys.innodb_lock_waits`, so they show InnoDB row locks only, and the database user needs grants on `sys` and `performance_schema`.
+
+### Server monitor
+
+Three more lists read the server of the tab, or of the row in the explorer. They work on PostgreSQL and MySQL, and the other sources refuse them with a reason. Each one opens in a tab that has pages, search, copy, and export.
+
+| List | Key | What it shows |
+|---|---|---|
+| Running queries | `Q` in the explorer, `Ctrl+W Q` | The sessions with a statement in progress, the oldest first. `q` and `K` cancel or end the session, as in the sessions tab |
+| Table sizes | `Z` in the explorer, `Ctrl+W Z` | The tables of the user with their size in bytes and an estimate of their rows, the largest first |
+| Unused indexes | `U` in the explorer, `Ctrl+W U` | The indexes that no statement has read, without a unique index or a primary key |
+
+The commands are also in the palette. The counters of the unused indexes start again when the server restarts or the statistics reset, so wait for a representative load before you act on the list. MySQL and MariaDB read `sys.schema_unused_indexes`, so the database user needs grants on `sys` and `performance_schema`.
 
 ### ER diagrams
 
@@ -836,6 +851,7 @@ See [shortcut configuration](docs/KEYMAP.md#configuration) for the complete step
 | `workspace.json` | Open tabs, cursor, scroll, and layout |
 | `locks/` | Locks for concurrent instances |
 | Global `history.jsonl` | Query history |
+| Global `audit.jsonl` | Audit log of production connections, when **Audit log** is on |
 | Global `trust.json` | Confirmed destinations and project paths |
 | Global `credentials.json` | Explicitly authorized plain-text fallback passwords, when used |
 
@@ -902,6 +918,7 @@ SQLN also works without the terminal interface:
 ```sh
 sqln app.db --execute "SELECT * FROM users" --output csv > users.csv
 sqln describe app.db users --output json
+sqln watch -c shop --execute "SELECT count(*) AS n FROM jobs WHERE state = 'failed'" --when "n > 0" --exec 'notify-send "failed jobs"'
 sqln connections list
 sqln connections test production
 sqln help kafka
@@ -918,6 +935,7 @@ sqln help kafka
 | Saved connections and shell completions | [Saved connections](docs/CLI.md#saved-connections-and-shell-completions) |
 | Schema without the interface | [Schema](docs/CLI.md#schema-without-the-terminal-interface) |
 | Scripts, CI, passwords, and exit statuses | [Execution](docs/CLI.md#execution-without-the-terminal-interface) |
+| A read that repeats and reacts to its result | [Watch a result](docs/CLI.md#watch-a-result) |
 
 ## Troubleshooting
 

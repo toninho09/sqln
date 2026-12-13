@@ -129,6 +129,7 @@ Grid Apply controls its own short transaction.
 `Ctrl+W E` and `Ctrl+W A` use uppercase keys and do not replace `Ctrl+W e` and `Ctrl+W a`.
 `Ctrl+W S` uses uppercase `S` and does not replace `Ctrl+W s`. With the focus in the explorer, it uses the connection of the row.
 `Ctrl+W L` uses uppercase `L` and does not replace `Ctrl+W l`. It chooses the connection as `Ctrl+W S` does.
+`Ctrl+W Q` opens the running queries of the connection, `Ctrl+W Z` its table sizes, and `Ctrl+W U` its unused indexes. They choose the connection as `Ctrl+W S` does, and they work on PostgreSQL and MySQL only. In the running queries, `q` and `K` act on the session, as in the sessions tab.
 `Ctrl+W D` uses uppercase `D` and does not replace `Ctrl+W d`. With the focus in the explorer, it uses the row, as `d` does. A table tab shows the diagram of its table, and a console shows its current schema.
 `Ctrl+W P` uses uppercase `P` and does not replace `Ctrl+W p`. It focuses the parameters panel when the editor text has parameters.
 `Ctrl+W F` uses uppercase `F`. It acts as `F` in the grid of a table tab, and it gives the reason in another tab.
@@ -314,6 +315,9 @@ The type chooses Text, Number, Boolean, or NULL. Values stay in the panel and ne
 | Compare the structure or the data with another source | `c` | `c` |
 | Show the sessions of the server | `S` | `S` |
 | Show the lock waits of the server | `L` | `L` |
+| Show the running queries of the server | `Q` | `Q` |
+| Show the table sizes of the server | `Z` | `Z` |
+| Show the unused indexes of the server | `U` | `U` |
 | Generate SQL or the DDL | `g` | `g` |
 | Import a file to the table of the row | `I` | `I` |
 | Copy the row name | `y` or `Ctrl+C` | `y` or `Ctrl+C` |
@@ -342,7 +346,7 @@ On a table or a view, `Enter` opens the table view, or selects its tab when it a
 In the grid of a table, `i` opens the structure of that table.
 In the structure tab of a table, `[` and `]` switch the section. In the other table tabs, those keys change the page.
 `S` opens the sessions of the server of the row. SQLite, Redis, and Valkey refuse it with a reason.
-`L` opens the lock waits of the server of the row, with the same sources and refusals as `S`.
+`L` opens the lock waits of the server of the row, with the same sources and refusals as `S`. `Q`, `Z`, and `U` open its running queries, table sizes, and unused indexes, on PostgreSQL and MySQL only.
 `d` opens the ER diagram of the row. A schema shows all its tables. A table shows the table and the tables that its foreign keys join, one step away. A column shows the diagram of its table. A connection shows its current schema: before its catalog, `d` reads the catalog, and the diagram opens when it arrives. A view, and Redis or Valkey, refuse it with a reason.
 `c` opens the dialog of a compare, with the row as the source: a connection gives its current schema, and a table or a column gives its table. A table starts a data compare, and a connection or a schema starts a structure compare. A view, a console row, and Redis or Valkey refuse it with a reason. The hint line can show `c compare` where the command is available, if the terminal has enough width. The key is also in the `Ctrl+W Tab` page, and `Ctrl+W v` acts from any panel.
 The hint line changes with the cursor row and terminal width. It reserves the palette shortcut and fits whole commands in priority order.
@@ -472,7 +476,7 @@ On a PromQL result, `f` goes to **Range** and `o` goes to **Step**. `Tab` change
 
 The analysis actions are `gridProfile`, `gridChart`, and `gridComparePrevious`.
 The palette, panel menu, and hints use the effective shortcuts and the same availability checks.
-Profiles and charts read loaded rows only. Pending edits block them.
+Profiles and charts read loaded rows only. Pending edits block them. `gridComparePrevious` opens its differences in a read-only `Diff` result tab.
 Charts ask for Bar or Line, then X and Y columns. They preserve order and show repeated X occurrences separately.
 
 In a console result, `gridView` (`V`) switches between the grid and the chart view, and `chartColumns` (`B`) chooses the chart type and its columns.

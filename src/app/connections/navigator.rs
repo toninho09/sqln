@@ -76,6 +76,15 @@ impl App {
             Action::NavigatorCompare => self.open_row_compare(&row),
             Action::NavigatorSessions => self.open_row_sessions(&row),
             Action::NavigatorLocks => self.open_row_locks(&row),
+            Action::NavigatorQueries => {
+                self.open_row_monitor(&row, crate::structure::Scope::Queries)
+            }
+            Action::NavigatorTableSizes => {
+                self.open_row_monitor(&row, crate::structure::Scope::TableSizes)
+            }
+            Action::NavigatorUnusedIndexes => {
+                self.open_row_monitor(&row, crate::structure::Scope::UnusedIndexes)
+            }
             Action::NavigatorGenerate => self.open_templates(&row),
             Action::NavigatorImport => self.import_row(&row),
             Action::NavigatorCopyName => {

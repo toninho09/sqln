@@ -67,6 +67,7 @@ pub fn label(field: Field) -> &'static str {
         Field::Budget => text::FIELD_BUDGET,
         Field::ReopenTabs => text::FIELD_REOPEN_TABS,
         Field::QueryHistory => text::FIELD_QUERY_HISTORY,
+        Field::AuditProduction => text::FIELD_AUDIT_PRODUCTION,
         Field::BellAfter => text::FIELD_BELL_AFTER,
         Field::FormatJson => text::FIELD_FORMAT_JSON,
         Field::ChartAutoOpen => text::FIELD_CHART_AUTO_OPEN,
@@ -137,6 +138,10 @@ fn choice(form: &SettingsForm, field: Field) -> String {
             |value| text::on_off(value).to_owned(),
         ),
         Field::QueryHistory => form.query_history().map_or_else(
+            || form.inherited(field),
+            |value| text::on_off(value).to_owned(),
+        ),
+        Field::AuditProduction => form.audit_production().map_or_else(
             || form.inherited(field),
             |value| text::on_off(value).to_owned(),
         ),

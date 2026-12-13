@@ -2,6 +2,21 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Result differences as a grid tab — 2026-12-12
+
+The owner asks for the differences of two results in a grid, with no fixed baseline. The comparison of `D` keeps its choice of the other tab and of the key columns.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Output | The comparison opens a read-only result tab `Diff #N.P`, after the grids of its statement, with a `Change` column and the columns of the result | The text overlay of the report | The grid gives the cursor, the search, the copy, the export, and the column widths that the user already knows |
+| Rows | `+ added` and `- removed` rows, and a pair `~ before` and `~ after` for a changed row. The summary row reads `A -> B: N added, N removed, N changed` | A cell by cell text list | A pair of rows shows both values next to each other |
+| Changed cells | In a `~ before` and `~ after` pair, a cell that differs between the two rows shows the mark `*` and the underlined hint style, like a pending cell edit. `changed_cell` reads the pair at draw time | A stored list of columns; color only | The rows stay plain values, and the mark reads without colors |
+| Memory | The rows reserve their bytes in the data budget while the job runs. A row that does not fit cancels the job with the memory reason, and nothing stays | A partial grid | The rule of the analysis jobs holds: no partial report |
+| Life | The tab is a snapshot. A new run of its statement number removes it, and closing it frees its bytes | Keep it linked to the two source tabs | No second path of invalidation |
+| Limits | A diff tab is no source of profile, chart, comparison, or edit | Analyze a diff | A difference of a difference has no use |
+
+[Analysis of loaded results](#analysis-of-loaded-results) keeps the keys and the failure rules. Only its output changes.
+
 ## Count of Loki lines on the server — 2026-12-07
 
 The count chart of a Loki log result reads the loaded lines only, so `LIMIT` caps it. The owner asks for an optional count of all lines, without a change to the default.

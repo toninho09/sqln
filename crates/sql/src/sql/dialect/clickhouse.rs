@@ -70,7 +70,15 @@ impl SqlDialect for ClickHouse {
                  WHERE database = {database} AND table = {table} \
                  ORDER BY position"
             )),
-            (Scope::Relation, _) | (Scope::Sessions | Scope::Locks, _) => None,
+            (Scope::Relation, _)
+            | (
+                Scope::Sessions
+                | Scope::Locks
+                | Scope::Queries
+                | Scope::TableSizes
+                | Scope::UnusedIndexes,
+                _,
+            ) => None,
             (Scope::Schema, _) => Some(all_columns(&format!("database = {database}"))),
             (Scope::Connection, _) => Some(all_columns(clickhouse_user_databases!("database"))),
         }

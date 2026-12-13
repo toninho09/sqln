@@ -31,6 +31,11 @@ struct Session {
 impl Session {
     /// Opens a saved SQLite connection, with `preferences` in its configuration.
     fn new(name: &str, preferences: &str) -> Self {
+        Self::with_production(name, preferences, false)
+    }
+
+    /// Like `new`, with the connection marked as production when `production` is true.
+    fn with_production(name: &str, preferences: &str, production: bool) -> Self {
         let base = temp_dir!(name);
         let global = Root::global(base.join("global"));
         fs::create_dir_all(&global.dir).unwrap();
@@ -40,7 +45,7 @@ impl Session {
             .execute_batch("CREATE TABLE t (a INT); INSERT INTO t VALUES (1);")
             .unwrap();
         let text = format!(
-            r#"{{"version":1,"preferences":{preferences},"connections":[{{"id":"{CONNECTION}","name":"one","kind":"sqlite","file":"{}"}}]}}"#,
+            r#"{{"version":1,"preferences":{preferences},"connections":[{{"id":"{CONNECTION}","name":"one","kind":"sqlite","file":"{}","production":{production}}}]}}"#,
             database.display()
         );
         fs::write(global.config_file(), text).unwrap();
@@ -319,9 +324,10 @@ fn the_settings_stop_the_notes_at_once() {
     }
     session.press(KeyCode::Right);
     session.press(KeyCode::Right);
-    // Bell seconds, then Save.
-    session.press(KeyCode::Tab);
-    session.press(KeyCode::Tab);
+    // Audit log, Bell seconds, then Save.
+    for _ in 0..3 {
+        session.press(KeyCode::Tab);
+    }
     session.press(KeyCode::Enter);
     let text = fs::read_to_string(session.global.config_file()).unwrap();
     assert!(text.contains("\"queryHistory\": false"), "{text}");
@@ -530,4 +536,146 @@ fn a_project_value_of_the_json_setting_wins_over_the_global_value() {
         Some(true),
         "the save keeps the value"
     );
+}
+
+#[test]
+fn the_interface_audits_a_production_connection_when_the_option_is_on() {
+    let mut session = Session::with_production("audit-on", r#"{"auditProduction":true}"#, true);
+    session.run("SELECT a FROM t");
+    let global = session.global.clone();
+    // Closing the application writes the queued records.
+    drop(session);
+    let records = sqln::store::audit::load(&global);
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].sql, "SELECT a FROM t");
+    assert_eq!(records[0].connection, "one");
+    assert_eq!(records[0].source, sqln::store::audit::Source::Interface);
+    assert_eq!(records[0].rows, Some(1));
+}
+
+#[test]
+fn the_interface_writes_no_audit_by_default_or_for_a_plain_connection() {
+    let mut off = Session::with_production("audit-off", "{}", true);
+    off.run("SELECT a FROM t");
+    let global = off.global.clone();
+    drop(off);
+    assert_eq!(sqln::store::audit::load(&global), []);
+    let mut plain = Session::with_production("audit-plain", r#"{"auditProduction":true}"#, false);
+    plain.run("SELECT a FROM t");
+    let global = plain.global.clone();
+    drop(plain);
+    assert_eq!(sqln::store::audit::load(&global), []);
+}
+
+#[test]
+fn the_interface_leaves_plans_out_of_the_audit() {
+    let mut session = Session::with_production("audit-plan", r#"{"auditProduction":true}"#, true);
+    session.send(ctrl('a'));
+    session.press(KeyCode::Backspace);
+    session.write("SELECT a FROM t");
+    session.prefix('E');
+    session.idle();
+    let global = session.global.clone();
+    drop(session);
+    assert_eq!(sqln::store::audit::load(&global), []);
+}
+
+#[test]
+fn the_interface_leaves_internal_catalog_reads_out_of_the_audit() {
+    let base = temp_dir!("audit-catalog");
+    let global = Root::global(base.join("global"));
+    fs::create_dir_all(&global.dir).unwrap();
+    let files = ["one", "two"].map(|name| {
+        let path = base.join(format!("{name}.db"));
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch("CREATE TABLE t (a INT PRIMARY KEY); INSERT INTO t VALUES (1);")
+            .unwrap();
+        path
+    });
+    let config = format!(
+        r#"{{"version":1,"preferences":{{"auditProduction":true}},"connections":[{{"id":"g1","name":"one","kind":"sqlite","file":"{}","production":true}},{{"id":"g2","name":"two","kind":"sqlite","file":"{}","production":true}}]}}"#,
+        files[0].display(),
+        files[1].display(),
+    );
+    fs::write(global.config_file(), config).unwrap();
+    let mut session = Session {
+        app: open(global.clone()),
+        global: global.clone(),
+    };
+    let wait = |app: &mut App, done: &dyn Fn(&App) -> bool, what: &str| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !done(app) {
+            app.drain_events();
+            assert!(Instant::now() < deadline, "{what} did not finish");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        app.drain_events();
+    };
+    // 1. DDL read from the navigator.
+    let before = session.app.consoles().len();
+    crate::common::select_row(&mut session.app, 0, &[sqln::navigator::RowKind::Table], "t");
+    session.press(KeyCode::Char('g'));
+    for _ in 0..5 {
+        session.press(KeyCode::Down);
+    }
+    session.press(KeyCode::Enter);
+    wait(
+        &mut session.app,
+        &|app| {
+            app.consoles().len() > before && app.console().editor.text().contains("CREATE TABLE t")
+        },
+        "DDL console",
+    );
+    // 2. ER diagram catalog read.
+    session.prefix('D');
+    wait(
+        &mut session.app,
+        &|app| app.diagram().is_some_and(|tab| !tab.is_busy()),
+        "diagram",
+    );
+    // 3. Schema compare metadata read.
+    crate::common::select_row(
+        &mut session.app,
+        0,
+        &[sqln::navigator::RowKind::Connection],
+        "one",
+    );
+    session.press(KeyCode::Char('c'));
+    wait(
+        &mut session.app,
+        &|app| {
+            app.compare_form()
+                .is_some_and(|form| form.sides.iter().all(|side| side.schemas.is_some()))
+        },
+        "compare schemas",
+    );
+    for _ in 0..sqln::compare::form::Field::ALL.len() {
+        if session
+            .app
+            .compare_form()
+            .is_some_and(|form| form.focus == sqln::compare::form::Field::Compare)
+        {
+            break;
+        }
+        session.press(KeyCode::Tab);
+    }
+    session.press(KeyCode::Enter);
+    wait(
+        &mut session.app,
+        &|app| app.compare().is_some_and(|tab| !tab.is_busy()),
+        "schema compare",
+    );
+
+    drop(session);
+    assert_eq!(sqln::store::audit::load(&global), []);
+}
+
+#[test]
+fn the_settings_show_the_audit_field_in_the_first_section() {
+    let form = SettingsForm::new(Preferences::default(), None);
+    let section = &sqln::settings::SECTIONS[0];
+    assert!(section.fields.contains(&Field::AuditProduction));
+    assert_eq!(form.audit_production(), None);
+    assert!(form.inherited(Field::AuditProduction).contains("Off"));
 }

@@ -19,6 +19,7 @@ The file paths are relative to the `src/` folder of the crate that holds the mod
 | 7 | Script execution | `exec/mod.rs`, `exec/runner.rs` (with `exec/runner/admission.rs`, `exec/runner/statement.rs`), `sink.rs`, `progress.rs`, `console.rs` (with `console/events.rs`, `console/view.rs`) |
 | 7a | Query plan | `plan.rs`, `console.rs`, `result.rs`, `app/run_sql.rs` |
 | 7b | Messages command history | `command_log.rs`, `trace.rs`, `limited.rs`, `console.rs`, `ui/messages.rs`, `exec/runner.rs` |
+| 7c | Result differences | `exec/analysis.rs`, `exec/analysis/diff.rs`, `app/analysis.rs`, `console.rs`, `result.rs` |
 | 8 | Run protection | `app/guard.rs`, `sql/classify.rs`, `sql/no_where.rs` |
 | 9 | Transactions | `exec/runner.rs`, `ui/statusline.rs` |
 | 10 | SQL editor | `editor/mod.rs`, `editor/suggestions.rs`, `editor/marks.rs`, `editor/pointer.rs`, `editor/replace.rs`, `editor/conventional.rs`, `editor/undo.rs`, `editor/buffer.rs`, `editor/search.rs`, `find.rs` |
@@ -42,7 +43,7 @@ The file paths are relative to the `src/` folder of the crate that holds the mod
 | 22 | Operation and diagnostics | `main.rs`, `cli.rs`, `terminal.rs`, `log.rs` |
 | 23 | Local MCP assistant | `agent/`, `mcp.rs`, `app/agent/`, `editor/agent.rs`, `ui/agent.rs`; see [MCP](MCP.md) |
 | 24 | Auto-refresh | `app/auto_refresh.rs`, `console.rs`, `table.rs`, `app/persist.rs` (with `persist/{configuration,settings,consoles,exit}.rs`), `app/commands.rs`, `ui/statusline.rs`, `ui/table.rs` |
-| 25 | Commands without the interface | `batch.rs`, `batch/auth.rs`, `batch/describe.rs`, `batch/check.rs`, `batch/output.rs`, `main.rs`, `exec/runner.rs`, `export/mod.rs` |
+| 25 | Commands without the interface | `batch.rs`, `batch/auth.rs`, `batch/describe.rs`, `batch/watch.rs`, `batch/check.rs`, `batch/output.rs`, `main.rs`, `exec/runner.rs`, `export/mod.rs` |
 
 ## 1. Application shell and main loop
 
@@ -115,9 +116,15 @@ Files: `plan.rs`, `console.rs`, `result.rs`, `app/run_sql.rs`.
 
 `Ctrl+W E` and `Ctrl+W A` follow the path of a run with a `RunTarget::Plan`. `plan::Explain` adds the prefix of the dialect, and the editor marks keep the text of the user. A plan needs one statement, and a statement with `EXPLAIN` is refused.
 
-`Console::explain` marks the execution. When the result ends, `plan_view` reads the text of the database and `ResultTab::show_plan` replaces the grid with the tree. PostgreSQL gives JSON, MySQL gives the tree text, and SQLite gives rows with a parent. The text stays after a limit, a text that the reader refuses, or a full budget, and **Messages** explains the reason. The `Share` column subtracts the children of each node, because a database reports a value with the nodes under it. It uses the real time when the plan has it, and the cost when it does not.
+`Console::explain` marks the execution. When the result ends, `plan_view` reads the text of the database and `ResultTab::show_plan` replaces the grid with the tree. PostgreSQL gives JSON, MySQL gives the tree text, and SQLite gives rows with a parent. The text stays after a limit, a text that the reader refuses, or a full budget, and **Messages** explains the reason. The `Share` column subtracts the children of each node, because a database reports a value with the nodes under it. It uses the real time when the plan has it, and the cost when it does not. `Removed`, `Buffers hit/read`, and `Hint` come from the same nodes. `hints` writes the labels `hot`, `seq scan`, and `estimate off` as text.
 
 A plan has no statement for a new read, so an export uses the loaded rows. The query history does not record a plan.
+
+## 7c. Result differences
+
+Files: `crates/exec/src/analysis.rs`, `crates/exec/src/analysis/diff.rs`, `app/analysis.rs`, `console.rs`, `result.rs`.
+
+`D` picks the other tab and the key columns, then `Job::diff` reads both tables in bounded steps. Each added, removed, or changed row is built with a `RowWriter` and reserved in the data budget at once, so a row that does not fit ends the job with the memory reason. `Report.table` carries the rows to `Console::show_diff`, which opens a read-only tab with `ResultTab::diff` set. The tab owns the reserved bytes, and `remove_group` or a close releases them. A diff tab is no source of profile, chart, or comparison. The grid marks with `*` each cell of a `~ before` or `~ after` row that differs from its pair (`changed_cell`).
 
 ## 8. Run protection
 
@@ -157,7 +164,7 @@ The lexer tokenizes per dialect. The statement splitter keeps the positions and 
 
 Files: `complete/mod.rs`, `complete/context.rs`, `complete/grammar.rs`, `complete/keywords.rs`, `complete/vocabulary.rs`, `catalog.rs`.
 
-`complete/context` reads the text around the cursor and finds the expected kind of name. The suggestions come from the catalog: schemas, tables, views, and columns read on demand, with aliases, quotes, and the keywords of the dialect. After `ON`, the suggestion uses the foreign keys that the application reads together with the columns. The `suggestionKeys` preference chooses the key.
+`complete/context` reads the text around the cursor and finds the expected kind of name. The suggestions come from the catalog: schemas, tables, views, and columns read on demand, with aliases, quotes, and the keywords of the dialect. After `ON`, the suggestion uses the foreign keys that the application reads together with the columns. After `JOIN`, `add_join_candidates` offers the relations that those keys join to the relations of the statement, with alias and condition. `add_routines` offers the user functions of the catalog. The `suggestionKeys` preference chooses the key.
 
 `complete/grammar` selects built-in types for `CREATE TABLE`, `ALTER TABLE`, and `CAST` per dialect. Column options and query clauses use the cursor context. Functions show parameter signatures in the list. Acceptance inserts empty parentheses and puts the cursor inside. Existing parentheses and arguments stay unchanged. The console and table fields use the same rules. These suggestions use local lists, with no database request.
 
@@ -200,6 +207,8 @@ Files: `structure.rs`, `table.rs`, `app/tables.rs`, `app/tables/structure.rs`.
 `S` in the navigator opens a structure tab with `Scope::Sessions`, so the tab reuses the pages, stop, budget, search, copy, and export. PostgreSQL reads `pg_stat_activity`, and MySQL reads `information_schema.PROCESSLIST`. The query leaves out the session that reads the list. The first column is the number of a session, the second is its user, and the last is its query.
 
 `L` and `Ctrl+W L` open `Scope::Locks` in the same kind of tab. PostgreSQL joins `pg_stat_activity` with `pg_blocking_pids` and the lock that is not granted; MySQL reads `sys.innodb_lock_waits`. Each row is one wait, and the first two columns are the number and the user of the session that **blocks**, and the last is its query, so the signal path below serves both tabs: `Scope::takes_signals` and `TableTab::takes_signals` mark them. The session that reads the list is never offered as a blocker. The question names the blocking session.
+
+`Ctrl+W Q`, `Ctrl+W Z`, and `Ctrl+W U` open `Scope::Queries`, `Scope::TableSizes`, and `Scope::UnusedIndexes` in the same kind of tab, on PostgreSQL and MySQL only (`has_monitor` in `structure.rs`, `App::open_monitor` in `app/tables/structure.rs`). The running queries use the columns of the sessions tab, so `Scope::takes_signals` marks them too; the sizes and the unused indexes take no signal. The sizes come in bytes, so the grid sorts them as numbers.
 
 `q` and `K` read the row of the cursor and ask first. The answer sends a `PageKind::Signal` request through the task of the tab. `signal_sql` receives a `u64`, so no text of a cell reaches the SQL. A signal that the database accepts marks the tab as `pending`: the tab on screen reads the sessions again at once, and another tab reads them when it comes back. An error of the database stays in the tab, and the rows stay.
 
@@ -292,6 +301,8 @@ Files: `history.rs`, `store/history.rs`, `app/history.rs`, `ui/history.rs`.
 Eligible user statements from saved connections append a JSON line to global `history.jsonl`, with `at`, `connection`, `ok`, and `sql`.
 Plans, imports, internal reads, oversized statements, and immediate repeats stay out. `app/history` writes the note of each statement. `Ctrl+W H` opens the window, and the filter uses the same core as the palette. The secret filter excludes recognized secret-bearing statements. It does not remove sensitive values inside arbitrary SQL literals. The `queryHistory` option turns the feature off.
 
+The audit log is separate: with `auditProduction` on, `store/audit` appends one JSON line to global `audit.jsonl` for each statement that the execution task sends on a production connection (`runtime/exec/runner/statement.rs` records it through the `AuditSink` in `Settings`; `Definition::settings` gives the sink only to a production connection). `src/app/persist.rs` owns the writer, and `src/batch.rs` starts one for `--execute`. See the decision of 2026-12-12 in `docs/decisions/files-and-persistence.md`.
+
 ## 18. Folders and configuration
 
 Files: `store/mod.rs`, `store/config.rs`, `store/config/*.rs`, `store/file.rs`, `app/persist.rs` (with `persist/{configuration,settings,consoles,exit}.rs`), `app/persist/saves.rs`, `settings.rs` (with `settings/fields.rs`), `ui/settings.rs`.
@@ -328,8 +339,10 @@ The command line accepts `--project`, `--script`, `--log`, `--help`, and `--vers
 
 ## 25. Commands without the interface
 
-Files: `batch.rs`, `batch/auth.rs`, `batch/describe.rs`, `batch/check.rs`, `batch/output.rs`, `main.rs`, `exec/runner.rs`, `export/lib.rs`.
+Files: `batch.rs`, `batch/auth.rs`, `batch/describe.rs`, `batch/watch.rs`, `batch/check.rs`, `batch/output.rs`, `main.rs`, `exec/runner.rs`, `export/lib.rs`.
 
 `sqln describe (<target> | -c <name>) [<object>]` opens a read-only session. Without an object, it writes `schema`, `name`, `kind`, and `detail` of each relation and object, of the visible schemas of a saved connection or of `--schema`. With an object, it writes one result set for each section of the structure view, the fields of a Kafka topic, or, with `--ddl`, the DDL. TSV is the default, and `--output csv|json` selects another format. `sqln connections test <name>` opens one session inside the connect limit and runs no SQL. Both use the password and trust rules of `--execute`. `describe` takes `--read-only`, `--connect-timeout`, `--sql-timeout`, and `--registry-user` of the connection options, and refuses the others. A Kafka consumer group has the kind `group` in its list.
 
 `--execute` runs one instruction or a script without the terminal interface, with `--output csv|json` optional and `-` reading the script from standard input up to 10 MiB. `--connection <name>`, with optional `--scope global|project`, selects a saved definition instead of a target. `--password-file` and `SQLN_PASSWORD` feed the password, and `--yes` authorizes protected execution and missing file creation. The script runs in one execution, in order, on one reserved session, so session state such as variables stays. Every result set is written in order: `Encoder::start_set` closes the previous set, CSV and TSV repeat the header, and JSON writes one array per set. Without `--output`, standard output stays empty and each set reports its row count on the error stream; `rows affected` and `rows returned` carry the instruction number. The default stops at the first failed instruction; `--continue-on-error` keeps the run going through statement errors and reports each one, while a timeout, a stop, or a closed connection still ends it. `--single-transaction` opens the transaction with the session control, holds it past the run with `RunOptions::hold_transaction`, and ends it with one `COMMIT` or `ROLLBACK` statement; Redis, Kafka, and MongoDB refuse the flag, and a signal keeps the first-delivery rule of dropping the session. See the decision record for the full rules.
+
+`sqln watch (<target> | -c <name>) --execute <SQL>` runs one read again every `--interval` seconds (10 by default, 1 at least) on one read-only session. `Condition::parse` reads `--when`: `rows>0`, `rows=0`, `changed`, or `<column> <op> <number>` on the first row. The run goes through the `Sinks` of `--execute`; a `Collector` keeps only the row count, the first row, and a hash, so no result is stored. Each run writes `time<TAB>rows<TAB>match` or `no match`. `--exec` runs through the shell on the change from no match to match, with the values in `SQLN_WATCH_*` variables. Three failures in a row end the command with exit code 1, a signal with 0. The audit source is `watch`.

@@ -4,6 +4,7 @@
 //! The layout of the files is in `docs/ARCHITECTURE.md`.
 
 pub mod ai;
+pub mod audit;
 pub mod choices;
 pub mod config;
 pub mod connection;
@@ -81,6 +82,11 @@ impl Root {
     /// The query history. Only the global folder holds it, so no project file holds SQL.
     pub fn history_file(&self) -> PathBuf {
         self.dir.join("history.jsonl")
+    }
+
+    /// The audit log of the production connections. Only the global folder holds it.
+    pub fn audit_file(&self) -> PathBuf {
+        self.dir.join("audit.jsonl")
     }
 
     pub fn locks_dir(&self) -> PathBuf {

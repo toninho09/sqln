@@ -162,6 +162,7 @@ impl App {
             untimed: false,
             parameters: Vec::new(),
             live: false,
+            skip_audit: false,
         };
         let revision = console.editor.revision();
         let console = console.id;
@@ -345,6 +346,7 @@ impl App {
                     untimed: false,
                     parameters,
                     live: true,
+                    skip_audit: false,
                 };
                 let console = &self.tabs.consoles[index];
                 let revision = console.editor.revision();

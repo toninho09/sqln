@@ -377,6 +377,9 @@ impl App {
             Action::OpenHistory => self.open_history(),
             Action::OpenSessions => self.open_sessions(),
             Action::OpenLocks => self.open_locks(),
+            Action::OpenQueries => self.open_monitor(crate::structure::Scope::Queries),
+            Action::OpenTableSizes => self.open_monitor(crate::structure::Scope::TableSizes),
+            Action::OpenUnusedIndexes => self.open_monitor(crate::structure::Scope::UnusedIndexes),
             Action::OpenSqlFile => self.start_open_sql_file(),
             Action::OpenDiagram => self.open_diagram_here(),
             Action::OpenCompare => self.open_compare_here(),
@@ -439,6 +442,9 @@ impl App {
             | Action::NavigatorCompare
             | Action::NavigatorSessions
             | Action::NavigatorLocks
+            | Action::NavigatorQueries
+            | Action::NavigatorTableSizes
+            | Action::NavigatorUnusedIndexes
             | Action::NavigatorGenerate
             | Action::NavigatorImport
             | Action::NavigatorCopyName
@@ -686,6 +692,9 @@ fn home_allows(action: Action) -> bool {
                 | ContextCommands
                 | OpenSessions
                 | OpenLocks
+                | OpenQueries
+                | OpenTableSizes
+                | OpenUnusedIndexes
                 | OpenDiagram
                 | OpenCompare
                 | OpenSqlFile

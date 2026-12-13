@@ -21,7 +21,9 @@ use std::ops::Range;
 use self::context::{Analysis, Cte, JoinOn, Position, Reference, analyze};
 pub(crate) use self::kafka::statement_topic;
 use self::keywords::is_reserved;
-use crate::catalog::{Catalog, Columns, Relation, RelationKind, RelationRef, Schema};
+use crate::catalog::{
+    Catalog, Columns, ForeignKey, Group, ObjectKind, Relation, RelationKind, RelationRef, Schema,
+};
 use crate::dialect::features;
 use crate::sql::{Dialect, Statement, quote_with, split};
 
@@ -180,6 +182,17 @@ fn suggest_command(
     builder.finish(replace, typed)
 }
 
+/// A relation that a foreign key joins to one of the relations before the cursor.
+#[derive(Clone, Copy)]
+struct JoinCandidate<'a> {
+    source: &'a Reference,
+    key: &'a ForeignKey,
+    schema: &'a Schema,
+    target: &'a Relation,
+    /// The statement already reads the relation.
+    present: bool,
+}
+
 struct Ranked {
     rank: u8,
     suggestion: Suggestion,
@@ -228,6 +241,9 @@ impl Builder {
                     self.add_name(&cte.name, SuggestionKind::Cte, None);
                 }
                 if let Some(catalog) = catalog {
+                    if analysis.after_join {
+                        self.add_join_candidates(analysis, catalog);
+                    }
                     self.add_relations(catalog);
                 }
             }
@@ -239,6 +255,9 @@ impl Builder {
                 if self.quote.is_none() {
                     vocabulary::functions(self.dialect)
                         .for_each(|(name, signature)| self.add_function(name, signature));
+                    if let Some(catalog) = catalog {
+                        self.add_routines(catalog);
+                    }
                     vocabulary::EXPRESSION_WORDS
                         .iter()
                         .for_each(|word| self.add_keyword(word));
@@ -335,6 +354,74 @@ impl Builder {
                 kind: SuggestionKind::Function,
                 detail: Some(signature.to_owned()),
                 cursor_offset: Some(name.len() + 1),
+            },
+        );
+    }
+
+    /// Adds the functions that the schemas hold. An overload has the same insert, so the
+    /// first one stays and the detail counts the others.
+    fn add_routines(&mut self, catalog: &Catalog) {
+        for schema in &catalog.schemas {
+            self.add_routines_of(schema, !catalog.is_current(schema));
+        }
+    }
+
+    fn add_schema_routines(&mut self, catalog: &Catalog, name: &str) {
+        let Some(schema) = catalog.schema(name) else {
+            return;
+        };
+        self.add_routines_of(schema, false);
+    }
+
+    fn add_routines_of(&mut self, schema: &Schema, qualify: bool) {
+        let mut seen: Vec<(&str, &str, usize)> = Vec::new();
+        let functions = schema
+            .objects_of(Group::Routines)
+            .filter(|(_, object)| object.kind == ObjectKind::Function);
+        for (_, object) in functions {
+            match seen.iter_mut().find(|(name, _, _)| *name == object.name) {
+                Some((_, _, extra)) => *extra += 1,
+                None => seen.push((&object.name, &object.detail, 0)),
+            }
+        }
+        for (name, first, extra) in seen {
+            let detail = match (first.is_empty(), extra) {
+                (true, 0) => String::new(),
+                (true, extra) => format!("(+{extra})"),
+                (false, 0) => first.to_owned(),
+                (false, extra) => format!("{first} (+{extra})"),
+            };
+            self.add_routine(schema, name, &detail, qualify);
+        }
+    }
+
+    fn add_routine(&mut self, schema: &Schema, name: &str, detail: &str, qualify: bool) {
+        let label = if qualify {
+            format!("{}.{name}", schema.name)
+        } else {
+            name.to_owned()
+        };
+        let Some(rank) = self.rank(name, false).or_else(|| self.rank(&label, false)) else {
+            return;
+        };
+        let written = quote_name(name, self.dialect, self.quote);
+        let insert = if qualify {
+            format!(
+                "{}.{written}()",
+                quote_schema(&schema.name, self.dialect, self.quote)
+            )
+        } else {
+            format!("{written}()")
+        };
+        let offset = insert.len() - 1;
+        self.push(
+            rank,
+            Suggestion {
+                label,
+                insert,
+                kind: SuggestionKind::Function,
+                detail: (!detail.is_empty()).then(|| detail.to_owned()),
+                cursor_offset: Some(offset),
             },
         );
     }
@@ -481,6 +568,148 @@ impl Builder {
         }
     }
 
+    /// Suggests the relations that a foreign key joins to the relations before the cursor,
+    /// each with its alias and its condition. A relation that the statement already reads
+    /// comes after the others, because a second join to it is rarer, but it stays: a
+    /// self-reference or two keys to one table need it. A relation of the scope without
+    /// its columns asks for them, because the keys arrive with the columns.
+    fn add_join_candidates(&mut self, analysis: &Analysis, catalog: &Catalog) {
+        let mut used: Vec<String> = Vec::new();
+        for reference in &analysis.scope {
+            used.extend(reference.alias.iter().chain(&reference.name).cloned());
+        }
+        let mut built: Vec<(u8, Suggestion, String)> = Vec::new();
+        for reference in &analysis.scope {
+            if cte_of(reference, &analysis.ctes).is_some() {
+                continue;
+            }
+            let Some(name) = &reference.name else {
+                continue;
+            };
+            let Some((schema, relation)) = catalog.relation(reference.schema.as_deref(), name)
+            else {
+                continue;
+            };
+            if relation.columns == Columns::NotLoaded {
+                self.add_columns(schema, relation, None);
+                continue;
+            }
+            let keys = relation.foreign_keys.iter().chain(&relation.referencing);
+            for key in keys {
+                let found = catalog.relation(Some(&key.target.schema), &key.target.relation);
+                let Some((target_schema, target)) = found else {
+                    continue;
+                };
+                let present = analysis.scope.iter().any(|item| {
+                    item.name.as_deref().is_some_and(|name| {
+                        name.eq_ignore_ascii_case(&target.name)
+                            && catalog
+                                .relation(item.schema.as_deref(), name)
+                                .is_some_and(|(found, _)| found.name == target_schema.name)
+                    })
+                });
+                let candidate = JoinCandidate {
+                    source: reference,
+                    key,
+                    schema: target_schema,
+                    target,
+                    present,
+                };
+                if let Some(item) = self.build_join_candidate(&candidate, &used, catalog) {
+                    built.push(item);
+                }
+            }
+        }
+        // When two keys reach the same table (or a self-reference goes both ways), show
+        // each condition in the detail so the user can tell them apart.
+        for index in 0..built.len() {
+            let ambiguous = built.iter().enumerate().any(|(other, (_, item, _))| {
+                other != index
+                    && item.label == built[index].1.label
+                    && item.insert != built[index].1.insert
+            });
+            if ambiguous {
+                built[index].1.detail = Some(format!("fk · {}", built[index].2));
+            }
+        }
+        for (rank, suggestion, _) in built {
+            self.push(rank, suggestion);
+        }
+    }
+
+    fn build_join_candidate(
+        &self,
+        candidate: &JoinCandidate,
+        used: &[String],
+        catalog: &Catalog,
+    ) -> Option<(u8, Suggestion, String)> {
+        let JoinCandidate {
+            source,
+            key,
+            schema,
+            target,
+            present,
+        } = *candidate;
+        let label = if catalog.is_current(schema) {
+            target.name.clone()
+        } else {
+            format!("{}.{}", schema.name, target.name)
+        };
+        let rank = self
+            .rank(&target.name, true)
+            .or_else(|| self.rank(&label, false))?;
+        // The relations that the statement reads already come after the other ones.
+        let rank = if present {
+            rank.saturating_add(2)
+        } else {
+            rank
+        };
+        let alias = join_alias(&target.name, used);
+        let written = if catalog.is_current(schema) {
+            quote_name(&target.name, self.dialect, self.quote)
+        } else {
+            format!(
+                "{}.{}",
+                quote_schema(&schema.name, self.dialect, self.quote),
+                quote_name(&target.name, self.dialect, self.quote),
+            )
+        };
+        let joined = Reference {
+            schema: None,
+            name: None,
+            alias: Some(alias.clone()),
+        };
+        let parts: Vec<String> = key
+            .columns
+            .iter()
+            .zip(&key.target_columns)
+            .map(|(column, target_column)| {
+                format!(
+                    "{} = {}",
+                    self.qualified_column(source, column),
+                    self.qualified_column(&joined, target_column),
+                )
+            })
+            .collect();
+        let (on, and) = if self.uppercase_keywords {
+            ("ON", " AND ")
+        } else {
+            ("on", " and ")
+        };
+        let condition = parts.join(and);
+        Some((
+            rank,
+            Suggestion {
+                label,
+                insert: format!("{written} {alias} {on} {condition}"),
+                kind: SuggestionKind::Join,
+                detail: Some("fk".to_owned()),
+                cursor_offset: None,
+            },
+            condition,
+        ))
+    }
+
     /// Suggests the conditions of the foreign keys between the new relation and the
     /// relations before it, in both directions.
     fn add_join_conditions(&mut self, join: &JoinOn, ctes: &[Cte], catalog: &Catalog) {
@@ -518,7 +747,12 @@ impl Builder {
                     )
                 })
                 .collect();
-            let condition = parts.join(" AND ");
+            let and = if self.uppercase_keywords {
+                " AND "
+            } else {
+                " and "
+            };
+            let condition = parts.join(and);
             if let Some(rank) = self.rank(&condition, true) {
                 let suggestion = Suggestion {
                     label: condition.clone(),
@@ -611,6 +845,9 @@ impl Builder {
             return;
         }
         self.add_schema_relations(catalog, last);
+        if outer.is_none() && analysis.position == Position::Expression {
+            self.add_schema_routines(catalog, last);
+        }
     }
 
     fn add_schema_relations(&mut self, catalog: &Catalog, name: &str) {
@@ -691,6 +928,35 @@ fn cte_of<'a>(reference: &Reference, ctes: &'a [Cte]) -> Option<&'a Cte> {
         .as_deref()
         .filter(|_| reference.schema.is_none())?;
     ctes.iter().find(|cte| cte.name.eq_ignore_ascii_case(name))
+}
+
+/// Writes the alias of a joined relation: its first letter, then more letters of its
+/// name, until no alias, name, or reserved word in the way. Digits end a search that
+/// the letters cannot finish.
+fn join_alias(name: &str, used: &[String]) -> String {
+    let letters: Vec<char> = name
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|letter| letter.to_ascii_lowercase())
+        .collect();
+    let base: String = if letters.first().is_none_or(char::is_ascii_digit) {
+        std::iter::once('t').chain(letters).collect()
+    } else {
+        letters.into_iter().collect()
+    };
+    let taken = |alias: &str| {
+        is_reserved(alias) || used.iter().any(|name| name.eq_ignore_ascii_case(alias))
+    };
+    for length in 1..=base.len() {
+        let alias = &base[..length];
+        if !taken(alias) {
+            return alias.to_owned();
+        }
+    }
+    (2..)
+        .map(|number| format!("{base}{number}"))
+        .find(|alias| !taken(alias))
+        .unwrap_or(base)
 }
 
 fn relation_kind(relation: &Relation) -> SuggestionKind {

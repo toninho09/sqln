@@ -46,7 +46,7 @@ impl App {
         console
             .results
             .get(console.active)
-            .filter(|result| !result.plan && !result.table.columns.is_empty())
+            .filter(|result| !result.plan && !result.diff && !result.table.columns.is_empty())
     }
 
     fn chart_result_mut(&mut self) -> Option<&mut ResultTab> {

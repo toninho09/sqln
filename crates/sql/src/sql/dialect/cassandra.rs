@@ -64,7 +64,15 @@ impl SqlDialect for Cassandra {
                 "SELECT index_name AS name, options, kind FROM system_schema.indexes \
                  WHERE keyspace_name = {keyspace} AND table_name = {table}"
             )),
-            (Scope::Relation, _) | (Scope::Sessions | Scope::Locks, _) => None,
+            (Scope::Relation, _)
+            | (
+                Scope::Sessions
+                | Scope::Locks
+                | Scope::Queries
+                | Scope::TableSizes
+                | Scope::UnusedIndexes,
+                _,
+            ) => None,
             (Scope::Schema, _) => Some(format!(
                 "SELECT {ALL_COLUMN_DATA} FROM system_schema.columns \
                  WHERE keyspace_name = {keyspace}"

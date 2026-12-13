@@ -1,4 +1,6 @@
-use sqln_core::catalog::{Catalog, Columns, Relation, RelationKind, RelationRef, Schema};
+use sqln_core::catalog::{
+    Catalog, Columns, Object, ObjectKind, Relation, RelationKind, RelationRef, Schema,
+};
 use sqln_exec::complete::{Completion, SuggestionKind, suggest};
 use sqln_sql::sql::Dialect;
 
@@ -673,4 +675,128 @@ fn an_insert_of_an_attached_schema_with_plain_parts_needs_no_quotes() {
         "db.public.player",
     );
     assert_eq!(sql, "SELECT * FROM db.public.player");
+}
+
+fn with_routines() -> Catalog {
+    let mut catalog = catalog();
+    let object =
+        |name: &str, kind, detail: &str| Object::new(name.to_owned(), kind, detail.to_owned());
+    catalog.schemas[0].objects = vec![
+        object("slugify", ObjectKind::Function, "text"),
+        object("slugify", ObjectKind::Function, "text, text"),
+        object("rebuild", ObjectKind::Procedure, ""),
+        object("seq_orders", ObjectKind::Sequence, ""),
+    ];
+    catalog.schemas[1].objects = vec![object("tax", ObjectKind::Function, "numeric")];
+    catalog
+}
+
+#[test]
+fn a_user_function_is_offered_in_an_expression_with_its_signature() {
+    let catalog = with_routines();
+    let found = run_with("SELECT slu| FROM users", Dialect::Postgres, Some(&catalog));
+    let item = found
+        .items
+        .iter()
+        .find(|item| item.label == "slugify")
+        .expect("the function");
+    assert_eq!(item.kind, SuggestionKind::Function);
+    assert_eq!(item.insert, "slugify()");
+    assert_eq!(item.cursor_offset, Some("slugify(".len()));
+    assert_eq!(item.detail.as_deref(), Some("text (+1)"));
+    assert_eq!(
+        found
+            .items
+            .iter()
+            .filter(|item| item.label == "slugify")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_function_of_another_schema_is_written_with_its_schema() {
+    let catalog = with_routines();
+    let found = run_with("SELECT ta| FROM users", Dialect::Postgres, Some(&catalog));
+    let item = found
+        .items
+        .iter()
+        .find(|item| item.label == "sales.tax")
+        .expect("the function");
+    assert_eq!(item.insert, "sales.tax()");
+}
+
+#[test]
+fn procedures_and_sequences_are_not_offered_as_functions() {
+    let catalog = with_routines();
+    assert!(
+        !labels_with("SELECT rebu|", Dialect::Postgres, Some(&catalog))
+            .contains(&"rebuild".to_owned())
+    );
+    assert!(
+        !labels_with("SELECT seq|", Dialect::Postgres, Some(&catalog))
+            .contains(&"seq_orders".to_owned())
+    );
+}
+
+#[test]
+fn a_dialect_without_objects_offers_no_user_function() {
+    let found = labels_with("SELECT slu|", Dialect::Postgres, Some(&catalog()));
+    assert!(!found.contains(&"slugify".to_owned()));
+}
+
+#[test]
+fn a_user_function_is_not_offered_in_a_relation_position() {
+    let catalog = with_routines();
+    assert!(
+        !labels_with("SELECT * FROM slu|", Dialect::Postgres, Some(&catalog))
+            .contains(&"slugify".to_owned())
+    );
+}
+
+#[test]
+fn a_user_function_is_offered_after_its_schema_name() {
+    let catalog = with_routines();
+    let found = run_with(
+        "SELECT sales.ta| FROM users",
+        Dialect::Postgres,
+        Some(&catalog),
+    );
+    let item = found
+        .items
+        .iter()
+        .find(|item| item.label == "tax")
+        .expect("the qualified function");
+    assert_eq!(item.kind, SuggestionKind::Function);
+    assert_eq!(item.insert, "tax()");
+    assert_eq!(item.cursor_offset, Some("tax(".len()));
+    assert_eq!(
+        apply(
+            "SELECT sales.ta| FROM users",
+            Dialect::Postgres,
+            Some(&catalog),
+            "tax"
+        ),
+        "SELECT sales.tax() FROM users"
+    );
+    assert!(
+        !labels_with("SELECT * FROM sales.ta|", Dialect::Postgres, Some(&catalog))
+            .contains(&"tax".to_owned())
+    );
+}
+
+#[test]
+fn an_overloaded_function_without_a_first_signature_has_no_leading_space() {
+    let mut catalog = catalog();
+    let object = |name: &str, detail: &str| {
+        Object::new(name.to_owned(), ObjectKind::Function, detail.to_owned())
+    };
+    catalog.schemas[0].objects = vec![object("now_ts", ""), object("now_ts", "text")];
+    let found = run_with("SELECT now_|", Dialect::Postgres, Some(&catalog));
+    let item = found
+        .items
+        .iter()
+        .find(|item| item.label == "now_ts")
+        .expect("the overloaded function");
+    assert_eq!(item.detail.as_deref(), Some("(+1)"));
 }

@@ -16,13 +16,28 @@ pub enum Scope {
     /// The sessions that wait for a lock, each with a session that holds it. The first
     /// column is the session that holds the lock, so a signal reaches it.
     Locks,
+    /// The statements that run now, the oldest first. The first column is the session, so
+    /// a signal reaches it.
+    Queries,
+    /// The size of each table of the user, the largest first.
+    TableSizes,
+    /// The indexes of the user that no statement has read since the statistics began.
+    UnusedIndexes,
 }
 
 impl Scope {
     /// Returns true for a list of server sessions, where a signal can reach the session
     /// of the first column.
     pub fn takes_signals(self) -> bool {
-        matches!(self, Self::Sessions | Self::Locks)
+        matches!(self, Self::Sessions | Self::Locks | Self::Queries)
+    }
+
+    /// Returns true for a list that reads the server, not the catalog of one object.
+    pub fn is_monitor(self) -> bool {
+        matches!(
+            self,
+            Self::Sessions | Self::Locks | Self::Queries | Self::TableSizes | Self::UnusedIndexes
+        )
     }
 }
 
@@ -179,6 +194,13 @@ pub fn has_locks(dialect: Dialect) -> bool {
         Section::Columns,
     )
     .is_some()
+}
+
+/// Returns true for a source with the monitor list of `scope`. The scopes of the catalog
+/// have no monitor, so they answer by `has_structure`.
+pub fn has_monitor(dialect: Dialect, scope: Scope) -> bool {
+    scope.is_monitor()
+        && structure_sql(dialect, scope, &RelationRef::default(), Section::Columns).is_some()
 }
 
 /// Returns true for a source with a statistics read of a table.

@@ -109,6 +109,16 @@ In `config.json`, the command is the `preConnect` field of the connection. An ol
 Query history is on by default. SQLN filters recognized secret-bearing statements, but SQL literals can still contain sensitive data.
 Disable **Query history** when needed. This does not remove old history or saved console text.
 
+## Audit log of production connections
+
+**Audit log** is off by default. When it is on, each statement that SQLN sends to a connection marked as production adds one JSON line to the global `audit.jsonl`: the time, the connection name, the source (`interface`, `agent`, `batch`, `watch`, `edit`, or `import`), the SQL, the status (`ok`, `error`, or `cancelled`), the rows when known, and the time in milliseconds. It keeps no result value, no database error text, and no bound parameter.
+
+- The SQL is kept as typed. The history filters recognized secrets, but an audit that hides statements proves nothing, so a literal with a secret reaches the file. The file has the permissions of the other private files. Keep it out of backups and shares that the connection does not allow.
+- A statement over 64 KiB keeps its first 64 KiB, and its line has `"truncated": true`.
+- A file of 8 MiB or more moves to `audit.jsonl.1`, and each older file moves up one number. Ten rotated files stay, and the next rotation removes the oldest. Copy the files first if you must keep them.
+- The navigator reads, the plans, the lock reads of the data edit, and internal catalog reads (DDL, diagrams, schema compare, and import columns) are not user statements and stay out. A statement that a protection refuses before it runs leaves no line.
+- A failed write shows one warning and never stops a statement. `sqln --execute` on a saved production connection records too; its other rules still hold.
+
 A save of the project settings refuses a `.sqln/config.json` that links to a file outside the project, so a cloned repository cannot make SQLN change another file. Replace the link with a file. A save writes a new temporary file with a unique name, so it never follows a link that another program left, and it keeps the permissions of the file that it replaces.
 
 `--log` records event kinds without SQL, result values, or passwords.

@@ -69,6 +69,9 @@ impl SqlDialect for Postgres {
             (Scope::Connection, _) => all_columns(None),
             (Scope::Sessions, _) => SESSIONS.to_owned(),
             (Scope::Locks, _) => LOCKS.to_owned(),
+            (Scope::Queries, _) => QUERIES.to_owned(),
+            (Scope::TableSizes, _) => TABLE_SIZES.to_owned(),
+            (Scope::UnusedIndexes, _) => UNUSED_INDEXES.to_owned(),
         })
     }
 
@@ -95,6 +98,51 @@ const SESSIONS: &str = "\
     FROM pg_catalog.pg_stat_activity a \
     WHERE a.backend_type = 'client backend' AND a.pid <> pg_catalog.pg_backend_pid() \
     ORDER BY a.state = 'active' DESC NULLS LAST, a.query_start, a.pid";
+
+/// The statements that run now, the oldest first, without the one that reads them. The
+/// first column is the number that a signal needs, the second is the user, and the last is
+/// the text of the query.
+const QUERIES: &str = "\
+    SELECT a.pid, a.usename::text AS \"user\", a.datname::text AS database, \
+    a.application_name AS application, a.client_addr::text AS client, \
+    a.wait_event_type || ': ' || a.wait_event AS wait, \
+    pg_catalog.date_trunc('second', pg_catalog.now() - a.xact_start)::text AS transaction_age, \
+    pg_catalog.date_trunc('second', pg_catalog.now() - a.query_start)::text AS query_age, \
+    a.query \
+    FROM pg_catalog.pg_stat_activity a \
+    WHERE a.backend_type = 'client backend' AND a.state = 'active' \
+    AND a.pid <> pg_catalog.pg_backend_pid() \
+    ORDER BY a.query_start, a.pid";
+
+/// The tables of the user with their sizes, the largest first. The sizes in bytes sort as
+/// numbers, and the readable columns repeat them. `reltuples` is the estimate of the last
+/// analyze, and it is `-1` for a table that no analyze has read.
+const TABLE_SIZES: &str = concat!(
+    "SELECT n.nspname::text AS schema, c.relname::text AS \"table\", \
+     pg_catalog.pg_size_pretty(pg_catalog.pg_total_relation_size(c.oid)) AS total, \
+     pg_catalog.pg_total_relation_size(c.oid) AS total_bytes, \
+     pg_catalog.pg_table_size(c.oid) AS data_bytes, \
+     pg_catalog.pg_indexes_size(c.oid) AS index_bytes, \
+     c.reltuples::bigint AS estimated_rows \
+     FROM pg_catalog.pg_class c \
+     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+     WHERE c.relkind IN ('r', 'm') AND ",
+    postgres_user_schemas!(),
+    " ORDER BY pg_catalog.pg_total_relation_size(c.oid) DESC, n.nspname, c.relname"
+);
+
+/// The indexes that no scan has read, the largest first. A unique index and a primary key
+/// stay out, because they enforce a rule even when no query reads them. The counters start
+/// again after a reset of the statistics, so a new server shows many false positives.
+const UNUSED_INDEXES: &str = "\
+    SELECT s.schemaname::text AS schema, s.relname::text AS \"table\", \
+    s.indexrelname::text AS index, \
+    pg_catalog.pg_size_pretty(pg_catalog.pg_relation_size(s.indexrelid)) AS size, \
+    pg_catalog.pg_relation_size(s.indexrelid) AS size_bytes, s.idx_scan AS scans \
+    FROM pg_catalog.pg_stat_user_indexes s \
+    JOIN pg_catalog.pg_index x ON x.indexrelid = s.indexrelid \
+    WHERE s.idx_scan = 0 AND NOT x.indisunique AND NOT x.indisprimary \
+    ORDER BY pg_catalog.pg_relation_size(s.indexrelid) DESC, s.schemaname, s.indexrelname";
 
 /// The sessions that wait for a lock, one row for each session that blocks them. The
 /// first column is the session that blocks, so a signal frees the wait; the second is

@@ -2,6 +2,37 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## `sqln watch` — 2026-12-12
+
+The owner asked for a command that runs one read again and reacts to its result, for scripts and for a terminal beside the work.
+
+| Item | Point | Decision | Rejected | Reason |
+|---|---|---|---|---|
+| Command | Name and form | `sqln watch <target> --execute <SQL>`, with `--interval`, `--when`, `--exec`, `--exit-on-match` | A flag of `--execute` | Its exit codes and its loop differ from a run that ends |
+| Session | Access | One read-only session. A statement that changes state and a script are invalid arguments (exit 2) | Run any statement | A loop that writes at each interval is a risk |
+| Condition | Forms | `rows>0` (default), `rows=0`, `changed`, `<column> <op> <number>` on the first row | An expression language | Four forms cover the use. A language is a larger surface |
+| Result | Storage | None. It keeps the row count, the first row, and a hash | Keep the last result | The command can run for days. Memory stays flat |
+| Command | `--exec` | Runs once when the condition goes from false to true, with standard output sent to standard error and stopped on SIGINT/SIGTERM. The values go by `SQLN_WATCH_*` variables | Run at each match. Put the values in the text | A repeated alert is noise. A value in the text is an injection |
+| Reconnection | Each round takes a session from the pool, so a connection that dropped opens again at the next round | A session that the command holds for all rounds | A held session would stay dead after a drop. The pool already replaces a stopped session |
+| Failure | Limit | A failed run is reported. The third in a row ends with exit code 1 | Stop at the first. Never stop | One failure is often a network drop. A watch that never ends hides a broken check |
+| Output | Line | `time`, `rows`, and `match` or `no match`, separated by tabs, time in UTC | JSON | One line a run is easy to read with `cut` and `awk` |
+| Audit | Source | A production connection records each run with the source `watch` | No record | The audit log covers each run of SQL on a production connection |
+
+## Richer plan grid — 2026-12-12
+
+The owner asked for a visual query plan. The 2026-11-02 choice of "Query plan and server sessions" in [connectors.md](connectors.md) stays: the plan is a grid, with no widget and no expand or collapse. This adds columns and labels only.
+
+| Item | Point | Decision | Rejected | Reason |
+|---|---|---|---|---|
+| Columns | New | `Removed` (rows that a filter threw away), `Buffers hit/read` (shared blocks), and `Hint`. A column without a value in any node stays out | A column that is always there | Same rule as the other plan columns |
+| Columns | Index name | Stays in `Object`, as `table (index)` | A column of its own | It already shows there |
+| Hint | `hot` | The node with the largest own share, when the share is at least 30% | Mark every plan | A plan that spreads its work has no hot node |
+| Hint | `seq scan` | A full scan of a table with 10 000 estimated rows or more. PostgreSQL `Seq Scan`, MySQL `Table scan on`, and SQLite `SCAN` without `USING`. SQLite gives no row count, so it never raises it | Any full scan | A scan of a small table is normal |
+| Hint | `estimate off` | Estimated and real rows differ by more than 10 times, and the larger one has 100 rows or more | Any difference | Small counts differ all the time |
+| Hint | Form | A text label. Never color only | A color | Terminals without color |
+| PostgreSQL | Run | `Ctrl+W A` sends `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` | Without `BUFFERS` | PostgreSQL 17 and older report buffers only with the option, and the cost is small |
+| MySQL | JSON | Stays out | `FORMAT=JSON` | `EXPLAIN ANALYZE` supports only `TREE` |
+
 ## Stop after "Keep waiting" — 2026-12-03
 
 | Point | Approved decision | Rejected | Reason |

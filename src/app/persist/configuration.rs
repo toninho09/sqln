@@ -75,6 +75,7 @@ impl App {
         self.config.preferences.show_system_commands = config.show_system_commands;
         if let Some(persist) = &mut self.config.persist {
             persist.query_history = config.query_history;
+            persist.set_audit(config.audit_production, &mut self.config.settings);
             persist.format_json = config.format_json;
             persist.chart_auto_open = config.chart_auto_open;
             persist.bell_after_seconds = config.bell_after_seconds;

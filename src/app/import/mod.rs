@@ -178,7 +178,14 @@ impl App {
         }
         let work = match step {
             ImportStep::Columns(sql) => Work::Columns {
-                execution: manager.run(id, vec![sql], RunOptions::default()),
+                execution: manager.run(
+                    id,
+                    vec![sql],
+                    RunOptions {
+                        skip_audit: true,
+                        ..RunOptions::default()
+                    },
+                ),
                 rows: Vec::new(),
             },
             ImportStep::Write(job) => {

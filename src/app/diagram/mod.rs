@@ -267,6 +267,7 @@ impl App {
         // The diagram needs each row, so only the budget limits the read.
         let options = RunOptions {
             row_cap: Some(usize::MAX),
+            skip_audit: true,
             ..RunOptions::default()
         };
         let execution = self.agent.run(manager, console, statements, options);

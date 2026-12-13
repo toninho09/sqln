@@ -13,10 +13,10 @@ pub mod themes;
 use crate::line_input::LineInput;
 use crate::store::Scope;
 use crate::store::config::{
-    AgentAccess, AgentDefault, DEFAULT_BELL_AFTER_SECONDS, DEFAULT_CAP_IN_SQL,
-    DEFAULT_CHART_AUTO_OPEN, DEFAULT_FORMAT_JSON, DEFAULT_MCP, DEFAULT_MCP_REMEMBER_CLIENTS,
-    DEFAULT_QUERY_HISTORY, DEFAULT_REOPEN_TABS, DEFAULT_SHOW_SYSTEM_COMMANDS, ExplorerSide,
-    KeyboardName, Keymaps, Preferences, ThemeName,
+    AgentAccess, AgentDefault, DEFAULT_AUDIT_PRODUCTION, DEFAULT_BELL_AFTER_SECONDS,
+    DEFAULT_CAP_IN_SQL, DEFAULT_CHART_AUTO_OPEN, DEFAULT_FORMAT_JSON, DEFAULT_MCP,
+    DEFAULT_MCP_REMEMBER_CLIENTS, DEFAULT_QUERY_HISTORY, DEFAULT_REOPEN_TABS,
+    DEFAULT_SHOW_SYSTEM_COMMANDS, ExplorerSide, KeyboardName, Keymaps, Preferences, ThemeName,
 };
 use crate::ui::text;
 use crate::ui::theme::ThemeCatalog;
@@ -122,6 +122,10 @@ impl SettingsForm {
 
     pub fn query_history(&self) -> Option<bool> {
         self.draft().query_history
+    }
+
+    pub fn audit_production(&self) -> Option<bool> {
+        self.draft().audit_production
     }
 
     pub fn format_json(&self) -> Option<bool> {
@@ -265,6 +269,9 @@ impl SettingsForm {
             Field::QueryHistory => global
                 .query_history
                 .map(|value| text::on_off(value).to_owned()),
+            Field::AuditProduction => global
+                .audit_production
+                .map(|value| text::on_off(value).to_owned()),
             Field::ShowSystemCommands => global
                 .show_system_commands
                 .map(|value| text::on_off(value).to_owned()),
@@ -308,6 +315,9 @@ impl SettingsForm {
             }
             _ if field == Field::QueryHistory => {
                 text::default_value(text::on_off(DEFAULT_QUERY_HISTORY))
+            }
+            _ if field == Field::AuditProduction => {
+                text::default_value(text::on_off(DEFAULT_AUDIT_PRODUCTION))
             }
             _ if field == Field::ShowSystemCommands => {
                 text::default_value(text::on_off(DEFAULT_SHOW_SYSTEM_COMMANDS))
@@ -406,6 +416,10 @@ impl SettingsForm {
             }
             Field::QueryHistory => {
                 self.draft_mut().query_history = next_bool(self.draft().query_history, forward);
+            }
+            Field::AuditProduction => {
+                self.draft_mut().audit_production =
+                    next_bool(self.draft().audit_production, forward);
             }
             Field::ShowSystemCommands => {
                 self.draft_mut().show_system_commands =
@@ -779,6 +793,7 @@ impl SettingsForm {
         preferences.keyboard_mode = draft.keyboard;
         preferences.reopen_tabs = draft.reopen_tabs;
         preferences.query_history = draft.query_history;
+        preferences.audit_production = draft.audit_production;
         preferences.format_json = draft.format_json;
         preferences.chart_auto_open = draft.chart_auto_open;
         preferences.show_system_commands = draft.show_system_commands;

@@ -307,6 +307,9 @@ impl TableTab {
         match (&self.structure, self.filters, self.is_view) {
             _ if self.shows_sessions() => "sessions",
             _ if self.shows_locks() => "locks",
+            _ if self.shows_scope(Scope::Queries) => "queries",
+            _ if self.shows_scope(Scope::TableSizes) => "sizes",
+            _ if self.shows_scope(Scope::UnusedIndexes) => "unused indexes",
             (None, ..) if self.kind_word.is_some() => self.kind_word.unwrap_or("key"),
             (Some(_), ..) => "structure",
             (None, false, _) => "key",
@@ -333,6 +336,13 @@ impl TableTab {
                 .structure
                 .as_ref()
                 .is_some_and(|item| item.scope == scope)
+    }
+
+    /// Returns true for a structure tab of `scope`.
+    pub fn shows_scope(&self, scope: Scope) -> bool {
+        self.structure
+            .as_ref()
+            .is_some_and(|item| item.scope == scope)
     }
 
     /// Returns true for the tab of the sessions of a server.

@@ -117,7 +117,11 @@ impl App {
         let effect = persist
             .history
             .write(|lines| history::append(&persist.store.global, lines));
+        let warning = persist.audit_warning();
         self.apply(effect);
+        if let Some(message) = warning {
+            self.apply(Some(Effect::Status(message)));
+        }
     }
 
     pub(super) fn open_history(&mut self) {

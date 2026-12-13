@@ -410,6 +410,7 @@ impl App {
             schema: Some(schema),
             only_schema: true,
             untimed,
+            skip_audit: !untimed,
             ..RunOptions::default()
         };
         let execution = self.agent.run(manager, console, statements, options);

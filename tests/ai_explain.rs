@@ -81,7 +81,7 @@ fn the_prefix_menu_shows_available_ai_explanations_with_effective_keys() {
     for mode in [KeyboardMode::Conventional, KeyboardMode::Vim] {
         for (binding, keys) in [
             ("default", None),
-            ("custom", Some(["ctrl+w u", "ctrl+w U"])),
+            ("custom", Some(["ctrl+w y", "ctrl+w Y"])),
             ("outside-prefix", Some(["f8", "f9"])),
         ] {
             for plan in [false, true] {
@@ -121,9 +121,9 @@ fn the_prefix_menu_shows_available_ai_explanations_with_effective_keys() {
                 let shown = screen(&mut app);
                 let entries = crate::common::prefix_page(&app);
                 let (label, default_key, custom_key) = if plan {
-                    ("Explain plan (AI)", "T", "U")
+                    ("Explain plan (AI)", "T", "Y")
                 } else {
-                    ("Explain error (AI)", "M", "u")
+                    ("Explain error (AI)", "M", "y")
                 };
                 if binding == "outside-prefix" {
                     assert!(!shown.contains(label), "{shown}");

@@ -118,6 +118,11 @@ impl App {
             }
             NavigatorSessions => self.can_open_sessions(),
             NavigatorLocks => self.can_open_locks(),
+            NavigatorQueries => self.can_open_row_monitor(crate::structure::Scope::Queries),
+            NavigatorTableSizes => self.can_open_row_monitor(crate::structure::Scope::TableSizes),
+            NavigatorUnusedIndexes => {
+                self.can_open_row_monitor(crate::structure::Scope::UnusedIndexes)
+            }
             NavigatorStructure => {
                 !on_console
                     && !on_kind(RowKind::Consoles)
@@ -418,7 +423,13 @@ impl App {
                     (region, action),
                     (
                         Some(Region::Navigator),
-                        OpenDiagram | OpenCompare | OpenSessions | OpenLocks
+                        OpenDiagram
+                            | OpenCompare
+                            | OpenSessions
+                            | OpenLocks
+                            | OpenQueries
+                            | OpenTableSizes
+                            | OpenUnusedIndexes
                     ) | (Some(Region::Grid), FollowKey)
                 )
         }));
@@ -506,7 +517,11 @@ fn command_priority(action: Action) -> u8 {
         NavigatorRefresh => 9,
         NavigatorEdit => 10,
         NavigatorFilter => 11,
-        NavigatorSessions | NavigatorLocks => 12,
+        NavigatorSessions
+        | NavigatorLocks
+        | NavigatorQueries
+        | NavigatorTableSizes
+        | NavigatorUnusedIndexes => 12,
         NavigatorCopyName => 13,
         NavigatorMoveUp | NavigatorMoveDown | NavigatorMoveToFolder => 15,
         NavigatorGenerate => 14,

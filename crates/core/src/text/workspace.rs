@@ -10,6 +10,10 @@ pub fn history_failed(message: &str) -> String {
     format!("The query history did not save: {message}")
 }
 
+pub fn audit_failed(message: &str) -> String {
+    format!("The audit log of production did not save: {message}")
+}
+
 pub const FORMAT_UNCHANGED: &str = "The SQL has this format already.";
 pub const FORMAT_REFUSED: &str = "SQLN cannot format this text. Close its string or comment.";
 

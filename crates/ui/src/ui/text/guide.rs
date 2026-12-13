@@ -231,12 +231,33 @@ pub const GUIDE: &[GuideText] = &[
                 "Show the sessions that wait for a lock",
             ),
             (
+                Action::OpenQueries,
+                "Show the queries that run on the server",
+            ),
+            (
+                Action::NavigatorQueries,
+                "In the navigator, show the queries that run on the server",
+            ),
+            (Action::OpenTableSizes, "Show the size of each table"),
+            (
+                Action::NavigatorTableSizes,
+                "In the navigator, show the size of each table",
+            ),
+            (
+                Action::OpenUnusedIndexes,
+                "Show the indexes that no statement has read",
+            ),
+            (
+                Action::NavigatorUnusedIndexes,
+                "In the navigator, show the indexes that no statement has read",
+            ),
+            (
                 Action::GridCancelQuery,
-                "In the sessions or locks tab, stop the query of the session",
+                "In the sessions, locks, or running queries tab, stop the query of the session",
             ),
             (
                 Action::GridEndSession,
-                "In the sessions or locks tab, end the session",
+                "In the sessions, locks, or running queries tab, end the session",
             ),
         ],
         examples: &[],

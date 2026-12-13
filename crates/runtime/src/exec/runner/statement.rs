@@ -41,6 +41,7 @@ impl ConsoleTask {
             capture,
             parameters,
             live,
+            ..
         } = delivery;
         let mut sink = ResultSink::new(key, self.events.clone(), self.budget.clone(), cap);
         sink.stream(stream);
@@ -93,9 +94,31 @@ impl ConsoleTask {
         })
     }
 
+    /// Runs one statement, and records its end in the audit log when the connection
+    /// has one and the statement has a source. The send does not wait for the file.
+    pub(super) async fn run_statement(
+        &mut self,
+        key: StatementKey,
+        lease: &mut Lease,
+        sql: &str,
+        delivery: Delivery,
+        commands: &mut UnboundedReceiver<Command>,
+    ) -> (Waited, Option<StopReason>) {
+        let source = delivery.audit;
+        let started = Instant::now();
+        let (waited, reason) = self
+            .wait_statement(key, lease, sql, delivery, commands)
+            .await;
+        if let (Some(source), Some(sink)) = (source, self.settings.audit.as_ref()) {
+            let (status, rows) = audit_outcome(&waited, reason);
+            sink.record(source, sql, status, rows, started.elapsed());
+        }
+        (waited, reason)
+    }
+
     /// Waits for one statement, with its time limit and the stop request.
     /// The `run` future stays active after a cancellation, so the session reads the answer.
-    pub(super) async fn run_statement(
+    async fn wait_statement(
         &mut self,
         key: StatementKey,
         lease: &mut Lease,
@@ -250,5 +273,23 @@ impl ConsoleTask {
             TransactionState::Open | TransactionState::Failed => self.held = Some(lease),
             TransactionState::Unknown => drop(lease),
         }
+    }
+}
+
+/// How a statement ended, for the audit log, and the rows that it returned or changed.
+/// The text of a database error stays out.
+fn audit_outcome(waited: &Waited, reason: Option<StopReason>) -> (AuditStatus, Option<u64>) {
+    match (waited, reason) {
+        (
+            Waited::Finished {
+                result: Ok(end), ..
+            },
+            _,
+        ) => (
+            AuditStatus::Ok,
+            end.changed.or_else(|| u64::try_from(end.rows).ok()),
+        ),
+        (_, Some(_)) => (AuditStatus::Cancelled, None),
+        _ => (AuditStatus::Error, None),
     }
 }

@@ -10,6 +10,7 @@ use std::time::Instant;
 use crate::grid::{Budget, ResultTable};
 
 pub use chart::ChartKind;
+pub use diff::changed_cell;
 
 pub const MEMORY_ERROR: &str =
     "Analysis canceled: memory limit reached. Close a result and try again.";
@@ -49,6 +50,17 @@ pub struct Report {
     pub title: String,
     pub text: String,
     pub memory: Memory,
+    /// The grid of a comparison. The text of its report is empty.
+    pub table: Option<DiffTable>,
+}
+
+/// The rows of a comparison, with the first column naming the change of each row. The
+/// rows hold `bytes` in the budget, and the tab that shows them owns that reservation.
+pub struct DiffTable {
+    pub columns: Vec<String>,
+    pub rows: Vec<crate::grid::Row>,
+    pub bytes: usize,
+    pub summary: String,
 }
 
 struct Output {
@@ -129,14 +141,18 @@ impl Job {
         if key.is_empty() || key.iter().any(|&column| column >= current.columns.len()) {
             return Err("Comparison canceled: select at least one key column.");
         }
-        let mut job = Self::new(
+        let job = Self::new(
             current,
             Some(previous.generation),
             "Result differences",
-            Task::Diff(diff::Diff::new(key)),
+            Task::Diff(diff::Diff::new(
+                key,
+                budget,
+                &current.columns,
+                format!("{} -> {}", names.0, names.1),
+            )),
             budget,
         );
-        job.output.line(&format!("{} -> {}", names.0, names.1))?;
         Ok(job)
     }
 
@@ -203,10 +219,15 @@ impl Job {
             .budget
             .release(self.output.memory.bytes - kept);
         self.output.memory.bytes = kept;
+        let table = match &mut self.task {
+            Task::Diff(diff) => Some(diff.finish()),
+            _ => None,
+        };
         Report {
             title: self.title,
             text: self.output.text,
             memory: self.output.memory,
+            table,
         }
     }
 }

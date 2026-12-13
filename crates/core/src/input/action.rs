@@ -38,6 +38,12 @@ pub enum Action {
     OpenSessions,
     /// Opens the sessions that wait for a lock, with the sessions that hold it.
     OpenLocks,
+    /// Opens the statements that run now on the server.
+    OpenQueries,
+    /// Opens the size of each table of the server.
+    OpenTableSizes,
+    /// Opens the indexes that no statement has read.
+    OpenUnusedIndexes,
     OpenDiagram,
     OpenCompare,
     /// Follows a key of the row of the cursor of a table tab.
@@ -101,6 +107,9 @@ pub enum Action {
     NavigatorCompare,
     NavigatorSessions,
     NavigatorLocks,
+    NavigatorQueries,
+    NavigatorTableSizes,
+    NavigatorUnusedIndexes,
     NavigatorGenerate,
     NavigatorImport,
     NavigatorCopyName,

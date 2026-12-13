@@ -11,6 +11,7 @@ For a first session, see [Getting started](GETTING_STARTED.md).
 - [Saved connections and shell completions](#saved-connections-and-shell-completions)
 - [Schema without the terminal interface](#schema-without-the-terminal-interface)
 - [Execution without the terminal interface](#execution-without-the-terminal-interface)
+- [Watch a result](#watch-a-result)
 
 ## Commands and options
 
@@ -31,6 +32,8 @@ sqln store.db --execute "SELECT status, count(*) AS n FROM orders GROUP BY statu
 sqln [options] [target]
 sqln <target> --execute <SQL> [--output csv|json]
 sqln describe <target> [<object>] [options]
+sqln watch <target> --execute <SQL> [--interval <s>] [--when <condition>]
+           [--exec <command>] [--exit-on-match]
 sqln connections list [--project <folder>] [--output json]
 sqln connections test <name> [options]
 sqln completions bash|zsh|fish
@@ -60,13 +63,17 @@ Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `red
 | `--storage-region <name>` | Set the region for S3 or Google Cloud Storage. |
 | `--storage-endpoint <url>` | Set the storage endpoint. |
 | `--password-file <file>` | Read the password of a command without the interface from a UTF-8 file |
+| `--interval <seconds>` | Wait this long between the runs of `watch`; 10 by default, 1 at least |
+| `--when <condition>` | Set the condition of `watch`: `rows>0` (default), `rows=0`, `changed`, or `<column> <op> <number>` |
+| `--exec <command>` | Run this command through the shell when the condition of `watch` goes from false to true |
+| `--exit-on-match` | End `watch` with exit code 0 at the first match |
 | `--log <file>` | Write the event log |
 | `-h`, `--help` | Show command-line help; after a command, show its topic |
 | `-V`, `--version` | Show the version |
 | `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, or `loki` for an unconnected console; development option |
 
 `sqln help` prints the command-line help, and `sqln <command> --help` prints the topic of a command.
-`sqln help [topic]` prints the topic `describe`, `execute`, `connections`, `completions`, or `mcp`.
+`sqln help [topic]` prints the topic `describe`, `execute`, `watch`, `connections`, `completions`, or `mcp`.
 `sqln help kafka`, `sqln help mongodb`, `sqln help elasticsearch`, `sqln help cassandra`, `sqln help prometheus`, and `sqln help loki` print the syntax guide of that query language, so a script or an agent can read it.
 An invalid command line prints the reason and the line `Run sqln --help for the usage.`
 A start of the interface without a terminal fails and names the commands that need none.
@@ -234,8 +241,30 @@ SIGINT and SIGTERM request cancellation. A broken pipe or output failure also st
 An error can leave partial or invalid output. Database changes can already be committed when output fails or cancellation arrives.
 A full or broken standard error stream can prevent the final error message from appearing. The exit status still reports failure.
 Always check the exit status: `0` means success, `1` means an operational failure or refusal, and `2` means invalid arguments.
-SQLN does not restore tabs, start MCP, or write workspace, console, history, or export-preference files in this mode.
+SQLN does not restore tabs, start MCP, or write workspace, console, history, or export-preference files in this mode. The only file that a run can add is `audit.jsonl`, when **Audit log** is on and the saved connection is marked as production. See [Security](SECURITY.md#audit-log-of-production-connections).
 
 The terminal interface does not read SQL scripts from standard input.
 `sqln mcp` uses standard input and output only for MCP. It does not accept raw SQL.
 A positional `.sql` path is not a script-opening argument; a positional file target is a SQLite database, except a data file. Use `--script` to open a `.sql` file as a console.
+
+## Watch a result
+
+```bash
+sqln watch -c shop --execute "SELECT count(*) AS n FROM jobs WHERE state = 'failed'" --when "n > 0" --exec 'notify-send "failed jobs: $SQLN_WATCH_VALUE"'
+sqln watch app.db --execute "SELECT max(id) FROM events" --when changed --interval 2
+sqln watch -c shop --execute "SELECT 1 FROM orders WHERE status = 'paid'" --exit-on-match
+```
+
+`sqln watch` keeps one read-only session open and runs one statement every `--interval` seconds (10 by default). The text of `--execute` holds one statement that reads; a script or a statement that changes state is an invalid argument (exit code 2). `-` reads the statement from standard input.
+Each run writes one line to standard output: the time in UTC, the number of rows, and `match` or `no match`, separated by tabs. SQLN stores no row; it keeps the row count, the first row, and a hash of the rows.
+
+| `--when` | Matches when |
+|---|---|
+| `rows>0` (default) | The result has at least one row |
+| `rows=0` | The result has no row |
+| `changed` | The rows differ from the previous run. The first run never matches |
+| `<column> <op> <number>` | The first row has a number in `<column>` that meets `<op>`: `>`, `>=`, `<`, `<=`, `=`, or `!=`. NULL, no row, and a missing column or a text value do not match; the last two count as a failure |
+
+`--exec` runs when the condition goes from false to true, not at each run that matches. The command goes through `sh -c` (`cmd /C` on Windows), with no standard input and with its standard output sent to standard error so it does not mix with the watch lines. The values reach it by the environment, never inside the text of the command: `SQLN_WATCH_CONNECTION`, `SQLN_WATCH_ROWS`, and `SQLN_WATCH_VALUE` (the first value of the first row). A command that fails is reported and does not stop the watch. `--exit-on-match` ends the command with exit code 0 at the first match, after `--exec`.
+A run that fails prints its reason on standard error. Three failures in a row end the command with exit code 1. SIGINT and SIGTERM end it, along with any running `--exec` command, with exit code 0. The audit log of a production connection records each run with the source `watch`.
+`watch` takes the connection options that `describe` takes, the password and trust rules of `--execute`, and refuses `--script`, `--dialect`, `--output`, `--yes`, `--single-transaction`, and `--continue-on-error`.

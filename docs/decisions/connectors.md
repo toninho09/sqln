@@ -2,6 +2,21 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Server monitor lists — 2026-12-12
+
+The owner approved three lists that read the server, as new scopes of the structure tab, not as a new kind of tab.
+
+| Point | Decision | Rejected | Reason |
+|---|---|---|---|
+| Place | `Scope::Queries`, `Scope::TableSizes`, and `Scope::UnusedIndexes` in a structure tab, with `Ctrl+W Q`, `Ctrl+W Z`, and `Ctrl+W U` in any panel and a palette command each | A new kind of tab with its own refresh | The scopes of sessions and lock waits already give pages, stop, search, copy, export, and the refresh after an action |
+| Sources | PostgreSQL and MySQL. Other sources refuse with a reason | A list for each source | The sessions and the lock waits have the same two sources; the catalog views of the other sources differ too much |
+| Running queries | The sessions with a statement in progress, the oldest first, in the columns of the sessions tab | A filter of the sessions tab | The first column is the session, so `q` and `K` act on it. `Scope::takes_signals` is true for this scope only |
+| Table sizes | The tables of the user, the largest first, with the size in bytes and the estimate of the rows. PostgreSQL adds a readable total | Only readable sizes | A grid sorts a number by value and a text by letters, so the bytes stay |
+| Unused indexes | PostgreSQL: `pg_stat_user_indexes` with no scan, without a unique index or a primary key. MySQL: `sys.schema_unused_indexes` | Every index without a scan | A unique index enforces a rule that no query reads |
+| Explorer keys | `Q`, `Z`, and `U` on a row of the explorer open the list of its server, as `S` and `L` do (`NavigatorQueries`, `NavigatorTableSizes`, `NavigatorUnusedIndexes`) | Only the chords | `Ctrl+W Q` with the focus in the explorer already used the row, but the explorer showed no key or hint for it |
+| Signals | None on the sizes and the unused indexes | A drop of the index | SQLN does not change the schema from a monitor list |
+| Limits | The README lists them: the counters start again with a restart or a reset of the statistics, and MySQL needs grants on `sys` and `performance_schema` | A warning in the tab | The same note serves the lock waits |
+
 ## Grafana Loki live grid — 2026-12-06
 
 Show fixed columns `time` (UTC), `line`, and `labels` for `TAIL`.

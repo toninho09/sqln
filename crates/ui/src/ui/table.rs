@@ -328,6 +328,15 @@ pub fn draw_table(
                 text::sessions_title(bar.connection)
             }
             Some(structure) if structure.scope == Scope::Locks => text::locks_title(bar.connection),
+            Some(structure) if structure.scope == Scope::Queries => {
+                text::queries_title(bar.connection)
+            }
+            Some(structure) if structure.scope == Scope::TableSizes => {
+                text::table_sizes_title(bar.connection)
+            }
+            Some(structure) if structure.scope == Scope::UnusedIndexes => {
+                text::unused_indexes_title(bar.connection)
+            }
             Some(structure) => text::structure_title(bar.connection, &structure.name),
             None => text::table_title(
                 bar.connection,

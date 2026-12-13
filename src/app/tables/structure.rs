@@ -6,7 +6,7 @@ use crate::catalog::RelationRef;
 use crate::exec::{ConnectionId, ConsoleId};
 use crate::navigator::{Row, RowKind};
 use crate::structure::{
-    Scope, Section, SessionSignal, Structure, has_locks, has_sessions, structure_sql,
+    Scope, Section, SessionSignal, Structure, has_locks, has_monitor, has_sessions, structure_sql,
 };
 use crate::table::TableTab;
 use crate::ui::text;
@@ -72,6 +72,46 @@ impl App {
             .navigator
             .current(&self.workspace.connections)
             .is_some_and(|row| has_locks(self.workspace.connections[row.connection].dialect))
+    }
+
+    /// Opens the monitor list of `scope` for the server of a navigator row.
+    pub(in crate::app) fn open_row_monitor(&mut self, row: &Row, scope: Scope) {
+        let connection = self.workspace.connections[row.connection].id;
+        let Some(name) = self.connection(connection).map(|item| item.name.clone()) else {
+            return;
+        };
+        self.open_structure(connection, scope, RelationRef::default(), name);
+    }
+
+    /// Returns true when the navigator row belongs to a source with the list of `scope`.
+    pub(in crate::app) fn can_open_row_monitor(&self, scope: Scope) -> bool {
+        self.workspace
+            .navigator
+            .current(&self.workspace.connections)
+            .is_some_and(|row| {
+                has_monitor(self.workspace.connections[row.connection].dialect, scope)
+            })
+    }
+
+    /// Opens the monitor list of `scope` for the connection that `Ctrl+W Q`, `Ctrl+W Z`,
+    /// and `Ctrl+W U` name.
+    pub(in crate::app) fn open_monitor(&mut self, scope: Scope) {
+        let Some(connection) = self.sessions_connection() else {
+            self.status = Some(text::NO_SELECTED_CONNECTION.to_owned());
+            return;
+        };
+        let Some(name) = self.connection(connection).map(|item| item.name.clone()) else {
+            return;
+        };
+        self.open_structure(connection, scope, RelationRef::default(), name);
+    }
+
+    /// Returns true when the connection of `sessions_connection` has the list of `scope`.
+    pub(in crate::app) fn can_open_monitor(&self, scope: Scope) -> bool {
+        self.sessions_connection().is_some_and(|id| {
+            self.connection(id)
+                .is_some_and(|item| has_monitor(item.dialect, scope))
+        })
     }
 
     /// Opens the sessions of the connection that `Ctrl+W S` names.
@@ -241,6 +281,9 @@ impl App {
             let reason = match scope {
                 Scope::Sessions => text::SESSIONS_REFUSED,
                 Scope::Locks => text::LOCKS_REFUSED,
+                Scope::Queries => text::QUERIES_REFUSED,
+                Scope::TableSizes => text::TABLE_SIZES_REFUSED,
+                Scope::UnusedIndexes => text::UNUSED_INDEXES_REFUSED,
                 _ => text::STRUCTURE_REFUSED,
             };
             self.status = Some(reason.to_owned());

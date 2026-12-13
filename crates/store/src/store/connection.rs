@@ -164,6 +164,11 @@ impl Definition {
             connect_timeout: self.connect_timeout,
             sql_timeout: self.sql_timeout,
             idle_timeout: if memory { None } else { self.idle_timeout },
+            audit: base
+                .audit
+                .as_ref()
+                .filter(|_| self.production)
+                .map(|sink| sink.for_connection(&self.name)),
             ..base.clone()
         }
     }
@@ -427,6 +432,9 @@ pub struct Settings {
     pub cap_in_sql: bool,
     /// The `SCAN` that a Kafka read without its own `SCAN` gets.
     pub max_scan: u64,
+    /// Where the statements of a production connection go. `None` records nothing:
+    /// the preference is off, or the connection is not production.
+    pub audit: Option<super::audit::AuditSink>,
 }
 
 impl Default for Settings {
@@ -443,6 +451,7 @@ impl Default for Settings {
             read_only: false,
             cap_in_sql: DEFAULT_CAP_IN_SQL,
             max_scan: sqln_lang::kafka::command::DEFAULT_SCAN,
+            audit: None,
         }
     }
 }

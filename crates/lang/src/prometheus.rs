@@ -184,7 +184,15 @@ pub fn structure_sql(scope: Scope, relation: &RelationRef, section: Section) -> 
         (Scope::Relation, Section::Statistics) if relation.schema.as_str() == METRICS => {
             Some(format!("GET /api/v1/metadata?metric={item}"))
         }
-        (Scope::Relation, _) | (Scope::Sessions | Scope::Locks, _) => None,
+        (Scope::Relation, _)
+        | (
+            Scope::Sessions
+            | Scope::Locks
+            | Scope::Queries
+            | Scope::TableSizes
+            | Scope::UnusedIndexes,
+            _,
+        ) => None,
         (Scope::Schema | Scope::Connection, _) => {
             Some("GET /api/v1/label/__name__/values".to_owned())
         }

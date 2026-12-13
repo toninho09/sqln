@@ -291,8 +291,8 @@ fn the_settings_choose_the_reopening_of_the_tabs() {
     session.assert_sees("< On >");
     session.code(KeyCode::Right);
     session.assert_sees("< Off >");
-    // Query history, Bell seconds, and Save.
-    for _ in 0..3 {
+    // Query history, Audit log, Bell seconds, and Save.
+    for _ in 0..4 {
         session.code(KeyCode::Tab);
     }
     session.code(KeyCode::Enter);

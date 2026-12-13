@@ -194,8 +194,9 @@ fn comparison_uses_another_result_tab_and_the_selected_key() {
             "SELECT 1 AS id, 'before' AS v UNION ALL SELECT 2, 'removed';\n\
              SELECT 3 AS id, 'added' AS v UNION ALL SELECT 1, 'after';",
         );
+        let screen = s.draw(100, 30);
         let labels: Vec<_> = s.app.console().results.iter().map(|r| r.label()).collect();
-        assert_eq!(labels, ["#1", "#2"]);
+        assert_eq!(labels, ["#1", "#2"], "{screen}");
         assert_eq!(s.app.console().active, 1);
         s.press(KeyCode::Char('D'));
         let screen = s.draw(80, 24);
@@ -205,10 +206,32 @@ fn comparison_uses_another_result_tab_and_the_selected_key() {
         s.press(KeyCode::Enter);
         s.press(KeyCode::Up);
         s.press(KeyCode::Enter);
-        let report = s.copy_report();
-        assert!(report.contains("#1 -> #2"), "{report}");
-        assert!(report.contains("v: before -> after"));
-        assert!(report.contains("1 added, 1 removed, 1 changed"));
+        s.wait();
+        let console = s.app.console();
+        let labels: Vec<_> = console.results.iter().map(|r| r.label()).collect();
+        assert_eq!(labels, ["#1", "#2", "Diff #2.2"]);
+        assert_eq!(console.active, 2);
+        let diff = &console.results[2];
+        assert!(diff.diff);
+        assert_eq!(diff.table.columns, ["Change", "id", "v"]);
+        assert_eq!(diff.summary, "#1 -> #2: 1 added, 1 removed, 1 changed");
+        let screen = s.draw(80, 24);
+        for expected in ["~ before", "~ after", "+ added", "- removed", "Diff #2.2"] {
+            assert!(screen.contains(expected), "{expected}\n{screen}");
+        }
+        // The changed cell has a mark, and the rows of an added or removed key have none.
+        let marked = |label: &str| {
+            screen
+                .lines()
+                .find(|line| line.contains(label))
+                .is_some_and(|line| line.contains('*'))
+        };
+        assert!(marked("~ before") && marked("~ after"), "{screen}");
+        assert!(!marked("+ added") && !marked("- removed"), "{screen}");
+        // The result of the statement keeps its rows, and the diff has no analysis.
+        assert_eq!(s.app.console().results[1].table.rows.len(), 2);
+        s.press(KeyCode::Char('p'));
+        assert!(s.draw(80, 24).contains("Analysis unavailable"));
         s.press(KeyCode::Esc);
     }
 }

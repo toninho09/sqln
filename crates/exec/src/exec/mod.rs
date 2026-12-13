@@ -16,6 +16,7 @@ pub use crate::sink::{
     ConnectionId, ConsoleId, ExecutionId, Flow, ReadLimit, ResultSink, SinkEvent, SinkMessage,
     StatementKey,
 };
+pub use crate::store::audit::{AuditSink, Source as AuditSource, Status as AuditStatus};
 pub use crate::store::connection::Settings;
 
 /// How a statement ended.
@@ -284,6 +285,9 @@ pub struct RunOptions {
     /// True accepts a continuous statement at the end of the run. It has no time limit
     /// and grows its result until the user stops it. Only a console sets this.
     pub live: bool,
+    /// True keeps the statements of this run out of the audit log, for plans and
+    /// internal reads.
+    pub skip_audit: bool,
 }
 
 /// Shares cancellation and the SQL deadline with the streaming output.

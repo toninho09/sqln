@@ -2,6 +2,22 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Join candidates and user functions in autocomplete — 2026-12-12
+
+The owner asked for smarter completion. This amends the `JOIN` row of "Tree filter, database notices, bell, transaction age, SQL generation, and `JOIN`" of 2026-11-01 in [results-and-grid.md](results-and-grid.md) (scope "Only right after `ON`"), and the line of `docs/UI.md` that left user functions out of scope.
+
+| Item | Point | Decision | Rejected | Reason |
+|---|---|---|---|---|
+| `JOIN` | Scope | The conditions after `ON` stay. After `JOIN`, a candidate also offers a relation that a foreign key joins to a relation of the statement | Only after `ON` | `foreign_keys` and `referencing` already arrive with the columns, so no query is added |
+| `JOIN` | Insert | `relation alias ON a.x = alias.y`, with the same quoting as the conditions after `ON`, and one item for a composite key. `SuggestionKind::Join` leads the list, and the plain relations follow | A new kind; the relation name only | The kind exists and the interface needs no new arm |
+| `JOIN` | Relations already read | A relation that the statement already reads stays a candidate, behind the plain relations. A self-reference or a second key to one table needs it | Drop it; keep it first | A second join to a relation is rarer, but not wrong |
+| `JOIN` | Alias | The first letter of the relation, then more letters, until no alias or name of the statement and no reserved word is the same. Digits after the last letter | The full name; a counter | Short, readable, and the text stays valid |
+| `JOIN` | Data | A relation of the statement without its columns gives no candidate and asks for the columns, like the other lists | Read the keys at once | "Connect on first use" and no new authorization path |
+| `JOIN` | Case | `ON` follows the case of the typed text, like the other keywords | Always upper case | Same rule as the keywords |
+| Functions | Scope | The functions of the catalog (`ObjectKind::Function`) in an expression, in every schema. A function out of the current schema inserts `schema.name()`. Procedures, sequences, triggers, and types stay out | Procedures after `CALL` | No `CALL` position exists |
+| Functions | Overload | One item. The detail is the signature of the first and `(+N)` for the others | One item for each overload | The insert is the same, so the list would collapse them |
+| Functions | Data | Only PostgreSQL and MySQL fill the objects today. The other dialects offer the built-in functions only | Read the routines of every dialect | No new query |
+
 ## Horizontal scrollbar in the console editor
 
 The user requests a horizontal scrollbar with the same appearance rules as the vertical scrollbar.

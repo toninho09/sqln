@@ -31,6 +31,12 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-12-12 | [`sqln watch`](decisions/execution.md#sqln-watch--2026-12-12) | Execution |
+| 2026-12-12 | [The audit log of production connections](decisions/files-and-persistence.md#the-audit-log-of-production-connections--2026-12-12) | Files and persistence |
+| 2026-12-12 | [Server monitor lists](decisions/connectors.md#server-monitor-lists--2026-12-12) | Connectors and sessions |
+| 2026-12-12 | [Result differences as a grid tab](decisions/results-and-grid.md#result-differences-as-a-grid-tab--2026-12-12) | Results and grid |
+| 2026-12-12 | [Richer plan grid](decisions/execution.md#richer-plan-grid--2026-12-12) | Execution |
+| 2026-12-12 | [Join candidates and user functions in autocomplete](decisions/editor.md#join-candidates-and-user-functions-in-autocomplete--2026-12-12) | Editor |
 | 2026-12-08 | [Integration tests one group at a time in the CI](decisions/build-and-workspace.md#integration-tests-one-group-at-a-time-in-the-ci--2026-12-08) | Build and workspace |
 | 2026-12-07 | [Count of Loki lines on the server](decisions/results-and-grid.md#count-of-loki-lines-on-the-server--2026-12-07) | Results and grid |
 | 2026-12-07 | [Charts of results](decisions/results-and-grid.md#charts-of-results--2026-12-07) | Results and grid |

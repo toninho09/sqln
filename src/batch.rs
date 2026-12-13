@@ -1,5 +1,5 @@
-//! The commands without the terminal interface: `--execute`, `describe`, and
-//! `connections test`.
+//! The commands without the terminal interface: `--execute`, `describe`,
+//! `connections test`, and `watch`.
 
 mod auth;
 mod check;
@@ -7,6 +7,7 @@ mod describe;
 #[cfg(unix)]
 mod output;
 mod url;
+mod watch;
 
 use std::io::{self, BufWriter, IsTerminal, Read, Write};
 use std::path::PathBuf;
@@ -18,6 +19,7 @@ use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 
 pub use check::test_connection;
 pub use describe::{Describe, describe};
+pub use watch::{Condition, WHEN_USAGE, Watch, watch};
 
 use crate::connection::{Definition, Source};
 use crate::connector::Failure;
@@ -31,6 +33,7 @@ use crate::exec::{
 use crate::export::{Encoder, ExportFormat, ExportOptions};
 use crate::grid::{Budget, Row, printable};
 use crate::sql::{self, Dialect};
+use crate::store::audit::{AuditWriter, Source as AuditSource};
 use crate::store::{Scope, Store, config};
 
 /// The largest script that `--execute -` reads from standard input.
@@ -242,12 +245,26 @@ fn dialect_of(definition: &Definition) -> Dialect {
     }
 }
 
+/// Reports the first failed write of an audit writer, once.
+fn warn_audit_writer(audit: Option<&AuditWriter>, warned: &AtomicBool) {
+    if let Some(message) = audit.and_then(AuditWriter::take_error)
+        && !warned.swap(true, Ordering::Relaxed)
+    {
+        report_error(&crate::ui::text::audit_failed(&message));
+    }
+}
+
 /// The executor of one command. A signal stops its work.
 struct Executor {
     manager: Manager,
     events: Receiver<ExecEvent>,
     signals: Signals,
     stream_stopped: Arc<StreamControl>,
+    /// The writer of the audit log of the production connections. Its drop writes
+    /// what is queued, so it must outlive the manager.
+    audit: Option<AuditWriter>,
+    audit_source: AuditSource,
+    audit_warned: AtomicBool,
 }
 
 impl Executor {
@@ -261,7 +278,42 @@ impl Executor {
             events,
             signals,
             stream_stopped,
+            audit: None,
+            audit_source: AuditSource::Batch,
+            audit_warned: AtomicBool::new(false),
         })
+    }
+
+    /// Reports the first failed write of the audit log, once.
+    fn warn_audit(&self) {
+        warn_audit_writer(self.audit.as_ref(), &self.audit_warned);
+    }
+
+    /// Stops the runtime, flushes the audit log, and reports the first failed write once.
+    fn shutdown(self) {
+        let Self {
+            manager,
+            audit,
+            audit_warned,
+            ..
+        } = self;
+        manager.shutdown();
+        if let Some(writer) = &audit {
+            writer.flush();
+        }
+        warn_audit_writer(audit.as_ref(), &audit_warned);
+    }
+
+    /// Turns on the audit log of production connections when the configuration asks
+    /// for it. A configuration that does not read leaves it off: `resolve` reports it.
+    fn audit(&mut self, store: &Store, source: AuditSource) {
+        self.audit_source = source;
+        if config::load(store)
+            .config
+            .is_ok_and(|config| config.audit_production)
+        {
+            self.audit = Some(AuditWriter::start(&store.global));
+        }
     }
 
     /// Adds the pool of a connection. A command reads all rows of each result.
@@ -270,6 +322,10 @@ impl Executor {
             read_only,
             row_cap: usize::MAX,
             cap_in_sql: false,
+            audit: self
+                .audit
+                .as_ref()
+                .map(|writer| writer.sink().for_batch(self.audit_source)),
             ..Settings::default()
         });
         self.manager
@@ -349,6 +405,7 @@ pub fn run(options: Options) -> Result<(), Error> {
     )?;
 
     let mut executor = Executor::new()?;
+    executor.audit(&options.access.store, AuditSource::Batch);
     let connection = executor.add(&definition, false);
     let statements = match executor.server_dialect(connection) {
         Ok(None) => statements,
@@ -369,22 +426,24 @@ pub fn run(options: Options) -> Result<(), Error> {
         }
     };
     let console = executor.console(connection)?;
-    let mut sinks = Sinks::new(
-        options.output,
-        &executor.signals.stopped,
-        &executor.stream_stopped,
-    )?;
-    let mut context = Drain {
-        manager: &executor.manager,
-        events: &mut executor.events,
-        console,
-        stopped: &executor.signals.stopped,
+    let result = {
+        let mut sinks = Sinks::new(
+            options.output,
+            &executor.signals.stopped,
+            &executor.stream_stopped,
+        )?;
+        let mut context = Drain {
+            manager: &executor.manager,
+            events: &mut executor.events,
+            console,
+            stopped: &executor.signals.stopped,
+        };
+        crate::log::event("batch started");
+        execute(&mut context, &statements, &options, &mut sinks)
     };
-    crate::log::event("batch started");
-    let result = execute(&mut context, &statements, &options, &mut sinks);
     executor.manager.close_console(console);
     executor.manager.remove_connection(connection);
-    executor.manager.shutdown();
+    executor.shutdown();
     result
 }
 
@@ -688,6 +747,8 @@ struct Sinks<'a> {
     started: bool,
     /// The rows of each statement of a read whose text SQLN writes, such as a DDL.
     kept: Option<Vec<Vec<Row>>>,
+    /// The counter of `sqln watch`, which keeps no row.
+    collector: Option<watch::Collector>,
 }
 
 #[cfg(unix)]
@@ -725,12 +786,16 @@ impl<'a> Sinks<'a> {
             encoder,
             started: false,
             kept: None,
+            collector: None,
         })
     }
 
     /// Starts one result set. Without `--output`, the set only counts at its end.
     fn start_set(&mut self, columns: &[String]) -> io::Result<()> {
         self.started = true;
+        if let Some(collector) = &mut self.collector {
+            collector.start_set(columns);
+        }
         match &mut self.encoder {
             Some(encoder) => encoder.start_set(columns),
             None => Ok(()),
@@ -738,6 +803,9 @@ impl<'a> Sinks<'a> {
     }
 
     fn rows(&mut self, statement: usize, rows: &[Row]) -> io::Result<()> {
+        if let Some(collector) = &mut self.collector {
+            collector.rows(rows);
+        }
         if let Some(kept) = &mut self.kept {
             if kept.len() <= statement {
                 kept.resize_with(statement + 1, Vec::new);

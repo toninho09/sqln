@@ -2,6 +2,20 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## The audit log of production connections — 2026-12-12
+
+The owner needed a record of what ran on a production connection, apart from the query history, which skips imports, internal reads, and recognized secrets.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Trigger | Automatic, for each connection with `"production": true`, behind one global-or-project option, **Audit log** (`auditProduction`, default Off) | One option for each connection; always on | The option is one switch; the connection already says whether it is production |
+| File | Global `audit.jsonl`, one JSON line for each statement: `at`, `connection` (the name when the statement ran), `source` (`interface`, `agent`, `batch`, `watch`, `edit`, `import`), `sql`, `truncated` (only when true), `status` (`ok`, `error`, `cancelled`), `rows` (when known), `elapsedMs`. It keeps no result value, no database error text, and no bound parameter | Reuse `history.jsonl`; store the error text | The history has other rules (secret filter, immediate repeats). Error text can echo values |
+| What records | Every statement that SQLN sends through the execution task: console and table reads, the data edit writes (`INSERT`, `UPDATE`, `DELETE`, `COMMIT`, `ROLLBACK`), imports, the agent, and the command line. Plans, the reads of the navigator, the lock reads of the edit, and internal catalog reads (DDL, diagrams, schema compare, and import columns) stay out. A statement that a protection refuses before it reaches the task leaves no line. A signal to a session shows as `interface`, and its SQL names the kill | Record the reads of the catalog too | Those reads are not the user's statements and would hide them |
+| Secrets | The SQL is kept as typed, with no secret filter: an audit that hides statements proves nothing. Statements over 64 KiB keep their first 64 KiB and the line says `truncated`. The C1 control characters leave the line escaped | Filter like the history | Same reason. Documented in `docs/SECURITY.md` |
+| Rotation | A file of 8 MiB or more moves to `audit.jsonl.1` before the next write, and each older file moves up one number. Ten rotated files stay, and the next rotation removes the oldest. A lock in `locks/audit.lock` orders the instances | Never rotate; rotate by date | The file stays bounded. Copy the files before a removal if you must keep them |
+| Writing | A writer thread owns the file and flushes at the end of the application and of a command line run. The first failed write shows one status warning. A failed write never stops a statement | Write on the execution task | No statement waits for the disk |
+| Command line | A run of `--execute` on a saved production connection records when the option is on. `describe` and `check` write nothing. A connection of the command line without a saved definition has no production mark | — | The mode keeps its other rules: no workspace, console, history, or preference file |
+
 ## An export whose file does not get its name — 2026-12-04
 
 The rename at the end of an export can fail: another program uses the destination, or created it during the export. SQLN deleted the complete file, so the rows were lost.

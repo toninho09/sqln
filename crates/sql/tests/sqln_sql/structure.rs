@@ -6,7 +6,7 @@ use rusqlite::types::ValueRef;
 use sqln_core::catalog::RelationRef;
 use sqln_sql::sql::{Dialect, changes_state};
 use sqln_sql::structure::{
-    Scope, Section, SessionSignal, Structure, has_locks, signal_sql, structure_sql,
+    Scope, Section, SessionSignal, Structure, has_locks, has_monitor, signal_sql, structure_sql,
 };
 
 const SETUP: &str = "
@@ -477,6 +477,9 @@ fn a_lock_wait_starts_with_the_blocking_session_and_hides_the_reader() {
 fn only_lists_of_sessions_take_signals() {
     assert!(Scope::Sessions.takes_signals());
     assert!(Scope::Locks.takes_signals());
+    assert!(Scope::Queries.takes_signals());
+    assert!(!Scope::TableSizes.takes_signals());
+    assert!(!Scope::UnusedIndexes.takes_signals());
     assert!(!Scope::Relation.takes_signals());
     assert!(!Scope::Schema.takes_signals());
     assert!(!Scope::Connection.takes_signals());
@@ -510,4 +513,106 @@ fn a_source_without_sessions_has_no_signal() {
         signal_sql(Dialect::Redis, SessionSignal::CancelQuery, 1),
         None
     );
+}
+
+// ---------------------------------------------------------------------------
+// The monitor lists: the running queries, the table sizes, and the unused indexes.
+// `tests/servers.rs` runs these queries.
+
+const MONITORS: [Scope; 3] = [Scope::Queries, Scope::TableSizes, Scope::UnusedIndexes];
+
+fn monitor_sql(dialect: Dialect, scope: Scope) -> Option<String> {
+    structure_sql(dialect, scope, &RelationRef::default(), Section::Columns)
+}
+
+#[test]
+fn only_postgres_and_mysql_have_monitor_lists() {
+    for scope in MONITORS {
+        assert!(has_monitor(Dialect::Postgres, scope), "{scope:?}");
+        assert!(has_monitor(Dialect::MySql, scope), "{scope:?}");
+        for dialect in [
+            Dialect::Sqlite,
+            Dialect::DuckDb,
+            Dialect::Redis,
+            Dialect::Kafka,
+            Dialect::Databricks,
+            Dialect::Cassandra,
+        ] {
+            assert!(!has_monitor(dialect, scope), "{dialect:?} {scope:?}");
+            assert_eq!(monitor_sql(dialect, scope), None, "{dialect:?} {scope:?}");
+        }
+    }
+}
+
+#[test]
+fn a_catalog_scope_is_not_a_monitor_list() {
+    for scope in [Scope::Relation, Scope::Schema, Scope::Connection] {
+        assert!(!scope.is_monitor(), "{scope:?}");
+        assert!(!has_monitor(Dialect::Postgres, scope), "{scope:?}");
+    }
+}
+
+/// A signal reads the first column, so the running queries start with the session, and the
+/// reader is never listed.
+#[test]
+fn the_running_queries_start_with_the_session_and_hide_the_reader() {
+    let postgres = monitor_sql(Dialect::Postgres, Scope::Queries).unwrap();
+    assert!(
+        postgres.starts_with("SELECT a.pid, a.usename"),
+        "{postgres}"
+    );
+    assert!(postgres.contains("a.state = 'active'"), "{postgres}");
+    assert!(postgres.contains("pg_backend_pid()"), "{postgres}");
+    let mysql = monitor_sql(Dialect::MySql, Scope::Queries).unwrap();
+    assert!(
+        mysql.starts_with("SELECT ID AS id, USER AS `user`"),
+        "{mysql}"
+    );
+    assert!(
+        mysql.contains("COMMAND NOT IN ('Sleep', 'Daemon')"),
+        "{mysql}"
+    );
+    assert!(mysql.contains("CONNECTION_ID()"), "{mysql}");
+}
+
+#[test]
+fn the_table_sizes_leave_out_the_system_schemas_and_sort_by_bytes() {
+    let postgres = monitor_sql(Dialect::Postgres, Scope::TableSizes).unwrap();
+    assert!(postgres.contains("pg_total_relation_size"), "{postgres}");
+    assert!(postgres.contains("pg_table_size"), "{postgres}");
+    assert!(postgres.contains("c.relkind IN ('r', 'm')"), "{postgres}");
+    assert!(postgres.contains("n.nspname !~ '^pg_'"), "{postgres}");
+    assert!(postgres.contains("'information_schema'"), "{postgres}");
+    assert!(postgres.contains("DESC"), "{postgres}");
+    let mysql = monitor_sql(Dialect::MySql, Scope::TableSizes).unwrap();
+    assert!(
+        mysql.contains("COALESCE(DATA_LENGTH, 0) + COALESCE(INDEX_LENGTH, 0)"),
+        "{mysql}"
+    );
+    assert!(mysql.contains("TABLE_TYPE = 'BASE TABLE'"), "{mysql}");
+    assert!(mysql.contains("'performance_schema'"), "{mysql}");
+}
+
+#[test]
+fn the_unused_indexes_keep_the_ones_that_enforce_a_rule_out() {
+    let postgres = monitor_sql(Dialect::Postgres, Scope::UnusedIndexes).unwrap();
+    assert!(postgres.contains("s.idx_scan = 0"), "{postgres}");
+    assert!(postgres.contains("NOT x.indisunique"), "{postgres}");
+    assert!(postgres.contains("NOT x.indisprimary"), "{postgres}");
+    let mysql = monitor_sql(Dialect::MySql, Scope::UnusedIndexes).unwrap();
+    assert!(mysql.contains("sys.schema_unused_indexes"), "{mysql}");
+}
+
+#[test]
+fn the_mysql_modes_share_the_monitor_lists() {
+    for scope in MONITORS {
+        let plain = monitor_sql(Dialect::MySql, scope);
+        for mode in [
+            Dialect::MySqlNoBackslash,
+            Dialect::MySqlAnsiQuotes,
+            Dialect::MySqlAnsiNoBackslash,
+        ] {
+            assert_eq!(monitor_sql(mode, scope), plain, "{mode:?} {scope:?}");
+        }
+    }
 }

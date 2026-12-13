@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::{
-    Command, ConsoleTask, Delivery, ExecEvent, ExecutionEnd, ExecutionId, StatementKey,
-    StatementStatus, context, statement_status,
+    AuditSource, Command, ConsoleTask, Delivery, ExecEvent, ExecutionEnd, ExecutionId,
+    StatementKey, StatementStatus, context, statement_status,
 };
 use crate::connector::{ExecError, TransactionCommand, TransactionState};
 use crate::exec::ImportRequest;
@@ -121,6 +121,7 @@ impl ConsoleTask {
             capture: None,
             parameters: Vec::new(),
             live: false,
+            audit: Some(AuditSource::Import),
         };
         let (waited, reason) = self
             .run_statement(key, active, sql, delivery, commands)

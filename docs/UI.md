@@ -484,7 +484,7 @@ Control rules:
 - Without a response, close the connection; with an open transaction, ask for confirmation before closing.
 - After closing, indicate that the result of the statement is unknown.
 - The database or schema selector applies to each execution, even with another physical connection. In PostgreSQL, the chosen schema comes first in `search_path`, and the default path of the session stays after it.
-- Each result tab carries the number of its statement in the editor text: `#3`, `#3.2` for the next grid of the same statement, and `Plan #3` for a plan. Tabs stay in number order.
+- Each result tab carries the number of its statement in the editor text: `#3`, `#3.2` for the next grid of the same statement, `Plan #3` for a plan, and `Diff #3.2` for the differences of two results (a read-only snapshot with a `Change` column). Tabs stay in number order.
 - A new run replaces only the tabs of the statements that it runs, when each statement makes its first grid or ends without one. A statement that did not run keeps its tab. Other tabs stay until `x` or `Delete`.
 - Messages keep the messages of every run.
 - A run is refused when the data budget is full, even counting the tabs that it would replace. The status line asks to close result tabs or to raise the limit.
@@ -1107,9 +1107,10 @@ Contexts that need separate handling:
 | Dialog | Resolve the question without triggering execution commands in the background |
 
 Autocomplete offers schemas, tables, views, columns, aliases, CTEs, and dialect keywords.
+After `JOIN`, it offers each relation that a foreign key joins to a relation of the statement, with an alias and the condition (`orders o ON c.id = o.customer_id`). These items come first and keep the case of the typed text. A relation that the statement already reads comes after the plain relations.
+In an expression, it also offers the user functions of the catalog, with the signature in the detail (PostgreSQL and MySQL).
 Local lists also provide built-in types, functions with signatures, column options, and query clauses.
 A list that waits for the columns of a relation shows the note `Reading the columns of <relation>.` below the cursor, in the hint style. A Kafka list shows `Reading the fields of <topic>.`. The note takes no keys and no clicks; a key that closes a list closes it. A failed read closes the note, and the status line gives the reason.
-User-defined function completion stays out of scope.
 Without a catalog available, suggest the keywords of the dialect.
 The focus, tab, and execution shortcuts are defined in [KEYMAP.md](KEYMAP.md).
 Navigation shortcuts do not capture characters during text input.

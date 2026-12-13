@@ -15,6 +15,14 @@ use crate::text;
 const BAR_CELLS: usize = 10;
 /// The spaces of one level in the plan text of MySQL.
 const MYSQL_INDENT: usize = 4;
+/// The least share of the work that makes a node `hot`.
+const HOT_SHARE: f64 = 0.3;
+/// The rows that a full scan reads before the plan calls it `seq scan`.
+const SEQ_SCAN_ROWS: f64 = 10_000.0;
+/// The factor between the estimate and the real rows that makes `estimate off`.
+const ESTIMATE_FACTOR: f64 = 10.0;
+/// The rows that the larger side must have, so a small count does not raise the hint.
+const ESTIMATE_MIN_ROWS: f64 = 100.0;
 /// The fields of a PostgreSQL node that explain what the node does.
 const POSTGRES_DETAILS: [&str; 8] = [
     "Index Cond",
@@ -88,6 +96,12 @@ struct Node {
     actual_rows: Option<f64>,
     loops: Option<f64>,
     detail: Option<String>,
+    /// The rows that a filter of the node threw away.
+    removed: Option<f64>,
+    /// The shared blocks that the node found in the cache, and the ones that it read.
+    buffers: Option<(f64, f64)>,
+    /// True for a node that reads the whole table.
+    scan: bool,
 }
 
 /// What a reader finds in the text of a database.
@@ -166,6 +180,12 @@ fn push_postgres_node(node: &Json, depth: usize, nodes: &mut Vec<Node>) -> Optio
         actual_rows: number("Actual Rows"),
         loops,
         detail: postgres_detail(node),
+        removed: number("Rows Removed by Filter"),
+        buffers: number("Shared Hit Blocks")
+            .zip(number("Shared Read Blocks"))
+            .or_else(|| number("Shared Hit Blocks").map(|hit| (hit, 0.0)))
+            .or_else(|| number("Shared Read Blocks").map(|read| (0.0, read))),
+        scan: kind == "Seq Scan",
     });
     let children = node.get("Plans").and_then(Json::as_array);
     for child in children.into_iter().flatten() {
@@ -263,6 +283,7 @@ fn mysql_node(depth: usize, label: &str) -> Node {
             .map(|time| time * loops.unwrap_or(1.0)),
         actual_rows: actual.and_then(|tail| field(tail, "rows=")),
         loops,
+        scan: label.starts_with("Table scan on "),
         ..Node::default()
     }
 }
@@ -276,13 +297,55 @@ fn read_sqlite(raw: &ResultTable) -> Option<Reading> {
         let (id, parent) = (number(0)?, number(1)?);
         let depth = depths.get(&parent).map_or(0, |depth| depth + 1);
         depths.insert(id, depth);
+        let name = row.get(3)?.full_text();
         nodes.push(Node {
             depth,
-            name: row.get(3)?.full_text(),
+            scan: sqlite_scans_table(&name),
+            name,
             ..Node::default()
         });
     }
     (!nodes.is_empty()).then_some(Reading { nodes, time: None })
+}
+
+/// Returns true for `SCAN table`, and false for a scan that uses an index.
+fn sqlite_scans_table(detail: &str) -> bool {
+    detail.starts_with("SCAN ") && !detail.contains(" USING ")
+}
+
+/// Returns the labels that mark a node: `hot` for the node that does most of the work,
+/// `seq scan` for a full scan of many rows, and `estimate off` for rows far from the
+/// estimate. A label is text, so a terminal without color shows it too.
+fn hints(nodes: &[Node], shares: &[Option<f64>]) -> Vec<Option<String>> {
+    let hottest = shares
+        .iter()
+        .enumerate()
+        .filter_map(|(index, share)| Some((index, (*share)?)))
+        .filter(|(_, share)| *share >= HOT_SHARE)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(index, _)| index);
+    nodes
+        .iter()
+        .enumerate()
+        .map(|(index, node)| {
+            let mut labels = Vec::new();
+            if hottest == Some(index) {
+                labels.push(text::PLAN_HINT_HOT);
+            }
+            if node.scan && node.actual_rows.or(node.rows) >= Some(SEQ_SCAN_ROWS) {
+                labels.push(text::PLAN_HINT_SEQ_SCAN);
+            }
+            if node.loops != Some(0.0)
+                && let Some((estimate, actual)) = node.rows.zip(node.actual_rows)
+            {
+                let (small, large) = (estimate.min(actual).max(1.0), estimate.max(actual));
+                if large >= ESTIMATE_MIN_ROWS && large / small > ESTIMATE_FACTOR {
+                    labels.push(text::PLAN_HINT_ESTIMATE_OFF);
+                }
+            }
+            (!labels.is_empty()).then(|| labels.join(", "))
+        })
+        .collect()
 }
 
 /// Returns the part of the work that each node does by itself, from 0 to 1. It uses the
@@ -380,7 +443,17 @@ fn columns(nodes: &[Node], shares: &[Option<f64>]) -> Vec<Column> {
             numbers(|node| node.actual_rows),
         ),
         (text::PLAN_LOOPS, true, numbers(|node| node.loops)),
+        (text::PLAN_REMOVED, true, numbers(|node| node.removed)),
+        (
+            text::PLAN_BUFFERS,
+            false,
+            texts(|node| {
+                let (hit, read) = node.buffers?;
+                Some(format!("{}/{}", number_text(hit), number_text(read)))
+            }),
+        ),
         (text::PLAN_DETAIL, false, texts(|node| node.detail.clone())),
+        (text::PLAN_HINT, false, hints(nodes, shares)),
     ];
     columns
         .into_iter()

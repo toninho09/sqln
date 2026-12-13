@@ -196,3 +196,82 @@ fn the_keys_of_a_tab_end_a_session_of_each_server() {
         s.app.shutdown();
     }
 }
+
+fn monitor_list(h: &mut Harness, dialect: Dialect, scope: Scope) -> Run {
+    let nothing = RelationRef::default();
+    let sql = structure_sql(dialect, scope, &nothing, Section::Columns).unwrap();
+    h.run_ok(&[&sql])
+}
+
+/// Only a session with a statement in progress is a running query, and the reader is not.
+#[test]
+fn the_running_queries_list_a_busy_session_and_hide_its_reader() {
+    for server in servers() {
+        let mut busy = Harness::open(&server, sessions(1));
+        let (id, execution) = start_busy_session(&server, &mut busy);
+        let mut reader = Harness::open(&server, sessions(1));
+        let own = reader.run_ok(&[server.backend_id()]).text(0, 0);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let run = loop {
+            let run = monitor_list(&mut reader, server.dialect(), Scope::Queries);
+            if session_ids(&run).contains(&id) {
+                break run;
+            }
+            assert!(Instant::now() < deadline, "{:?} {run:?}", server.kind);
+            std::thread::sleep(Duration::from_millis(250));
+        };
+        assert!(!session_ids(&run).contains(&own), "{:?}", server.kind);
+
+        let signal = signal_sql(
+            server.dialect(),
+            SessionSignal::EndSession,
+            id.parse().unwrap(),
+        );
+        reader.run_ok(&[&signal.unwrap()]);
+        busy.collect(execution);
+    }
+}
+
+/// A new table is listed with its sizes, and a plain index that no statement reads is
+/// listed as unused while its primary key is not.
+#[test]
+fn the_table_sizes_and_the_unused_indexes_list_a_new_table() {
+    for server in servers() {
+        let mut h = Harness::open(&server, sessions(1));
+        h.run_ok(&[
+            "DROP TABLE IF EXISTS t_monitor",
+            "CREATE TABLE t_monitor (id int PRIMARY KEY, a int)",
+            "CREATE INDEX t_monitor_a ON t_monitor (a)",
+            "INSERT INTO t_monitor VALUES (1, 1), (2, 2)",
+        ]);
+        let sizes = monitor_list(&mut h, server.dialect(), Scope::TableSizes);
+        let tables = sizes.column("table");
+        assert!(
+            tables.iter().any(|name| name == "t_monitor"),
+            "{:?} {tables:?}",
+            server.kind
+        );
+        let bytes: Vec<i64> = sizes
+            .column("total_bytes")
+            .iter()
+            .map(|text| text.parse().unwrap())
+            .collect();
+        assert!(bytes.windows(2).all(|pair| pair[0] >= pair[1]), "{bytes:?}");
+
+        let unused = monitor_list(&mut h, server.dialect(), Scope::UnusedIndexes);
+        let indexes = unused.column("index");
+        assert!(
+            indexes.iter().any(|name| name == "t_monitor_a"),
+            "{:?} {indexes:?}",
+            server.kind
+        );
+        assert!(
+            !indexes
+                .iter()
+                .any(|name| name == "t_monitor_pkey" || name == "PRIMARY"),
+            "{:?} {indexes:?}",
+            server.kind
+        );
+        h.run_ok(&["DROP TABLE t_monitor"]);
+    }
+}

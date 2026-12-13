@@ -529,10 +529,12 @@ impl App {
                         .collect()
                 },
             );
+            let mut options = draft.options.clone();
+            options.skip_audit |= draft.internal || draft.explain.is_some();
             let execution = manager.run_agent(
                 console,
                 statements,
-                draft.options.clone(),
+                options,
                 job.cancel.clone(),
                 draft.internal || draft.explain.is_some(),
                 draft.read_only,

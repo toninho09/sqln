@@ -69,6 +69,7 @@ pub const SHORTCUT_RESTORED: &str = "The action uses its inherited keys. Save to
 pub const FIELD_KEYBOARD: &str = "Keyboard";
 pub const FIELD_REOPEN_TABS: &str = "Reopen tabs";
 pub const FIELD_QUERY_HISTORY: &str = "Query history";
+pub const FIELD_AUDIT_PRODUCTION: &str = "Audit log";
 pub const FIELD_FORMAT_JSON: &str = "Format JSON";
 pub const FIELD_CHART_AUTO_OPEN: &str = "Time charts";
 pub const FIELD_SHOW_SYSTEM_COMMANDS: &str = "System commands";

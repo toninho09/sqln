@@ -30,6 +30,9 @@ pub const PLAN_UNREADABLE: &str =
 pub const PLAN_ANALYZE_RUNS: &str =
     "The database runs this statement to measure it. Its changes can stay.";
 pub const PLAN_TAB: &str = "Plan";
+pub const DIFF_TAB: &str = "Diff";
+/// The first column of the grid of a comparison.
+pub const DIFF_CHANGE: &str = "Change";
 pub const PLAN_NODE: &str = "Node";
 pub const PLAN_OBJECT: &str = "Object";
 pub const PLAN_SHARE: &str = "Share";
@@ -39,6 +42,12 @@ pub const PLAN_TIME: &str = "Time (ms)";
 pub const PLAN_ACTUAL_ROWS: &str = "Actual rows";
 pub const PLAN_LOOPS: &str = "Loops";
 pub const PLAN_DETAIL: &str = "Detail";
+pub const PLAN_REMOVED: &str = "Removed";
+pub const PLAN_BUFFERS: &str = "Buffers hit/read";
+pub const PLAN_HINT: &str = "Hint";
+pub const PLAN_HINT_HOT: &str = "hot";
+pub const PLAN_HINT_SEQ_SCAN: &str = "seq scan";
+pub const PLAN_HINT_ESTIMATE_OFF: &str = "estimate off";
 pub const RESULT_READING: &str = "This result receives rows. Ctrl+W x stops the script.";
 pub const NO_MESSAGES: &str = "No messages.";
 pub const MESSAGES_TAB: &str = "Messages";
@@ -67,6 +76,10 @@ pub const SECTION_STATISTICS: &str = "Statistics";
 pub const ALL_SCHEMAS: &str = "all schemas";
 pub const STRUCTURE_REFUSED: &str = "This source has no structure. Keys have no columns.";
 pub const SESSIONS_REFUSED: &str = "SQLN lists sessions only on PostgreSQL and MySQL.";
+pub const QUERIES_REFUSED: &str = "SQLN lists the running queries only on PostgreSQL and MySQL.";
+pub const TABLE_SIZES_REFUSED: &str = "SQLN lists the table sizes only on PostgreSQL and MySQL.";
+pub const UNUSED_INDEXES_REFUSED: &str =
+    "SQLN lists the unused indexes only on PostgreSQL and MySQL.";
 pub const LOCKS_REFUSED: &str = "SQLN lists lock waits only on PostgreSQL and MySQL.";
 pub const DIAGRAM_REFUSED: &str = "This source has no diagram. Keys have no columns.";
 pub const DIAGRAM_NO_SCHEMA: &str =
@@ -145,17 +158,16 @@ pub fn search_count(position: usize, total: usize, partial: bool) -> String {
 }
 
 /// Names a result tab by the number of its statement: `#3`, `#3.2` for the next grid
-/// of the same statement, and `Plan #3` for a plan.
-pub fn result_tab(number: usize, part: usize, plan: bool) -> String {
+/// of the same statement, `Plan #3` for a plan, and `Diff #3` for a comparison.
+pub fn result_tab(number: usize, part: usize, prefix: Option<&str>) -> String {
     let base = if part > 1 {
         format!("#{number}.{part}")
     } else {
         format!("#{number}")
     };
-    if plan {
-        format!("{PLAN_TAB} {base}")
-    } else {
-        base
+    match prefix {
+        Some(prefix) => format!("{prefix} {base}"),
+        None => base,
     }
 }
 
@@ -212,6 +224,18 @@ pub fn sessions_title(connection: &str) -> String {
 
 pub fn locks_title(connection: &str) -> String {
     format!("{connection} · lock waits")
+}
+
+pub fn queries_title(connection: &str) -> String {
+    format!("{connection} · running queries")
+}
+
+pub fn table_sizes_title(connection: &str) -> String {
+    format!("{connection} · table sizes")
+}
+
+pub fn unused_indexes_title(connection: &str) -> String {
+    format!("{connection} · unused indexes")
 }
 
 pub fn rows_read(rows: usize) -> String {

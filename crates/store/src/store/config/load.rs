@@ -195,6 +195,7 @@ fn combine(
         explorer_side: layered!(explorer_side).unwrap_or_default(),
         reopen_tabs: layered!(reopen_tabs).unwrap_or(DEFAULT_REOPEN_TABS),
         query_history: layered!(query_history).unwrap_or(DEFAULT_QUERY_HISTORY),
+        audit_production: layered!(audit_production).unwrap_or(DEFAULT_AUDIT_PRODUCTION),
         format_json: layered!(format_json).unwrap_or(DEFAULT_FORMAT_JSON),
         chart_auto_open: layered!(chart_auto_open).unwrap_or(DEFAULT_CHART_AUTO_OPEN),
         show_system_commands: layered!(show_system_commands)

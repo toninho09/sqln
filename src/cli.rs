@@ -29,6 +29,7 @@ pub fn help(topic: &str) -> Option<&'static str> {
     match topic {
         "describe" => Some(text::CLI_TOPIC_DESCRIBE),
         "execute" => Some(text::CLI_TOPIC_EXECUTE),
+        "watch" => Some(text::CLI_TOPIC_WATCH),
         "connections" => Some(text::CLI_TOPIC_CONNECTIONS),
         "completions" => Some(text::CLI_TOPIC_COMPLETIONS),
         "mcp" => Some(text::CLI_TOPIC_MCP),

@@ -96,7 +96,7 @@ pub(super) const ALTER_TABLE_ACTIONS: &[&str] = &[
 
 const PLAN: PlanSyntax = PlanSyntax {
     explain: "EXPLAIN (FORMAT JSON) ",
-    analyze: Some("EXPLAIN (ANALYZE, FORMAT JSON) "),
+    analyze: Some("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "),
     format: PlanFormat::PostgresJson,
 };
 

@@ -361,6 +361,7 @@ impl App {
             untimed: false,
             parameters,
             live: false,
+            skip_audit: false,
         };
         let execution = manager.run(id, vec![sql], run);
         if let Some((phase, clock)) = self.tab_run(id) {
