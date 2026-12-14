@@ -14,7 +14,8 @@
 #   scripts/doc-section.sh --find 'text' [PATH...]
 #                                               headings that contain the text
 #                                               in the .md files of each PATH
-#                                               (default: AGENTS.md and docs/)
+#                                               (default: AGENTS.md and docs/,
+#                                               without docs/decisions/archive/)
 #
 # Lines inside fenced code blocks are not headings. When more than one heading
 # matches a section request, the script lists them and fails: repeat with a
@@ -46,10 +47,14 @@ case $1 in
 --find)
     want=$2
     shift 2
-    [ $# -gt 0 ] || set -- AGENTS.md docs
+    skip=
+    [ $# -gt 0 ] || { set -- AGENTS.md docs; skip=docs/decisions/archive/; }
     for path in "$@"; do
         if [ -d "$path" ]; then find "$path" -name '*.md' -type f; else need_file "$path"; echo "$path"; fi
     done | sort | while IFS= read -r file; do
+        case "$file" in "$skip"*) [ -n "$skip" ] && continue ;; esac
+        echo "$file"
+    done | while IFS= read -r file; do
         awk -v want="$want" -v file="$file" '
             /^```/ { fence = !fence; next }
             !fence && /^#+ / && index(tolower($0), tolower(want)) > 0 { print file ":" NR ": " $0 }

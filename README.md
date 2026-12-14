@@ -971,7 +971,7 @@ sqln help kafka
 
 ## Known limitations
 
-- Local syntax warnings use a parser, not the database. They can miss errors or flag valid extensions, including some MySQL routines. See [syntax warnings](docs/UI.md#local-sql-syntax-warnings) for limits.
+- Local syntax warnings use a parser, not the database. They can miss errors or flag valid extensions, including some MySQL routines. See [syntax warnings](docs/ui/02-console-view-2.md#local-sql-syntax-warnings) for limits.
 - Windows support is not part of the current CI or binary matrix.
 - A `:memory:` SQLite or DuckDB database lives in the single session of its connection: a disconnect or the end of the application loses it.
 - A data file opens as a view in a DuckDB database in memory: a disconnect loses the other tables of that database. SQLN refuses a data file path with `*`, `?`, or `[`, because DuckDB reads it as a pattern.

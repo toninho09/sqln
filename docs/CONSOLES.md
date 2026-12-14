@@ -49,7 +49,7 @@ Suggestions use the catalog of the connection: schemas, tables, views, columns, 
 
 SQLN checks SQL syntax 400 ms after you stop typing. The check runs locally and runs no SQL.
 A row below the editor shows the warning. Warnings never block a run.
-The parser can be wrong. See [the limits](UI.md#local-sql-syntax-warnings).
+The parser can be wrong. See [the limits](ui/02-console-view-2.md#local-sql-syntax-warnings).
 Use **Show SQL syntax warnings** in the palette to read the full report.
 
 ## Run

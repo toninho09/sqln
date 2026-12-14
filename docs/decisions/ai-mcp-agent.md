@@ -31,6 +31,8 @@ This entry extends decision 6 of "MCP context, Kafka bounds, and IPC 3 — 2026-
 
 ## Explicit AI SQL completion
 
+Partly replaced by [Inline review of AI and MCP changes — 2026-11-05](#inline-review-of-ai-and-mcp-changes--2026-11-05), [Kafka AI completion, MCP reads, and topic filter — 2026-11-13](kafka.md#kafka-ai-completion-mcp-reads-and-topic-filter--2026-11-13).
+
 The user approves a command-driven completion flow, separate from MCP.
 This adds optional `preferences.aiCompletion` settings. Existing configuration remains valid.
 
@@ -52,6 +54,8 @@ This adds optional `preferences.aiCompletion` settings. Existing configuration r
 Implementation limits and configuration are in [AI completion](../AI_COMPLETION.md).
 
 ## Inline review of AI and MCP changes — 2026-11-05
+
+Partly replaced by [Persistent AI ghost and buttons at each change — 2026-11-06](#persistent-ai-ghost-and-buttons-at-each-change--2026-11-06), [AI completion at the cursor only — 2026-11-06](#ai-completion-at-the-cursor-only--2026-11-06), [Autocomplete fields in Settings — 2026-11-06](interface.md#autocomplete-fields-in-settings--2026-11-06).
 
 The user asks for a review flow in the editor, as in a commercial IDE. Before this entry, the AI preview and the MCP proposals showed outside the editor, in floating windows and dialogs.
 This entry replaces the **Review** row of the AI completion table, decision 8 of the MCP notifications entry for proposals, and the edit review dialog. Access requests keep their dialog and their queue.
@@ -117,6 +121,8 @@ Saved settings carry the field only when it is not Disabled. A file without the 
 
 ## AI settings in two sections — 2026-11-06
 
+Partly replaced by [Autocomplete fields in Settings — 2026-11-06](interface.md#autocomplete-fields-in-settings--2026-11-06).
+
 The user asks to split the AI part of Settings into two sections: **MCP** and **Autocomplete**.
 This entry suspends row 12 of the MCP settings entry: the sections take the names MCP and Autocomplete, and the IA section ends.
 
@@ -126,6 +132,8 @@ This entry suspends row 12 of the MCP settings entry: the sections take the name
 | 2 | Names | MCP and Autocomplete | Keep IA | User request; each name names its subject |
 
 ## One OpenAI-compatible provider — 2026-11-06
+
+Partly replaced by [Removed values of saved AI settings — 2026-11-30](#removed-values-of-saved-ai-settings--2026-11-30).
 
 The user asks to remove the FIM completion mode and to keep only the OpenRouter standard, then widens the request to one OpenAI-compatible provider.
 
@@ -153,6 +161,8 @@ This entry suspends the replacement decisions of the inline review entry for AI:
 | 5 | Diff of the answer | The answer always shows as ghost text at its anchor | A diff review when the answer spans lines | One completion experience |
 
 ## Several AI completions at once — 2026-11-06
+
+Partly replaced by [AI completion at the cursor only — 2026-11-06](#ai-completion-at-the-cursor-only--2026-11-06).
 
 The user asks for more than one AI completion in the same console, on different lines.
 This entry extends the persistent ghost entry: its decisions 3, 5, 8, and 9 now cover each ghost, and a new setting bounds the answers that wait.
@@ -321,6 +331,8 @@ The user reports that the MCP row hides access requests: a user can miss them. T
 
 ## MCP tools, waiting, and full access — 2026-11-05
 
+Partly replaced by [MCP review fixes — 2026-11-20](#mcp-review-fixes--2026-11-20), [MCP settings in the IA section — 2026-11-05](#mcp-settings-in-the-ia-section--2026-11-05).
+
 The user reports a poor agent flow: too many tools, a task identifier to poll after each request, and a database that the user cannot open to the agent.
 The new facts are the user's request for full access and the number of calls per task.
 This entry replaces the **Database** row of the Local MCP assistant table, the **Target** rule that every call names its instance, and the reason of decision 1 of the MCP notifications entry for remembered access.
@@ -336,6 +348,8 @@ This entry replaces the **Database** row of the Local MCP assistant table, the *
 | 7 | Agent transaction | SQLN rolls back a transaction that agent SQL leaves open, and the task fails with the reason | Keep the transaction for the user | Nobody ends a transaction of an agent console |
 
 ## MCP notifications and decisions — 2026-11-05
+
+Partly replaced by [Inline review of AI and MCP changes — 2026-11-05](#inline-review-of-ai-and-mcp-changes--2026-11-05), [Session controls in the agent tab — 2026-11-05](#session-controls-in-the-agent-tab--2026-11-05), [Agent SQL in the agent tab — 2026-11-05](#agent-sql-in-the-agent-tab--2026-11-05), [MCP tools, waiting, and full access — 2026-11-05](#mcp-tools-waiting-and-full-access--2026-11-05).
 
 The user asks for clearer MCP notices and decisions, an option that approves everything in the access request,
 an agent tab that shows only its messages, and commands that stop agent work. This entry replaces the **Edits** row of the Local MCP assistant table for sessions that use **Allow all**.
@@ -357,6 +371,8 @@ an agent tab that shows only its messages, and commands that stop agent work. Th
 | 13 | SQL that the user must run, such as `CREATE TABLE` | `open_user_console` opens a new user console with the SQL, without execution or a focus change. Agent consoles refuse edits | The agent asks the user to open a console | The write flow ends in a console that the user reviews and runs. The database stays read-only for the agent |
 
 ## Local MCP assistant
+
+Partly replaced by [MCP settings in the IA section — 2026-11-05](#mcp-settings-in-the-ia-section--2026-11-05), [MCP tools, waiting, and full access — 2026-11-05](#mcp-tools-waiting-and-full-access--2026-11-05), [MCP notifications and decisions — 2026-11-05](#mcp-notifications-and-decisions--2026-11-05).
 
 The user approves a stdio assistant for SQLN instances that are already open.
 The implementation plan includes advanced read analysis in the first delivery.

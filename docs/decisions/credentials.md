@@ -29,7 +29,7 @@ Implementation notes: `trust.json` gets the optional list `commands`: connection
 
 The code implements the credential phase, with authorized plain text, migration, refused password, and separate deletion.
 Keychain and Secret Service in a container are validated; the Secret Service still needs a repeat on a real Linux desktop.
-The [vault validation](../INITIAL_PLAN.md#validation-of-the-real-vaults) records the native checks and pending desktop validation.
+The [vault validation](../plan/01-state-of-this-document.md#validation-of-the-real-vaults) records the native checks and pending desktop validation.
 The tests with an in-memory vault and real databases do not replace that native validation.
 The missing-vault criterion comes from the validation: only responses confirmed on Linux, never on macOS.
 

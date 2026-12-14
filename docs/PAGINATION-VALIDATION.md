@@ -2,7 +2,7 @@
 
 The buttons live only in table tabs.
 The decisions in `docs/DECISIONS.md` remain in force.
-The sketch in `docs/UI.md` shows the buttons and the load bar.
+The sketch in `docs/ui/03-table-view.md` shows the buttons and the load bar.
 
 ## Scope of the record
 

@@ -287,7 +287,7 @@ The notice after **Accept** names the console that changed, because it can be an
 A proposal that the console invalidates closes its open review, and the status bar gives the reason.
 `console_revision` holds the current revision after the decision.
 Click **Review** in the MCP row or the card, or open **Review agent changes** in the palette and select a proposal.
-SQLN selects the console tab and shows the changes in its editor, as an [inline review](UI.md#inline-review).
+SQLN selects the console tab and shows the changes in its editor, as an [inline review](ui/inline-review.md).
 The tab of a console with a pending proposal starts with `± `.
 Decide each change, or all changes. `Esc` (**Later**) closes the review; the proposal and its decisions stay pending.
 After the last decision, the editor stays, and the card shows the next proposal.

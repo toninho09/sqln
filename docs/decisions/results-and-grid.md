@@ -27,6 +27,8 @@ The owner approved closing the alias gap of the hidden columns. This replaces th
 
 ## Hidden columns of a connection — 2026-12-14
 
+Partly replaced by [Hidden columns follow aliases and expressions — 2026-12-14](#hidden-columns-follow-aliases-and-expressions--2026-12-14).
+
 The owner approves a list of column names for each connection whose values SQLN replaces with `********`, so a screen share, a copy, an export, or the agent of the connection never receives them.
 
 | Point | Approved decision | Rejected | Reason |
@@ -124,6 +126,8 @@ This entry replaces point 11 of "Result tabs by statement number — 2026-11-20"
 
 ## Result tabs by statement number — 2026-11-20
 
+Partly replaced by [Removed key name gridKeepPrevious — 2026-11-30](#removed-key-name-gridkeepprevious--2026-11-30).
+
 The user asks for result tabs like DataGrip: each statement of the console has a number, its result opens a tab with that number, and a new run of the same statement replaces only that tab.
 This entry replaces the rule "clear the previous result tabs when accepting a new execution" of the [initial plan](../INITIAL_PLAN.md) and the retention of the [analysis of loaded results](#analysis-of-loaded-results).
 
@@ -213,6 +217,8 @@ The user requests text selection with the mouse and approves `Shift+arrows` and 
 - Shared read-only text windows use the same selection and copy behavior. Existing scroll and row keys stay unchanged.
 
 ## Analysis of loaded results
+
+Partly replaced by [Result tabs by statement number — 2026-11-20](#result-tabs-by-statement-number--2026-11-20).
 
 The user approves column profiles, ordered text charts, and differences between consecutive console executions.
 [Result tabs by statement number](#result-tabs-by-statement-number--2026-11-20) replaces the retention and the comparison of consecutive executions with a comparison of two open tabs.
@@ -307,6 +313,8 @@ Implementation notes:
 - Database rollback does not reverse external effects or writes to nontransactional storage from triggers.
 
 ## Horizontal wheel on the grid — 2026-11-03
+
+Partly replaced by [Horizontal scrollbar in the console editor](editor.md#horizontal-scrollbar-in-the-console-editor).
 
 The user asked for a horizontal scroll of the grid with the touchpad. Before this change, only the ER diagram read the horizontal wheel.
 

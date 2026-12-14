@@ -52,7 +52,7 @@ The crate of each module and its dependencies: "Module map" below.
 
 ### Decision records
 
-- A new decision goes at the top of its area file in `docs/decisions/`. When it replaces an older decision completely, add ` (replaced)` to the older heading, so `--toc` and `--find` show it. Never delete a decision.
+- A new decision goes at the top of its area file in `docs/decisions/`. When the area file passes 40 KB, move its oldest decisions to the top of `<area>-2.md` (and so on), keep the line that lists the parts at the top of each file, fix the links that `scripts/check-doc-links.sh` reports, and run `scripts/decisions-index.sh`. When it replaces part of an older decision, add a line "Partly replaced by" under the older heading, with a link to the newer heading. When it replaces an older decision completely, move the older section to `docs/decisions/archive/<area>.md`, newest first, and link it from the newer decision. Never delete a decision.
 
 ## Documentation
 
@@ -60,27 +60,28 @@ Keep detailed key maps and feature rules out of `AGENTS.md`.
 
 | The change | Update |
 |---|---|
-| A choice that the owner approved | Add the decision at the top of its area file in `docs/decisions/`. Add its line at the top of the table "All decisions" in `docs/DECISIONS.md`. |
-| A new module, or a change in how a feature works | The row of the feature in `docs/FEATURE-MAP.md`. The module list of section 2 of `docs/ARCHITECTURE.md`, and the crate list of "Module map" below. |
-| A new database | Each place of "Add a database" in `docs/ARCHITECTURE.md`. A guide in `docs/<NAME>.md`, with its lines in `scripts/build-docs.sh`, in `book/src/SUMMARY.md` and in the "Documentation" list of `README.md`. |
+| A choice that the owner approved | Add the decision at the top of its area file in `docs/decisions/`. Run `scripts/decisions-index.sh` to rewrite the table "All decisions" in `docs/DECISIONS.md`. |
+| A new module, or a change in how a feature works | The row of the feature in `docs/FEATURE-MAP.md`, with paths from the repository root; `scripts/check-doc-paths.sh` fails on a path that does not exist. The module list of `docs/architecture/02-crates-and-modules.md` and its parts, and the crate list of "Module map" below. |
+| A new database | Each place of "Add a database" in `docs/architecture/04-connector-contract-2.md`. A guide in `docs/<NAME>.md`, with its lines in `scripts/build-docs.sh`, in `book/src/SUMMARY.md` and in the "Documentation" list of `README.md`. |
 | A key, a command, or a hint | `docs/KEYMAP.md`. |
-| A screen, a dialog, or a flow | The matching sketch in `docs/UI.md`. The images: run `make screenshots`. |
+| A screen, a dialog, or a flow | The matching sketch in `docs/ui/`; a new section also gets its row in the index `docs/UI.md`. The images: run `make screenshots`. |
 | A feature that the user sees | The matching section of `README.md`. The guide of the area: `docs/CONNECTIONS.md`, `docs/CONSOLES.md`, `docs/DATA.md`, `docs/SETTINGS.md`, `docs/CLI.md`, `docs/SECURITY.md`, `docs/KAFKA.md`, `docs/MONGODB.md`, `docs/ELASTICSEARCH.md`, `docs/AI_COMPLETION.md` or `docs/MCP.md`. |
 | A step or a key of a topic of the `F1` guide | The topic in `src/app/key_help.rs`. |
 | The Kafka, MongoDB, Elasticsearch, or Cassandra language | Its `guide.md` in the crate. The AI completion and the MCP agent read it. |
-| The version | `Cargo.toml`, `Cargo.lock`, and the version in the sketches of `docs/UI.md`. Then run `make screenshots`: the start screen shows the version. |
+| The version | `Cargo.toml`, `Cargo.lock`, and the version in the sketches of `docs/ui/`. Then run `make screenshots`: the start screen shows the version. |
 | The rules or the routing for agents | `AGENTS.md`, and this file for the details. |
 
 Tests check three documents against the code: `crates/core/tests/sqln_core/docs.rs` fails when `docs/KEYMAP.md` lacks a default key or `docs/CLI.md` lacks an option, a usage line, or a help topic; `crates/sql/tests/sqln_sql/languages.rs` fails when a text that lists the languages that are not SQL misses one.
 
-`scripts/build-docs.sh` lists the documents of the public site. `AGENTS.md`, this file, `docs/DECISIONS.md`, `docs/decisions/` and `docs/INITIAL_PLAN.md` stay in the repository.
+`scripts/build-docs.sh` lists the documents of the public site. `AGENTS.md`, this file, `docs/DECISIONS.md`, `docs/decisions/`, `docs/INITIAL_PLAN.md` and `docs/plan/` stay in the repository.
 The release workflow generates the release notes. The repository has no change log file.
 
 ## Makefile commands
 
 - `make fmt`: formats the code.
-- `make lint [P=<package>]`: runs `cargo fmt --all --check`, `scripts/check-test-files.sh`, `scripts/check-unused-pub.sh`, and `cargo clippy`. `P` limits Clippy to one package, for example `P=sqln-ui`.
+- `make lint [P=<package>]`: runs `cargo fmt --all --check`, `scripts/check-test-files.sh`, `scripts/check-doc-paths.sh`, `scripts/check-doc-links.sh`, `scripts/decisions-index.sh --check`, `scripts/check-unused-pub.sh`, and `cargo clippy`. `scripts/check-doc-paths.sh` fails when `AGENTS.md`, a document of `docs/`, or a section of `docs/architecture/`, `docs/ui/`, or `docs/plan/` names a path of `src/`, `crates/`, `tests/`, `benches/`, `scripts/`, or `docs/` that does not exist. `P` limits Clippy to one package, for example `P=sqln-ui`.
 - `make test [P=<package>] [T=<target>] [F=<name>]`: runs the tests of all workspace crates and prints one summary line. Database tests skip when their databases are unavailable. With `P`, `T`, or `F`, `cargo test` runs only that package, that test target, or the tests whose name contains `F`. The target fails when no test matched. `T` is a test target name: `sqln` for `tests/`, `sqln_<crate>` for `crates/<crate>/tests/`.
+- `make test-changed [BASE=<ref>]`: runs the suite of `make test` for the packages that differ from `HEAD` (or from `BASE`, such as `main`) and the workspace packages that depend on them, from `scripts/changed-packages.sh`. A change of `Cargo.toml` or `Cargo.lock` runs the workspace; a change of documents or scripts only prints "no package changed". `make check` still runs everything before delivery.
 - `make test-integration`: builds the tests, then runs the database tests one database group at a time. Each group starts its Docker databases, runs its tests, and removes the databases with their volumes. `DB="sql mongodb"` selects groups. `TLS=1` adds the TLS services of each group, creates the test certificates, and lets no TLS test skip. It fails when a filter of the plan matches no test, and when a test skips without a planned reason. The CI runs `make test-integration TLS=1`. `scripts/test-integration.sh --running` runs all groups one time on services that already run. See `scripts/test-integration.sh`.
 - `make audit`: checks the dependencies against the RustSec advisories with `cargo-deny`. The exceptions and their reasons are in `deny.toml`. The CI runs the same check.
 - `make bench`: runs performance and memory reports, then release-mode latency tests.
@@ -125,4 +126,4 @@ tests/             Tests that need `sqln` (application or binary). Every file is
 ```
 
 The `sqln` crate re-exports every module, so `sqln::<module>` paths stay valid.
-Section 2 of [ARCHITECTURE.md](ARCHITECTURE.md#2-crates-and-modules) gives the detailed module responsibilities.
+[Crates and modules](architecture/02-crates-and-modules.md) of the architecture gives the detailed module responsibilities.

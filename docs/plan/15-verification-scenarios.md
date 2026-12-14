@@ -1,0 +1,237 @@
+# 15. Verification scenarios
+
+These scenarios serve as the acceptance base for the defined requirements.
+The results of the technical tests are in [docs/RESULTS.md](../RESULTS.md), and the product tests are in `tests/`.
+
+## Consoles and interface
+
+- Open several consoles without mixing their texts or results.
+- Run the selection as the default action when a selection exists.
+- Without a selection, run the statement under the cursor.
+- Run the whole script only through the corresponding action.
+- Refuse a second execution in the same console while a pending or active one exists.
+- Apply that restriction during the pool wait, execution, read, and finalization.
+- Do not create an extra execution queue for the same console.
+- Allow simultaneous execution on different consoles, according to the pool limit.
+- Allow a new execution after the previous one ends, including inside an open transaction.
+- Show editor and results at the same time in the console view.
+- Open the table view with a double click on a mouse-capable terminal.
+- Allow keyboard navigation even when mouse support exists.
+- Edit one console while another runs or waits for a connection.
+- Start in the conventional mode when no configuration selects another mode.
+- Switch between conventional shortcuts and Vim through configuration.
+- Use Vim navigation in the object navigator, lists, tabs, grids, and dialogs.
+- Insert `j` and `k` in fields under edit without triggering the interface navigation.
+- Keep the mouse available in both keyboard modes.
+- Resize the panel division by drag and collapse the side navigator.
+- Keep editor and results visible together after resizing or collapsing the navigator.
+- Get suggestions of schemas, tables, views, and columns without querying the database on each key.
+- Suggest built-in functions with signatures from local lists; preserve existing parentheses and arguments.
+- Not run SQL when the cursor is outside a statement.
+- Keep the execution running while editing the text of the same console.
+- With suggestions open in the editor, accept with `Tab` and break the line with `Enter`, according to `suggestionKeys`.
+- Offer search and replace in the editor.
+- Suggest the dialect keywords without a catalog available.
+- Suggest qualified names, quoted identifiers, and aliases.
+- Not write the catalog cache to disk.
+- Read the columns of a table only when using it.
+- Not send data outside the configured databases.
+- Offer `--project`, `--log`, `--version`, and `--help`.
+- Select cells by drag in the grid.
+- Not interpret external data, names, and errors as terminal control sequences.
+- Show a message on a small terminal, without losing the state.
+- Copy with `Ctrl+C` when there is a selection and do nothing without a selection.
+- Restore the terminal and write the pending texts after a panic.
+- Write the pending texts and exit on a shutdown signal.
+- Answer a key in under 50 ms with 256 MiB of loaded data.
+
+## Connection form and transport
+
+- Register a connection through the form or a URI, keeping the same scope and credential rules.
+- Select project by default when registering with an active project, allowing to choose global.
+- Offer only the global scope when there is no active project.
+- Require a name and reject repeated names in the same scope, case-insensitive.
+- Apply the same name validation when renaming a connection.
+- Allow equal names between global and project, keeping distinct identities and marking the origin.
+- Require a disconnect before changing access data, TLS, or the pool limit of a connected definition.
+- Not keep a pending change of those parameters for later application.
+- Not persist a password inside a URI in the project configuration.
+- Require TLS with certificate verification by default on remote PostgreSQL and MySQL hosts.
+- Not fall back insecurely after a verification failure.
+- Allow explicit TLS disabling and passwordless TLS access to localhost.
+- Not use the project scope as a reason to skip TLS on a remote host.
+- Open SQLite databases in files, and open `:memory:` as one database in memory that lives in the single session of its pool.
+- Refuse writes on a read-only connection, including after the session cleaning.
+- Consider local `localhost`, `127.0.0.0/8`, `::1`, and Unix socket.
+- Connect on first use, without opening connections at application startup.
+- Show host, port, user, and TLS before the first connection to a destination on this machine.
+- Ask again when one of those values changes.
+- Not ask that confirmation when the user registers or changes the connection on this machine.
+- Not write the destination confirmation into the project files.
+- Test the connection through the form with the same TLS rules.
+- Accept a Unix socket as a local connection.
+- Connect with a custom CA and a client certificate.
+- Ask before creating a missing SQLite file.
+- Use the SQLite default for `foreign_keys`, unless the connection says otherwise.
+- Respect the SQLite lock deadline and show a visible error.
+
+## Pool and transactions
+
+- Use a limit of five per connection definition when no other value is configured.
+- Make the sixth request wait if the five connections are busy.
+- Keep the wait without a maximum deadline while the pool stays busy.
+- Cancel a waiting request without sending its SQL to the database.
+- Not affect queries or transactions of other consoles when cancelling the wait.
+- Tell the queue wait apart from a connection failure.
+- Apply the default 30-second deadline to the connection establishment, respecting a different configured value.
+- Offer a default SQL timeout of 30 seconds, configurable and with an option to run without a deadline.
+- Apply the timeout per statement, without summing the time of the other script statements.
+- Subtract the pool wait from the SQL timeout.
+- Include the row read in the statement deadline.
+- Not confuse the SQL timeout with the connection deadline or the pool wait.
+- Not repeat SQL or resolve transactions automatically after a timeout.
+- Not use the connection establishment deadline to end the wait for pool availability.
+- Not use the connection establishment deadline as a duration limit of an SQL query.
+- Respect the changed limit in the connection configuration.
+- Use a limit of one without opening a connection per console.
+- Make a second console wait when the single connection is busy.
+- Use free connections while another console keeps a transaction.
+- Start new consoles with autocommit on.
+- Allow selecting a manual transaction per console.
+- Verify the autocommit effects on scripts according to the semantics of each database.
+- Not create a transaction for the whole script just by sending its statements together to the driver.
+- Not undo automatically changes already committed if a later statement fails.
+- Keep the transaction reservation until commit or rollback.
+- Not run commands of another console inside a reserved transaction.
+- Use the same connection between all the statements of a script, including in autocommit.
+- Keep session settings and temporary tables between the statements of the same script.
+- Clean that state before offering the connection to another execution.
+- Not clean a connection during a script, read in progress, or active transaction.
+- Not change persistent table data to clean the session.
+- Not make the connection available while its cleaning is in progress or cannot be confirmed.
+- Drop the connection whose cleaning cannot be confirmed.
+- Not return the connection to the pool between the statements of a script.
+- Release the reservation after the script ends, when there is no active transaction.
+- Not require the same connection in later executions outside a transaction.
+- Make the catalog read respect the pool limit.
+- Confirm the behavior on the three initial databases.
+- Replace a lost idle connection without repeating SQL.
+- Fail a lost reserved connection without repeating SQL.
+- Require confirmation before the next execution after losing an open transaction.
+- Apply the selected database or schema on each execution, even with another physical connection.
+- Keep the temporary cancellation connection outside the pool limit, without running user SQL.
+
+## Scripts and indicators
+
+- Offer Stop script without closing the console or erasing its text or the loaded rows.
+- Cancel the wait when Stop script happens before the SQL send.
+- Not send the next statements after accepting the stop, without promising immediate cancellation at the server.
+- Send the cancellation before closing a connection, in Stop script and the SQL timeout.
+- Wait 5 seconds for the statement response after the cancellation.
+- Close the connection after that deadline, without an open transaction.
+- Ask for confirmation before closing the connection with an open transaction.
+- Wait for the end of the statement if the user refuses the close, without sending the next ones.
+- Close the connection if the temporary connection cannot be opened, respecting the confirmation with an open transaction.
+- Not reuse the connection before the response of the cancelled statement.
+- Not let a late cancellation hit another statement.
+- Report an unknown result after closing the connection during a statement.
+- Not run commit or rollback automatically when stopping the script.
+- Stop at the first statement with an error.
+- Not run the next statements.
+- Show success and error beside the corresponding statements.
+- Not confuse a successful execution with a commit.
+- Show an error that appears after the first rows.
+- Map results and errors to the correct statement in scripts with several lines.
+- Accept `DELIMITER` on MySQL.
+- Refuse `COPY FROM STDIN` with a clear message.
+- Show one tab per `CALL` result.
+- Show `EXPLAIN` in the common grid.
+- Stop a table view query with the interruption sequence.
+- Refuse a filter with another statement, such as `1=1; DELETE FROM t`.
+- Keep the `LIMIT` when the filter ends with a `--` comment.
+
+## Results
+
+- Mark when a value exceeds the data limit, keeping the existing rows and without faking a null or empty value.
+- Compare the TSV output with the JetBrains default extractor for special values, without headers.
+- Copy data as TSV by default, without headers.
+- Copy `NULL` as an empty field and an empty string as `""`.
+- Keep the trailing `NULL` columns of the line, the trailing spaces, and the CR in quotes.
+- Quote values with tab, LF, or quotes, doubling the inner quotes.
+- Copy binaries as valid text or, in the other cases, as `0x` and uppercase hexadecimal.
+- Keep the row and column order of the selection in the copy.
+- Use the system clipboard when available.
+- Try OSC 52 when the system offers no clipboard and the terminal allows that protocol.
+- Report failure or missing support without using temporary files.
+- Show results in separate tabs.
+- Clear the previous results of the console when accepting a new execution, including before waiting for a connection.
+- Free the budget of the discarded data, keeping the text and the open transaction.
+- Not clear the results when rejecting an execution attempt because the console is already busy.
+- Not affect results of other consoles or table views with that clearing.
+- Share the main tab strip between consoles and table views.
+- Show only data in the table view. The structure stays in an own tab.
+- Select the existing tab when opening the same table again, without duplicating the tab.
+- Keep same-named tables of different connections as distinct items.
+- Show a `WHERE` filter and sorting bar above the table grid.
+- Offer autocomplete in the `WHERE` and `ORDER BY` fields.
+- Edit the fields without running queries automatically.
+- Apply the edit with `Enter` when the focus is on the bar fields.
+- Accept the autocomplete suggestion with `Tab` without running the query.
+- Apply the fields with `Enter` even with autocomplete open, without implicitly accepting the highlighted suggestion, unless `suggestionKeys` is `enter` or `both`.
+- Clear the grid and show the error when a filter or a sorting is invalid.
+- Not restore old data because of events of a previous query.
+- Apply at once a sorting chosen by header click.
+- Keep the already applied filter, without applying a `WHERE` draft because of that click.
+- Not apply an automatic sort when opening a table, even with a primary key.
+- Keep filters and sorting while the tab is open and discard them at close.
+- Reopen a table without recovering the filters or the sorting of the previous tab.
+- Restore table tabs when `reopenTabs` is on, without rows, filters, sorting, or a database read at startup.
+- Verify filter, sorting, and pagination together.
+- Fetch each page of the table view with a new query.
+- Return the connection to the pool between the pages of the table view.
+- Wait for a free connection when loading more rows with the pool busy.
+- Ask for one extra row on each page, without using `COUNT`.
+- Report the unstable order risk when no sorting is applied.
+- Apply the fields with `[Apply]`, with the same effect as `Enter`.
+- Clear the fields and apply the query without a filter or sorting with `[Clear]`.
+- Show the text provided by the database, without converting time zones or changing precision.
+- Resize the columns and open long values in a detail window.
+- Select data by range.
+- Search only in the loaded rows, without querying the database.
+- Open a view in the table view, with a label that identifies it.
+- Show notices, errors, and commands without rows in the Messages tab.
+- Show a result without rows with the columns and the zero-row indication.
+- Allow checked cell updates only in eligible table tabs; preserve read-only behavior in other grids.
+- Allow change commands through the editor.
+- Load 100 rows per page in the table view, by default.
+- Respect the configured page size.
+- Fetch the next page only after the load-more action.
+- Append the new rows to the previous ones, without replacing the already loaded rows.
+- Keep the previous rows available in the grid after loading more.
+- Keep the grid rows only in memory, without cache files or temporary storage of the application.
+- Apply the default budget of 256 MiB to the sum of the data of all the grids of the instance.
+- Respect a changed budget in the effective configuration.
+- Suspend new loads at the cap, without erasing loaded rows.
+- Free the corresponding budget when closing tabs and discarding their data.
+- Not fetch a page not requested yet just because budget was freed.
+- Treat the exhausted budget as the row cap in the consoles.
+- Refuse Load more in the table view while the budget is exhausted.
+- Not run commit or rollback automatically because of the budget.
+- Discard the data when the corresponding tab closes.
+- Reopen the script without restoring results or running SQL automatically.
+- Read each console result up to the configured cap, without waiting for a user action.
+- End the read at the cap and report that the result may have more rows.
+- Not offer Load more in the consoles.
+- Keep editor text unchanged; add `LIMIT` only to eligible sent SQL when `capInSql` is on. Never repeat SQL automatically for more rows.
+- Allow walking the read rows without a new query.
+- Use 1,000 rows as the default cap.
+- Cancel a read query at the cap only without an open transaction.
+- Consume the remaining rows without keeping them in the other cases.
+- Not allow closing a result tab while its statement still reads rows.
+- Move forward only after the driver finalizes the previous result.
+- Stop the script if the read finalization returns an error.
+- Not request automatic commit when ending the read.
+- Keep the reservation of a manual transaction after the read ends.
+- Handle console results with zero rows, below the cap, exactly at the cap, and above the cap.
+- Handle table pages with zero, fewer than 100, exactly 100, and more than 100 rows.
+

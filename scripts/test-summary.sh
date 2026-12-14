@@ -12,13 +12,20 @@
 # fails the run. Without a plan, the run checks the filters of the plan of
 # scripts/test-integration.sh. SQLN_TEST_ALLOWED_SKIPS holds the variables that the run leaves
 # out on purpose: a test can skip when its message names one of them.
+# SQLN_TEST_PACKAGES holds the package arguments, for example "-p sqln-sql -p sqln";
+# by default, --workspace.
 # Other libtest arguments are not supported; run cargo test directly for those.
+#
+# Each failing test adds a line to target/test-failures.log: the time, the test
+# binary, and the test name. The log outlives the run, so a test that fails only
+# sometimes shows up: sort -k3 target/test-failures.log | uniq -c -f2.
 
 dir="$(mktemp -d)"
 status=0
 
 # Build only; the binaries run separately below.
-if ! cargo test --workspace --no-run --message-format=json-render-diagnostics "$@" >"$dir/build.json" 2>"$dir/build.err"; then
+# shellcheck disable=SC2086 # the package arguments split on spaces
+if ! cargo test ${SQLN_TEST_PACKAGES:---workspace} --no-run --message-format=json-render-diagnostics "$@" >"$dir/build.json" 2>"$dir/build.err"; then
   cat "$dir/build.err"
   rm -rf "$dir"
   exit 1
@@ -72,8 +79,9 @@ if [ -n "$SQLN_TEST_PLAN" ]; then
   fi
 else
   # The full suite also checks the plan of make test-integration, so that a moved or
-  # renamed database test fails here and not only when its group runs.
-  if [ $# -eq 0 ] || [ "$*" = "--tests" ]; then
+  # renamed database test fails here and not only when its group runs. A run of
+  # some packages builds only some targets, so it skips this check.
+  if [ -z "$SQLN_TEST_PACKAGES" ] && { [ $# -eq 0 ] || [ "$*" = "--tests" ]; }; then
     if ! plan_runs "$(scripts/test-integration.sh --plan)" >/dev/null; then
       echo "fix plan() in scripts/test-integration.sh" >&2
       rm -rf "$dir"
@@ -136,6 +144,19 @@ if [ "$status" -ne 0 ]; then
   if [ "$printed" -eq 0 ]; then
     echo "no test output; see the build or run logs"
   fi
+  # Keep the failures for later: one line per failing test, or per binary when
+  # its output names no test.
+  history="target/test-failures.log"
+  mkdir -p target
+  when="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  while IFS= read -r bin; do
+    name="$(basename "$bin")"
+    tests="$(sed -n 's/^---- \(.*\) stdout ----$/\1/p' "$dir/log-$name")"
+    printf '%s\n' "${tests:--}" | while IFS= read -r test; do
+      printf '%s\t%s\t%s\n' "$when" "${name%-*}" "$test"
+    done
+  done <"$dir/failed" >>"$history"
+  echo "failures recorded in $history"
 fi
 
 if [ -n "$SQLN_TEST_PLAN" ]; then

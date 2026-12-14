@@ -9,8 +9,9 @@ Never present yourself as a coauthor: no `Co-Authored-By`, no "Generated with" o
 Each read enters the context. Read the part that answers the question.
 
 - Above 20 KB, never read a whole document. Use `scripts/doc-section.sh`: `--find 'text'` lists the matching headings of `AGENTS.md` and `docs/`; `--toc FILE 2` lists the top headings; `FILE 'heading'` prints a section; `--top FILE 'heading'` prints it up to its first subheading and lists the rest.
+- `docs/ARCHITECTURE.md`, `docs/UI.md` and `docs/INITIAL_PLAN.md` are indexes: each section is a file in `docs/architecture/`, `docs/ui/` or `docs/plan/`.
 - `docs/AGENT-REFERENCE.md` holds the details of this file: "Rules in detail", "Documentation" (what to update), "Makefile commands", "Integration tests", "Module map". Read the section when the task reaches it.
-- In `docs/decisions/`, newer decisions are at the top. Skip the headings marked `(replaced)`. `docs/DECISIONS.md` is only the index.
+- In `docs/decisions/`, newer decisions are at the top; a large area continues with older decisions in `<area>-2.md`, `<area>-3.md`. A line "Partly replaced by …" under a heading names the newer decisions to read too; `docs/decisions/archive/` holds the decisions replaced completely, so skip it. `docs/DECISIONS.md` is only the index.
 - Grep a test name in `tests/`, then read around the match. Do not search inside `target/`.
 - Read `docs/RESULTS.md`, `docs/TOOLS.md` and `docs/PAGINATION-VALIDATION.md` only when the task is about them.
 
@@ -21,23 +22,23 @@ Each read enters the context. Read the part that answers the question.
 | You are changing | Open first | Then read |
 |---|---|---|
 | A key, a shortcut, or a palette command | `crates/core/src/input.rs`, `src/app/commands.rs`, `src/app/keys.rs` | The region in `docs/KEYMAP.md` |
-| The drawing or the keys of a screen | `crates/ui/src/ui/<screen>.rs`, then its flow in `src/app/` | The sketch in `docs/UI.md`, then `docs/decisions/interface.md` |
-| A connector, a dialect, or database SQL | `crates/session/src/connector/mod.rs`, `crates/<driver>/src/`, `crates/sql/src/sql/dialect/<name>.rs`, `crates/exec/src/dialect/<name>.rs` | "4. Connector contract" in `docs/ARCHITECTURE.md`, then `docs/decisions/connectors.md` |
-| Execution, the pool, a transaction, or a stop | `crates/runtime/src/exec/`, `crates/session/src/pool.rs` | "3. Concurrency", "5. Script execution", "6. Own pool" in `docs/ARCHITECTURE.md`, then `docs/decisions/execution.md` |
+| The drawing or the keys of a screen | `crates/ui/src/ui/<screen>.rs`, then its flow in `src/app/` | The sketch of the screen in `docs/ui/` (index `docs/UI.md`), then `docs/decisions/interface.md` |
+| A connector, a dialect, or database SQL | `crates/session/src/connector/mod.rs`, `crates/<driver>/src/`, `crates/sql/src/sql/dialect/<name>.rs`, `crates/exec/src/dialect/<name>.rs` | `docs/architecture/04-connector-contract.md`, then `docs/decisions/connectors.md` |
+| Execution, the pool, a transaction, or a stop | `crates/runtime/src/exec/`, `crates/session/src/pool.rs` | `docs/architecture/03-concurrency.md`, `docs/architecture/05-script-execution.md`, `docs/architecture/06-own-pool.md`, then `docs/decisions/execution.md` |
 | The results grid or a result tab | `crates/ui/src/result.rs`, `crates/core/src/grid/` | `docs/decisions/results-and-grid.md` |
 | The editor, find, or Vim mode | `crates/ui/src/editor/` | `docs/decisions/editor.md`, then "Editor" in `docs/KEYMAP.md` |
 | Autocomplete, AI, MCP, or the agent | `crates/exec/src/complete/`, `crates/exec/src/ai/`, `crates/agent/src/`, `src/mcp.rs` | `docs/decisions/ai-mcp-agent.md`, then `docs/AI_COMPLETION.md` or `docs/MCP.md` |
-| A saved file, a setting, or a console file | `crates/store/src/store/config.rs`, `crates/store/src/store/file.rs`, `crates/store/src/script_file.rs` | "8. Files" in `docs/ARCHITECTURE.md`, then `docs/decisions/files-and-persistence.md` |
-| A password, the vault, or trust | `crates/vault/src/lib.rs`, `crates/store/src/creds.rs`, `crates/store/src/trust.rs`, `src/app/auth/` | "9. Credential reference" in `docs/ARCHITECTURE.md`, then `docs/decisions/credentials.md`, `docs/SECURITY.md` |
-| The command line without the interface | `src/main.rs`, `src/batch.rs`, `src/batch/` | "Commands without the interface" in `docs/ARCHITECTURE.md`, then `docs/CLI.md` |
+| A saved file, a setting, or a console file | `crates/store/src/store/config.rs`, `crates/store/src/store/file.rs`, `crates/store/src/script_file.rs` | `docs/architecture/08-files.md`, then `docs/decisions/files-and-persistence.md` |
+| A password, the vault, or trust | `crates/vault/src/lib.rs`, `crates/store/src/creds.rs`, `crates/store/src/trust.rs`, `src/app/auth/` | `docs/architecture/09-credential-reference.md`, then `docs/decisions/credentials.md`, `docs/SECURITY.md` |
+| The command line without the interface | `src/main.rs`, `src/batch.rs`, `src/batch/` | "Commands without the interface" in `docs/architecture/02-crates-and-modules-2.md`, then `docs/CLI.md` |
 | A test | `tests/<name>.rs`, or `crates/<crate>/tests/sqln_<crate>/`; helpers in `crates/testkit/src/`, `tests/common/mod.rs` | "Integration tests" in `docs/AGENT-REFERENCE.md` |
-| What a feature must do | Its row in `docs/FEATURE-MAP.md` | Its section of `docs/INITIAL_PLAN.md`, then its area in `docs/decisions/` |
+| What a feature must do | Its row in `docs/FEATURE-MAP.md` | Its section in `docs/plan/` (index `docs/INITIAL_PLAN.md`), then its area in `docs/decisions/` |
 
 ## Task delivery
 
 - Check `git status` before editing. Do not revert or include unrelated changes.
 - Make all the edits first, then check: the checks compile the workspace.
-- Iterate with `make lint P=<package>` and `make test P=<package> T=<target> F=<test>` (`T` is `sqln` for `tests/`, `sqln_<crate>` for a crate).
+- Iterate with `make lint P=<package>`, `make test-changed` (the changed packages and their dependents), and `make test P=<package> T=<target> F=<test>` (`T` is `sqln` for `tests/`, `sqln_<crate>` for a crate).
 - Run `make check` before you report done. Fix failures and rerun. Skip checks for read-only analysis.
 - Run `make test-integration` for connectors, database SQL, authentication, TLS, pools, or transactions.
 - Run benchmarks only when the user asks.

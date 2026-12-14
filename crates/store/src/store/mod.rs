@@ -1,7 +1,7 @@
 //! The files of the application: the folders of the two scopes, the configuration,
 //! the scripts of the consoles, and the state of the interface.
 //!
-//! The layout of the files is in `docs/ARCHITECTURE.md`.
+//! The layout of the files is in `docs/architecture/08-files.md`.
 
 pub mod ai;
 pub mod audit;

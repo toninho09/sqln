@@ -36,7 +36,7 @@ requires one. The **Databases** field limits the database indexes the explorer a
 the consoles show; the current index always appears. Valkey uses the same form.
 
 A connection with a password keeps it in the vault of the system. See
-[Security](SECURITY.md#credential-reference).
+[Security](SECURITY.md#password-storage).
 
 ## Connection texts and options
 
