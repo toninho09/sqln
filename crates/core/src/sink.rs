@@ -180,6 +180,16 @@ pub struct ResultSink {
     progress: Option<Arc<ReadProgress>>,
     /// The chart hint of the next result. Each result takes it.
     chart: Option<crate::chart::ChartHint>,
+    /// What a `COPY ... FROM STDIN` sends to the server.
+    copy_input: Option<CopyInput>,
+}
+
+/// What a `COPY ... FROM STDIN` sends: the file that the user chose, or the rows of an
+/// import batch that the application already holds.
+#[derive(Clone, Debug)]
+pub enum CopyInput {
+    File(std::path::PathBuf),
+    Bytes(Arc<[u8]>),
 }
 
 /// The rows of a batch that nobody received leave the budget.
@@ -215,6 +225,7 @@ impl ResultSink {
             capture: None,
             progress: None,
             chart: None,
+            copy_input: None,
         }
     }
 
@@ -240,6 +251,16 @@ impl ResultSink {
 
     pub fn track(&mut self, progress: Arc<ReadProgress>) {
         self.progress = Some(progress);
+    }
+
+    /// Gives what a `COPY ... FROM STDIN` of this statement sends.
+    pub fn copy_from(&mut self, input: Option<CopyInput>) {
+        self.copy_input = input;
+    }
+
+    /// What a `COPY ... FROM STDIN` of this statement sends, if it has an input.
+    pub fn copy_input(&self) -> Option<&CopyInput> {
+        self.copy_input.as_ref()
     }
 
     /// Sends the rows to a file. They skip the row cap and the budget of the grid.

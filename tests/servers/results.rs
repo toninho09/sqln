@@ -349,19 +349,104 @@ fn call_shows_a_result_for_each_set_in_mysql() {
 }
 
 #[test]
-fn copy_with_a_client_stream_is_refused_and_the_session_stays_usable() {
+fn copy_to_stdout_gives_one_row_for_each_line_in_the_data_column() {
     let Some(server) = only(Kind::Postgres) else {
         return;
     };
     let mut h = Harness::open(&server, sessions(1));
-    h.run_ok(&["DROP TABLE IF EXISTS t_copy", "CREATE TABLE t_copy (a int)"]);
-    for sql in ["COPY t_copy FROM STDIN", "COPY t_copy TO STDOUT"] {
-        let run = h.run(&[sql]);
-        assert_eq!(run.end, Some(ExecutionEnd::Failed));
-        assert!(run.error().contains("COPY"), "{run:?}");
-    }
+    h.run_ok(&[
+        "DROP TABLE IF EXISTS t_copy_out",
+        "CREATE TABLE t_copy_out (a int, b text)",
+        "INSERT INTO t_copy_out VALUES (1, 'x'), (2, NULL)",
+    ]);
+    let run = h.run_ok(&["COPY t_copy_out TO STDOUT"]);
+    assert_eq!(run.columns, [["data"]]);
+    assert_eq!(run.grid(), [["1\tx"], ["2\t\\N"]]);
+    let run = h.run_ok(&["COPY t_copy_out TO STDOUT (FORMAT csv, HEADER)"]);
+    assert_eq!(run.grid(), [["a,b"], ["1,x"], ["2,"]]);
     assert_eq!(h.run_ok(&["SELECT 5"]).text(0, 0), "5");
-    h.run_ok(&["DROP TABLE t_copy"]);
+    h.run_ok(&["DROP TABLE t_copy_out"]);
+}
+
+#[test]
+fn copy_to_stdout_stops_at_the_row_cap_and_keeps_the_session() {
+    let Some(server) = only(Kind::Postgres) else {
+        return;
+    };
+    let mut h = Harness::open(
+        &server,
+        Settings {
+            row_cap: 3,
+            ..sessions(1)
+        },
+    );
+    let run = h.run_ok(&["COPY (SELECT generate_series(1, 100000)) TO STDOUT"]);
+    assert_eq!(run.rows.len(), 3, "{run:?}");
+    assert_eq!(h.run_ok(&["SELECT 5"]).text(0, 0), "5");
+}
+
+#[test]
+fn copy_to_stdout_in_the_binary_format_is_refused_with_the_next_action() {
+    let Some(server) = only(Kind::Postgres) else {
+        return;
+    };
+    let mut h = Harness::open(&server, sessions(1));
+    let run = h.run(&["COPY (SELECT 1) TO STDOUT (FORMAT binary)"]);
+    assert_eq!(run.end, Some(ExecutionEnd::Failed));
+    assert!(run.error().contains("binary"), "{run:?}");
+    assert_eq!(h.run_ok(&["SELECT 5"]).text(0, 0), "5");
+}
+
+#[test]
+fn copy_from_stdin_reads_the_file_that_the_user_chose() {
+    let Some(server) = only(Kind::Postgres) else {
+        return;
+    };
+    let mut h = Harness::open(&server, sessions(1));
+    h.run_ok(&[
+        "DROP TABLE IF EXISTS t_copy_in",
+        "CREATE TABLE t_copy_in (a int, b text)",
+    ]);
+    let folder = sqln_testkit::TempDir::new("copy-in");
+    let file = folder.join("rows.csv");
+    // More than one block of the transfer.
+    let rows: String = (0..20_000).map(|n| format!("{n},line {n}\n")).collect();
+    std::fs::write(&file, rows).unwrap();
+    let run = h.run_copy_from("COPY t_copy_in FROM STDIN (FORMAT csv)", Some(&file));
+    assert_eq!(run.end, Some(ExecutionEnd::Completed), "{run:?}");
+    assert_eq!(h.count("t_copy_in"), "20000");
+    assert_eq!(
+        h.run_ok(&["SELECT b FROM t_copy_in WHERE a = 19999"])
+            .text(0, 0),
+        "line 19999"
+    );
+    h.run_ok(&["DROP TABLE t_copy_in"]);
+}
+
+#[test]
+fn copy_from_stdin_without_a_file_or_with_a_bad_file_fails_and_the_session_stays_usable() {
+    let Some(server) = only(Kind::Postgres) else {
+        return;
+    };
+    let mut h = Harness::open(&server, sessions(1));
+    h.run_ok(&[
+        "DROP TABLE IF EXISTS t_copy_bad",
+        "CREATE TABLE t_copy_bad (a int)",
+    ]);
+    let run = h.run_copy_from("COPY t_copy_bad FROM STDIN", None);
+    assert_eq!(run.end, Some(ExecutionEnd::Failed));
+    assert!(run.error().contains("needs a file"), "{run:?}");
+    let folder = sqln_testkit::TempDir::new("copy-bad");
+    let run = h.run_copy_from("COPY t_copy_bad FROM STDIN", Some(&folder.join("none.csv")));
+    assert_eq!(run.end, Some(ExecutionEnd::Failed));
+    assert!(run.error().contains("cannot read the file"), "{run:?}");
+    // A row that the table refuses undoes the copy and keeps the session.
+    let file = folder.join("bad.txt");
+    std::fs::write(&file, "1\nnot a number\n").unwrap();
+    let run = h.run_copy_from("COPY t_copy_bad FROM STDIN", Some(&file));
+    assert_eq!(run.end, Some(ExecutionEnd::Failed));
+    assert_eq!(h.count("t_copy_bad"), "0");
+    h.run_ok(&["DROP TABLE t_copy_bad"]);
 }
 
 #[test]

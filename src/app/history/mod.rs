@@ -119,6 +119,7 @@ impl App {
             .write(|lines| history::append(&persist.store.global, lines));
         let warning = persist.audit_warning();
         self.apply(effect);
+        self.flush_profile();
         if let Some(message) = warning {
             self.apply(Some(Effect::Status(message)));
         }

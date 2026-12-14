@@ -5,4 +5,5 @@
 
 mod duckdb;
 mod target;
+mod token;
 mod tunnel;

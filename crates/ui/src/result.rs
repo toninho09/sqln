@@ -62,6 +62,8 @@ pub struct ResultTab {
     pub cut_short: bool,
     /// True when the grid shows the tree of a plan.
     pub plan: bool,
+    /// The steps of that plan, for the profile.
+    pub plan_nodes: Vec<crate::plan::PlanNode>,
     /// True when the grid shows the differences of two results. The tab is a snapshot: a
     /// new run of its statement removes it.
     pub diff: bool,
@@ -210,6 +212,7 @@ impl ResultTab {
             limit: ReadLimit::None,
             cut_short: false,
             plan: false,
+            plan_nodes: Vec::new(),
             diff: false,
             live: None,
             dropped: 0,
@@ -397,6 +400,7 @@ impl ResultTab {
         self.view = GridView::default();
         self.summary = view.summary;
         self.plan = true;
+        self.plan_nodes = view.nodes;
         true
     }
 

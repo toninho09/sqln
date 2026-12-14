@@ -18,7 +18,18 @@ pub(super) const VIEW: ModalView = ModalView {
         }
     },
     draw,
-    hint: |_| Some(text::HINT_PALETTE),
+    hint: |app| {
+        let search = app
+            .modals
+            .palette
+            .as_ref()
+            .is_some_and(|window| window.is_search());
+        Some(if search {
+            text::HINT_GLOBAL_SEARCH
+        } else {
+            text::HINT_PALETTE
+        })
+    },
     ..ModalView::BASE
 };
 

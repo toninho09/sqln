@@ -110,6 +110,7 @@ fn label(kind: SourceKind, field: Field) -> &'static str {
         Field::SqlTimeout => text::FIELD_SQL_TIMEOUT,
         Field::IdleTimeout => text::FIELD_IDLE_TIMEOUT,
         Field::PreConnect => text::FIELD_PRE_CONNECT,
+        Field::PasswordCommand => text::FIELD_PASSWORD_COMMAND,
         Field::Theme => text::FIELD_CONNECTION_THEME,
         Field::Icon => text::FIELD_CONNECTION_ICON,
         Field::Test => text::BUTTON_TEST,

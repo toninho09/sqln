@@ -551,13 +551,21 @@ impl App {
             .form
             .as_ref()
             .map_or(CredentialName::Session, |form| form.credential);
+        // A password command gives the password, so the connection keeps none: no entry
+        // of the vault and no plain text file.
+        let uses_command = self
+            .modals
+            .form
+            .as_ref()
+            .is_some_and(|form| form.uses_password_command());
         // The form cannot choose plain text, so a saved plain-text reference stays while
         // the connection keeps its network source and the typed password stays the same.
         // The password of a plain text connection is not in the form, so both values are
         // usually absent. A changed destination has no entry in the plain text file: the
         // next connection then asks for the password.
         let typed = |definition: &Definition| definition.password();
-        let keeps_plain = credential == CredentialName::GlobalPlainText
+        let keeps_plain = !uses_command
+            && credential == CredentialName::GlobalPlainText
             && matches!(definition.source, Source::Network(_))
             && self
                 .modals
@@ -565,7 +573,9 @@ impl App {
                 .as_ref()
                 .and_then(|form| form.base.as_ref())
                 .is_some_and(|(base, _)| typed(base) == typed(&definition));
-        if !definition.has_credentials() {
+        // A password command replaces the credential of the connection: none of its old
+        // password comes back when the user removes the command.
+        if uses_command || !definition.has_credentials() {
             credential = CredentialName::None;
         } else if credential != CredentialName::Vault && !keeps_plain {
             credential = if definition.password().is_some() {

@@ -539,3 +539,90 @@ fn a_save_refuses_a_file_that_another_program_changed_after_the_read() {
     assert_eq!(error.to_string(), sqln_core::text::SETTINGS_CHANGED_OUTSIDE);
     assert_eq!(fs::read_to_string(root.config_file()).unwrap(), outside);
 }
+
+#[test]
+fn the_password_command_stays_in_the_file_and_bad_choices_are_refused() {
+    let dir = temp_dir!("config-password-command");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let load = |connection: &str| {
+        let text = format!(r#"{{"version":1,"connections":[{connection}]}}"#);
+        fs::write(store.global.config_file(), text).unwrap();
+        config::load(&store).config
+    };
+    let command = "aws rds generate-db-auth-token --hostname $SQLN_HOST --port $SQLN_PORT --username $SQLN_USER";
+    let config = load(&format!(
+        r#"{{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u","passwordCommand":"{command}"}}"#
+    ))
+    .unwrap();
+    let definition = &config.connections[0].definition;
+    assert_eq!(definition.password_command.as_deref(), Some(command));
+    assert_eq!(
+        definition.trusted_command().as_deref(),
+        Some(format!("password: {command}").as_str())
+    );
+    let entry = config::to_entry("p", definition);
+    assert_eq!(entry.password_command.as_deref(), Some(command));
+    let plain = load(r#"{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u"}"#);
+    let entry = config::to_entry("p", &plain.unwrap().connections[0].definition);
+    assert!(
+        !serde_json::to_string(&entry)
+            .unwrap()
+            .contains("passwordCommand")
+    );
+    for connection in [
+        r#"{"id":"s","name":"s","kind":"sqlite","file":"a.db","passwordCommand":"echo x"}"#,
+        r#"{"id":"r","name":"r","kind":"redis","host":"db","passwordCommand":"echo x"}"#,
+        r#"{"id":"e","name":"e","kind":"postgres","host":"db","username":"u","passwordCommand":"  "}"#,
+        r#"{"id":"b","name":"b","kind":"postgres","host":"db","username":"u","passwordCommand":"echo x","preConnect":"ssh -L $SQLN_LOCAL_PORT:db:1 b"}"#,
+    ] {
+        let error = load(connection).unwrap_err();
+        assert!(
+            error.message.contains("passwordCommand"),
+            "{}",
+            error.message
+        );
+    }
+}
+
+#[test]
+fn each_command_field_has_its_own_trust() {
+    // Regression: a command before the connection that started with the prefix of a
+    // password had the key of that password.
+    let dir = temp_dir!("config-command-trust");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let trusted = |fields: &str| {
+        let comma = if fields.is_empty() { "" } else { "," };
+        let text = format!(
+            r#"{{"version":1,"connections":[{{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u"{comma}{fields}}}]}}"#
+        );
+        fs::write(store.global.config_file(), text).unwrap();
+        config::load(&store).config.unwrap().connections[0]
+            .definition
+            .trusted_command()
+            .map(|command| command.into_owned())
+    };
+    let command = "ssh -L $SQLN_LOCAL_PORT:db:5432 b";
+    assert_eq!(
+        trusted(&format!(r#""preConnect":"{command}""#)).as_deref(),
+        Some(command),
+        "a command before the connection keeps its key"
+    );
+    assert_eq!(
+        trusted(&format!(r#""passwordCommand":"{command}""#)).as_deref(),
+        Some(format!("password: {command}").as_str())
+    );
+    let prefixed = format!("password: {command}");
+    assert_eq!(
+        trusted(&format!(r#""preConnect":"{prefixed}""#)).as_deref(),
+        Some(format!("before: {prefixed}").as_str())
+    );
+    assert_eq!(trusted(""), None);
+}

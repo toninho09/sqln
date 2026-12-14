@@ -19,14 +19,13 @@ impl App {
         });
         let command = target
             .definition
-            .pre_connect
-            .as_ref()
+            .trusted_command()
             .map_or(String::new(), |command| {
                 format!(
                     "\n{}\n{}: {}",
                     text::AUTH_COMMAND_BODY,
                     text::AUTH_COMMAND_LABEL,
-                    printable(command)
+                    printable(&command)
                 )
             });
         let body = format!(
@@ -57,7 +56,11 @@ impl App {
             return;
         };
         let password = attempt.target.password();
-        if attempt.target.refused {
+        if attempt.target.definition.password_command.is_some() {
+            // The command gives a new password at each session. No store keeps one, and
+            // a refusal is not a question for the user.
+            self.finish_auth(None);
+        } else if attempt.target.refused {
             // The stored password is the refused one, so no store can answer.
             self.show_auth_password(true);
         } else if matches!(attempt.action, Use::Save) {

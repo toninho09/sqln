@@ -67,6 +67,9 @@ impl App {
                 (Action::Quit, "quit"),
             ]);
         }
+        if self.diagram().is_some_and(DiagramTab::is_searching) {
+            return HintItem::of(text::HINT_DIAGRAM_SEARCH);
+        }
         let items = if let Some(tab) = self.diagram() {
             self.diagram_hint(tab)
         } else if let Some(tab) = self.compare() {
@@ -341,7 +344,7 @@ impl App {
     fn diagram_hint(&self, tab: &DiagramTab) -> Vec<HintItem> {
         let boxes = !tab.model.entities.is_empty();
         let chosen = tab.selected.is_some();
-        let keys = if tab.keys_only {
+        let keys = if tab.keys_only() {
             "all columns"
         } else {
             "keys only"
@@ -351,6 +354,9 @@ impl App {
             (Action::DiagramOpen, "data", chosen),
             (Action::DiagramStructure, "struct", chosen),
             (Action::DiagramKeysOnly, keys, boxes),
+            (Action::DiagramSearch, "search", boxes),
+            (Action::DiagramSearchNext, "next", tab.search.is_some()),
+            (Action::DiagramExport, "svg", boxes),
             (Action::DiagramCopy, "mermaid", boxes),
             (Action::DiagramReload, "reload", !tab.is_busy()),
             (Action::Help, "help", true),

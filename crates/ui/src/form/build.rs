@@ -409,6 +409,26 @@ impl ConnectionForm {
         Ok(Some(command.to_owned()))
     }
 
+    /// Returns the command that gives the password. An empty field gives no command.
+    pub(super) fn password_command(&self, source: &Source) -> Result<Option<String>, Invalid> {
+        let command = self.trimmed(Field::PasswordCommand);
+        let Source::Network(target) = source else {
+            return Ok(None);
+        };
+        if command.is_empty() || !self.has_password_command() {
+            return Ok(None);
+        }
+        crate::connector::token::check(command, target.engine)
+            .map_err(|message| invalid(Field::PasswordCommand, message))?;
+        if !self.trimmed(Field::PreConnect).is_empty() && self.has_pre_connect() {
+            return Err(invalid(
+                Field::PasswordCommand,
+                text::PASSWORD_COMMAND_PRE_CONNECT,
+            ));
+        }
+        Ok(Some(command.to_owned()))
+    }
+
     /// Builds the definition. The error names the field and holds no input, because a
     /// connection text can hold a password.
     pub fn definition(&self) -> Result<Definition, Invalid> {
@@ -423,12 +443,21 @@ impl ConnectionForm {
             Some(engine) => Source::Network(self.network_target(engine)?),
         };
         let pre_connect = self.pre_connect(&source)?;
+        let password_command = self.password_command(&source)?;
+        let mut source = source;
+        if password_command.is_some()
+            && let Source::Network(target) = &mut source
+        {
+            // The command gives the password, so the definition keeps none.
+            target.password = None;
+        }
         let limit = self.number(Field::Pool, text::FIELD_POOL)?;
         if limit == 0 {
             return Err(invalid(Field::Pool, text::FORM_POOL_ZERO));
         }
         let mut definition = Definition::new(name, source);
         definition.pre_connect = pre_connect;
+        definition.password_command = password_command;
         definition.read_only = self.read_only;
         definition.production = self.production;
         definition.theme = self.theme.clone();

@@ -7,6 +7,7 @@ use super::run_sql::RunTarget;
 use super::{App, Overlay, Screen};
 use crate::connector::TransactionCommand;
 use crate::console::{Focus, GridAction};
+use crate::diagram_tab::DiagramTab;
 use crate::editor::{KeyboardMode, RunScope};
 use crate::input::{Action, Chord, Lookup, Region};
 use crate::store::config::ExplorerSide;
@@ -26,8 +27,8 @@ impl App {
         if self.workspace.navigator_focused {
             return (!self.workspace.navigator.filter_is_editing()).then_some(Region::Navigator);
         }
-        if self.diagram_index().is_some() {
-            return Some(Region::Diagram);
+        if let Some(tab) = self.diagram() {
+            return (!tab.is_searching()).then_some(Region::Diagram);
         }
         if let Some(tab) = self.compare() {
             return tab.result.search.is_none().then_some(Region::Grid);
@@ -112,8 +113,19 @@ impl App {
     fn on_unbound_key(&mut self, key: KeyEvent, chord: Chord, panel: Option<Region>) {
         match panel {
             Some(Region::Grid) => self.on_shifted_grid_key(chord),
+            // A search that `Enter` kept has no text field, so `Esc` closes it.
+            Some(Region::Diagram) if key.code == KeyCode::Esc => {
+                if let Some(tab) = self.diagram_mut()
+                    && tab.search.is_some()
+                {
+                    tab.close_search();
+                }
+            }
             Some(_) => {}
             None if self.workspace.navigator_focused => self.on_tree_filter_key(key),
+            None if self.diagram().is_some_and(DiagramTab::is_searching) => {
+                self.on_diagram_search_key(key);
+            }
             // The home screen has no text field.
             None if self.home() => {}
             None if self.compare_index().is_some() => {
@@ -401,6 +413,7 @@ impl App {
             Action::Rollback => self.transaction(TransactionCommand::Rollback),
             Action::Help => self.open_keys(),
             Action::OpenPalette => self.open_palette(),
+            Action::GlobalSearch => self.open_search(),
             Action::CloseTab => self.close_step(self.console().id),
             Action::Quit => self.request_exit(),
             Action::NextTab => self.switch_tab(true),
@@ -684,6 +697,7 @@ fn home_allows(action: Action) -> bool {
         || matches!(
             action,
             Help | OpenPalette
+                | GlobalSearch
                 | Quit
                 | ToggleNavigator
                 | ReloadConfig

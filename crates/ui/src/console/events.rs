@@ -121,6 +121,7 @@ impl Console {
                 end,
                 error_offset,
                 fix,
+                elapsed: _,
             } if self.is_current(key.execution) => {
                 self.message_key = Some(key);
                 self.on_statement_finished(key.index, status, end, budget);

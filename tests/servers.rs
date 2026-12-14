@@ -55,7 +55,8 @@ use sqln::exec::{
 use sqln::export::{ExportOptions, ExportWriter};
 use sqln::form::Field;
 use sqln::grid::{Budget, ResultTable, Row, Value};
-use sqln::import::statement::{Target, TargetColumn};
+use sqln::import::infer::{Kind as Kind2, create_table_sql};
+use sqln::import::statement::{Conflict, Target, TargetColumn};
 use sqln::import::{ImportFormat, ImportJob, ImportMode, ImportProgress, ReadOptions, log_path};
 use sqln::plan::{Explain, PlanView, plan_view};
 use sqln::sql::{Dialect, split};
@@ -199,6 +200,19 @@ impl Harness {
 
     fn run(&mut self, statements: &[&str]) -> Run {
         let execution = self.start(statements, false);
+        self.collect(execution)
+    }
+
+    /// Runs one statement that reads its rows from `file`, as a `COPY ... FROM STDIN`.
+    fn run_copy_from(&mut self, sql: &str, file: Option<&std::path::Path>) -> Run {
+        let execution = self.manager.run(
+            self.console,
+            vec![sql.to_owned()],
+            RunOptions {
+                copy_input: file.map(std::path::Path::to_path_buf),
+                ..RunOptions::default()
+            },
+        );
         self.collect(execution)
     }
 

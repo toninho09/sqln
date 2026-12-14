@@ -177,7 +177,7 @@ impl App {
         let available = self.command_available(action);
         match action {
             // Only the palette leaves itself out of its list.
-            OpenPalette => true,
+            OpenPalette | GlobalSearch => true,
             Run | RunScript => {
                 in_console && console.focus != Focus::Results && available && console.can_run()
             }
@@ -275,6 +275,7 @@ impl App {
                 text::GROUP_APPLICATION,
                 &[
                     (&[OpenPalette], text::MENU_COMMANDS),
+                    (&[GlobalSearch], text::MENU_SEARCH),
                     (&[Help], text::MENU_KEYS),
                     (&[OpenSettings], text::MENU_SETTINGS),
                     (&[ReloadConfig], text::MENU_RELOAD),
@@ -543,7 +544,7 @@ impl App {
     }
 
     /// Returns a row for each relation of the catalogs in memory. It reads no database.
-    fn relation_commands(&self) -> Vec<Command> {
+    pub(super) fn relation_commands(&self) -> Vec<Command> {
         let mut commands = Vec::new();
         for connection in &self.workspace.connections {
             let Some(catalog) = &connection.catalog() else {
@@ -672,6 +673,16 @@ impl App {
                 if !self.config_blocked() {
                     self.open_script(&entry);
                 }
+            }
+            PaletteRequest::History { connection, sql } => {
+                self.modals.palette = None;
+                if !self.config_blocked() {
+                    self.open_history_text(connection, sql);
+                }
+            }
+            PaletteRequest::Definition { connection, target } => {
+                self.modals.palette = None;
+                self.start_definition(connection, *target);
             }
         }
     }

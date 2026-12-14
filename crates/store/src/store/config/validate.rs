@@ -9,7 +9,7 @@ use crate::connector::target::{
     Engine, cloud_id_address, consumer_group, http_header, mongodb_params, topic_filter,
     warehouse_id,
 };
-use crate::connector::tunnel;
+use crate::connector::{token, tunnel};
 use crate::store::Scope;
 
 pub(super) fn validate(file: &ConfigFile, scope: Scope) -> Result<(), String> {
@@ -135,6 +135,18 @@ fn validate_common(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> 
             .or_else(|| entry.host.clone())
             .unwrap_or_default();
         tunnel::check(command, engine, &host).map_err(|error| format!("preConnect: {error}"))?;
+    }
+    if let Some(command) = &entry.password_command {
+        let Some(engine) = entry.kind.engine() else {
+            return Err("passwordCommand is valid only for network connections.".to_owned());
+        };
+        token::check(command, engine).map_err(|error| format!("passwordCommand: {error}"))?;
+        if entry.pre_connect.is_some() {
+            return Err(format!(
+                "passwordCommand: {}",
+                crate::text::PASSWORD_COMMAND_PRE_CONNECT
+            ));
+        }
     }
     Ok(())
 }

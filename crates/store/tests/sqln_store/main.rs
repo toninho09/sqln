@@ -7,6 +7,7 @@ mod config_file;
 mod connection_options;
 mod credentials;
 mod external_file;
+mod profile;
 mod script_file;
 mod script_list;
 mod script_move;

@@ -159,6 +159,7 @@ fn the_import_of_an_index_has_no_all_or_nothing_mode() {
     let table = ImportTable {
         name: "orders".to_owned(),
         table: "orders".to_owned(),
+        schema: String::new(),
         dialect: Dialect::Elasticsearch,
         columns: vec![TableColumn {
             name: "_id".to_owned(),
@@ -184,6 +185,7 @@ fn the_record_limit_is_in_the_options_and_stays_in_the_choices() {
     let table = ImportTable {
         name: "orders".to_owned(),
         table: "orders".to_owned(),
+        schema: String::new(),
         dialect: Dialect::Postgres,
         columns: Vec::new(),
     };

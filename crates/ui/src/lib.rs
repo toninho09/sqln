@@ -29,8 +29,8 @@ pub(crate) use sqln_core::{
     text, wrap,
 };
 pub(crate) use sqln_exec::{
-    ai, arrange, command_log, compare, complete, connection, data_edit, diagram, dialect, exec,
-    import, navigator, plan, table_sql,
+    ai, arrange, command_log, compare, complete, connection, data_edit, definition, diagram,
+    dialect, exec, import, navigator, plan, table_sql,
 };
 pub(crate) use sqln_export as export;
 pub(crate) use sqln_session::connector;

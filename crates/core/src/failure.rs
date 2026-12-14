@@ -25,6 +25,8 @@ pub enum Fix {
     Port,
     /// The command before the connection did not open its local port.
     PreConnect,
+    /// The password command failed or wrote no token.
+    PasswordCommand,
     /// The socket file does not exist.
     Socket,
     /// SQLN cannot open the database file.

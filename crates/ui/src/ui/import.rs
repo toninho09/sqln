@@ -18,7 +18,7 @@ use super::theme::Theme;
 use crate::export::NullText;
 use crate::grid::printable_start;
 use crate::import::{Encoding, ImportMode, Item};
-use crate::import_form::{Field, ImportForm, Section};
+use crate::import_form::{Destination, Field, ImportForm, OnKey, Section};
 
 const WIDTH: u16 = 78;
 /// The columns of a label. `Rows per batch` needs them, with one space.
@@ -54,7 +54,10 @@ fn label(field: Field) -> &'static str {
         Field::Header => text::FIELD_EXPORT_HEADER,
         Field::Delimiter => text::FIELD_EXPORT_DELIMITER,
         Field::NullText => text::FIELD_EXPORT_NULL,
+        Field::Destination => text::FIELD_IMPORT_DESTINATION,
+        Field::NewName => text::FIELD_IMPORT_NEW_NAME,
         Field::Mode => text::FIELD_IMPORT_MODE,
+        Field::Conflict => text::FIELD_IMPORT_CONFLICT,
         Field::Batch => text::FIELD_IMPORT_BATCH,
         Field::Record => text::FIELD_IMPORT_RECORD,
         Field::Log => text::FIELD_IMPORT_LOG,
@@ -77,10 +80,19 @@ fn choice(form: &ImportForm, field: Field) -> String {
             NullText::Empty => text::VALUE_EXPORT_NULL_EMPTY.to_owned(),
             NullText::Word => text::VALUE_EXPORT_NULL_WORD.to_owned(),
         },
+        Field::Destination => match form.destination() {
+            Destination::Existing => text::VALUE_IMPORT_EXISTING.to_owned(),
+            Destination::New => text::VALUE_IMPORT_NEW.to_owned(),
+        },
         Field::Mode => match form.mode {
             ImportMode::AllOrNothing => text::VALUE_IMPORT_ALL.to_owned(),
             ImportMode::ByBatch => text::VALUE_IMPORT_BATCH.to_owned(),
             ImportMode::LogErrors => text::VALUE_IMPORT_LOG.to_owned(),
+        },
+        Field::Conflict => match form.on_key {
+            OnKey::Fail => text::VALUE_IMPORT_KEY_FAIL.to_owned(),
+            OnKey::Skip => text::VALUE_IMPORT_KEY_SKIP.to_owned(),
+            OnKey::Update => text::VALUE_IMPORT_KEY_UPDATE.to_owned(),
         },
         _ => String::new(),
     }
@@ -134,7 +146,11 @@ fn draw_fields(
     layout: &mut ImportLayout,
     theme: &Theme,
 ) {
-    for (y, field) in (pane.y + FIRST_FIELD_ROW..).zip(form.fields()) {
+    let fields = form
+        .fields()
+        .into_iter()
+        .filter(|field| *field != Field::Columns);
+    for (y, field) in (pane.y + FIRST_FIELD_ROW..).zip(fields) {
         let row = Rect {
             y,
             height: 1,
@@ -211,21 +227,34 @@ fn draw_columns(
     layout.fields.push((
         Field::Columns,
         Rect {
+            y: pane.y + FIRST_FIELD_ROW,
             height: rows,
             ..pane
         },
     ));
+    let new_table = form.destination() == Destination::New;
+    let shows_keys = form.shows_keys();
     let list = form.table().columns.iter().enumerate();
     let list = list.skip(first).take(visible);
     for (y, (index, column)) in (pane.y + FIRST_FIELD_ROW + 1..).zip(list) {
         let source = form.mapping.get(index).copied().flatten();
         let source = source.and_then(|source| form.source_columns().get(source));
         let source = source.map_or(text::VALUE_IMPORT_IGNORE, String::as_str);
+        let name = match (shows_keys, form.is_key(index)) {
+            (true, true) => format!("[key] {}", column.name),
+            (true, false) => format!("      {}", column.name),
+            _ => column.name.clone(),
+        };
+        let (kind, source) = if new_table {
+            (format!("< {} >", column.data_type), source.to_owned())
+        } else {
+            (column.data_type.clone(), format!("< {source} >"))
+        };
         let row = format!(
             "{}{}{}",
-            cell(&column.name, NAME_WIDTH),
-            cell(&column.data_type, TYPE_WIDTH),
-            cell(&format!("< {source} >"), source_width)
+            cell(&name, NAME_WIDTH),
+            cell(&kind, TYPE_WIDTH),
+            cell(&source, source_width)
         );
         let style = match (index == form.column, focused) {
             (true, true) => theme.dialog_focus,
@@ -322,7 +351,7 @@ pub fn draw_import(frame: &mut Frame, form: &ImportForm, theme: &Theme) -> Impor
         ..ImportLayout::default()
     };
 
-    let title = text::import_title(&form.table().name);
+    let title = text::import_title(form.target_name());
     draw_text(frame, pane, pane.y, Line::styled(title, theme.hint));
 
     let footer = pane.height.saturating_sub(FOOTER_ROWS + FIRST_FIELD_ROW);
@@ -336,11 +365,29 @@ pub fn draw_import(frame: &mut Frame, form: &ImportForm, theme: &Theme) -> Impor
             draw_format_note(frame, form, pane, theme);
         }
         Section::Options => draw_fields(frame, form, pane, &mut layout, theme),
-        Section::Columns => draw_columns(frame, form, pane, footer, &mut layout, theme),
+        Section::Columns => {
+            // The fields of the destination come first, and the list takes the rest.
+            let above = u16::try_from(form.fields().len().saturating_sub(1)).unwrap_or(0);
+            draw_fields(frame, form, pane, &mut layout, theme);
+            let list = Rect {
+                y: pane.y + above,
+                height: pane.height.saturating_sub(above),
+                ..pane
+            };
+            draw_columns(
+                frame,
+                form,
+                list,
+                footer.saturating_sub(above),
+                &mut layout,
+                theme,
+            );
+        }
         Section::Preview => {
             layout.fields.push((
                 Field::Preview,
                 Rect {
+                    y: pane.y + FIRST_FIELD_ROW,
                     height: footer,
                     ..pane
                 },

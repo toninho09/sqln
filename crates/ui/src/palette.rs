@@ -4,6 +4,7 @@
 use crossterm::event::KeyEvent;
 
 use crate::catalog::RelationRef;
+use crate::definition;
 use crate::exec::ConnectionId;
 use crate::filter_list::{FilterList, ListRequest};
 use crate::form;
@@ -31,6 +32,16 @@ pub enum Target {
     },
     /// A saved console.
     Console(Box<ScriptEntry>),
+    /// A statement of the history. The search opens it in a new console.
+    History {
+        connection: ConnectionId,
+        sql: String,
+    },
+    /// An object of a schema that is not a relation. The search reads its DDL.
+    Definition {
+        connection: ConnectionId,
+        target: Box<definition::Target>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,11 +74,32 @@ pub enum PaletteRequest {
     },
     /// Opens a saved console, or it selects the tab that shows it.
     Console(Box<ScriptEntry>),
+    /// Opens a new console with a statement of the history. Nothing runs.
+    History {
+        connection: ConnectionId,
+        sql: String,
+    },
+    /// Reads the DDL of an object and opens it in a new console.
+    Definition {
+        connection: ConnectionId,
+        target: Box<definition::Target>,
+    },
 }
 
 #[derive(Clone, Debug)]
 pub struct Palette {
     list: FilterList<Command>,
+    /// The state of the global search. The command palette has none.
+    search: Option<Search>,
+}
+
+/// The state of the global search, which reads files after it opens.
+#[derive(Clone, Copy, Debug)]
+struct Search {
+    /// True until the last slice of the files arrives.
+    indexing: bool,
+    /// Tells a late slice of an older search from the slice of this one.
+    generation: u64,
 }
 
 /// A word of the filter can be in the label, in the key, or in the other words.
@@ -96,6 +128,41 @@ impl Palette {
     pub fn new(commands: Vec<Command>) -> Self {
         Self {
             list: FilterList::new(commands, filter_text),
+            search: None,
+        }
+    }
+
+    /// Opens the global search with the rows that memory holds. The files arrive later.
+    pub fn search(commands: Vec<Command>, generation: u64) -> Self {
+        Self {
+            search: Some(Search {
+                indexing: true,
+                generation,
+            }),
+            ..Self::new(commands)
+        }
+    }
+
+    /// Returns true for the global search.
+    pub fn is_search(&self) -> bool {
+        self.search.is_some()
+    }
+
+    /// Returns true while the search waits for the files.
+    pub fn indexing(&self) -> bool {
+        self.search.is_some_and(|search| search.indexing)
+    }
+
+    /// Returns the search of this window, so a late slice can be compared.
+    pub fn generation(&self) -> Option<u64> {
+        self.search.map(|search| search.generation)
+    }
+
+    /// Adds the rows of a slice of the files. `last` ends the wait.
+    pub fn add(&mut self, commands: Vec<Command>, last: bool) {
+        self.list.extend(commands, filter_text);
+        if let Some(search) = &mut self.search {
+            search.indexing &= !last;
         }
     }
 
@@ -141,6 +208,12 @@ impl Palette {
                 view,
             },
             Some(Target::Console(script)) => PaletteRequest::Console(script),
+            Some(Target::History { connection, sql }) => {
+                PaletteRequest::History { connection, sql }
+            }
+            Some(Target::Definition { connection, target }) => {
+                PaletteRequest::Definition { connection, target }
+            }
             None => PaletteRequest::None,
         }
     }

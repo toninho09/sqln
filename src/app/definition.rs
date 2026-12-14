@@ -119,6 +119,7 @@ impl App {
             schema: Some(schema),
             only_schema: true,
             skip_audit: true,
+            copy_input: None,
             ..RunOptions::default()
         };
         read.execution = Some(manager.run(console, statements, options));

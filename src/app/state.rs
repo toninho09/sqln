@@ -196,6 +196,8 @@ pub(super) struct Pending {
     pub(super) diagrams: Vec<ConnectionId>,
     /// The connection that waits for the `.sql` file of an open.
     pub(super) sql_file_open: Option<ConnectionId>,
+    /// The file of a `COPY ... FROM STDIN` that waits for the browser or for its run.
+    pub(super) copy_file: super::copy_file::CopyFile,
     /// The file that waits for the answer of the copy-or-linked question.
     pub(super) sql_file: Option<sql_file::PendingSqlFile>,
     /// A table tab whose key `F` waits for the keys of its table.
@@ -224,6 +226,8 @@ pub(super) struct Background {
     pub(super) registry_writes: connections::VaultWrites,
     /// The answers of the downloads of a DuckDB extension.
     pub(super) installs: connections::Installs,
+    /// The slices of rows that the global search reads from the files.
+    pub(super) search: super::search::SearchChannel,
 }
 
 /// The first choices of the next export and import dialogs.

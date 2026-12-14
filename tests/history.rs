@@ -679,3 +679,101 @@ fn the_settings_show_the_audit_field_in_the_first_section() {
     assert_eq!(form.audit_production(), None);
     assert!(form.inherited(Field::AuditProduction).contains("Off"));
 }
+
+fn profiles(session: &Session) -> Vec<sqln::store::profile::Entry> {
+    let text = fs::read_to_string(session.global.profile_file()).unwrap_or_default();
+    text.lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect()
+}
+
+fn notes(session: &mut Session) -> Vec<String> {
+    session
+        .app
+        .console()
+        .messages
+        .iter()
+        .map(|message| message.text.clone())
+        .collect()
+}
+
+#[test]
+fn a_run_keeps_its_time_under_a_fingerprint_without_values() {
+    let mut session = Session::new("profile-run", "{}");
+    session.run("SELECT a FROM t WHERE a = 41");
+    session.run("SELECT a FROM t WHERE a = 42");
+    let entries = profiles(&session);
+    assert_eq!(entries.len(), 2, "{entries:?}");
+    assert_eq!(entries[0].fingerprint, entries[1].fingerprint);
+    assert_eq!(entries[0].text, "select a from t where a = ?");
+    assert!(entries.iter().all(|entry| entry.connection == CONNECTION));
+    assert!(
+        !fs::read_to_string(session.global.profile_file())
+            .unwrap()
+            .contains("41")
+    );
+}
+
+#[test]
+fn a_run_much_faster_than_the_last_one_tells_it() {
+    let mut session = Session::new("profile-faster", "{}");
+    let print = sqln::sql::fingerprint("SELECT a FROM t", Dialect::Sqlite);
+    let mut lines = Vec::new();
+    sqln::store::profile::push_line(
+        &mut lines,
+        &sqln::store::profile::Entry {
+            at: 1,
+            connection: CONNECTION.to_owned(),
+            fingerprint: print.hash,
+            text: print.text,
+            ms: 600_000,
+            plan: None,
+        },
+    );
+    sqln::store::profile::append(&session.global, &lines).unwrap();
+    session.run("SELECT a FROM t");
+    let notes = notes(&mut session);
+    assert!(
+        notes
+            .iter()
+            .any(|text| text.contains("Faster than the last run")),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn a_plan_that_changed_names_the_new_step() {
+    let mut session = Session::new("profile-plan", "{}");
+    let explain = |session: &mut Session| {
+        session.send(ctrl('a'));
+        session.write("SELECT a FROM t WHERE a = 1");
+        session.send(ctrl('w'));
+        session.send(KeyEvent::new(KeyCode::Char('E'), KeyModifiers::SHIFT));
+        session.idle();
+    };
+    explain(&mut session);
+    assert!(profiles(&session).iter().any(|entry| entry.plan.is_some()));
+    session.run("CREATE INDEX t_a ON t (a)");
+    explain(&mut session);
+    let notes = notes(&mut session);
+    assert!(
+        notes
+            .iter()
+            .any(|text| text.contains("The plan of this statement changed")),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn the_profile_stays_off_with_the_query_history_off() {
+    let mut session = Session::new("profile-off", r#"{"queryHistory":false}"#);
+    session.run("SELECT a FROM t");
+    assert_eq!(profiles(&session), []);
+}
+
+#[test]
+fn a_secret_stays_out_of_the_profile() {
+    let mut session = Session::new("profile-secret", "{}");
+    session.run("SELECT password FROM t");
+    assert_eq!(profiles(&session), []);
+}

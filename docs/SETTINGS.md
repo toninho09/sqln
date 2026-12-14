@@ -153,6 +153,7 @@ SQLN looks for the nearest `.sqln` folder from the current folder upward. Use `-
 | `workspace.json` | Open tabs, cursor, scroll, and layout |
 | `locks/` | Locks for several instances |
 | `history.jsonl` (global) | Query history |
+| `profiles.jsonl` (global) | Time and plan of each statement, with **Query history** on |
 | `trust.json` (global) | Trusted destinations and project paths |
 | `credentials.json` (global) | Plain text passwords, only if you allowed it |
 

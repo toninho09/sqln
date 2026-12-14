@@ -90,6 +90,31 @@ pub const DIAGRAM_EMPTY: &str = "This schema has no tables.";
 pub const DIAGRAM_STOPPED: &str = "The read stopped. The diagram did not change.";
 pub const DIAGRAM_PARTIAL: &str = "partial: a limit stopped the read";
 pub const DIAGRAM_KEYS_ONLY: &str = "keys only";
+pub const DIAGRAM_NAMES_ONLY: &str = "names only";
+pub const DIAGRAM_NO_MATCH: &str = "no match";
+pub const DIAGRAM_NO_SEARCH: &str = "no search: / opens one";
+pub const DIAGRAM_ZOOM_MAX: &str = "The boxes already show all the columns.";
+pub const DIAGRAM_ZOOM_MIN: &str = "The boxes already show only the names.";
+pub const DIAGRAM_EMPTY_EXPORT: &str = "The diagram has no tables to export.";
+pub const DIAGRAM_SAVE_TITLE: &str = "Save the diagram as SVG";
+pub const DIAGRAM_SAVE_LABEL: &str = "File";
+pub const DIAGRAM_SAVE_NOTE: &str = "A new file. The path can start with ~/.";
+pub const DIAGRAM_SAVE_EXISTS: &str = "The file exists. Choose another name.";
+pub const DIAGRAM_SAVE_EMPTY: &str = "Type a file name.";
+
+/// Returns the text of the search of a diagram, with the number of the match.
+pub fn diagram_search_summary(query: &str, current: Option<usize>, count: usize) -> String {
+    match current {
+        Some(current) => format!("/{query} ({}/{count})", current + 1),
+        None if query.trim().is_empty() => format!("/{query}"),
+        None => format!("/{query} ({DIAGRAM_NO_MATCH})"),
+    }
+}
+
+/// Returns the text of the message after a diagram is saved.
+pub fn diagram_saved(path: &str) -> String {
+    format!("Saved the diagram in {path}.")
+}
 pub const SESSIONS_READ_ONLY: &str = "A read-only connection cannot change a session.";
 pub const SESSION_SIGNAL_SENT: &str = "The database accepted the request.";
 pub const SESSION_GONE: &str = "The session ended before the request.";

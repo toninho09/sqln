@@ -143,6 +143,7 @@ fn a_run_with_skip_audit_writes_nothing() {
         &["EXPLAIN QUERY PLAN SELECT 1"],
         RunOptions {
             skip_audit: true,
+            copy_input: None,
             ..RunOptions::default()
         },
     );

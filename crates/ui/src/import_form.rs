@@ -5,8 +5,10 @@ use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use crate::catalog::RelationRef;
 use crate::export::{Delimiter, NullText, resolve_path};
-use crate::import::statement::{Target, TargetColumn, is_binary_type};
+use crate::import::infer::{Kind, column_names, create_table_sql, infer};
+use crate::import::statement::{Conflict, Target, TargetColumn, is_binary_type};
 use crate::import::{
     DEFAULT_ERROR_LIMIT, DEFAULT_RECORD_MIB, Encoding, ImportChoices, ImportFormat, ImportJob,
     ImportMode, ImportProgress, Item, Probe, ReadOptions, log_path,
@@ -48,7 +50,13 @@ pub enum Field {
     NullText,
     /// The list of the columns of the table.
     Columns,
+    /// The choice between the table of the tab and a new table.
+    Destination,
+    /// The name of the new table.
+    NewName,
     Mode,
+    /// What a row with an existing key does.
+    Conflict,
     Batch,
     /// The largest record of the file, in MiB.
     Record,
@@ -65,6 +73,19 @@ impl Field {
     pub fn is_path(self) -> bool {
         matches!(self, Self::File | Self::Log)
     }
+}
+
+/// What a row whose key exists in the table does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OnKey {
+    #[default]
+    Fail,
+    Skip,
+    Update,
+}
+
+impl OnKey {
+    pub const ALL: [Self; 3] = [Self::Fail, Self::Skip, Self::Update];
 }
 
 pub enum ImportAction {
@@ -91,6 +112,16 @@ pub struct ImportTable {
     pub table: String,
     pub dialect: Dialect,
     pub columns: Vec<TableColumn>,
+    /// The schema of the table, for the table that the import creates beside it.
+    pub schema: String,
+}
+
+/// Where the rows go: the table of the tab, or a table that the file creates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Destination {
+    #[default]
+    Existing,
+    New,
 }
 
 /// A read of the start of a file. `serial` tells the answer of the last request.
@@ -120,6 +151,9 @@ pub struct ImportForm {
     pub delimiter: Delimiter,
     pub null_text: NullText,
     pub mode: ImportMode,
+    pub on_key: OnKey,
+    /// The columns of the table that give the key of an update.
+    pub keys: Vec<bool>,
     pub note: Option<String>,
     /// The column of the file for each column of the table.
     pub mapping: Vec<Option<usize>>,
@@ -133,6 +167,11 @@ pub struct ImportForm {
     log: LineInput,
     limit: LineInput,
     table: ImportTable,
+    /// The table that the file creates, while the destination is a new table.
+    created: Option<ImportTable>,
+    /// The kind of each column of `created`.
+    kinds: Vec<Kind>,
+    new_name: LineInput,
     probe: Option<Probe>,
     /// The path and the options of the last request.
     requested: (Option<PathBuf>, ReadOptions),
@@ -153,6 +192,16 @@ const DOCUMENT_MODES: [ImportMode; 2] = [ImportMode::ByBatch, ImportMode::LogErr
 /// Returns true when the import sends documents with `_bulk`.
 fn is_documents(dialect: Dialect) -> bool {
     crate::dialect::features(dialect).import() == Some(crate::dialect::ImportStyle::Documents)
+}
+
+/// Returns true when the dialect can skip or update a row that exists.
+fn has_upsert(dialect: Dialect) -> bool {
+    crate::dialect::features(dialect).upsert().is_some()
+}
+
+/// Returns true when the dialog can create the table of the file.
+fn can_create(dialect: Dialect) -> bool {
+    crate::dialect::features(dialect).creates_table()
 }
 
 impl ImportForm {
@@ -193,6 +242,8 @@ impl ImportForm {
             } else {
                 ImportMode::default()
             },
+            on_key: OnKey::Fail,
+            keys: vec![false; table.columns.len()],
             note: documents.then(|| text::ELASTIC_ALL_OR_NOTHING.to_owned()),
             mapping,
             column: 0,
@@ -204,6 +255,9 @@ impl ImportForm {
             log: LineInput::default(),
             limit,
             table,
+            created: None,
+            kinds: Vec::new(),
+            new_name: LineInput::default(),
             probe: None,
             reading: None,
             serial: 0,
@@ -213,8 +267,39 @@ impl ImportForm {
         }
     }
 
+    /// Returns the table that receives the rows.
     pub fn table(&self) -> &ImportTable {
-        &self.table
+        self.created.as_ref().unwrap_or(&self.table)
+    }
+
+    /// Returns the name of the table shown in titles and confirmations.
+    pub fn target_name(&self) -> &str {
+        if self.created.is_some() {
+            let name = self.new_name.text().trim();
+            if !name.is_empty() {
+                return name;
+            }
+            return text::VALUE_IMPORT_NEW;
+        }
+        &self.table.name
+    }
+
+    /// Returns true when the column list marks the key columns of an update.
+    pub(crate) fn shows_keys(&self) -> bool {
+        self.created.is_none() && self.on_key == OnKey::Update
+    }
+
+    pub fn destination(&self) -> Destination {
+        if self.created.is_some() {
+            Destination::New
+        } else {
+            Destination::Existing
+        }
+    }
+
+    /// Returns the kind of a column of the new table.
+    pub fn kind(&self, index: usize) -> Option<Kind> {
+        self.kinds.get(index).copied()
     }
 
     pub fn probe(&self) -> Option<&Probe> {
@@ -249,17 +334,30 @@ impl ImportForm {
                 ImportFormat::Tsv => vec![Field::Encoding, Field::Header, Field::NullText],
                 ImportFormat::Json | ImportFormat::JsonLines => Vec::new(),
             },
-            Section::Columns => vec![Field::Columns],
-            Section::Options if self.mode == ImportMode::LogErrors => {
-                vec![
-                    Field::Mode,
-                    Field::Batch,
-                    Field::Log,
-                    Field::ErrorLimit,
-                    Field::Record,
-                ]
+            Section::Columns => {
+                // The list comes first, so the first `Tab` keeps reaching the mapping. The
+                // destination is drawn above it and comes after it in the order of the keys.
+                let mut fields = vec![Field::Columns];
+                if can_create(self.table.dialect) {
+                    fields.push(Field::Destination);
+                    if self.created.is_some() {
+                        fields.push(Field::NewName);
+                    }
+                }
+                fields
             }
-            Section::Options => vec![Field::Mode, Field::Batch, Field::Record],
+            Section::Options => {
+                let mut fields = vec![Field::Mode];
+                fields.push(Field::Batch);
+                if self.mode == ImportMode::LogErrors {
+                    fields.extend([Field::Log, Field::ErrorLimit]);
+                }
+                fields.push(Field::Record);
+                if has_upsert(self.table.dialect) && self.created.is_none() {
+                    fields.push(Field::Conflict);
+                }
+                fields
+            }
             Section::Preview => vec![Field::Preview],
         }
     }
@@ -272,6 +370,7 @@ impl ImportForm {
             Field::Record => Some(&self.record),
             Field::Log => Some(&self.log),
             Field::ErrorLimit => Some(&self.limit),
+            Field::NewName => Some(&self.new_name),
             _ => None,
         }
     }
@@ -283,6 +382,7 @@ impl ImportForm {
             Field::Record => Some(&mut self.record),
             Field::Log => Some(&mut self.log),
             Field::ErrorLimit => Some(&mut self.limit),
+            Field::NewName => Some(&mut self.new_name),
             _ => None,
         }
     }
@@ -301,14 +401,14 @@ impl ImportForm {
 
     /// Returns the columns of the table that receive values, in the order of the table.
     pub fn mapped(&self) -> Vec<(&TableColumn, usize)> {
-        let pairs = self.table.columns.iter().zip(&self.mapping);
+        let pairs = self.table().columns.iter().zip(&self.mapping);
         pairs
             .filter_map(|(column, source)| source.map(|source| (column, source)))
             .collect()
     }
 
     fn step_list(&mut self, forward: bool) {
-        self.column = clamp_step(self.column, self.table.columns.len(), forward);
+        self.column = clamp_step(self.column, self.table().columns.len(), forward);
     }
 
     fn scroll_rows(&mut self, forward: bool) {
@@ -365,9 +465,110 @@ impl ImportForm {
                     self.note = Some(text::ELASTIC_ALL_OR_NOTHING.to_owned());
                 }
             }
+            Field::Conflict => {
+                self.on_key = next_choice(&OnKey::ALL, self.on_key, forward);
+                if self.on_key == OnKey::Update {
+                    self.note = Some(text::IMPORT_KEY_HINT.to_owned());
+                }
+            }
+            Field::Columns if self.created.is_some() => self.change_kind(forward),
             Field::Columns => self.change_source(forward),
+            Field::Destination => self.change_destination(),
             Field::Preview => self.scroll_columns(forward),
             _ => {}
+        }
+    }
+
+    /// Switches between the table of the tab and a table that the file creates.
+    fn change_destination(&mut self) {
+        if self.created.is_some() {
+            self.created = None;
+            self.kinds.clear();
+            self.mapping = self.map_columns(self.source_columns());
+            self.keys = vec![false; self.table.columns.len()];
+            self.column = 0;
+            self.note = None;
+            return;
+        }
+        if self.source_columns().is_empty() {
+            self.note = Some(text::IMPORT_NEW_NEEDS_FILE.to_owned());
+            return;
+        }
+        if self.new_name.text().is_empty() {
+            let stem = self.source_path().ok().and_then(|path| {
+                path.file_stem()
+                    .map(|stem| stem.to_string_lossy().into_owned())
+            });
+            self.new_name.set(&stem.unwrap_or_default());
+        }
+        self.on_key = OnKey::Fail;
+        self.created = Some(ImportTable {
+            columns: Vec::new(),
+            ..self.table.clone()
+        });
+        self.build_created(true);
+        self.note = (crate::dialect::features(self.table.dialect).ddl_commits())
+            .then(|| text::IMPORT_NEW_COMMITS.to_owned());
+    }
+
+    /// Fills the columns of the new table from the file. A new sample reads the kinds
+    /// again, and a read of the same columns keeps the kinds that the user chose.
+    fn build_created(&mut self, reinfer: bool) {
+        let source = self.source_columns().to_vec();
+        if reinfer || self.kinds.len() != source.len() {
+            let rows: Vec<&[Option<String>]> = self
+                .rows()
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Row(row) => Some(row.cells.as_slice()),
+                    Item::Bad(_) => None,
+                })
+                .collect();
+            self.kinds = infer(source.len(), rows);
+        }
+        let dialect = self.table.dialect;
+        let columns = column_names(&source)
+            .into_iter()
+            .zip(&self.kinds)
+            .map(|(name, kind)| TableColumn {
+                name,
+                data_type: kind.sql_type(dialect).to_owned(),
+            })
+            .collect();
+        if let Some(created) = self.created.as_mut() {
+            created.columns = columns;
+        }
+        self.mapping = (0..source.len()).map(Some).collect();
+        if reinfer || self.keys.len() != source.len() {
+            self.keys = vec![false; source.len()];
+        }
+        self.column = self.column.min(source.len().saturating_sub(1));
+    }
+
+    /// Gives the selected column of the new table the next or the last kind.
+    fn change_kind(&mut self, forward: bool) {
+        let Some(kind) = self.kinds.get(self.column).copied() else {
+            return;
+        };
+        let next = next_choice(&Kind::ALL, kind, forward);
+        self.kinds[self.column] = next;
+        if let Some(column) = self
+            .created
+            .as_mut()
+            .and_then(|created| created.columns.get_mut(self.column))
+        {
+            column.data_type = next.sql_type(self.table.dialect).to_owned();
+        }
+    }
+
+    /// Returns true when the column of the table is a key of the update.
+    pub fn is_key(&self, index: usize) -> bool {
+        self.keys.get(index).copied().unwrap_or(false)
+    }
+
+    fn toggle_key(&mut self) {
+        if let Some(key) = self.keys.get_mut(self.column) {
+            *key = !*key;
         }
     }
 
@@ -405,7 +606,7 @@ impl ImportForm {
     /// Selects one row of the column list. The mouse uses this.
     pub fn select_column(&mut self, index: usize) {
         self.focus = Field::Columns;
-        self.column = index.min(self.table.columns.len().saturating_sub(1));
+        self.column = index.min(self.table().columns.len().saturating_sub(1));
     }
 
     /// Acts on a click: a choice changes, a button runs.
@@ -451,6 +652,9 @@ impl ImportForm {
             KeyCode::Up => self.step(false),
             KeyCode::Char('j') if vim && !text => self.step(true),
             KeyCode::Char('k') if vim && !text => self.step(false),
+            KeyCode::Char(' ') if self.focus == Field::Columns && self.shows_keys() => {
+                self.toggle_key();
+            }
             KeyCode::Left if !text => self.change(false),
             KeyCode::Right if !text => self.change(true),
             KeyCode::Char('h') if vim && !text => self.change(false),
@@ -550,7 +754,7 @@ impl ImportForm {
                 .position(|column| column == name)
                 .or_else(|| columns.iter().position(|c| c.to_lowercase() == lower))
         };
-        let table = self.table.columns.iter().enumerate();
+        let table = self.table().columns.iter().enumerate();
         table
             .map(|(index, column)| {
                 if named {
@@ -575,11 +779,15 @@ impl ImportForm {
         // request, and it needs its own read.
         self.requested.1.format = probe.options.format;
         self.requested.1.delimiter = probe.options.delimiter;
-        if self.source_columns() != probe.columns {
+        let changed = self.source_columns() != probe.columns;
+        if changed {
             self.mapping = self.map_columns(&probe.columns);
         }
         self.preview = (0, 0);
         self.probe = Some(probe);
+        if self.created.is_some() {
+            self.build_created(changed);
+        }
     }
 
     fn number(input: &LineInput, name: &str) -> Result<usize, String> {
@@ -592,6 +800,59 @@ impl ImportForm {
     /// Returns the path of the source, or the text of the problem.
     pub fn source_path(&self) -> Result<PathBuf, String> {
         full_path(self.file.text()).ok_or_else(|| text::IMPORT_NO_FILE.to_owned())
+    }
+
+    /// Returns the name of the table as a statement writes it, and the statement that
+    /// creates the table when the destination is a new table.
+    fn destination_sql(&self) -> Result<(String, Option<String>), String> {
+        let Some(created) = &self.created else {
+            return Ok((self.table.table.clone(), None));
+        };
+        let name = self.new_name.text().trim();
+        if name.is_empty() {
+            return Err(text::IMPORT_NO_NAME.to_owned());
+        }
+        let relation = RelationRef {
+            schema: created.schema.clone(),
+            relation: name.to_owned(),
+        };
+        let dialect = created.dialect;
+        let columns: Vec<(String, Kind)> = created
+            .columns
+            .iter()
+            .zip(&self.kinds)
+            .map(|(column, kind)| (column.name.clone(), *kind))
+            .collect();
+        let sql = create_table_sql(dialect, &created.schema, name, &columns);
+        Ok((crate::sql::from_clause(&relation, dialect), Some(sql)))
+    }
+
+    /// Returns what a row with an existing key does, or the text of the problem.
+    fn conflict(&self, columns: &[TargetColumn]) -> Result<Conflict, String> {
+        if self.created.is_some() || !has_upsert(self.table.dialect) {
+            return Ok(Conflict::Fail);
+        }
+        match self.on_key {
+            OnKey::Fail => Ok(Conflict::Fail),
+            OnKey::Skip => Ok(Conflict::Skip),
+            OnKey::Update => {
+                let keys: Vec<String> = self
+                    .table()
+                    .columns
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, column)| {
+                        self.is_key(*index)
+                            && columns.iter().any(|mapped| mapped.name == column.name)
+                    })
+                    .map(|(_, column)| column.name.clone())
+                    .collect();
+                if keys.is_empty() {
+                    return Err(text::IMPORT_NO_KEY.to_owned());
+                }
+                Ok(Conflict::Update(keys))
+            }
+        }
     }
 
     /// Returns the work of the dialog, or the text of the first problem.
@@ -618,6 +879,8 @@ impl ImportForm {
         if columns.is_empty() {
             return Err(text::IMPORT_NO_MAPPING.to_owned());
         }
+        let conflict = self.conflict(&columns)?;
+        let (table, create) = self.destination_sql()?;
         let batch = Self::number(&self.batch, text::FIELD_IMPORT_BATCH)?;
         Self::number(&self.record, text::FIELD_IMPORT_RECORD)?;
         let error_limit = Self::number(&self.limit, text::FIELD_IMPORT_LIMIT)?;
@@ -628,11 +891,13 @@ impl ImportForm {
             read: self.read_options(),
             columns: self.source_columns().to_vec(),
             target: Target {
-                table: self.table.table.clone(),
+                table,
                 columns,
                 dialect: self.table.dialect,
                 base64: !self.format.is_delimited(),
+                conflict,
             },
+            create,
             mode: self.mode,
             batch,
             error_limit,

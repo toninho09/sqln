@@ -17,6 +17,7 @@ mod cli;
 mod command_log;
 mod commands;
 mod compare_tab;
+mod copy_file;
 mod data_edit;
 mod data_edit_exec;
 mod databricks;

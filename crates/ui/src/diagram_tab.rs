@@ -5,7 +5,7 @@ use crate::catalog::RelationRef;
 use crate::console::{Message, MessageLevel, Phase, RunClock};
 use crate::diagram::layout::{Direction, Layout};
 use crate::diagram::sql::{diagram_sql, parse_column, parse_key};
-use crate::diagram::{Focus, Model, mermaid};
+use crate::diagram::{Detail, Focus, Model, mermaid, svg};
 use crate::exec::{
     ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, SinkEvent,
     StatementStatus,
@@ -17,6 +17,18 @@ use crate::text;
 /// The columns and the rows of one step of `Shift` and an arrow.
 const PAN_COLUMNS: i64 = 8;
 const PAN_ROWS: i64 = 4;
+
+/// The search of a diagram: the boxes whose table or column names hold the text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiagramSearch {
+    pub query: String,
+    /// The entities that match, in the order of the model.
+    pub matches: Vec<usize>,
+    /// The position in `matches` of the selected box, when it is one of them.
+    pub current: Option<usize>,
+    /// True while the text is typed. `Enter` ends the typing and keeps the matches.
+    pub editing: bool,
+}
 
 pub struct DiagramTab {
     /// True for a tab created by an assistant session.
@@ -32,7 +44,8 @@ pub struct DiagramTab {
     pub message: Option<Message>,
     pub model: Model,
     pub layout: Layout,
-    pub keys_only: bool,
+    pub detail: Detail,
+    pub search: Option<DiagramSearch>,
     /// The entity of the selected box.
     pub selected: Option<usize>,
     /// The first column of the picture on screen.
@@ -64,7 +77,8 @@ impl DiagramTab {
             message: None,
             model: Model::default(),
             layout: Layout::default(),
-            keys_only: false,
+            detail: Detail::default(),
+            search: None,
             selected: None,
             left: 0,
             top: 0,
@@ -203,6 +217,7 @@ impl DiagramTab {
         });
         self.model = model;
         self.selected = None;
+        self.search = None;
         self.relayout();
         let found = chosen.and_then(|chosen| {
             self.model
@@ -224,7 +239,7 @@ impl DiagramTab {
     }
 
     fn relayout(&mut self) {
-        self.layout = Layout::new(&self.model, self.keys_only, self.mark_width);
+        self.layout = Layout::new(&self.model, self.detail, self.mark_width);
         self.keep_visible();
     }
 
@@ -238,8 +253,141 @@ impl DiagramTab {
 
     /// Shows only the key columns, or all the columns.
     pub fn toggle_keys_only(&mut self) {
-        self.keys_only = !self.keys_only;
+        self.set_detail(self.detail.toggle_keys());
+    }
+
+    /// Shows one more level of detail. It returns false at the top.
+    pub fn zoom_in(&mut self) -> bool {
+        self.set_detail(self.detail.more())
+    }
+
+    /// Shows one less level of detail. It returns false at the bottom.
+    pub fn zoom_out(&mut self) -> bool {
+        self.set_detail(self.detail.less())
+    }
+
+    fn set_detail(&mut self, detail: Detail) -> bool {
+        let changed = detail != self.detail;
+        self.detail = detail;
         self.relayout();
+        changed
+    }
+
+    /// Opens the search with no text, or keeps the open one for editing.
+    pub fn open_search(&mut self) {
+        let search = self.search.get_or_insert_with(DiagramSearch::default);
+        search.editing = true;
+    }
+
+    /// Returns true while the text of the search is typed.
+    pub fn is_searching(&self) -> bool {
+        self.search.as_ref().is_some_and(|search| search.editing)
+    }
+
+    /// Ends the typing and keeps the matches. A search without text has no match to keep,
+    /// so it closes.
+    pub fn keep_search(&mut self) {
+        match &mut self.search {
+            Some(search) if search.query.trim().is_empty() => self.search = None,
+            Some(search) => search.editing = false,
+            None => {}
+        }
+    }
+
+    /// Closes the search and the marks of its matches.
+    pub fn close_search(&mut self) {
+        self.search = None;
+    }
+
+    pub fn search_type(&mut self, character: char) {
+        if let Some(search) = &mut self.search {
+            search.query.push(character);
+        }
+        self.search_update();
+    }
+
+    pub fn search_paste(&mut self, text: &str) {
+        if let Some(search) = &mut self.search {
+            search
+                .query
+                .extend(text.chars().filter(|character| !character.is_control()));
+        }
+        self.search_update();
+    }
+
+    pub fn search_backspace(&mut self) {
+        if let Some(search) = &mut self.search {
+            search.query.pop();
+        }
+        self.search_update();
+    }
+
+    /// Finds the boxes again for the text, and selects the first one at or after the
+    /// selected box.
+    fn search_update(&mut self) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        let word = search.query.trim().to_lowercase();
+        search.matches = if word.is_empty() {
+            Vec::new()
+        } else {
+            self.model
+                .entities
+                .iter()
+                .enumerate()
+                .filter(|(_, entity)| {
+                    entity.relation.relation.to_lowercase().contains(&word)
+                        || entity
+                            .columns
+                            .iter()
+                            .any(|column| column.name.to_lowercase().contains(&word))
+                })
+                .map(|(index, _)| index)
+                .collect()
+        };
+        let from = self.selected.unwrap_or(0);
+        let first = search.matches.iter().position(|&entity| entity >= from).or(
+            if search.matches.is_empty() {
+                None
+            } else {
+                Some(0)
+            },
+        );
+        search.current = first;
+        if let Some(entity) = first.map(|index| search.matches[index]) {
+            self.selected = Some(entity);
+            self.keep_visible();
+        }
+    }
+
+    /// Selects the next or the previous match, and wraps around. It returns false when
+    /// nothing matches.
+    pub fn search_step(&mut self, forward: bool) -> bool {
+        let Some(search) = &mut self.search else {
+            return false;
+        };
+        let count = search.matches.len();
+        if count == 0 {
+            return false;
+        }
+        let next = match search.current {
+            Some(current) if forward => (current + 1) % count,
+            Some(current) => (current + count - 1) % count,
+            None if forward => 0,
+            None => count - 1,
+        };
+        search.current = Some(next);
+        self.selected = Some(search.matches[next]);
+        self.keep_visible();
+        true
+    }
+
+    /// Returns true when the search marks this box.
+    pub fn is_match(&self, entity: usize) -> bool {
+        self.search
+            .as_ref()
+            .is_some_and(|search| search.matches.contains(&entity))
     }
 
     /// Selects the nearest box in a direction. Without a selection, the first box.
@@ -342,6 +490,16 @@ impl DiagramTab {
 
     /// Returns the Mermaid text of the boxes on screen.
     pub fn mermaid(&self) -> String {
-        mermaid::to_mermaid(&self.model, self.keys_only)
+        mermaid::to_mermaid(&self.model, self.detail)
+    }
+
+    /// Returns the SVG picture of the boxes, with the level of detail on screen.
+    pub fn svg(&self) -> String {
+        svg::to_svg(&self.model, self.detail)
+    }
+
+    /// Returns true when the boxes show only the key columns.
+    pub fn keys_only(&self) -> bool {
+        self.detail == Detail::Keys
     }
 }

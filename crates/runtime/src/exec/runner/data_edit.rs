@@ -72,6 +72,7 @@ impl ConsoleTask {
             parameters: Vec::new(),
             live: false,
             audit,
+            copy_input: None,
         };
         let (waited, reason) = self
             .run_statement(*key, active, sql, delivery, commands)

@@ -475,3 +475,21 @@ fn results_carry_the_column_types_of_the_database() {
         }
     }
 }
+
+#[test]
+fn a_copy_from_stdin_asks_for_its_file_and_runs_alone() {
+    let Some(server) = only(Kind::Postgres) else {
+        return;
+    };
+    let mut s = Screen::open(&server);
+    s.wait_for("test server");
+    s.run_script("CREATE TEMP TABLE app_copy (a int);\nCOPY app_copy FROM STDIN");
+    s.wait_for("runs alone");
+
+    s.run_script("COPY app_copy FROM STDIN");
+    s.wait_for("Choose the file");
+    s.press(key(KeyCode::Esc));
+    s.wait_until(|s| !s.screen().contains("Choose the file"));
+    assert!(!s.app.console().is_busy());
+    s.app.shutdown();
+}

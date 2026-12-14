@@ -87,16 +87,14 @@ fn finish_statement(
     status: StatementStatus,
 ) {
     console.on_event(
-        ExecEvent::StatementFinished {
-            fix: None,
+        ExecEvent::statement_ended(
             key,
             status,
-            end: Some(StatementEnd {
+            Some(StatementEnd {
                 has_columns: false,
                 ..StatementEnd::default()
             }),
-            error_offset: None,
-        },
+        ),
         budget,
     );
 }

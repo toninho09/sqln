@@ -249,13 +249,7 @@ fn finish_with_stop(f: &mut Fixture, statuses: Vec<sqln::exec::StatementStatus>)
             index,
         };
         let end = Some(Default::default());
-        let event = ExecEvent::StatementFinished {
-            fix: None,
-            key,
-            status,
-            end,
-            error_offset: None,
-        };
+        let event = ExecEvent::statement_ended(key, status, end);
         f.app.console_mut().on_event(event, &budget);
     }
     let event = ExecEvent::ExecutionFinished {

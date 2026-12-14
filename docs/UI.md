@@ -706,7 +706,10 @@ The table tab and the structure tab stay open together.
 - A table of another schema is a box with `schema.table` only, in a dim style.
 - The selected box has the color of the focus, and so do its lines.
 - Views, and the partitions of a PostgreSQL table, stay out.
-- The row under the picture shows the count of tables and keys, `keys only`, and `partial` when a limit stopped the read.
+- The row under the picture shows the count of tables and keys, `keys only` or `names only`, the search (`/text (2/3)`), and `partial` when a limit stopped the read.
+- `+` and `-` step through three levels of detail: names, keys, and all columns.
+- `/` opens a search of table and column names. A box that matches shows `[name]` in its title, and a stub shows `[schema.table]`. `Enter` keeps the matches, `n` and `N` step through them, and `Esc` closes the search.
+- `e` opens a prompt for the name of a new SVG file. A file that exists is never overwritten.
 - **Reload** (`R`) reads the diagram again. DDL does not update the tab on its own.
 - The tab does not come back in the next session.
 - Redis, Valkey, and Kafka have no diagram. `d` shows the reason in the status bar.
@@ -871,8 +874,8 @@ The write uses `<name>.tmp` and renames at the end. After **Stop** or an error, 
 The modal has 78 columns and grows to 140 on a larger screen, with 8 free columns.
 The sections are **File**, **Format**, **Columns**, **Options**, and **Preview**.
 **File** reads the path when the focus leaves the field. The name of the file and its first line choose the format and the delimiter, and the user can change them.
-**Columns** starts with a mapping by name, or by position in a file without a header. A table column with **ignore** keeps its default.
-**Options** starts with **All or nothing** in each dialog. **Record (MiB)** is the size limit of one record, with 16 as its default. A larger record ends the import with its line. **Log errors** adds the log path, with the `...` button and `Ctrl+O`, and the error limit.
+**Columns** starts with **Destination** (**The table of the tab** or **A new table**, with the name of the new table), then the mapping. With a new table, `Left` and `Right` change the type of a column, and a note says when the database commits the table at once. `Space` marks a column of the key for **Existing key**. The mapping starts by name, or by position in a file without a header. A table column with **ignore** keeps its default.
+**Options** starts with **All or nothing** in each dialog, and **Existing key** (**Fail**, **Skip the row**, **Update the row**) comes after the log fields. **Record (MiB)** is the size limit of one record, with 16 as its default. A larger record ends the import with its line. **Log errors** adds the log path, with the `...` button and `Ctrl+O`, and the error limit.
 **Preview** shows the first 50 rows with the current choices, and a row with a problem shows its reason.
 
 After **Import**, the modal closes, the tab becomes busy, and the hint line shows the progress. **Stop** ends the import.
@@ -960,7 +963,7 @@ The form has a sidebar, as the Settings dialog has. Each section shows its own f
 |---|---|
 | General | Type, Name, Scope of a new connection with a project, Entry of a network source |
 | Address | Host, Port, and Database; or the URI; or the SQLite file |
-| Credentials | User, Password, and Credential |
+| Credentials | User, Password, Password command (PostgreSQL and MySQL), and Credential |
 | Security | TLS, CA file, client certificate, and client key |
 | Options | Schemas (Databases in MySQL, ClickHouse, and Redis; Keyspaces in Cassandra/ScyllaDB), SQLite foreign keys and busy limit, Kafka consumer group and topics, Pool, Read only (not in Kafka), Production, Connect limit, Run before connecting, Statement limit, Idle limit, Theme, and Icon |
 
@@ -975,6 +978,7 @@ The buttons stay at the bottom of each section.
 All sections keep the height of the largest section, so the window does not move. The width starts at 76 columns, grows to 140 columns on a larger screen, and leaves 8 columns free.
 The form of a connected connection also has the sidebar: General holds the name, and Options holds the schemas, the theme, the icon, and the production mark.
 A save or a test with a bad value opens the section of the field and puts the focus on it.
+**Password command** holds one command whose output is the password of each new session. A command in the field hides **Password** and **Credential**. It cannot stand with **Run before connecting**.
 **Run before connecting** holds one command, such as `ssh -N -o BatchMode=yes -L $SQLN_LOCAL_PORT:$SQLN_HOST:$SQLN_PORT bastion`. The field is not on files, sockets, Kafka, MongoDB, and Cassandra/ScyllaDB. A save or a test refuses a command without `SQLN_LOCAL_PORT`.
 **Idle limit** closes a session that waits in the pool for that time, with 300 seconds as the default and 0 for no limit. A console with an open transaction keeps its session.
 **Schemas** holds the schemas, or the databases, that the connection shows, with commas between them. Empty shows all. `Ctrl+O` or the `...` button reads the names from the server and opens a list with a mark on each row. The current schema always appears. A connection with a list shows `(filtered)` in the explorer.

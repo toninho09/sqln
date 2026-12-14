@@ -88,6 +88,25 @@ impl<T> FilterList<T> {
         self.shown.get(index).map(|index| &self.items[*index])
     }
 
+    /// Adds items that arrive after the list opened. The filter and the cursor stay.
+    ///
+    /// Only the new items pass through the filter: they come after the others, so the ones
+    /// that pass follow the rows on screen. A list that grows by slices, as a search that
+    /// reads files, then pays for each slice once.
+    pub fn extend(&mut self, items: Vec<T>, text_of: impl Fn(&T) -> String) {
+        let cursor = self.cursor;
+        let first = self.items.len();
+        self.texts
+            .extend(items.iter().map(|item| text_of(item).to_lowercase()));
+        self.items.extend(items);
+        let words = words_of(self.input.text());
+        let texts = &self.texts;
+        self.shown.extend(
+            (first..self.items.len()).filter(|index| holds_words(&[&texts[*index]], &words)),
+        );
+        self.cursor = cursor.min(self.shown.len().saturating_sub(1));
+    }
+
     /// Keeps the items that hold each word of the filter.
     fn refilter(&mut self) {
         let words = words_of(self.input.text());

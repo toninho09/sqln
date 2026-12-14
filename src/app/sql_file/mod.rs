@@ -118,13 +118,24 @@ impl App {
                     text: read.text,
                 });
                 let path = path.display().to_string();
+                let (name, count) = self
+                    .connection(connection)
+                    .map(|item| {
+                        let text = self.pending.sql_file.as_ref().map_or("", |p| &p.text);
+                        (
+                            item.plain_name().to_owned(),
+                            crate::sql::split(text, item.dialect).len(),
+                        )
+                    })
+                    .unwrap_or_default();
                 self.show_dialog(
                     text::TITLE_SQL_FILE,
-                    text::sql_file_question(&path),
+                    text::sql_file_question(&path, count, &name),
                     vec![
                         (text::OPTION_CANCEL, DialogAction::SqlFileCancel),
                         (text::OPTION_SQL_FILE_COPY, DialogAction::SqlFileCopy),
                         (text::OPTION_SQL_FILE_LINKED, DialogAction::SqlFileLinked),
+                        (text::OPTION_SQL_FILE_RUN, DialogAction::SqlFileRun),
                     ],
                 );
             }
@@ -136,13 +147,13 @@ impl App {
     }
 
     /// The answer of the copy-or-linked question: it opens the console.
-    pub(super) fn accept_sql_file(&mut self, linked: bool) {
+    pub(super) fn accept_sql_file(&mut self, linked: bool) -> bool {
         let Some(pending) = self.pending.sql_file.take() else {
-            return;
+            return false;
         };
         let Some(target) = self.connection(pending.connection) else {
             self.status = Some(text::NO_CONNECTION.to_owned());
-            return;
+            return false;
         };
         let dialect = target.dialect;
         let mut console = self.unbound_console(dialect);
@@ -163,6 +174,7 @@ impl App {
         }
         self.refresh_tree_consoles();
         self.leave_navigator();
+        true
     }
 
     // ---- the saves of a linked console ----

@@ -293,8 +293,19 @@ impl App {
             }
             DialogAction::AgentRun(job, run) => self.agent_run_decision(&job, run),
             DialogAction::SqlFileCancel => self.pending.sql_file = None,
-            DialogAction::SqlFileCopy => self.accept_sql_file(false),
-            DialogAction::SqlFileLinked => self.accept_sql_file(true),
+            DialogAction::SqlFileCopy => {
+                self.accept_sql_file(false);
+            }
+            DialogAction::SqlFileLinked => {
+                self.accept_sql_file(true);
+            }
+            DialogAction::SqlFileRun => {
+                if self.accept_sql_file(false) {
+                    self.run(super::run_sql::RunTarget::Statements(
+                        crate::editor::RunScope::Script,
+                    ));
+                }
+            }
             DialogAction::SqlFileReload(console) => self.reload_external(console),
             DialogAction::SqlFileOverwrite(console) => self.overwrite_external(console),
             DialogAction::SqlFileWriteClose(console) => self.write_close_external(console),

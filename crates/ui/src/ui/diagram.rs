@@ -15,8 +15,8 @@ use super::kit::panel::draw_panel_title;
 use super::text;
 use super::theme::Theme;
 use crate::console::Phase;
-use crate::diagram::Focus;
 use crate::diagram::layout::{Placed, glyph, stub_name};
+use crate::diagram::{Detail, Focus};
 use crate::diagram_tab::DiagramTab;
 use crate::grid::printable;
 
@@ -137,8 +137,17 @@ fn summary_text(tab: &DiagramTab) -> String {
         Phase::Stopping => parts.push(text::TABLE_STOPPING.to_owned()),
         Phase::Idle => {}
     }
-    if tab.keys_only {
-        parts.push(text::DIAGRAM_KEYS_ONLY.to_owned());
+    match tab.detail {
+        Detail::Names => parts.push(text::DIAGRAM_NAMES_ONLY.to_owned()),
+        Detail::Keys => parts.push(text::DIAGRAM_KEYS_ONLY.to_owned()),
+        Detail::Full => {}
+    }
+    if let Some(search) = &tab.search {
+        parts.push(text::diagram_search_summary(
+            &search.query,
+            search.current,
+            search.matches.len(),
+        ));
     }
     if tab.partial {
         parts.push(text::DIAGRAM_PARTIAL.to_owned());
@@ -220,11 +229,26 @@ fn draw_box(view: &mut View, tab: &DiagramTab, entity: usize, theme: &Theme) {
     view.text(x, y + height - 1, &format!("└{rule}┘"), border);
     let room = inner.saturating_sub(2);
     if item.stub {
-        let name = fit(&printable(&stub_name(item)), room).0;
-        view.text(x + 2, y + 1, &name, theme.comment);
+        let name = printable(&stub_name(item));
+        // A stub shows its name inside the box, so a match of the search has its brackets
+        // there. The box of a stub has two columns more than its name: they hold the brackets.
+        let (name, left) = if tab.is_match(entity) {
+            (
+                format!("[{}]", fit(&name, inner.saturating_sub(2)).0),
+                x + 1,
+            )
+        } else {
+            (fit(&name, room).0, x + 2)
+        };
+        view.text(left, y + 1, &name, theme.comment);
         return;
     }
-    let title = format!(" {} ", fit(&printable(&item.relation.relation), room).0);
+    let title = if tab.is_match(entity) {
+        let name = fit(&printable(&item.relation.relation), room.saturating_sub(2)).0;
+        format!(" [{name}] ")
+    } else {
+        format!(" {} ", fit(&printable(&item.relation.relation), room).0)
+    };
     let title_style = if chosen {
         theme.tree_selected
     } else {
@@ -262,5 +286,43 @@ fn draw_box(view: &mut View, tab: &DiagramTab, entity: usize, theme: &Theme) {
             &fit(&printable(&column.ty), type_width).0,
             theme.hint,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::RelationRef;
+    use crate::diagram::Entity;
+
+    fn stub_picture(tab: &DiagramTab) -> String {
+        let area = Rect::new(0, 0, 40, 4);
+        let mut buffer = Buffer::empty(area);
+        draw_picture(&mut buffer, area, tab, &Theme::plain());
+        sqln_testkit::buffer_text(&buffer)
+    }
+
+    #[test]
+    fn a_stub_that_matches_the_search_shows_its_name_in_brackets() {
+        // Regression: a stub wrote its name before the mark of a match, so the search
+        // found it and the screen did not show it.
+        let mut tab = DiagramTab::new(1, 1, Focus::Schema("main".to_owned()), 1);
+        tab.model.entities.push(Entity {
+            relation: RelationRef {
+                schema: "other".to_owned(),
+                relation: "owners".to_owned(),
+            },
+            stub: true,
+            columns: Vec::new(),
+        });
+        tab.layout = crate::diagram::layout::Layout::new(&tab.model, tab.detail, 2);
+        tab.open_search();
+        tab.search_type('o');
+        let name = stub_name(&tab.model.entities[0]);
+        assert!(stub_picture(&tab).contains(&format!("[{name}]")));
+        tab.close_search();
+        let screen = stub_picture(&tab);
+        assert!(screen.contains(&name), "{screen}");
+        assert!(!screen.contains(&format!("[{name}]")), "{screen}");
     }
 }

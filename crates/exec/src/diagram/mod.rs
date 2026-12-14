@@ -4,6 +4,7 @@
 pub mod layout;
 pub mod mermaid;
 pub mod sql;
+pub mod svg;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -86,11 +87,53 @@ pub struct Entity {
     pub columns: Vec<Column>,
 }
 
+/// How much of each table a box shows. The zoom of the picture steps through the levels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Detail {
+    /// Only the name of the table.
+    Names,
+    /// The key columns.
+    Keys,
+    /// All the columns.
+    #[default]
+    Full,
+}
+
+impl Detail {
+    /// Returns the next level with more rows, or the same level at the top.
+    pub fn more(self) -> Self {
+        match self {
+            Self::Names => Self::Keys,
+            Self::Keys | Self::Full => Self::Full,
+        }
+    }
+
+    /// Returns the next level with fewer rows, or the same level at the bottom.
+    pub fn less(self) -> Self {
+        match self {
+            Self::Full => Self::Keys,
+            Self::Keys | Self::Names => Self::Names,
+        }
+    }
+
+    /// Returns the level of the key that shows only the key columns, or all the columns.
+    pub fn toggle_keys(self) -> Self {
+        match self {
+            Self::Keys => Self::Full,
+            Self::Names | Self::Full => Self::Keys,
+        }
+    }
+}
+
 impl Entity {
     /// Returns the positions of the columns that a box shows.
-    pub fn shown(&self, keys_only: bool) -> Vec<usize> {
+    pub fn shown(&self, detail: Detail) -> Vec<usize> {
         (0..self.columns.len())
-            .filter(|&index| !keys_only || self.columns[index].is_key())
+            .filter(|&index| match detail {
+                Detail::Names => false,
+                Detail::Keys => self.columns[index].is_key(),
+                Detail::Full => true,
+            })
             .collect()
     }
 }

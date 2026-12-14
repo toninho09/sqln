@@ -43,6 +43,19 @@ pub fn append(root: &Root, lines: &[u8]) -> io::Result<()> {
     file::open_private_append(&root.history_file())?.write_all(lines)
 }
 
+/// Returns the entries of every connection, the newest first, for the global search.
+pub fn load_all(root: &Root, limit: usize) -> Vec<Entry> {
+    let Ok(bytes) = fs::read(root.history_file()) else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&bytes)
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Entry>(line).ok())
+        .take(limit)
+        .collect()
+}
+
 /// Returns the entries of a connection, the newest first. A line that does not read
 /// stays out, such as the rest of a write that a crash stopped.
 pub fn load(root: &Root, connection: &str, limit: usize) -> Vec<Entry> {

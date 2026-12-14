@@ -90,6 +90,8 @@ pub enum ExecEvent {
         error_offset: Option<usize>,
         /// The configuration that can correct an error of the statement.
         fix: Option<Fix>,
+        /// The time from the start of the statement to its answer.
+        elapsed: Duration,
     },
     /// A statement did not answer, and closing the connection loses an open transaction.
     ConfirmClose {
@@ -204,6 +206,23 @@ impl SinkMessage for ExecEvent {
 }
 
 impl ExecEvent {
+    /// The end of a statement without an error offset, a fix, or a measured time: the
+    /// statement that did not run, and the ends that a test makes.
+    pub fn statement_ended(
+        key: StatementKey,
+        status: StatementStatus,
+        end: Option<StatementEnd>,
+    ) -> Self {
+        ExecEvent::StatementFinished {
+            key,
+            status,
+            end,
+            error_offset: None,
+            fix: None,
+            elapsed: Duration::ZERO,
+        }
+    }
+
     /// Returns the console of the event.
     pub fn console(&self) -> Option<ConsoleId> {
         match self {
@@ -288,6 +307,8 @@ pub struct RunOptions {
     /// True keeps the statements of this run out of the audit log, for plans and
     /// internal reads.
     pub skip_audit: bool,
+    /// The file that a `COPY ... FROM STDIN` of the script sends to the server.
+    pub copy_input: Option<std::path::PathBuf>,
 }
 
 /// Shares cancellation and the SQL deadline with the streaming output.

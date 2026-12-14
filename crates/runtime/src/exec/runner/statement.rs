@@ -41,10 +41,12 @@ impl ConsoleTask {
             capture,
             parameters,
             live,
+            copy_input,
             ..
         } = delivery;
         let mut sink = ResultSink::new(key, self.events.clone(), self.budget.clone(), cap);
         sink.stream(stream);
+        sink.copy_from(copy_input);
         if live {
             sink.live();
         }

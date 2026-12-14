@@ -117,6 +117,10 @@ pub const GUIDE: &[GuideText] = &[
             (Action::OpenSqlFile, "Open a SQL file as a console"),
             (Action::OpenPalette, "Find and run a command"),
             (
+                Action::GlobalSearch,
+                "Search the tables, columns, consoles, and history",
+            ),
+            (
                 Action::ContextCommands,
                 "Show the commands of the current panel",
             ),
@@ -217,6 +221,14 @@ pub const GUIDE: &[GuideText] = &[
             (
                 Action::DiagramCopy,
                 "In the diagram, copy it as Mermaid text",
+            ),
+            (
+                Action::DiagramSearch,
+                "In the diagram, find tables and columns by name",
+            ),
+            (
+                Action::DiagramExport,
+                "In the diagram, save it as an SVG file",
             ),
             (Action::NavigatorCompare, "Compare the selected item"),
             (Action::OpenCompare, "Compare two schemas or tables"),

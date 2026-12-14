@@ -26,7 +26,9 @@ use crate::ui::text::HintPart;
 mod browser;
 mod compare;
 mod conflicts;
+mod diagram_save;
 mod dialog;
+pub(super) use self::diagram_save::DiagramSave;
 mod edit;
 mod export;
 mod form;
@@ -98,13 +100,14 @@ impl std::ops::Deref for Modal {
 
 impl Modal {
     /// The windows from the top to the bottom. The first open window gets the input.
-    pub(super) const ALL: [Modal; 16] = [
+    pub(super) const ALL: [Modal; 17] = [
         Modal(&dialog::VIEW),
         Modal(&password::VIEW),
         Modal(&conflicts::VIEW),
         Modal(&palette::VIEW),
         Modal(&history::VIEW),
         Modal(&rename::VIEW),
+        Modal(&diagram_save::VIEW),
         Modal(&browser::VIEW),
         Modal(&settings::VIEW),
         Modal(&export::VIEW),
@@ -131,6 +134,8 @@ pub(super) struct Modals {
     pub(super) history: Option<HistoryList>,
     /// The request for a new name of a console.
     pub(super) rename: Option<NamePrompt>,
+    /// The request for the file name of a diagram saved as SVG.
+    pub(super) diagram_save: Option<DiagramSave>,
     /// The file browser of the focused path field in a dialog or in the form.
     pub(super) browser: Option<FileBrowser>,
     pub(super) settings_form: Option<SettingsForm>,

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use super::history::HistoryLog;
+use super::profile::ProfileLog;
 use super::{App, DialogAction, Options};
 use crate::arrange::Arrangement;
 use crate::connection::{Connection, ConnectionKey, Definition, refresh_labels};
@@ -87,6 +88,7 @@ pub(super) struct Persist {
     /// A run of this time or more rings the bell at its end. The value 0 stops the bell.
     pub bell_after_seconds: u64,
     pub history: HistoryLog,
+    pub profile: ProfileLog,
     /// True when each statement on a production connection goes to the audit log.
     pub audit_production: bool,
     /// The writer of the audit log. It stays while the option is on.
@@ -201,6 +203,7 @@ impl Persist {
             chart_auto_open,
             bell_after_seconds,
             history: HistoryLog::default(),
+            profile: ProfileLog::default(),
             audit_production,
             audit: None,
             audit_warned: false,
@@ -304,6 +307,7 @@ impl App {
         let error = persist.error.clone();
         // The trim only protects the disk, so a failure stays out of the way of the start.
         let _ = history::trim(&persist.store.global);
+        let _ = crate::store::profile::trim(&persist.store.global);
         self.restore_layout();
         self.reopen_tabs();
         if let Some(folder) = offer {

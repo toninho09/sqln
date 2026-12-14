@@ -5,6 +5,7 @@ pub mod clause;
 pub mod cql;
 pub mod diagnostics;
 pub mod dialect;
+mod fingerprint;
 pub mod format;
 mod lexer;
 pub mod literal;
@@ -17,11 +18,12 @@ mod subquery;
 pub mod window;
 
 pub use classify::{
-    TransactionControl, changes_state, changes_without_result, counts_rows, first_keyword,
-    is_continuous, is_known_kafka_read, is_known_read, is_known_redis_read, is_plain_read,
-    is_secret, reads_or_writes_stdio, removes_prepared_statements, transaction_control,
-    with_row_limit,
+    CopyDirection, CopyStdio, TransactionControl, changes_state, changes_without_result,
+    copy_stdio, counts_rows, first_keyword, is_continuous, is_known_kafka_read, is_known_read,
+    is_known_redis_read, is_plain_read, is_secret, removes_prepared_statements,
+    transaction_control, with_row_limit,
 };
+pub use fingerprint::{Fingerprint, fingerprint};
 pub use format::format_statement;
 pub use lexer::{Lexer, Token, TokenKind, tokenize};
 pub use no_where::lacks_where;

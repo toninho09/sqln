@@ -90,6 +90,9 @@ pub enum Field {
     IdleTimeout,
     /// The command that runs before the connection, such as `ssh -L`.
     PreConnect,
+    /// The command that gives the password at each new session, such as
+    /// `aws rds generate-db-auth-token`.
+    PasswordCommand,
     Theme,
     Icon,
     Test,
@@ -151,6 +154,7 @@ impl Field {
             | Field::ElasticAuth
             | Field::HttpAuth
             | Field::Header
+            | Field::PasswordCommand
             | Field::Credential
             | Field::StorageKey
             | Field::StorageSecret => Group::Credentials,
@@ -404,6 +408,10 @@ impl ConnectionForm {
             Field::PreConnect,
             definition.pre_connect.clone().unwrap_or_default(),
         );
+        form.set(
+            Field::PasswordCommand,
+            definition.password_command.clone().unwrap_or_default(),
+        );
         match &definition.source {
             Source::Sqlite(target) => {
                 form.kind = SourceKind::Sqlite;
@@ -613,15 +621,23 @@ impl ConnectionForm {
                     }
                     _ => fields.push(Field::User),
                 }
-                fields.push(Field::Password);
+                // A password command gives the password, so no field keeps one.
+                if !self.uses_password_command() {
+                    fields.push(Field::Password);
+                }
+                if self.has_password_command() {
+                    fields.push(Field::PasswordCommand);
+                }
                 if matches!(self.kind, SourceKind::Prometheus | SourceKind::Loki) {
                     fields.push(Field::Header);
                 }
                 if self.kind == SourceKind::Kafka {
                     fields.push(Field::Sasl);
                 }
+                if !self.uses_password_command() {
+                    fields.push(Field::Credential);
+                }
                 fields.extend([
-                    Field::Credential,
                     Field::Tls,
                     Field::CaFile,
                     Field::ClientCertificate,
@@ -664,6 +680,18 @@ impl ConnectionForm {
             Field::Cancel,
         ]);
         fields
+    }
+
+    /// Returns true for a source whose password a command can give.
+    fn has_password_command(&self) -> bool {
+        self.kind
+            .engine()
+            .is_some_and(Engine::accepts_password_command)
+    }
+
+    /// Returns true when a password command gives the password of the form.
+    pub fn uses_password_command(&self) -> bool {
+        self.has_password_command() && !self.trimmed(Field::PasswordCommand).is_empty()
     }
 
     /// Returns true for a source that can run a command before its connection.

@@ -44,6 +44,7 @@ fn run_point(editor: &crate::editor::SqlEditor) -> RunPoint {
 
 impl App {
     pub(super) fn run(&mut self, target: RunTarget) {
+        self.pending.copy_file.forget();
         let console = self.console();
         if console.connection.is_none() {
             if console.file.is_some() {
@@ -163,6 +164,7 @@ impl App {
             parameters: Vec::new(),
             live: false,
             skip_audit: false,
+            copy_input: None,
         };
         let revision = console.editor.revision();
         let console = console.id;
@@ -329,6 +331,10 @@ impl App {
                     );
                     return;
                 }
+                // The file of a COPY comes last: a refusal above does not ask for it.
+                if self.copy_waits_for_file(index, &plan, target) {
+                    return;
+                }
                 let console = &self.tabs.consoles[index];
                 // An agent tab runs in Auto mode: an open transaction would block the agent.
                 let manual = console.manual && !self.agent.owns(console.id);
@@ -347,6 +353,7 @@ impl App {
                     parameters,
                     live: true,
                     skip_audit: false,
+                    copy_input: self.pending.copy_file.take(console.id),
                 };
                 let console = &self.tabs.consoles[index];
                 let revision = console.editor.revision();

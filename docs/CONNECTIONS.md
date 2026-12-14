@@ -165,6 +165,7 @@ MongoDB reads the certificate and the key from one PEM file. Give that file in b
 | **Read only** | Off | All except Kafka | SQLN refuses writes. Use database permissions for real protection. |
 | **Production** | Off | All | Marks the connection. A run that can change data asks first. |
 | **Connect limit (seconds)** | 30 | Network types | 1 or more. |
+| **Password command** | Empty | PostgreSQL, MySQL | A command whose output is the password of each new session, such as a token of Amazon RDS IAM. See [Password command](SECURITY.md#password-command). |
 | **Run before connecting** | Empty | PostgreSQL, MySQL, Redis, ClickHouse, libSQL, Elasticsearch, Databricks | See below. |
 | **Statement (s, 0 = none)** | 30 | All | Time limit of one statement. `0` removes the limit. |
 | **Idle limit (s, 0 = none)** | 300 | All | An idle pooled session closes after this time. `0` keeps it open. A database in memory never closes. |
@@ -227,5 +228,6 @@ See [Settings](SETTINGS.md#files-and-folders) for the file location.
 | `promAuth` (`basic`, `bearer`, `header`), `promHeader` | Prometheus only. |
 | `lokiAuth` (`basic`, `bearer`, `header`), `lokiHeader` | Loki only. |
 | `preConnect` | Command before the connection. |
+| `passwordCommand` | Command that gives the password, PostgreSQL and MySQL only. Not with `preConnect`. |
 
 A password never goes into this file.

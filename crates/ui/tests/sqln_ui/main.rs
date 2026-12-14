@@ -20,6 +20,7 @@ mod export;
 mod format;
 mod grid;
 mod gutter_preview;
+mod import_focus;
 mod kit;
 mod loki;
 mod messages;

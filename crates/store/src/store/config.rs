@@ -544,6 +544,10 @@ pub struct ConnectionEntry {
     /// `SQLN_LOCAL_PORT` to the database.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pre_connect: Option<String>,
+    /// The command that gives the password at each new session. Its output is the
+    /// password, and SQLN keeps no other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_command: Option<String>,
 }
 
 /// The configuration of a scope that cannot load. The text names the file, and the

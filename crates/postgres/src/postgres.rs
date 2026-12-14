@@ -30,6 +30,7 @@ use crate::sql::{Dialect, counts_rows, is_plain_read};
 
 mod cells;
 mod connect;
+mod copy;
 mod error;
 mod session;
 

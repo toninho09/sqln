@@ -2,12 +2,12 @@
 
 use std::fmt::Write;
 
-use super::Model;
+use super::{Detail, Model};
 use crate::grid::printable;
 
 /// Writes the model as a Mermaid ER diagram. Each entity uses the id `e<n>` and shows its
 /// name as an alias, because a database name can hold any character.
-pub fn to_mermaid(model: &Model, keys_only: bool) -> String {
+pub fn to_mermaid(model: &Model, detail: Detail) -> String {
     let mut text = String::from("erDiagram\n");
     for (index, entity) in model.entities.iter().enumerate() {
         let label = if entity.stub {
@@ -16,7 +16,7 @@ pub fn to_mermaid(model: &Model, keys_only: bool) -> String {
             entity.relation.relation.clone()
         };
         let _ = write!(text, "    e{}[\"{}\"]", index + 1, quoted(&label));
-        let shown = entity.shown(keys_only);
+        let shown = entity.shown(detail);
         if entity.stub || shown.is_empty() {
             text.push('\n');
             continue;

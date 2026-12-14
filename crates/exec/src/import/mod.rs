@@ -3,6 +3,7 @@
 
 mod delimited;
 pub mod feed;
+pub mod infer;
 mod json;
 pub mod statement;
 
@@ -312,6 +313,8 @@ pub struct ImportJob {
     /// The columns of the file.
     pub columns: Vec<String>,
     pub target: Target,
+    /// The `CREATE TABLE` that runs before the first row, for a new table.
+    pub create: Option<String>,
     pub mode: ImportMode,
     /// The rows of one `INSERT`.
     pub batch: usize,

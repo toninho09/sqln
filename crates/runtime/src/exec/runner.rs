@@ -92,6 +92,8 @@ struct Delivery {
     live: bool,
     /// The source that the audit log records for this statement. `None` records nothing.
     audit: Option<AuditSource>,
+    /// What a `COPY ... FROM STDIN` sends.
+    copy_input: Option<crate::sink::CopyInput>,
 }
 
 pub struct ConsoleTask {
@@ -291,10 +293,13 @@ impl ConsoleTask {
                         self.settings.audit.as_ref(),
                     )
                 }),
+                copy_input: options.copy_input.clone().map(crate::sink::CopyInput::File),
             };
+            let started = Instant::now();
             let (waited, reason) = self
                 .run_statement(key, active, sql, delivery, commands)
                 .await;
+            let elapsed = started.elapsed();
             let closed = waited.closes_session();
             let (error_offset, fix) = match &waited {
                 Waited::Finished {
@@ -317,6 +322,7 @@ impl ConsoleTask {
                 end: statement_end,
                 error_offset,
                 fix,
+                elapsed,
             };
             self.emit(end_event).await;
         }

@@ -160,8 +160,14 @@ impl App {
             }
             return;
         }
-        // A diagram and the home screen have no text field.
-        if self.diagram_index().is_some() || self.home() {
+        // A diagram has a text field only while it searches. The home screen has none.
+        if let Some(tab) = self.diagram_mut() {
+            if tab.is_searching() {
+                tab.search_paste(text);
+            }
+            return;
+        }
+        if self.home() {
             return;
         }
         if let Some(tab) = self.compare_mut() {
@@ -285,7 +291,10 @@ impl App {
         self.sync_command_history();
         let ticked = self.tick();
         let authorized = self.poll_auth();
-        let probed = self.poll_probes() | self.poll_registry_writes() | self.poll_installs();
+        let probed = self.poll_probes()
+            | self.poll_registry_writes()
+            | self.poll_installs()
+            | self.poll_search();
         let changed =
             self.has_work() || ticked || authorized || probed || agent_changed || ai_changed;
         if changed {
@@ -438,13 +447,21 @@ impl App {
             self.continue_wanted_import();
             return;
         }
-        if let ExecEvent::StatementFinished { key, status, .. } = &event
+        let profile = if let ExecEvent::StatementFinished {
+            key,
+            status,
+            elapsed,
+            ..
+        } = &event
             && self
                 .console_index(id)
                 .is_none_or(|index| self.tabs.consoles[index].auto_execution != Some(key.execution))
         {
             self.note_statement(key, status);
-        }
+            self.note_profile(key, status, *elapsed)
+        } else {
+            None
+        };
         if let Some(index) = self.console_index(id) {
             let auto = self.tabs.consoles[index].auto_execution;
             if matches!(event, ExecEvent::ExecutionFinished { .. }) {
@@ -465,6 +482,12 @@ impl App {
                     budget.release(bytes);
                 }
             }
+        }
+        // The note comes after the result of its statement, which the console just added.
+        if let Some((level, message)) = profile
+            && let Some(console) = self.console_by_id(id)
+        {
+            console.note_profile(level, message);
         }
     }
 }

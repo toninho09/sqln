@@ -77,7 +77,7 @@ Start here if SQLN is new to you.
 - **Server sessions.** List the sessions of PostgreSQL or MySQL, cancel a query, or end a session.
 - **Lock waits.** See which session blocks which on PostgreSQL or MySQL, and cancel or end the session that blocks.
 - **Server monitor.** List the running queries, the size of each table, and the indexes that no statement reads on PostgreSQL or MySQL.
-- **ER diagrams.** Draw the tables and foreign keys of a schema or a table, and copy the diagram as Mermaid text.
+- **ER diagrams.** Draw the tables and foreign keys of a schema or a table, and search it, save it as an SVG file, and copy it as Mermaid text.
 - **Compare.** Compare table structures or data across SQL connections, and open a sync script without running it.
 - **Transactions.** Use autocommit or manual mode, with transaction state and age on screen.
 - **Saved work.** Save consoles automatically and reopen tabs with their cursor, scroll, and layout.
@@ -430,6 +430,7 @@ Uppercase keys matter: `Ctrl+W C` and `Ctrl+W c` are different actions.
 | Action | Shortcut |
 |---|---|
 | Command palette | `Ctrl+P` or `Ctrl+W :` |
+| Search every connection | `Ctrl+W G` |
 | Help | `F1` or `Ctrl+W ?` |
 | Change panel | `Ctrl+W h/j/k/l` or `Ctrl+W`, then an arrow |
 | Next / previous main tab | `Ctrl+W n` / `Ctrl+W p` |
@@ -458,7 +459,7 @@ Uppercase keys matter: `Ctrl+W C` and `Ctrl+W c` are different actions.
 | Close tab | `Ctrl+W c` |
 | Quit | `Ctrl+W q` |
 
-The command palette also lists each table of the loaded catalogs and each saved console. It opens no connection for that list.
+The command palette also lists each table of the loaded catalogs and each saved console. It opens no connection for that list. **Search every connection** (`Ctrl+W G`) also finds columns, objects, the text of saved consoles, and the history of all connections. `@table`, `@column`, `@object`, `@console`, and `@history` narrow it.
 
 `Ctrl+Enter` also runs the current query when the terminal supports enhanced keyboard input.
 Use the prefix alternatives if the terminal does not deliver a shortcut.
@@ -667,12 +668,12 @@ Press `I` on a table in the explorer, or in the grid of a table tab.
 | By batch | The first error stops the import. The saved batches stay |
 | Log errors | The bad row goes to a log file, and the import continues. It stops after the error limit |
 
-The import only adds rows to an existing table.
+The import adds rows to the table of the tab, or to a new table. In **Options**, **Existing key** chooses what a row does when its key exists in the table: **Fail** (the start), **Skip the row**, or **Update the row**. In **Columns**, press `Space` on the columns of the key. PostgreSQL, SQLite, DuckDB, and MySQL accept the choice; the other databases show the reason. **Destination** (**A new table**) takes its columns and their types from the file: write the name, and change a type with `Left` and `Right`. MySQL commits the new table at once, so a failed import keeps the empty table.
 **Record (MiB)** in **Options** limits the size of one record, with 16 as its default. An open quote or bracket ends the import at that size, with the line of the record.
 The log holds the rows of the file in plain text.
 A connection marked as production asks before the import.
 
-For a `.sql` file, use **Open a SQL file as a console** in the command palette or start SQLN with `--script <file>`. Opening the file does not run it; review it and use `Shift+F5` or `Ctrl+W s` to run the script.
+For a `.sql` file, use **Open a SQL file as a console** in the command palette or start SQLN with `--script <file>`. Opening the file does not run it; review it and use `Shift+F5` or `Ctrl+W s` to run the script. The question of the open also offers **Copy and run**, which opens the copy and runs all its statements with the protections of the console. The question shows the number of statements, and nothing runs before you choose it.
 
 ### Query plans
 
@@ -740,6 +741,9 @@ Each box shows the columns, their types, and the key marks. A line goes from the
 - Press `Shift` and an arrow, `PageUp`, or `PageDown` to move the view. The wheel and a drag also move it.
 - Press `Enter` to open the data of the selected table, or `i` to open its structure.
 - Press `K` to show only the key columns, and press it again to show all the columns.
+- Press `+` and `-` to show more or fewer columns in the boxes, down to the names of the tables.
+- Press `/` to search the names of the tables and columns. `Enter` keeps the matches, and `n` and `N` select the next and the previous match. `Esc` closes the search.
+- Press `e` to save the diagram as an SVG file. SQLN never overwrites a file that exists.
 - Press `y` to copy the diagram as Mermaid `erDiagram` text. GitHub and GitLab show that text as a diagram.
 - Press `R` to read the diagram again after a schema change.
 
@@ -851,6 +855,7 @@ See [shortcut configuration](docs/KEYMAP.md#configuration) for the complete step
 | `workspace.json` | Open tabs, cursor, scroll, and layout |
 | `locks/` | Locks for concurrent instances |
 | Global `history.jsonl` | Query history |
+| Global `profiles.jsonl` | Time and plan of each statement, to compare runs |
 | Global `audit.jsonl` | Audit log of production connections, when **Audit log** is on |
 | Global `trust.json` | Confirmed destinations and project paths |
 | Global `credentials.json` | Explicitly authorized plain-text fallback passwords, when used |
@@ -975,21 +980,21 @@ sqln help kafka
 - libSQL connections use the SQLite rules: transactions, grid editing, query parameters, `EXPLAIN QUERY PLAN`, ER diagram, and schema compare. The server cannot stop a statement: **Stop** ends the wait, and SQLN closes the session. A result arrives in one answer, inside the memory limit. The server closes an idle session after a short time; an open transaction then ends without a commit, and SQLN shows the reason. `sqld` refuses temporary tables and many `PRAGMA` statements. A read-only libSQL connection refuses a write in the connector, because the server has no read-only session.
 - Grid editing changes, inserts, and deletes rows of keyed table tabs. Use SQL for binary values or other grids.
 - A console linked to an external `.sql` file lives in the session only: closing SQLN closes it, and the file keeps its text. The file must be UTF-8, and the link has no autosave: `Ctrl+S` and the close questions write it.
-- There is no integrated SSH client, IAM authentication, or Kerberos authentication. Use a [command before the connection](docs/SECURITY.md#command-before-a-connection) for `ssh` or a proxy.
+- There is no integrated SSH client, native IAM authentication, or Kerberos authentication. Use a [command before the connection](docs/SECURITY.md#command-before-a-connection) for `ssh` or a proxy, and a [password command](docs/SECURITY.md#password-command) for the token of Amazon RDS IAM, Cloud SQL IAM, or Azure AD (PostgreSQL and MySQL).
 - With a command before the connection, Databricks downloads large results from cloud storage without that command. The HTTP sources use HTTP/1.1 and no system proxy, and libSQL ignores a `base_url` of the server.
 - MariaDB has no tree plan, so `Ctrl+W E` shows the error of the server. MySQL has no tree plan for a write on one table.
 - CockroachDB has no JSON plan, and TiDB has no tree plan, so `Ctrl+W E` shows the error of the server. A manual `EXPLAIN` in a console still works.
 - Lock waits show the error of the server on CockroachDB and TiDB: CockroachDB has no `pg_blocking_pids`, and TiDB has no `sys.innodb_lock_waits`.
 - CockroachDB lists its server sessions, but the cancel and end commands show the error of the server, because it has no `pg_cancel_backend` or `pg_terminate_backend`. Use `CANCEL QUERY` or `CANCEL SESSION` in a console.
 - The explorer hides the `crdb_internal` schema of CockroachDB and the `METRICS_SCHEMA` schema of TiDB with the other system schemas. A user schema with one of these names stays hidden too.
-- PostgreSQL `COPY FROM STDIN` and `COPY TO STDOUT` are not supported.
-- An ER diagram has no search, no zoom, and no export to an image file. The Mermaid copy holds the boxes on screen.
+- PostgreSQL `COPY TO STDOUT` in the binary format is refused, and `COPY FROM STDIN` runs alone and reads a file of the client. `COPY ... PROGRAM` and `COPY` to a server file follow the rules of the server. See [Consoles](docs/CONSOLES.md#copy-with-the-client).
+- An ER diagram exports only to SVG, with no PNG. The zoom changes the columns of each box, not the size of the picture. The Mermaid copy and the SVG hold the boxes with the level of detail on screen.
 - The lock waits of MySQL and MariaDB show InnoDB row locks from `sys.innodb_lock_waits`, without metadata locks. MariaDB needs version 10.6 or newer for that view. The age of a PostgreSQL wait is the age of the waiting query.
 - The DDL of a PostgreSQL table that SQLN writes leaves out partitions, inheritance, comments, grants, the owner, storage options, policies, and triggers. MySQL gives the DDL of a routine or a trigger only with the privilege to see it.
 - Key navigation acts only in a table tab. A console result does not tell the table of a column.
 - Query parameters support SQLite, DuckDB, PostgreSQL, and MySQL consoles, and the SQL statements of Elasticsearch, with scalar values. Table filters, Redis, and Valkey have none.
 - Search in results covers loaded rows only. Exporting all rows can issue a new read.
-- Import cannot create a table, update rows, or read SQL files. A MyISAM table cannot undo an import.
+- Import cannot create a table or update rows on ClickHouse, Databricks, or the document databases. A MyISAM table cannot undo an import.
 - Conventional undo uses `undoLimitBytes`, with 64 MiB per console by default. The newest undo and redo steps stay even above that limit.
 - Vim undo and redo keep up to 100 full-text entries each, without a memory budget. Large scripts can use substantial memory.
 - Native terminals, clipboard behavior, network disks, real network failures, and desktop vault prompts need further manual validation.

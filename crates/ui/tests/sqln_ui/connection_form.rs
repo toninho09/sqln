@@ -1,5 +1,6 @@
 // The connection form with a connection text.
 
+use sqln_session::connector::target::SourceKind;
 use sqln_ui::form::{ConnectionForm, Field};
 
 #[test]
@@ -35,4 +36,63 @@ fn an_edit_keeps_the_batch_of_a_kafka_connection_that_the_file_set() {
         panic!("the source is a network address");
     };
     assert_eq!(saved.kafka.batch(), (16, 4096));
+}
+
+fn postgres_form() -> ConnectionForm {
+    let mut form = ConnectionForm::new();
+    for (field, value) in [
+        (Field::Name, "rds"),
+        (Field::Host, "db.internal"),
+        (Field::User, "app"),
+        (Field::Password, "typed"),
+    ] {
+        form.focus_on(field);
+        form.on_paste(value);
+    }
+    form
+}
+
+#[test]
+fn a_password_command_replaces_the_password_and_the_credential_fields() {
+    let mut form = postgres_form();
+    assert!(form.fields().contains(&Field::Password));
+    assert!(form.fields().contains(&Field::Credential));
+    form.focus_on(Field::PasswordCommand);
+    form.on_paste("echo token");
+    let fields = form.fields();
+    assert!(!fields.contains(&Field::Password), "{fields:?}");
+    assert!(!fields.contains(&Field::Credential), "{fields:?}");
+    let definition = form.definition().unwrap();
+    assert_eq!(definition.password_command.as_deref(), Some("echo token"));
+    // The typed password does not go to the definition.
+    assert!(definition.password().is_none());
+}
+
+#[test]
+fn a_password_command_refuses_a_source_a_second_command_and_a_bad_line() {
+    let mut form = postgres_form();
+    form.focus_on(Field::PasswordCommand);
+    form.on_paste("echo token");
+    form.focus_on(Field::PreConnect);
+    form.on_paste("ssh -L $SQLN_LOCAL_PORT:db:5432 bastion");
+    let error = form.definition().unwrap_err();
+    assert_eq!(error.field, Field::PasswordCommand);
+
+    let mut redis = ConnectionForm::new();
+    redis.kind = SourceKind::Redis;
+    assert!(!redis.fields().contains(&Field::PasswordCommand));
+}
+
+#[test]
+fn an_edit_keeps_the_password_command() {
+    let mut form = postgres_form();
+    form.focus_on(Field::PasswordCommand);
+    form.on_paste("echo token");
+    let definition = form.definition().unwrap();
+    let edit = ConnectionForm::editing(1, &definition, false);
+    assert_eq!(edit.text(Field::PasswordCommand), "echo token");
+    assert_eq!(
+        edit.definition().unwrap().password_command.as_deref(),
+        Some("echo token")
+    );
 }

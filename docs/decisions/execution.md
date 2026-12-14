@@ -2,6 +2,44 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Import by `COPY` on PostgreSQL — 2026-12-13
+
+The owner approved the speed gain of `COPY ... FROM STDIN` for the import of PostgreSQL.
+
+| Item | Point | Decision | Rejected | Reason |
+|---|---|---|---|---|
+| Send | Statement | Each batch goes as one `COPY table (columns) FROM STDIN` in the text format, with the bytes in memory (`CopyInput::Bytes`), when the import fails on a known key | A second reader of the file for `COPY`; the binary format | The reader, the mapping, the encoding, `NULL`, and the JSON stay the same, and the form does not change |
+| Send | Choice | `Features::copy_import` says which dialect copies; `Target::copies` adds the rule that **Existing key** is **Fail** | A mode in the form | `COPY` cannot skip or update a row, so those choices use `INSERT` |
+| Rows | Refused batch | A batch that the server refuses goes row by row as an `INSERT`, as an `INSERT` batch does, so **Log errors** and the line numbers do not change | Reading the line of the error in the message | The text of the message has no line of the file |
+| Values | Format | A tab, a line break, and a backslash have an escape, `NULL` is `\N`, and bytes go as `\x` and hexadecimal digits. A NUL byte refuses the row, as in the `INSERT` | | The text format reads no other form |
+
+## Import: a new table, a known key, and a SQL file — 2026-12-13
+
+The owner chose to close three limits of the import: it could not create a table, update rows, or run a `.sql` file.
+
+| Item | Point | Decision | Rejected | Reason |
+|---|---|---|---|---|
+| Known key | Choice | **Existing key**: Fail (the start), Skip the row, Update the row, with the key columns marked in **Columns** | A mode that replaces the whole table | The three actions cover the uses, and Fail keeps the old behavior |
+| Known key | SQL | `ON CONFLICT` (PostgreSQL, SQLite, DuckDB) and `INSERT IGNORE` / `ON DUPLICATE KEY UPDATE` (MySQL), chosen by `Features::upsert` | A select and an update from the application | One statement is atomic and keeps the batch logic |
+| Known key | Other databases | The form shows the reason, and the choice stays at Fail | A silent fallback | A fallback could change rows that the user did not choose |
+| New table | Types | Read from the first rows of the file: integer, decimal, date, timestamp, text. A value that does not fit makes the column text | Text for each column | Text hides the type of the data |
+| New table | Names | The column names come from the file, and only the type is editable | Edit each name | A name edit needs a second mapping |
+| New table | DDL | Runs after `BEGIN` of the import, so All or nothing undoes it. MySQL commits it at once, and the form says so. There, **All or nothing** creates the table before `BEGIN`, so its lots stay in one transaction and an undo keeps the empty table | Refuse MySQL | MySQL users need the feature, and the text states the effect |
+| SQL file | Run | The question of the open has a third choice, **Copy and run**, with the number of statements. The copy runs through the normal run path | A separate runner for files | The run keeps the guards, the transaction question, and the read-only refusal. Nothing runs before the choice |
+| COPY-based import | Scope | Not done | `COPY FROM STDIN` under the form | The `INSERT` path keeps the log mode and the preview rules; a later task can add it |
+
+## PostgreSQL COPY with the client — 2026-12-13
+
+The owner asked to run `COPY TO STDOUT` and `COPY FROM STDIN` in a console, which the README listed as a limit.
+
+| Item | Point | Decision | Rejected | Reason |
+|---|---|---|---|---|
+| `TO STDOUT` | Result | One column `data`, one row for each line, the row cap applies | Refuse, or a column for each field | The text keeps the bytes of the server, and the cap keeps the memory flat |
+| `FORMAT binary` | Result | Refused with the next action | Hex rows | The grid shows only text |
+| `FROM STDIN` | Source of the data | A file that the user chooses before the run, sent in 64 KiB blocks | The text of the console as the data | The data of a table can be large, and the console holds statements |
+| `FROM STDIN` | Script | Runs alone. Another statement in the plan is refused with the reason | Run the rest in order | The file belongs to one statement, and an error must not leave half a script |
+| Stop | During the transfer | The copy aborts and the server undoes the rows | Wait for the end | The user asked to stop |
+
 ## `sqln watch` — 2026-12-12
 
 The owner asked for a command that runs one read again and reacts to its result, for scripts and for a terminal beside the work.

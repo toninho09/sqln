@@ -173,6 +173,12 @@ impl Engine {
         !matches!(self, Engine::Kafka | Engine::Mongodb | Engine::Cassandra)
     }
 
+    /// Returns true for a source whose password a command can give: the SQL servers
+    /// that take a short token as the password, such as Amazon RDS IAM and Azure AD.
+    pub fn accepts_password_command(self) -> bool {
+        matches!(self, Engine::Postgres | Engine::MySql)
+    }
+
     /// Returns true for a source that speaks HTTP.
     pub fn uses_http(self) -> bool {
         matches!(

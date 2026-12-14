@@ -111,9 +111,19 @@ struct Reading {
     time: Option<f64>,
 }
 
+/// One step of a plan, for the profile that compares two runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanNode {
+    pub depth: usize,
+    pub name: String,
+    pub object: Option<String>,
+}
+
 /// A plan, ready for the grid.
 #[derive(Debug)]
 pub struct PlanView {
+    /// The steps of the tree, in the order of the rows.
+    pub nodes: Vec<PlanNode>,
     pub columns: Vec<String>,
     pub rows: Vec<Row>,
     pub summary: String,
@@ -141,7 +151,17 @@ pub fn plan_view(dialect: Dialect, raw: &ResultTable) -> Option<PlanView> {
     let shares = shares(&reading.nodes);
     let columns = columns(&reading.nodes, &shares);
     let tree = columns.first()?.cells.iter().flatten();
+    let nodes = reading
+        .nodes
+        .iter()
+        .map(|node| PlanNode {
+            depth: node.depth,
+            name: node.name.clone(),
+            object: node.object.clone(),
+        })
+        .collect();
     Some(PlanView {
+        nodes,
         tree_width: tree.map(|cell| cell.width()).max()?,
         columns: columns.iter().map(|item| item.title.to_owned()).collect(),
         rows: grid_rows(&columns, reading.nodes.len()),

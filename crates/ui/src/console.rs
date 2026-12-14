@@ -359,6 +359,20 @@ impl Console {
         self.statements.get(key.index).map(String::as_str)
     }
 
+    /// Returns the steps of the plan that the statement of `key` made.
+    pub fn plan_nodes_at(&self, key: &StatementKey) -> Option<&[crate::plan::PlanNode]> {
+        let number = self.ordinals.get(key.index).copied().unwrap_or(key.index) + 1;
+        self.results
+            .iter()
+            .find(|result| result.plan && result.number == number)
+            .map(|result| result.plan_nodes.as_slice())
+    }
+
+    /// Adds a note of the application to Messages, such as the comparison of a run.
+    pub fn note_profile(&mut self, level: MessageLevel, text: String) {
+        self.push_message(level, text);
+    }
+
     /// Returns the original statement of the plan on screen, not the current editor text.
     pub fn plan_statement(&self) -> Option<&str> {
         let result = self.results.get(self.active).filter(|result| result.plan)?;

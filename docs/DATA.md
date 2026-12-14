@@ -186,7 +186,8 @@ Press `e` in a grid, or run **Export the result to a file** from the palette.
 ## Import
 
 Press `I` on a table in the explorer or in a table grid.
-Import only adds rows to an existing table. It accepts CSV, TSV, JSON, and JSON Lines.
+Import adds rows to the table of the tab, or to a new table. It accepts CSV, TSV, JSON, and JSON Lines. To run a `.sql` file, open it with **Open a SQL file** and choose **Copy and run**.
+On PostgreSQL, each batch goes as one `COPY ... FROM STDIN` when **Existing key** is **Fail**. A batch that the server refuses goes row by row as an `INSERT`, so the modes and the log do not change.
 
 ### File and Format
 
@@ -210,6 +211,8 @@ A JSON file holds an array of objects. JSON and JSON Lines have no format option
 SQLN maps columns by name, or by position without a header.
 Choose **ignore** to leave a table column at its default. Map one column or more.
 
+**Destination** chooses **The table of the tab** or **A new table**. A new table needs a file and a name. SQLN reads the types from the first rows of the file (integer, decimal, date, timestamp, or text; a value that does not fit makes the column text) and `Left` and `Right` change the type of a column. The `CREATE TABLE` runs inside the import transaction, except on MySQL, which commits it at once: a failed import keeps the empty table.
+
 ### Options
 
 ![Import options](images/import-options.png)
@@ -219,6 +222,7 @@ Choose **ignore** to leave a table column at its default. Map one column or more
 | **On failure** | All or nothing | See the table below. |
 | **Rows per batch** | 100 | 1 or more. |
 | **Record (MiB)** | 16 | 1 or more. A larger record ends the import with its line number. |
+| **Existing key** | Fail | **Fail**, **Skip the row**, or **Update the row**, for a row whose key is in the table. PostgreSQL, SQLite, DuckDB, and MySQL only. Mark the key columns with `Space` in **Columns**. |
 | **Log file** | Name from the source file | **Log errors** only. It holds file rows in plain text. |
 | **Error limit** | 1000 | **Log errors** only. 1 or more. |
 

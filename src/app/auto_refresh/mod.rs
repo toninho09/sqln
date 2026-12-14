@@ -209,6 +209,7 @@ impl App {
             parameters,
             live: false,
             skip_audit: false,
+            copy_input: None,
         };
         let plan = RunPlan {
             statements,

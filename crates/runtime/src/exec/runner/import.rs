@@ -108,6 +108,7 @@ impl ConsoleTask {
         key: StatementKey,
         sql: &str,
         rows: usize,
+        copy: Option<Arc<[u8]>>,
         commands: &mut UnboundedReceiver<Command>,
     ) -> Sent {
         let Some(active) = lease.as_mut() else {
@@ -122,6 +123,7 @@ impl ConsoleTask {
             parameters: Vec::new(),
             live: false,
             audit: Some(AuditSource::Import),
+            copy_input: copy.map(crate::sink::CopyInput::Bytes),
         };
         let (waited, reason) = self
             .run_statement(key, active, sql, delivery, commands)
@@ -135,7 +137,10 @@ impl ConsoleTask {
             StatementStatus::Success => {
                 let saved = end.and_then(|end| end.changed).map(usize::try_from);
                 Sent::Saved {
-                    rows: saved.and_then(Result::ok).unwrap_or(rows),
+                    // MySQL counts 2 for a row that an update changed, and a skipped row counts 0.
+                    rows: saved
+                        .and_then(Result::ok)
+                        .map_or(rows, |changed| changed.min(rows)),
                     stop: reason.is_some(),
                     rejected,
                 }
@@ -160,7 +165,7 @@ impl ConsoleTask {
         for row in rows {
             let sql = locked(feed).statement(std::slice::from_ref(&row));
             key.index += 1;
-            match self.send(lease, *key, &sql, 1, commands).await {
+            match self.send(lease, *key, &sql, 1, None, commands).await {
                 Sent::Saved { rows, stop, .. } => {
                     locked(feed).add_rows(rows);
                     if stop {
@@ -242,6 +247,28 @@ impl ConsoleTask {
         (count > 0 && guard.at_limit(0)).then(|| Outcome::failed(guard.limit_reason()))
     }
 
+    /// Creates the table of a new table import, inside the transaction when there is one.
+    /// It returns the end of the import when the statement does not finish.
+    async fn create_table(
+        &mut self,
+        lease: &mut Option<Lease>,
+        sql: &str,
+        execution: ExecutionId,
+        commands: &mut UnboundedReceiver<Command>,
+    ) -> Option<Outcome> {
+        let key = StatementKey {
+            console: self.console,
+            execution,
+            index: 0,
+        };
+        match self.send(lease, key, sql, 0, None, commands).await {
+            Sent::Saved { stop, .. } => stop.then_some(Outcome::stopped()),
+            Sent::Refused(reason) => Some(Outcome::failed(text::import_create_failed(&reason))),
+            Sent::Stopped => Some(Outcome::stopped()),
+            Sent::Lost => Some(Outcome::lost()),
+        }
+    }
+
     /// Sends the batches of the file. It returns the end of the import.
     async fn send_lots(
         &mut self,
@@ -268,10 +295,18 @@ impl ConsoleTask {
             // A rollback removes all the rows, so they need no trip to the database.
             let useless = mode == ImportMode::AllOrNothing && matches!(lot.end, LotEnd::Stop(_));
             if !lot.rows.is_empty() && !useless {
-                let sql = locked(feed).statement(&lot.rows);
+                // A dialect that copies sends the batch as one `COPY`. A refused batch
+                // goes row by row as an `INSERT`, as any other refused batch does.
+                let (sql, copy) = {
+                    let feed = locked(feed);
+                    match feed.copy_batch(&lot.rows) {
+                        Some((sql, data)) => (sql, Some(data)),
+                        None => (feed.statement(&lot.rows), None),
+                    }
+                };
                 key.index += 1;
                 let count = lot.rows.len();
-                match self.send(lease, key, &sql, count, commands).await {
+                match self.send(lease, key, &sql, count, copy, commands).await {
                     Sent::Saved {
                         rows,
                         stop,
@@ -352,11 +387,26 @@ impl ConsoleTask {
         Ok(())
     }
 
+    /// Starts the transaction of an atomic import after `CREATE TABLE` on a dialect whose
+    /// DDL commits.
+    async fn begin_transaction(lease: &mut Option<Lease>) -> Option<Outcome> {
+        let Some(active) = lease.as_mut() else {
+            return Some(Outcome::lost());
+        };
+        active
+            .session()
+            .control(TransactionCommand::Begin)
+            .await
+            .err()
+            .map(|error| Outcome::failed(error.message))
+    }
+
     /// Prepares the session and opens the file.
     async fn open_import(
         &mut self,
         lease: &mut Lease,
         request: ImportRequest,
+        begin: bool,
     ) -> Result<(SharedFeed, ImportMode), String> {
         let job = request.job;
         let mode = job.mode;
@@ -368,8 +418,9 @@ impl ConsoleTask {
             .map_err(|error| error.message)?;
         let opened = tokio::task::spawn_blocking(move || Feed::open(job)).await;
         let feed = opened.map_err(|_| text::IMPORT_TASK_FAILED.to_owned())??;
-        if mode == ImportMode::AllOrNothing {
-            session
+        if begin {
+            lease
+                .session()
                 .control(TransactionCommand::Begin)
                 .await
                 .map_err(|error| error.message)?;
@@ -380,18 +431,26 @@ impl ConsoleTask {
     /// Runs one import from the first batch to the end of its transaction.
     pub(super) async fn run_import(
         &mut self,
-        request: ImportRequest,
+        mut request: ImportRequest,
         commands: &mut UnboundedReceiver<Command>,
     ) {
         let execution = request.execution;
         let console = self.console;
         let documents = request.job.target.documents();
+        let create = request.job.create.take();
+        let atomic = request.job.mode == ImportMode::AllOrNothing;
+        let begin_after_create = atomic
+            && create.is_some()
+            && crate::dialect::features(request.job.target.dialect).ddl_commits();
         self.emit(ExecEvent::Queued { console, execution }).await;
         let Some(mut lease) = self.acquire(execution, commands).await else {
             return;
         };
         self.emit(ExecEvent::Started { console, execution }).await;
-        let (feed, mode) = match self.open_import(&mut lease, request).await {
+        let (feed, mode) = match self
+            .open_import(&mut lease, request, atomic && !begin_after_create)
+            .await
+        {
             Ok(opened) => opened,
             Err(message) => {
                 self.finish(execution, ExecutionEnd::Failed, Some(message.into()))
@@ -401,11 +460,25 @@ impl ConsoleTask {
             }
         };
         let mut lease = Some(lease);
-        let mut outcome = self
-            .send_lots(&mut lease, &feed, (mode, documents), execution, commands)
-            .await;
+        let ended = match create {
+            Some(sql) => match self
+                .create_table(&mut lease, &sql, execution, commands)
+                .await
+            {
+                Some(outcome) => Some(outcome),
+                None if begin_after_create => Self::begin_transaction(&mut lease).await,
+                None => None,
+            },
+            None => None,
+        };
+        let mut outcome = match ended {
+            Some(outcome) => outcome,
+            None => {
+                self.send_lots(&mut lease, &feed, (mode, documents), execution, commands)
+                    .await
+            }
+        };
 
-        let atomic = mode == ImportMode::AllOrNothing;
         let complete = outcome.end == ExecutionEnd::Completed;
         if atomic {
             if let Err(error) = Self::end_transaction(&mut lease, complete).await {

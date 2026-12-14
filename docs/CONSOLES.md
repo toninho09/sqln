@@ -70,6 +70,12 @@ SQLN keeps that history in memory while the console is open.
 
 ![Console after a script whose second statement failed](images/run-error.png)
 
+### COPY with the client
+
+On PostgreSQL, `COPY ... TO STDOUT` shows its text in a result with one column, `data`, and one row for each line. The row cap of the connection applies. The `FORMAT binary` option is refused, because the grid shows only text.
+
+`COPY ... FROM STDIN` sends a file of your computer to the table. Run it alone in the console: SQLN asks for the file when you run it, after the checks and the confirmation of the run, and a script that mixes it with other statements is refused. **Stop** ends the transfer, and the server undoes the rows that it received. A read-only connection refuses it before it asks for the file, as it refuses any write. The result gives the number of rows that the server copied.
+
 ### Tab badges
 
 | Badge | Without color | State |
@@ -134,6 +140,14 @@ Press `Ctrl+W H`.
 - History saves statements of saved connections only. It leaves out plans, imports, internal reads, and immediate repeats.
 - It leaves out statements that it recognizes as secrets. Other literals can still hold private data.
 - Turn it off with **Query history** in Settings. Old entries stay in `history.jsonl`.
+
+### Profile of the statements
+
+With **Query history** on, each statement that succeeded also leaves its time in `profiles.jsonl`, under a fingerprint of its text: lower case, one space between tokens, and `?` in place of each number and string. The file holds no value.
+
+- A run that takes 1.5 times the last run of the same statement, and at least 50 ms more, adds **Slower than the last run** to **Messages**. A run that is faster by the same measure adds **Faster than the last run**.
+- A plan (`Ctrl+W Shift+E`) saves its steps. When the steps differ from the last plan of the same statement, **Messages** names the first step that changed, such as `SCAN t -> SEARCH t USING COVERING INDEX t_a (a=?)`.
+- The file stays under 2 MiB: the start of the file goes first. A statement with a recognized secret never enters it, and a command of a language without SQL, such as Redis, never enters it: its values are bare words.
 
 ## Query plans
 

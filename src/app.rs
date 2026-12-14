@@ -12,6 +12,7 @@ mod commands;
 mod compare;
 mod conflicts;
 mod connections;
+mod copy_file;
 mod data_edit;
 mod definition;
 mod diagram;
@@ -33,9 +34,11 @@ mod modal;
 use modal::Modals;
 mod mouse;
 mod persist;
+mod profile;
 mod review;
 mod run_sql;
 mod scripts;
+mod search;
 mod session;
 mod settings;
 mod sql_file;
@@ -281,6 +284,7 @@ enum DialogAction {
     SqlFileCancel,
     SqlFileCopy,
     SqlFileLinked,
+    SqlFileRun,
     /// Downloads the DuckDB extension that a data file on the network needs.
     CancelUrlFile,
     DownloadExtension,
@@ -460,6 +464,7 @@ impl App {
                 sql: None,
                 diagrams: Vec::new(),
                 sql_file_open: None,
+                copy_file: copy_file::CopyFile::default(),
                 sql_file: None,
                 follow: None,
                 import: None,

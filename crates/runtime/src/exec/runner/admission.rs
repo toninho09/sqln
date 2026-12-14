@@ -151,14 +151,11 @@ impl ConsoleTask {
     }
 
     pub(super) async fn emit_not_executed(&mut self, key: StatementKey) {
-        let status = StatementStatus::NotExecuted;
-        self.emit(ExecEvent::StatementFinished {
+        self.emit(ExecEvent::statement_ended(
             key,
-            status,
-            end: None,
-            error_offset: None,
-            fix: None,
-        })
+            StatementStatus::NotExecuted,
+            None,
+        ))
         .await;
     }
 }

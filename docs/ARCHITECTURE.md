@@ -264,6 +264,7 @@ See [local syntax warnings](UI.md#local-sql-syntax-warnings) for coverage and li
 | `store::scripts` | `.sql` and `.json` files of a console, list and its cache (`ListCache`), lock per console, copy between scopes, and line ending |
 | `store::workspace` | `workspace.json`, optional state with invalid-file detection, written under `config.lock` |
 | `store::audit` | `audit.jsonl`: one JSON line per statement of a production connection, written by one thread, rotated at 8 MiB, with ten files kept. The runtime holds only the sink of `AuditSink` in `Settings` |
+| `store::profile` | `profiles.jsonl`: one JSON line per statement with its fingerprint, time, and plan steps; appended, read for the last run of each statement, and truncated at the start of the file |
 | `store::history` | `history.jsonl`: one JSON line per statement, appended at the end of the file, read per connection, and truncated at the start of the file |
 | `script_file::ScriptFile` | Hash, 500 ms wait, 5 s retry, pending write, and problem (`Failed`, `Changed`, or `Removed`) |
 | `script_file::worker` | One bounded worker for script text, metadata, and moves between scopes |
@@ -845,6 +846,7 @@ No scope receives `password`. The plain-text authorized password stays in `crede
 | `mongodbOptions` | Optional, only for `mongodb`. The driver parameters `authSource`, `authMechanism`, `replicaSet`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, and `directConnection`, as an object of texts |
 | `topics` | Optional, only for `kafka`. A list of topic patterns that the catalog shows: `*` matches any text, and `!` at the start removes topics. Without the field, or with an empty list, the catalog shows all topics. Reads of other topics still run |
 | `preConnect` | Optional, only for network connections without a socket, and not for `kafka` or `mongodb`. One line: the command that runs before the connection. It must use `SQLN_LOCAL_PORT`, and an HTTP source needs a host name |
+| `passwordCommand` | Optional, only for `postgres` and `mysql` network connections, and not with `preConnect`. One line: the command whose output is the password of each new session. SQLN keeps no other password for the connection |
 
 The `globalPlainText` value exists only in the global scope.
 The value `sqlTimeoutSeconds: null` runs without a deadline, and the absence of the field means 30 seconds.
@@ -919,6 +921,7 @@ Example:
 | `trust.json` | Global only | Outside the project |
 | `credentials.json` | Global only | Outside the project |
 | `history.jsonl` | Global only | Outside the project |
+| `profiles.jsonl` | Global only | Outside the project |
 | `audit.jsonl`, `audit.jsonl.1` to `.10` | Global only | Outside the project |
 
 Content of `.sqln/.gitignore`:
@@ -930,6 +933,7 @@ locks/
 ```
 
 `history.jsonl` keeps one line per statement, with `at`, `connection`, `ok`, and `sql`.
+`profiles.jsonl` keeps one line per statement that succeeded, with `at`, `connection`, `fingerprint`, `text` (normalized, without values), `ms`, and `plan` (the steps of a plan).
 `audit.jsonl` keeps one line per statement of a production connection, with `at`, `connection`, `source`, `sql`, `truncated`, `status`, `rows`, and `elapsedMs`. The option `auditProduction` turns it on.
 A connection receives `"production": true` to show the badge and confirm the changes. The field leaves the file when it equals `false`.
 

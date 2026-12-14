@@ -1,9 +1,9 @@
 // These tests keep the rules that `spikes/tests/splitter.rs` approved.
 
 use sqln_sql::sql::{
-    Dialect, TokenKind, changes_state, counts_rows, is_plain_read, quote_literal,
-    reads_or_writes_stdio, removes_prepared_statements, split, split_tokens, statement_at,
-    tokenize, with_row_limit,
+    CopyDirection, Dialect, TokenKind, changes_state, copy_stdio, counts_rows, is_plain_read,
+    quote_literal, removes_prepared_statements, split, split_tokens, statement_at, tokenize,
+    with_row_limit,
 };
 
 fn texts(sql: &str, dialect: Dialect) -> Vec<&str> {
@@ -616,13 +616,20 @@ fn row_counts_belong_to_changes() {
 
 #[test]
 fn copy_with_a_client_stream_is_found() {
-    for sql in [
-        "COPY t FROM STDIN",
-        "copy t (a) from stdin with csv",
-        "COPY t TO STDOUT",
-        "COPY (SELECT 1) TO stdout",
-    ] {
-        assert!(reads_or_writes_stdio(sql, Dialect::Postgres), "{sql}");
+    let found = |sql: &str| copy_stdio(sql, Dialect::Postgres);
+    for sql in ["COPY t FROM STDIN", "copy t (a) from stdin with csv"] {
+        assert_eq!(
+            found(sql).map(|copy| copy.direction),
+            Some(CopyDirection::In),
+            "{sql}"
+        );
+    }
+    for sql in ["COPY t TO STDOUT", "COPY (SELECT 1) TO stdout"] {
+        assert_eq!(
+            found(sql).map(|copy| copy.direction),
+            Some(CopyDirection::Out),
+            "{sql}"
+        );
     }
     for sql in [
         "COPY t FROM '/tmp/stdin'",
@@ -630,8 +637,50 @@ fn copy_with_a_client_stream_is_found() {
         "SELECT stdin FROM t",
         "",
     ] {
-        assert!(!reads_or_writes_stdio(sql, Dialect::Postgres), "{sql}");
+        assert_eq!(found(sql), None, "{sql}");
     }
+    // Only `FROM STDIN` and `TO STDOUT` name the channel, outside the other lists.
+    for sql in [
+        "COPY stdin TO '/tmp/out'",
+        "COPY t (stdout) FROM '/tmp/in'",
+        "COPY (SELECT * FROM stdout) TO '/tmp/x'",
+        "COPY t TO PROGRAM 'cat > stdout'",
+    ] {
+        assert_eq!(found(sql), None, "{sql}");
+    }
+    for sql in [
+        "COPY t (stdout, to) FROM STDIN",
+        "COPY t (stdin) TO STDOUT",
+        "COPY (SELECT stdin FROM t) TO STDOUT",
+    ] {
+        assert!(found(sql).is_some(), "{sql}");
+    }
+}
+
+#[test]
+fn a_copy_that_reads_a_table_is_found() {
+    let table = |sql: &str| copy_stdio(sql, Dialect::Postgres).map(|copy| copy.table);
+    assert_eq!(table("COPY t TO STDOUT"), Some(true));
+    assert_eq!(table("COPY s.t (a, b) FROM STDIN"), Some(true));
+    // A query can change data, such as `DELETE ... RETURNING`.
+    assert_eq!(
+        table("COPY (DELETE FROM t RETURNING *) TO STDOUT"),
+        Some(false)
+    );
+}
+
+#[test]
+fn the_binary_format_of_a_copy_is_read_after_the_channel() {
+    let binary = |sql: &str| copy_stdio(sql, Dialect::Postgres).map(|copy| copy.binary);
+    assert_eq!(binary("COPY t TO STDOUT (FORMAT binary)"), Some(true));
+    assert_eq!(binary("COPY t TO STDOUT BINARY"), Some(true));
+    assert_eq!(binary("COPY t (binary) TO STDOUT"), Some(false));
+    assert_eq!(binary("COPY t TO STDOUT (FORMAT csv)"), Some(false));
+    // The options hold lists of columns, and a column of a list is not the format.
+    assert_eq!(
+        binary("COPY t TO STDOUT (FORMAT csv, FORCE_QUOTE (binary))"),
+        Some(false)
+    );
 }
 
 #[test]
@@ -746,4 +795,36 @@ fn a_savepoint_keeps_the_transaction_and_an_end_closes_it() {
         "RELEASE a",
         Dialect::Postgres
     ));
+}
+
+#[test]
+fn a_fingerprint_ignores_values_comments_case_and_spacing() {
+    use sqln_sql::sql::fingerprint;
+    let one = fingerprint(
+        "SELECT * FROM Fruits WHERE id = 7 AND name = 'pear' -- first\n",
+        Dialect::Postgres,
+    );
+    let two = fingerprint(
+        "select *   from fruits /* second */ where ID = 42 and name = 'apple'",
+        Dialect::Postgres,
+    );
+    assert_eq!(one, two);
+    assert_eq!(one.text, "select * from fruits where id = ? and name = ?");
+    assert_eq!(one.hash.len(), 16);
+    let other = fingerprint("SELECT * FROM fruits WHERE id > 7", Dialect::Postgres);
+    assert_ne!(one.hash, other.hash);
+}
+
+#[test]
+fn a_fingerprint_folds_a_list_of_values_and_keeps_a_quoted_name() {
+    use sqln_sql::sql::fingerprint;
+    let short = fingerprint("SELECT 1 FROM \"Fruit\" WHERE id IN (1)", Dialect::Postgres);
+    let long = fingerprint(
+        "SELECT 1 FROM \"Fruit\" WHERE id IN (1, 2, 3, 4)",
+        Dialect::Postgres,
+    );
+    assert_eq!(short, long);
+    assert!(short.text.contains("\"Fruit\""), "{}", short.text);
+    let lower = fingerprint("SELECT 1 FROM \"fruit\" WHERE id IN (1)", Dialect::Postgres);
+    assert_ne!(short.hash, lower.hash);
 }

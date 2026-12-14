@@ -1,11 +1,14 @@
 //! The decisions of the diagram tabs that need no `App`: what a row or a tab gives to a
 //! new diagram, which commands work, and what the copy command does.
 
+use std::path::PathBuf;
+
 use crate::catalog::RelationKind;
 use crate::connection::{CatalogState, Connection};
 use crate::diagram::Focus;
 use crate::diagram_tab::DiagramTab;
 use crate::exec::ConnectionId;
+use crate::export::resolve_path;
 use crate::input::{Action, Region};
 use crate::navigator::{Row, RowKind};
 use crate::ui::text;
@@ -87,11 +90,48 @@ pub(super) fn schema_target(
 
 /// Returns true when an action of the diagram region has an effect on a diagram.
 pub(super) fn command_available(tab: &DiagramTab, action: Action) -> bool {
+    let boxes = !tab.model.entities.is_empty();
     match action {
         Action::DiagramReload => !tab.is_busy(),
         Action::DiagramOpen | Action::DiagramStructure => tab.selected.is_some(),
-        _ => !tab.model.entities.is_empty(),
+        // A step needs the matches of a search, as the hint says.
+        Action::DiagramSearchNext | Action::DiagramSearchPrevious => boxes && tab.search.is_some(),
+        _ => boxes,
     }
+}
+
+/// Returns the name that the prompt of the SVG file starts with.
+pub(super) fn default_file_name(tab: &DiagramTab) -> String {
+    let name: String = tab
+        .focus
+        .name()
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':') || c.is_control() {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    format!("{name}-diagram.svg")
+}
+
+/// Returns the path of a new file for the text of the prompt, or the reason that the
+/// text names no new file.
+pub(super) fn save_path(name: &str) -> Result<PathBuf, String> {
+    if name.trim().is_empty() {
+        return Err(text::DIAGRAM_SAVE_EMPTY.to_owned());
+    }
+    let path = resolve_path(name, std::env::home_dir())
+        .map_err(|error| text::export_failed(&error.to_string()))?;
+    if path.is_dir() {
+        return Err(text::EXPORT_IS_FOLDER.to_owned());
+    }
+    if path.exists() {
+        return Err(text::DIAGRAM_SAVE_EXISTS.to_owned());
+    }
+    Ok(path)
 }
 
 /// Copies the diagram as Mermaid text. An empty diagram copies nothing.
@@ -226,6 +266,35 @@ mod tests {
         });
         assert!(command_available(&tab, Action::DiagramCopy));
         assert!(matches!(copy(&tab), Some(Effect::Copy(_))));
+    }
+
+    #[test]
+    fn a_step_of_the_search_needs_an_open_search() {
+        // Regression: the next and the previous match were commands without a search.
+        let mut tab = DiagramTab::new(1, 1, Focus::Schema("main".to_owned()), 1);
+        tab.model.entities.push(Entity {
+            relation: table("orders"),
+            stub: false,
+            columns: Vec::new(),
+        });
+        assert!(!command_available(&tab, Action::DiagramSearchNext));
+        assert!(!command_available(&tab, Action::DiagramSearchPrevious));
+        tab.open_search();
+        assert!(command_available(&tab, Action::DiagramSearchNext));
+        tab.keep_search();
+        assert!(
+            !command_available(&tab, Action::DiagramSearchNext),
+            "a search without text closes"
+        );
+        tab.open_search();
+        tab.search_type('o');
+        tab.keep_search();
+        assert!(
+            command_available(&tab, Action::DiagramSearchPrevious),
+            "Enter keeps the search"
+        );
+        tab.close_search();
+        assert!(!command_available(&tab, Action::DiagramSearchNext));
     }
 
     #[test]

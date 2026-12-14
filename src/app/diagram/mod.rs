@@ -1,6 +1,6 @@
 //! Diagram tabs: opening, the read, the keys, the mouse, and their place in the tab row.
 
-use crossterm::event::{MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 
 mod rules;
@@ -8,6 +8,7 @@ mod rules;
 use self::rules::Target;
 use super::App;
 use super::auth::Use;
+use super::modal::DiagramSave;
 use super::mouse::Drag;
 use super::tables::{Screen, Tab};
 use crate::console::Phase;
@@ -16,9 +17,11 @@ use crate::diagram::layout::Direction;
 use crate::diagram::sql::diagram_sql;
 use crate::diagram_tab::DiagramTab;
 use crate::exec::{ConnectionId, RunOptions};
+use crate::grid::printable;
 use crate::input::Action;
 use crate::navigator::Row;
 use crate::sql::Dialect;
+use crate::store::file::{self, Expect, WriteError};
 use crate::structure::Scope;
 use crate::ui::text;
 
@@ -268,6 +271,7 @@ impl App {
         let options = RunOptions {
             row_cap: Some(usize::MAX),
             skip_audit: true,
+            copy_input: None,
             ..RunOptions::default()
         };
         let execution = self.agent.run(manager, console, statements, options);
@@ -319,6 +323,32 @@ impl App {
             Action::DiagramPageUp => tab.page(false),
             Action::DiagramPageDown => tab.page(true),
             Action::DiagramKeysOnly => tab.toggle_keys_only(),
+            Action::DiagramZoomIn | Action::DiagramZoomOut => {
+                let more = action == Action::DiagramZoomIn;
+                let changed = if more { tab.zoom_in() } else { tab.zoom_out() };
+                if !changed {
+                    self.status = Some(
+                        if more {
+                            text::DIAGRAM_ZOOM_MAX
+                        } else {
+                            text::DIAGRAM_ZOOM_MIN
+                        }
+                        .to_owned(),
+                    );
+                }
+            }
+            Action::DiagramSearch => tab.open_search(),
+            Action::DiagramSearchNext | Action::DiagramSearchPrevious => {
+                let forward = action == Action::DiagramSearchNext;
+                let reason = if tab.search.is_none() {
+                    text::DIAGRAM_NO_SEARCH
+                } else {
+                    text::DIAGRAM_NO_MATCH
+                };
+                if !tab.search_step(forward) {
+                    self.status = Some(reason.to_owned());
+                }
+            }
             _ => return self.perform_on_diagram_tab(action, index),
         }
         true
@@ -329,6 +359,14 @@ impl App {
         let tab = &self.tabs.diagrams[index];
         match action {
             Action::DiagramReload => self.read_diagram(),
+            Action::DiagramExport => {
+                if tab.model.entities.is_empty() {
+                    self.status = Some(text::DIAGRAM_EMPTY_EXPORT.to_owned());
+                } else {
+                    let name = rules::default_file_name(tab);
+                    self.modals.diagram_save = Some(DiagramSave::new(tab.id, &name));
+                }
+            }
             Action::DiagramCopy => {
                 let effect = rules::copy(tab);
                 self.apply(effect);
@@ -351,6 +389,54 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// Applies a key to the text of the search of the diagram on screen. `Enter` keeps the
+    /// matches and gives the keys back to the diagram, and `Esc` closes the search.
+    pub(super) fn on_diagram_search_key(&mut self, key: KeyEvent) {
+        let Some(tab) = self.diagram_mut() else {
+            return;
+        };
+        match key.code {
+            KeyCode::Enter => tab.keep_search(),
+            KeyCode::Esc => tab.close_search(),
+            KeyCode::Backspace => tab.search_backspace(),
+            KeyCode::Char(c) if (key.modifiers - KeyModifiers::SHIFT).is_empty() => {
+                tab.search_type(c);
+            }
+            _ => {}
+        }
+    }
+
+    /// Writes the picture of a diagram as SVG in a new file. A name that cannot be used
+    /// keeps the prompt open with the reason.
+    pub(super) fn save_diagram(&mut self, name: &str) {
+        let Some(window) = &self.modals.diagram_save else {
+            return;
+        };
+        let id = window.tab;
+        let refuse = |app: &mut App, reason: String| {
+            if let Some(window) = &mut app.modals.diagram_save {
+                window.note = Some(reason);
+            }
+        };
+        let path = match rules::save_path(name) {
+            Ok(path) => path,
+            Err(reason) => return refuse(self, reason),
+        };
+        let Some(tab) = self.tabs.diagrams.iter().find(|tab| tab.id == id) else {
+            self.modals.diagram_save = None;
+            return;
+        };
+        let svg = tab.svg();
+        match file::write_atomic(&path, svg.as_bytes(), Expect::Missing) {
+            Ok(_) => {
+                self.modals.diagram_save = None;
+                self.status = Some(text::diagram_saved(&printable(&path.display().to_string())));
+            }
+            Err(WriteError::Changed) => refuse(self, text::DIAGRAM_SAVE_EXISTS.to_owned()),
+            Err(error) => refuse(self, text::export_failed(&error.to_string())),
+        }
     }
 
     /// Selects the box under a click and starts a drag of the view.

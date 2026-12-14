@@ -10,6 +10,7 @@ pub mod config;
 pub mod connection;
 pub mod file;
 pub mod history;
+pub mod profile;
 pub mod scripts;
 pub mod themes;
 pub mod workspace;
@@ -82,6 +83,12 @@ impl Root {
     /// The query history. Only the global folder holds it, so no project file holds SQL.
     pub fn history_file(&self) -> PathBuf {
         self.dir.join("history.jsonl")
+    }
+
+    /// The timings and plans of the statements. Only the global folder holds it, and the
+    /// statements in it have no values.
+    pub fn profile_file(&self) -> PathBuf {
+        self.dir.join("profiles.jsonl")
     }
 
     /// The audit log of the production connections. Only the global folder holds it.

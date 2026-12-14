@@ -411,6 +411,7 @@ impl App {
             only_schema: true,
             untimed,
             skip_audit: !untimed,
+            copy_input: None,
             ..RunOptions::default()
         };
         let execution = self.agent.run(manager, console, statements, options);

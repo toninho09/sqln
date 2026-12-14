@@ -130,6 +130,7 @@ fn an_import_of_documents_writes_one_bulk_request() {
             .to_vec(),
         dialect: Dialect::Elasticsearch,
         base64: false,
+        conflict: Default::default(),
     };
     assert_eq!(target.head(), "POST /people/_bulk\n");
     assert_eq!(target.separator(), "\n");

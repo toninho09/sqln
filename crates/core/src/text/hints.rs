@@ -16,6 +16,8 @@ pub const HINT_TREE_FILTER: &[HintPart] = &[
 ];
 pub const HINT_GRID_SEARCH: &[HintPart] =
     &[("Enter", "next"), ("Up/Down", "move"), ("Esc", "close")];
+/// The keys of the search of a diagram while its text is typed.
+pub const HINT_DIAGRAM_SEARCH: &[HintPart] = &[("Enter", "keep"), ("Esc", "close")];
 /// The keys of the range bar of a Prometheus result.
 pub const HINT_RANGE_BAR: &[HintPart] = &[("Enter", "run"), ("Tab", "field"), ("Esc", "grid")];
 /// The effect of `Enter` and of `Tab` when the key does not accept a suggestion.
@@ -219,6 +221,15 @@ pub const HINT_PALETTE: &[HintPart] = &[
     ("", "Write to filter"),
     ("Up/Down", "move"),
     ("Enter", "run"),
+    ("Esc", "cancel"),
+];
+
+pub const HINT_GLOBAL_SEARCH: &[HintPart] = &[
+    (
+        "",
+        "Write to filter, @table @column @object @console @history narrow it",
+    ),
+    ("Enter", "open"),
     ("Esc", "cancel"),
 ];
 

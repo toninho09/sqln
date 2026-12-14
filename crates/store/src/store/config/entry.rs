@@ -49,6 +49,9 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
     definition.schemas.clone_from(&entry.schemas);
     definition.pre_connect.clone_from(&entry.pre_connect);
     definition
+        .password_command
+        .clone_from(&entry.password_command);
+    definition
 }
 
 fn duckdb_target(entry: &ConnectionEntry) -> DuckdbTarget {
@@ -227,6 +230,7 @@ impl ConnectionEntry {
             loki_auth: None,
             loki_header: None,
             pre_connect: definition.pre_connect.clone(),
+            password_command: definition.password_command.clone(),
         }
     }
 }

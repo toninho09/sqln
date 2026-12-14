@@ -10,6 +10,7 @@ For each field of the connection form, see [Connections](CONNECTIONS.md).
 - [DuckDB data URLs](#duckdb-data-urls)
 - [TLS](#tls)
 - [Command before a connection](#command-before-a-connection)
+- [Password command](#password-command)
 - [Local data and diagnostics](#local-data-and-diagnostics)
 
 ## Password storage
@@ -103,6 +104,26 @@ Keep the host and the port of the real database in the connection. Only the TCP 
 - PostgreSQL, MySQL, Redis, Valkey, ClickHouse, libSQL, Elasticsearch, OpenSearch, and Databricks accept the command. Kafka, MongoDB, Cassandra, ScyllaDB, and sockets do not. An HTTP source needs a host name, not an IP address.
 
 In `config.json`, the command is the `preConnect` field of the connection. An older SQLN refuses a configuration with this field.
+
+## Password command
+
+A PostgreSQL or MySQL connection can take its password from a command, as in Amazon RDS IAM, Cloud SQL IAM, or Azure AD. The command writes a short token to its standard output, and SQLN uses the token as the password.
+
+```text
+aws rds generate-db-auth-token --hostname $SQLN_HOST --port $SQLN_PORT --username $SQLN_USER --region us-east-1
+az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv
+```
+
+- The command runs through `sh -c` at each new session of the pool, so a new session has a fresh token. A session that is open stays valid after its token expires.
+- The command reads `SQLN_HOST`, `SQLN_PORT`, `SQLN_USER`, and `SQLN_DATABASE`. It has no terminal and no standard input, so it cannot ask a question.
+- The output is the token without the spaces around it. SQLN refuses an empty output, an output of more than one line, and an output of more than 16 KiB. The command has 60 seconds, and the connect limit of the connection also applies.
+- With a password command, the form hides the Password field and the Credential choice, and SQLN keeps no password for the connection. The system vault and `--password-file` are not used. A token that the server refuses gives an error with the cause, and no password question.
+- SQLN shows the command and asks for confirmation before its first run, and again when its text or the project folder changes. In batch mode, `--yes` does not give this confirmation.
+- The token and the messages of the command never go to the logs or to the audit log. An error shows the exit status and the first line of its standard error, without control characters.
+- A connection cannot have a password command and a command before the connection: the tunnel stays open for all sessions, and the token changes at each session.
+- Use TLS with verification. Amazon RDS needs it for IAM tokens; set **CA file** to the bundle of the region.
+
+In `config.json`, the command is the `passwordCommand` field of the connection. An older SQLN refuses a configuration with this field.
 
 ## Local data and diagnostics
 

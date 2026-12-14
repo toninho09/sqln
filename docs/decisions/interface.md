@@ -2,6 +2,24 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Global search — 2026-12-13
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Window | **Search every connection** (`Ctrl+W G`) reuses the palette window with other rows. The palette keeps its list | Fill the palette with all these rows | The palette lists commands first. A thousand columns would bury them |
+| Rows | Tables, views, columns, and objects of the catalogs in memory; saved consoles by name and text; history of all connections | Search the DDL text; load the catalogs of closed connections | The DDL needs a read of the database. A search opens no connection |
+| Narrowing | The words `@table`, `@column`, `@object`, `@console`, and `@history` in the filter | A mode key | The words are text, so the state is visible and the filter needs no new key |
+| Cost | The file reads run in a blocking task and arrive in slices of 100. A console above 256 KiB matches by name. The history reads 2000 statements. Memory rows are capped at 50,000 columns | Read on the interface thread | The interface never waits for a file or a database. A late slice of an older search is dropped |
+| Open | A history row opens a new console with the text and runs nothing | Run the statement | Restoring text never runs SQL |
+
+## ER diagram zoom, search, and SVG — 2026-12-13
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Zoom | Three levels of detail: names, keys, and all columns, on `+` and `-`. `K` toggles keys and all | A scale of the picture | The layout counts terminal cells, so a scale has no meaning |
+| Search | `/` matches table and column names without case. The matches show their name in brackets, and `n` and `N` step through them | Highlight by color only | A state needs a text label |
+| Export | SVG only, written by `e` to a new file. A file that exists is refused with the reason | PNG; overwrite after a question | User choice: no new dependency. A save never overwrites a file silently |
+
 ## Interface answers of the project review — 2026-12-03
 
 | Point | Approved decision | Rejected | Reason |
@@ -517,7 +535,7 @@ Implementation decisions:
 
 ### Known limitations of the diagram
 
-- The diagram has no search, no zoom, and no export to an image file.
+- The diagram exports only to SVG, and the zoom changes the columns of each box, not the scale.
 - A stub has no columns, so its line meets its name row.
 - Two keys that read the same column share the end of their lines. A key that leaves a column that another key reads can share a row with it in the same gutter.
 - A cycle of track rules in a gutter would let two lines share cells. The layout counts it in `conflicts`, and the tests expect zero.

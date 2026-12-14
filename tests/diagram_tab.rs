@@ -603,3 +603,182 @@ impl crate::common::Drive for Fixture {
         &mut self.app
     }
 }
+
+#[test]
+fn plus_and_minus_step_the_detail_of_the_boxes() {
+    let mut f = Fixture::new("diagram-zoom");
+    f.diagram_of(&[RowKind::Schema], "main");
+    assert!(f.screen().contains("body"));
+    f.code(KeyCode::Char('-'));
+    let screen = f.screen();
+    assert!(screen.contains("keys only"), "{screen}");
+    assert!(!screen.contains("body"), "{screen}");
+    f.code(KeyCode::Char('-'));
+    let screen = f.screen();
+    assert!(screen.contains("names only"), "{screen}");
+    assert!(!screen.contains("PK id"), "{screen}");
+    assert!(screen.contains("notes"), "{screen}");
+    // The bottom level refuses with its reason, and the selection stays.
+    f.code(KeyCode::Char('-'));
+    assert!(f.screen().contains("already show only the names"));
+    f.code(KeyCode::Char('+'));
+    f.code(KeyCode::Char('+'));
+    let screen = f.screen();
+    assert!(screen.contains("body"), "{screen}");
+    f.code(KeyCode::Char('+'));
+    assert!(f.screen().contains("already show all the columns"));
+}
+
+#[test]
+fn the_search_finds_tables_and_columns_and_the_keys_step_through_the_matches() {
+    let mut f = Fixture::new("diagram-search");
+    f.diagram_of(&[RowKind::Schema], "main");
+    f.code(KeyCode::Char('/'));
+    // The keys are text while the search is typed, so `n` and `K` do not run commands.
+    f.type_text("Ow");
+    let tab = f.app.diagram().unwrap();
+    assert_eq!(
+        tab.search.as_ref().unwrap().matches.len(),
+        2,
+        "owners and items"
+    );
+    // The search starts at the selected box, and the first box is the parent.
+    assert_eq!(f.selected(), "owners");
+    let screen = f.screen();
+    assert!(screen.contains("[items]"), "{screen}");
+    assert!(screen.contains("[owners]"), "{screen}");
+    assert!(!screen.contains("[notes]"), "{screen}");
+    assert!(screen.contains("/Ow (2/2)"), "{screen}");
+    assert!(screen.contains("Enter keep"), "{screen}");
+    // Enter keeps the matches and gives the keys back to the diagram.
+    f.code(KeyCode::Enter);
+    assert!(!f.app.diagram().unwrap().is_searching());
+    f.code(KeyCode::Char('n'));
+    assert_eq!(f.selected(), "items");
+    f.code(KeyCode::Char('n'));
+    assert_eq!(f.selected(), "owners");
+    f.code(KeyCode::Char('N'));
+    assert_eq!(f.selected(), "items");
+    // Esc closes the search and the marks.
+    f.code(KeyCode::Char('/'));
+    f.code(KeyCode::Esc);
+    let screen = f.screen();
+    assert!(f.app.diagram().unwrap().search.is_none());
+    assert!(!screen.contains("[owners]"), "{screen}");
+}
+
+#[test]
+fn a_search_finds_a_column_name_and_a_missing_name_says_so() {
+    let mut f = Fixture::new("diagram-search-column");
+    f.diagram_of(&[RowKind::Schema], "main");
+    f.code(KeyCode::Char('/'));
+    f.type_text("body");
+    assert_eq!(f.selected(), "notes");
+    f.code(KeyCode::Backspace);
+    f.code(KeyCode::Backspace);
+    f.code(KeyCode::Backspace);
+    f.code(KeyCode::Backspace);
+    f.type_text("zzz");
+    let screen = f.screen();
+    assert!(screen.contains("/zzz (no match)"), "{screen}");
+    f.code(KeyCode::Enter);
+    f.code(KeyCode::Char('n'));
+    assert!(f.screen().contains("no match"));
+}
+
+#[test]
+fn the_search_works_at_the_smallest_terminal() {
+    let mut f = Fixture::new("diagram-search-small");
+    f.diagram_of(&[RowKind::Schema], "main");
+    f.code(KeyCode::Char('/'));
+    f.type_text("notes");
+    let screen = f.screen_at(80, 24);
+    assert!(screen.contains("/notes (1/1)"), "{screen}");
+}
+
+#[test]
+fn esc_closes_the_search_that_enter_kept_and_enter_closes_an_empty_search() {
+    // Regression: after `Enter` the search had no text field, so `Esc` did nothing, and
+    // `Enter` on a search without text kept it open.
+    let mut f = Fixture::new("diagram-search-esc");
+    f.diagram_of(&[RowKind::Schema], "main");
+    f.code(KeyCode::Char('/'));
+    f.code(KeyCode::Enter);
+    assert!(f.app.diagram().unwrap().search.is_none());
+    f.code(KeyCode::Char('/'));
+    f.type_text("notes");
+    f.code(KeyCode::Enter);
+    let kept = f.app.diagram().unwrap().search.is_some();
+    assert!(kept);
+    f.code(KeyCode::Esc);
+    let screen = f.screen();
+    assert!(f.app.diagram().unwrap().search.is_none(), "{screen}");
+    assert!(!screen.contains("[notes]"), "{screen}");
+    assert!(!screen.contains("/notes"), "{screen}");
+}
+
+#[test]
+fn a_step_of_the_search_without_a_search_says_how_to_open_one() {
+    let mut f = Fixture::new("diagram-search-none");
+    f.diagram_of(&[RowKind::Schema], "main");
+    f.code(KeyCode::Char('n'));
+    assert!(f.screen().contains("no search: / opens one"));
+    f.code(KeyCode::Char('/'));
+    f.type_text("notes");
+    f.code(KeyCode::Enter);
+    f.code(KeyCode::Char('n'));
+    assert_eq!(f.selected(), "notes");
+    assert!(!f.screen().contains("no search"));
+}
+
+#[test]
+fn e_saves_the_diagram_as_a_new_svg_file_and_never_overwrites() {
+    let mut f = Fixture::new("diagram-export");
+    f.diagram_of(&[RowKind::Schema], "main");
+    let folder = crate::common::temp_dir!("diagram-export");
+    let path = folder.join("picture.svg");
+    f.code(KeyCode::Char('e'));
+    let screen = f.screen();
+    assert!(screen.contains("Save the diagram as SVG"), "{screen}");
+    assert!(screen.contains("main-diagram.svg"), "{screen}");
+    for _ in 0..40 {
+        f.code(KeyCode::Backspace);
+    }
+    f.code(KeyCode::Enter);
+    assert!(f.screen().contains("Type a file name"));
+    f.type_text(&path.display().to_string());
+    f.code(KeyCode::Enter);
+    let svg = std::fs::read_to_string(&path).unwrap();
+    assert!(svg.starts_with("<svg "), "{svg}");
+    assert!(svg.contains(">owners<"));
+    assert!(f.screen().contains("Saved the diagram in"));
+
+    // A second save to the same name keeps the prompt open and the file as it was.
+    std::fs::write(&path, "mine").unwrap();
+    f.code(KeyCode::Char('e'));
+    for _ in 0..40 {
+        f.code(KeyCode::Backspace);
+    }
+    f.type_text(&path.display().to_string());
+    f.code(KeyCode::Enter);
+    let screen = f.screen();
+    assert!(screen.contains("The file exists"), "{screen}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "mine");
+    f.code(KeyCode::Esc);
+    assert!(!f.screen().contains("Save the diagram as SVG"));
+}
+
+#[test]
+fn a_paste_goes_to_the_search_text_only_while_it_is_typed() {
+    let mut f = Fixture::new("diagram-search-paste");
+    f.diagram_of(&[RowKind::Schema], "main");
+    f.paste("notes");
+    assert!(f.app.diagram().unwrap().search.is_none());
+    f.code(KeyCode::Char('/'));
+    f.paste("not\nes");
+    assert_eq!(
+        f.app.diagram().unwrap().search.as_ref().unwrap().query,
+        "notes"
+    );
+    assert_eq!(f.selected(), "notes");
+}

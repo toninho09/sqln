@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use unicode_width::UnicodeWidthStr;
 
-use super::{Column, Entity, Model};
+use super::{Column, Detail, Entity, Model};
 use crate::grid::printable;
 
 /// The arms of a line cell. A glyph joins the arms of each line that passes the cell.
@@ -120,7 +120,7 @@ pub fn stub_name(entity: &Entity) -> String {
     format!("{}.{}", entity.relation.schema, entity.relation.relation)
 }
 
-fn shape(entity: &Entity, keys_only: bool, mark_width: u32) -> Placed {
+fn shape(entity: &Entity, detail: Detail, mark_width: u32) -> Placed {
     if entity.stub {
         let name = text_width(&stub_name(entity)).min(TITLE_LIMIT) as u32;
         return Placed {
@@ -130,7 +130,7 @@ fn shape(entity: &Entity, keys_only: bool, mark_width: u32) -> Placed {
             ..Placed::default()
         };
     }
-    let rows = entity.shown(keys_only);
+    let rows = entity.shown(detail);
     let widest = |part: fn(&Column) -> &str, limit: usize| {
         rows.iter()
             .map(|&row| text_width(part(&entity.columns[row])))
@@ -180,11 +180,11 @@ struct Chain {
 
 impl Layout {
     /// Places the boxes and routes the lines. `mark_width` is the width of a key mark.
-    pub fn new(model: &Model, keys_only: bool, mark_width: u32) -> Self {
+    pub fn new(model: &Model, detail: Detail, mark_width: u32) -> Self {
         let mut boxes: Vec<Placed> = model
             .entities
             .iter()
-            .map(|entity| shape(entity, keys_only, mark_width))
+            .map(|entity| shape(entity, detail, mark_width))
             .collect();
         let count = boxes.len();
         // The row of each end of a link, inside its box.

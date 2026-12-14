@@ -54,6 +54,9 @@ pub struct Definition {
     /// The command that runs before the connection, such as `ssh -L`. It forwards a
     /// local port that SQLN chooses.
     pub pre_connect: Option<String>,
+    /// The command that gives the password at each new session, such as
+    /// `aws rds generate-db-auth-token`. SQLN keeps no password for the connection.
+    pub password_command: Option<String>,
 }
 
 impl Definition {
@@ -73,6 +76,24 @@ impl Definition {
             folder: None,
             schemas: Vec::new(),
             pre_connect: None,
+            password_command: None,
+        }
+    }
+
+    /// Returns the command that the user must trust before it runs: the command before the
+    /// connection, or the password command. A password command has a prefix, so a command
+    /// that moves from one field to the other asks again. A command before the connection
+    /// that starts with the prefix of a password gets a prefix of its own, so each text of
+    /// a field has one key.
+    pub fn trusted_command(&self) -> Option<std::borrow::Cow<'_, str>> {
+        const PASSWORD: &str = "password: ";
+        match (&self.pre_connect, &self.password_command) {
+            (Some(command), _) if command.starts_with(PASSWORD) => {
+                Some(format!("before: {command}").into())
+            }
+            (Some(command), _) => Some(command.as_str().into()),
+            (None, Some(command)) => Some(format!("{PASSWORD}{command}").into()),
+            (None, None) => None,
         }
     }
 

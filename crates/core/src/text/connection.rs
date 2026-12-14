@@ -248,6 +248,7 @@ pub const FORM_CLOUD_ID_TLS: &str = "A Cloud ID always uses TLS. Choose Auto or 
 pub const FIELD_CONNECT: &str = "Connect limit (seconds)";
 pub const FIELD_SQL_TIMEOUT: &str = "Statement (s, 0 = none)";
 pub const FIELD_PRE_CONNECT: &str = "Run before connecting";
+pub const FIELD_PASSWORD_COMMAND: &str = "Password command";
 pub const FIELD_IDLE_TIMEOUT: &str = "Idle limit (s, 0 = none)";
 pub const BUTTON_TEST: &str = "Test connection";
 pub const BUTTON_SAVE: &str = "Save";
@@ -361,6 +362,37 @@ pub const PRE_CONNECT_PORT: &str =
 pub const PRE_CONNECT_ADDRESS: &str =
     "An HTTP source with a command before the connection needs a host name, not an IP address.";
 
+pub const PASSWORD_COMMAND_ENGINE: &str =
+    "Only PostgreSQL and MySQL connections can take the password from a command.";
+pub const PASSWORD_COMMAND_LINE: &str =
+    "The password command must be one line without control characters.";
+pub const PASSWORD_COMMAND_PRE_CONNECT: &str = "A password command cannot work with a command before the connection: the tunnel stays open, and the token changes at each session.";
+pub const PASSWORD_COMMAND_LINE_OUTPUT: &str =
+    "The password command wrote more than one line. A token is one line.";
+pub const PASSWORD_COMMAND_EMPTY: &str = "The password command wrote no token.";
+pub const PASSWORD_COMMAND_LONG: &str =
+    "The password command wrote more than 16 KiB. A token is shorter.";
+pub const PASSWORD_COMMAND_STOPPED: &str =
+    "SQLN stopped the password command, because the connection closed.";
+pub const PASSWORD_COMMAND_LIMIT: &str = "The password command did not end in time.";
+
+pub fn password_command_no_start(error: &std::io::Error) -> String {
+    format!("SQLN cannot start the password command: {error}")
+}
+
+/// The command ended with an error. `messages` are the first line of its standard error.
+pub fn password_command_ended(status: &str, messages: &str) -> String {
+    let ended = format!("The password command failed ({status}).");
+    if messages.is_empty() {
+        ended
+    } else {
+        format!("{ended} It wrote: {messages}")
+    }
+}
+
+/// The server refused the token that the command wrote.
+pub const PASSWORD_COMMAND_REFUSED: &str = "The server refused the token of the password command. Check the user, the region, and the TLS mode of the connection.";
+
 pub const PRE_CONNECT_STOPPED: &str =
     "SQLN stopped the command before the connection, because the connection closed.";
 
@@ -409,6 +441,9 @@ pub fn fix_hint(fix: crate::failure::Fix) -> String {
         Fix::Socket => format!("the socket file does not exist. Change {FIELD_HOST}, or start the server."),
         Fix::PreConnect => format!(
             "check {FIELD_PRE_CONNECT} in the connection, or run the command in a shell."
+        ),
+        Fix::PasswordCommand => format!(
+            "check {FIELD_PASSWORD_COMMAND} in the connection, or run the command in a shell."
         ),
         Fix::File => format!("SQLN cannot open the file. Change {FIELD_FILE}, or check its permissions."),
         Fix::ServerRule => format!(

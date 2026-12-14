@@ -1,6 +1,5 @@
 //! The flow of an import: the columns of the table, the dialog, the rows, and the report.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -23,6 +22,14 @@ use crate::structure::{Scope, Section, structure_sql};
 use crate::table::{TableTab, from_clause};
 use crate::ui::text;
 
+struct WriteRun {
+    execution: ExecutionId,
+    connection: ConnectionId,
+    progress: Arc<ImportProgress>,
+    log: std::path::PathBuf,
+    created_table: bool,
+}
+
 /// What an import waits for.
 enum Work {
     /// The database sends the columns of the table.
@@ -31,11 +38,7 @@ enum Work {
         rows: Vec<GridRow>,
     },
     /// The rows of the file go to the table.
-    Writing {
-        execution: ExecutionId,
-        progress: Arc<ImportProgress>,
-        log: std::path::PathBuf,
-    },
+    Writing(WriteRun),
 }
 
 pub(super) struct ImportRun {
@@ -48,7 +51,8 @@ pub(super) struct ImportRun {
 impl ImportRun {
     fn execution(&self) -> ExecutionId {
         match &self.work {
-            Work::Columns { execution, .. } | Work::Writing { execution, .. } => *execution,
+            Work::Columns { execution, .. } => *execution,
+            Work::Writing(run) => run.execution,
         }
     }
 }
@@ -173,9 +177,15 @@ impl App {
         let Some(manager) = &self.runtime.manager else {
             return;
         };
-        if !self.tabs.tables.iter().any(|tab| tab.id == id) {
+        let Some(connection) = self
+            .tabs
+            .tables
+            .iter()
+            .find(|tab| tab.id == id)
+            .map(|tab| tab.connection)
+        else {
             return;
-        }
+        };
         let work = match step {
             ImportStep::Columns(sql) => Work::Columns {
                 execution: manager.run(
@@ -183,6 +193,7 @@ impl App {
                     vec![sql],
                     RunOptions {
                         skip_audit: true,
+                        copy_input: None,
                         ..RunOptions::default()
                     },
                 ),
@@ -192,11 +203,14 @@ impl App {
                 let job = *job;
                 let progress = job.progress.clone();
                 let log = job.log.clone();
-                Work::Writing {
+                let created_table = job.create.is_some();
+                Work::Writing(WriteRun {
                     execution: manager.import(id, job),
+                    connection,
                     progress,
                     log,
-                }
+                    created_table,
+                })
             }
         };
         if let Some((phase, clock)) = self.tab_run(id) {
@@ -261,9 +275,7 @@ impl App {
         let failure = run.failure.or(message);
         match run.work {
             Work::Columns { rows, .. } => self.show_import_form(id, &rows, end, failure),
-            Work::Writing { progress, log, .. } => {
-                self.show_import_report(id, &progress, &log, end, failure);
-            }
+            Work::Writing(write) => self.show_import_report(id, &write, end, failure),
         }
     }
 
@@ -307,6 +319,7 @@ impl App {
         Some(ImportTable {
             name: tab.relation.relation.clone(),
             table,
+            schema: tab.relation.schema.clone(),
             dialect,
             columns,
         })
@@ -315,20 +328,27 @@ impl App {
     fn show_import_report(
         &mut self,
         id: ConsoleId,
-        progress: &ImportProgress,
-        log: &Path,
+        write: &WriteRun,
         end: ExecutionEnd,
         failure: Option<String>,
     ) {
+        let refresh_catalog = write.created_table
+            && (end == ExecutionEnd::Completed
+                || self
+                    .connection(write.connection)
+                    .is_some_and(|item| crate::dialect::features(item.dialect).ddl_commits()));
+        if refresh_catalog {
+            self.reload_catalog(write.connection);
+        }
         if !self.tabs.tables.iter().any(|tab| tab.id == id) {
-            self.status = Some(text::import_closed(progress.rows()));
+            self.status = Some(text::import_closed(write.progress.rows()));
             return;
         }
-        let log = log.display().to_string();
+        let log = write.log.display().to_string();
         let counts = rules::Counts {
-            rows: progress.rows(),
-            errors: progress.errors(),
-            ignored: progress.ignored_keys(),
+            rows: write.progress.rows(),
+            errors: write.progress.errors(),
+            ignored: write.progress.ignored_keys(),
             log: &log,
         };
         let (title, body) = rules::report(&counts, end, failure);
@@ -337,7 +357,9 @@ impl App {
             body,
             vec![(text::OPTION_CLOSE, DialogAction::Dismiss)],
         );
-        self.reload_imported(id);
+        if !write.created_table {
+            self.reload_imported(id);
+        }
     }
 
     /// Reads the table again. Only the tab on screen can start a read, so another tab
@@ -410,7 +432,7 @@ impl App {
             return;
         }
         let shown = form.path_text().to_owned();
-        let name = form.table().name.clone();
+        let name = form.target_name().to_owned();
         let Some(connection) = self.table().and_then(|tab| self.connection(tab.connection)) else {
             return;
         };
@@ -460,13 +482,13 @@ impl App {
             .imports
             .iter()
             .find(|run| run.console == id)?;
-        let Work::Writing { progress, .. } = &run.work else {
+        let Work::Writing(write) = &run.work else {
             return None;
         };
         Some(text::import_progress(
-            progress.rows(),
-            progress.errors(),
-            progress.percent(),
+            write.progress.rows(),
+            write.progress.errors(),
+            write.progress.percent(),
             self.shown_key(Action::Stop).as_deref(),
         ))
     }

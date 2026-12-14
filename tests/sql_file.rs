@@ -141,6 +141,30 @@ fn an_open_as_a_copy_creates_a_console_with_the_text_of_the_file() {
 }
 
 #[test]
+fn copy_and_run_executes_the_file_only_after_the_choice() {
+    let mut f = Fixture::new("run", "SELECT 7 AS seven;\nSELECT 8 AS eight;\n");
+    // The question names the number of statements, and nothing ran before the answer.
+    f.assert_sees("2 statements");
+    assert!(f.app.console().results.is_empty());
+    f.choose(3);
+    assert!(f.app.console().external.is_none());
+    f.pump_until(|f| f.app.console().results.len() == 2 && !f.app.console().is_busy());
+    let screen = f.screen();
+    assert!(
+        screen.contains("seven") || screen.contains("eight"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_copy_does_not_run_the_file() {
+    let mut f = Fixture::new("norun", "SELECT 7 AS seven;\n");
+    f.choose(1);
+    assert!(f.app.console().results.is_empty());
+    assert!(!f.app.console().is_busy());
+}
+
+#[test]
 fn an_open_as_a_link_writes_the_file_on_each_explicit_save() {
     let mut f = Fixture::new("linked", "SELECT 1;\n");
     f.choose(2);

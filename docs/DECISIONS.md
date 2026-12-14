@@ -31,6 +31,13 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-12-13 | [The password command](decisions/credentials.md#the-password-command--2026-12-13) | Credentials |
+| 2026-12-13 | [Import: a new table, a known key, and a SQL file](decisions/execution.md#import-a-new-table-a-known-key-and-a-sql-file--2026-12-13) | Execution |
+| 2026-12-13 | [The profile of the statements](decisions/files-and-persistence.md#the-profile-of-the-statements--2026-12-13) | Files and persistence |
+| 2026-12-13 | [Import by `COPY` on PostgreSQL](decisions/execution.md#import-by-copy-on-postgresql--2026-12-13) | Execution |
+| 2026-12-13 | [Global search](decisions/interface.md#global-search--2026-12-13) | Interface |
+| 2026-12-13 | [PostgreSQL COPY with the client](decisions/execution.md#postgresql-copy-with-the-client--2026-12-13) | Execution |
+| 2026-12-13 | [ER diagram zoom, search, and SVG](decisions/interface.md#er-diagram-zoom-search-and-svg--2026-12-13) | Interface |
 | 2026-12-12 | [`sqln watch`](decisions/execution.md#sqln-watch--2026-12-12) | Execution |
 | 2026-12-12 | [The audit log of production connections](decisions/files-and-persistence.md#the-audit-log-of-production-connections--2026-12-12) | Files and persistence |
 | 2026-12-12 | [Server monitor lists](decisions/connectors.md#server-monitor-lists--2026-12-12) | Connectors and sessions |

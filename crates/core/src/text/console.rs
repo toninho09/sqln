@@ -86,8 +86,23 @@ pub const PHASE_RUNNING: &str = "Running";
 pub const PHASE_LIVE: &str = "Live";
 pub const PHASE_STOPPING: &str = "Stopping";
 
-pub const COPY_REFUSED: &str =
-    "SQLN does not support COPY with STDIN or STDOUT. Use a file on the server.";
+pub const COPY_REFUSED: &str = "SQLN does not show COPY TO STDOUT in the binary format, because the grid shows only text. Use the text or CSV format, or COPY to a file on the server.";
+/// The name of the only column of the result of `COPY ... TO STDOUT`.
+pub const COPY_COLUMN: &str = "data";
+pub const COPY_NEEDS_FILE: &str = "COPY FROM STDIN needs a file. Run the COPY alone in the console, and choose the file when SQLN asks.";
+pub const COPY_STOPPED: &str =
+    "The COPY stopped at the user request. The server undoes the rows that it received.";
+pub const COPY_WITH_OTHERS: &str = "A COPY FROM STDIN sends a file, so it runs alone. Run it apart from the other statements of the script.";
+pub const COPY_FILE_TITLE: &str = "Choose the file of the COPY";
+pub const COPY_FILE_READ_ONLY: &str = "This connection is read only, so it cannot receive the rows of a COPY FROM STDIN. Turn off Read only in the connection to write.";
+
+/// The reason that the file of a `COPY ... FROM STDIN` cannot be read, with the next action.
+pub fn copy_file_unreadable(path: &std::path::Path, error: &std::io::Error) -> String {
+    format!(
+        "SQLN cannot read the file {} for the COPY: {error}. Check the path and the permissions, then run the COPY again.",
+        crate::grid::printable(&path.display().to_string())
+    )
+}
 pub const LIVE_STOPPED: &str =
     "The stream stopped at the user request. The grid keeps the rows that it received.";
 pub const STOPPED_AFTER_LAST: &str =

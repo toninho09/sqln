@@ -14,6 +14,7 @@ pub mod samples;
 pub mod sqlite;
 pub mod target;
 pub mod tls;
+pub mod token;
 pub mod tunnel;
 pub use sqln_core::words;
 pub mod worker;

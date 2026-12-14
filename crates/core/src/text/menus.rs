@@ -7,6 +7,13 @@ pub const TITLE_PALETTE: &str = "Commands";
 pub const TITLE_PREFIX: &str = "Ctrl+W";
 pub const TITLE_EXPLORER_MENU: &str = "Ctrl+W · Explorer";
 pub const NO_COMMANDS: &str = "No command matches";
+pub const TITLE_SEARCH: &str = "Search";
+pub const TITLE_SEARCH_INDEXING: &str = "Search (reading the files...)";
+pub const NO_RESULTS: &str = "Nothing matches. Open a connection to load its tables and columns.";
+pub const NO_RESULTS_INDEXING: &str = "Nothing matches yet. The files are still being read.";
+pub const ROW_COLUMN: &str = "Column";
+pub const ROW_HISTORY: &str = "History";
+
 pub const NO_ITEMS: &str = "No step or example matches";
 
 pub const STATUS_EDITOR: &str = "EDITOR";
@@ -108,6 +115,7 @@ pub const MENU_CHANGE: &str = "Change connection";
 pub const MENU_SETTINGS: &str = "Settings";
 pub const MENU_RELOAD: &str = "Reload the config";
 pub const MENU_COMMANDS: &str = "Commands";
+pub const MENU_SEARCH: &str = "Search";
 pub const MENU_KEYS: &str = "All keys";
 pub const MENU_QUIT: &str = "Quit";
 

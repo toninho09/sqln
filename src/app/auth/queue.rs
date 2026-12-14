@@ -113,7 +113,8 @@ impl App {
             }
             let reply = match step {
                 Step::Trust | Step::Confirm => {
-                    let command = target.definition.pre_connect.as_deref();
+                    let trusted = target.definition.trusted_command();
+                    let command = trusted.as_deref();
                     let result = match target.store.as_ref() {
                         None => Ok(Required::NONE),
                         Some(store) => {

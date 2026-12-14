@@ -180,6 +180,7 @@ For an unbound task, `→` after the palette shortcut means to choose the named 
 | Query history | `Ctrl+W H` | Command palette |
 | Help | `F1` | `Ctrl+W ?` |
 | Command palette | `Ctrl+P` | `Ctrl+W :` |
+| Search every connection | `Ctrl+W G` | Command palette |
 | Quit | `Ctrl+W q` | Command palette |
 
 **Run subquery** ignores the selection and asks before it runs the smallest complete parenthesized `SELECT` or `WITH` query.
@@ -198,6 +199,10 @@ Type to filter by words in the name, shortcut, action name, or technical aliases
 `Up` and `Down` move the line, `Enter` runs, `Esc` closes, and a click runs the line.
 An action without a key stays in the list. A panel key appears only where it works.
 Explorer row commands appear only with focus in the explorer, and name their target.
+
+**Search every connection** (`Ctrl+W G`) opens the palette window with other rows: the tables, views, columns, and objects of the catalogs in memory, the saved consoles of all connections by name and text, and the history of all connections. The first rows come from memory. A background task reads the console files and the history, and the title says so until it ends.
+The words `@table`, `@column`, `@object`, `@console`, and `@history` narrow the list to one kind of row. A console file above 256 KiB matches by name only, and the history reads its last 2000 statements.
+`Enter` opens a table or a column's table, a saved console, or an object's DDL in a new console. A history row opens a new console with the statement on its connection, and nothing runs. A row of a connection without a loaded catalog does not exist: connect the source to see its tables.
 Add connection and scripts without a connection remain global. `Ctrl+W Tab` remains the explicit cross-panel explorer path.
 Apply filters and Clear filters also appear in the palette, without default shortcuts.
 `Ctrl+P` has priority over the `MoveUp` of EdTUI during input in the Vim mode.
@@ -549,6 +554,8 @@ In the import:
 | Open the file explorer, in the **File** and **Log file** fields | `Ctrl+O` |
 | Select a table column, in **Columns** | `Up` and `Down` |
 | Change its file column, in **Columns** | `Left` and `Right` |
+| Mark a column of the key, in **Columns** | `Space` |
+| Change the type of a column, in **Columns** with **A new table** | `Left` and `Right` |
 | Scroll the rows and the columns, in **Preview** | Arrows |
 | Press **Import** or **Cancel** | `Enter` on the button |
 | Cancel | `Esc` |
@@ -638,12 +645,19 @@ In the table grid, `x` and `Delete` also have no effect.
 | Open the data of the selected table | `Enter` | `Enter` |
 | Show the structure of the selected table | `i` | `i` |
 | Show only the key columns, or all the columns | `K` | `K` |
+| Show more or fewer columns in the boxes | `+` and `-` | `+` and `-` |
+| Search the tables and columns by name | `/` | `/` |
+| Go to the next or the previous match | `n` and `N` | `n` and `N` |
+| Save the diagram as an SVG file | `e` | `e` |
 | Copy the diagram as Mermaid text | `y` | `y` |
 | Read the diagram again | `R` | `R` |
 
 An arrow selects the nearest box that starts past the edge of the selected box in that direction. The view follows the selection.
 A key column is a column of the primary key, of a foreign key, or that a foreign key reads.
 `y` copies the `erDiagram` text of the boxes on screen, so with **keys only** the text has only the key columns.
+`+` and `-` step through three levels: names only, key columns, and all columns. `K` toggles between the key columns and all columns.
+`/` opens a search line. It matches the names of the tables and of their columns, without case. While you type, the keys are text: `Enter` keeps the matches and gives the keys back to the diagram, `Enter` without text closes the search, and `Esc` closes it. A box that matches shows its name in `[brackets]`, and `n` and `N` select the next and the previous match. Without a search, they show the reason in the status bar.
+`e` asks for the name of a new SVG file. A file that exists is never overwritten: the prompt stays open with the reason. The picture has the level of detail on screen.
 `Ctrl+W x` stops a read. `Ctrl+W c` closes the diagram tab. The script and transaction actions have no effect.
 
 ## Review

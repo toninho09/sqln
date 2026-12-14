@@ -2,6 +2,18 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## The profile of the statements — 2026-12-13
+
+The owner wanted to know that a statement became slower, or that its plan changed, without keeping the values of the queries.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Key | A fingerprint of the statement: lower case, single spaces, no comment, `?` for each number and string and one `?` for an `IN` list, and a 64-bit hash of that text | The statement text; the history entry | The text of a statement can hold private values, and a literal changes the text of the same query |
+| File | Global `profiles.jsonl`, one line for each statement that succeeded: `at`, `connection`, `fingerprint`, `text` (the normalized text), `ms`, and `plan` (depth, name, and object of each step, only for a plan). Written at the end of the frame with one append, as the history does; a failed write shows one warning and never stops a run | Write in the history file; a database | The history has other rules and readers. The profile is small and append-only |
+| Retention | The file stays under 2 MiB: at the start of the application, a larger file loses its first half, at a line boundary | 20 entries for each fingerprint | A size bound needs no read of the whole file on each write; the last run of a statement is all that the comparison reads |
+| Switch | The profile follows **Query history**; a statement with a recognized secret or over 64 KiB never enters it, and a command of a language without SQL never enters it, because its values are bare words | A new setting | The user already chose to keep a record of the statements; a second switch would say the same thing |
+| Report | A run slower than 1.5 times the last run of the statement and at least 50 ms more adds a warning to **Messages**; a run faster by the same measure adds an info note; a plan whose steps differ from the last plan of the statement names the first step that changed | A dialog; a grid of differences | A note needs no step from the user and stays in the log of the console. A grid of the differences by step is future work |
+
 ## The audit log of production connections — 2026-12-12
 
 The owner needed a record of what ran on a production connection, apart from the query history, which skips imports, internal reads, and recognized secrets.

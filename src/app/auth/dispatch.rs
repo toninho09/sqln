@@ -96,6 +96,7 @@ impl App {
                     parameters: Vec::new(),
                     live: false,
                     skip_audit: false,
+                    copy_input: None,
                 };
                 let (first, show, kind) = (request.first, request.show, request.kind);
                 let execution = manager.run(console, vec![request.sql], options);
