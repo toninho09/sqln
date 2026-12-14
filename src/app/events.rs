@@ -387,15 +387,17 @@ impl App {
             ExecEvent::UrlCopyProgress {
                 connection,
                 pool,
+                copy,
                 bytes,
                 total,
-            } => self.on_url_copy_progress(connection, pool, bytes, total),
+            } => self.on_url_copy_progress(connection, pool, copy, bytes, total),
             ExecEvent::UrlCopied {
                 connection,
                 pool,
+                copy,
                 result,
             } => {
-                self.on_url_copied(connection, pool, result);
+                self.on_url_copied(connection, pool, copy, result);
             }
             event => {
                 if let ExecEvent::ExecutionFinished { end, console, .. } = &event {

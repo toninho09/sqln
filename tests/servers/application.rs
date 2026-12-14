@@ -176,6 +176,47 @@ fn a_connected_definition_changes_only_its_name() {
 }
 
 #[test]
+fn the_unlocked_form_keeps_the_custom_themes() {
+    use sqln::store::{Root, Store, themes};
+    use sqln::ui::schemes;
+    for server in servers() {
+        let base = crate::common::temp_dir!("servers-unlock-themes");
+        let store = Store {
+            global: Root::global(base.join("global")),
+            project: None,
+        };
+        themes::save(
+            &store.global,
+            "mine",
+            "Mine",
+            &schemes::GRUVBOX.to_colors(),
+            None,
+        )
+        .unwrap();
+        let target = parse_uri(&server.uri).unwrap();
+        let options = Options {
+            store: Some(store),
+            connections: vec![Definition::new("real", Source::Network(target))],
+            ..Options::default()
+        };
+        let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));
+        let mut s = Screen {
+            app: App::new(options, clipboard, Theme::plain()),
+        };
+        s.run_script("SELECT 1;");
+        s.wait_for("● real");
+        s.prefix('h');
+        s.code(KeyCode::Char('e'));
+        assert!(s.app.form().unwrap().themes.get("mine").is_some());
+        s.focus_form(Field::Disconnect);
+        s.code(KeyCode::Enter);
+        s.wait_until(|s| !s.app.form().unwrap().display_only);
+        assert!(s.app.form().unwrap().themes.get("mine").is_some());
+        s.app.shutdown();
+    }
+}
+
+#[test]
 fn the_form_of_a_connected_definition_disconnects_and_changes_the_pool() {
     for server in servers() {
         let mut s = Screen::with_definition(&server);

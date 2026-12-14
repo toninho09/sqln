@@ -17,7 +17,9 @@ impl App {
             && form.editing == Some(id)
             && form.display_only
         {
+            let themes = std::mem::take(&mut form.themes);
             *form = ConnectionForm::editing(id, &definition, false);
+            form.themes = themes;
             form.credential = credential;
             form.base = Some((definition, credential));
             if let Some(key) = key {

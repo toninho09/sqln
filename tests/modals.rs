@@ -163,6 +163,20 @@ fn a_list_grows_to_its_limit() {
 }
 
 #[test]
+fn a_wide_conflict_name_keeps_the_choice_visible() {
+    let name = "表".repeat(24);
+    let rows = [ConflictRowView {
+        name: &name,
+        removed: false,
+        choice: Some("Overwrite"),
+    }];
+    let screen = drawn(80, 24, |frame, theme| {
+        draw_conflicts(frame, &rows, 0, None, theme);
+    });
+    assert!(screen.contains("Overwrite"), "{screen}");
+}
+
+#[test]
 fn the_conflicts_grow_to_their_limit() {
     let names = ["one".to_owned()];
     let rows = conflict_rows(&names);

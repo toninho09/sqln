@@ -25,8 +25,8 @@ pub(in crate::app) struct UrlFile {
     /// The test of the form that waits for the extension.
     pub test: Option<u64>,
     install: Option<u64>,
-    /// The copy of the file runs.
-    pub copying: bool,
+    /// The attempt of the copy of the file that runs.
+    pub copy: Option<u64>,
 }
 
 type InstallResult = (u64, Result<(), String>);
@@ -92,7 +92,7 @@ impl App {
             size,
             test,
             install: None,
-            copying: false,
+            copy: None,
         })
     }
 
@@ -295,9 +295,12 @@ impl App {
             return;
         };
         let limit = text::url_copy_limit(pending.size);
+        let copy = self.counters.url_copies;
+        self.counters.url_copies += 1;
         if manager
             .copy_url(
                 pending.connection,
+                copy,
                 pending.url.clone(),
                 &pending.name,
                 limit,
@@ -308,7 +311,7 @@ impl App {
             self.status = Some(text::URL_COPY_START_FAILED.to_owned());
             return;
         }
-        pending.copying = true;
+        pending.copy = Some(copy);
         self.status = Some(text::url_copy_progress(0, None));
     }
 
@@ -328,7 +331,7 @@ impl App {
     pub(in crate::app) fn url_copy_running(&self, connection: ConnectionId) -> bool {
         self.url_file
             .as_ref()
-            .is_some_and(|pending| pending.connection == connection && pending.copying)
+            .is_some_and(|pending| pending.connection == connection && pending.copy.is_some())
     }
 
     /// Stops the copy of a data file of the current connection.
@@ -348,18 +351,21 @@ impl App {
         &mut self,
         connection: ConnectionId,
         pool: u64,
+        copy: u64,
         bytes: u64,
         total: Option<u64>,
     ) {
-        if self.is_current_url_copy(connection, pool) {
+        if self.is_current_url_copy(connection, pool, copy) {
             self.status = Some(text::url_copy_progress(bytes, total));
         }
     }
 
-    fn is_current_url_copy(&self, connection: ConnectionId, pool: u64) -> bool {
+    fn is_current_url_copy(&self, connection: ConnectionId, pool: u64, copy: u64) -> bool {
         self.is_current_pool(connection, pool)
             && self.url_file.as_ref().is_some_and(|pending| {
-                pending.connection == connection && pending.pool == Some(pool) && pending.copying
+                pending.connection == connection
+                    && pending.pool == Some(pool)
+                    && pending.copy == Some(copy)
             })
     }
 
@@ -368,9 +374,10 @@ impl App {
         &mut self,
         connection: ConnectionId,
         pool: u64,
+        copy: u64,
         result: Result<std::path::PathBuf, String>,
     ) {
-        if !self.is_current_url_copy(connection, pool) {
+        if !self.is_current_url_copy(connection, pool, copy) {
             return;
         }
         self.url_file = None;
@@ -523,7 +530,7 @@ mod tests {
         let connection = add_url(&mut app, old);
         let previous = pool(&app, connection);
         app.on_extension_missing(connection, previous, Extension::Httpfs, old.into(), Some(1));
-        app.url_file.as_mut().unwrap().copying = true;
+        app.url_file.as_mut().unwrap().copy = Some(0);
 
         let form = app.modals.form.as_mut().unwrap();
         form.set_focused_path(new);
@@ -538,14 +545,44 @@ mod tests {
         app.on_extension_missing(connection, current, Extension::Httpfs, old.into(), Some(1));
         assert!(app.url_file.is_none());
         app.on_extension_missing(connection, current, Extension::Httpfs, new.into(), Some(1));
-        app.url_file.as_mut().unwrap().copying = true;
+        app.url_file.as_mut().unwrap().copy = Some(0);
         let status = app.status.clone();
 
-        app.on_url_copy_progress(connection, previous, 1, Some(1));
-        app.on_url_copied(connection, previous, Ok("old.csv".into()));
+        app.on_url_copy_progress(connection, previous, 0, 1, Some(1));
+        app.on_url_copied(connection, previous, 0, Ok("old.csv".into()));
         assert_eq!(app.status, status);
         assert!(app.url_copy_running(connection));
         assert_eq!(pool(&app, connection), current);
+    }
+
+    #[test]
+    fn events_of_a_stopped_copy_do_not_end_the_next_copy_of_the_same_pool() {
+        let address = "https://example.test/file.csv";
+        let mut app = form_app(address, 1);
+        let connection = add_url(&mut app, address);
+        app.modals.form = None;
+        let current = pool(&app, connection);
+        app.on_extension_missing(
+            connection,
+            current,
+            Extension::Httpfs,
+            address.into(),
+            Some(1),
+        );
+        app.modals.dialogs.clear();
+        app.url_file.as_mut().unwrap().copy = Some(1);
+        let status = app.status.clone();
+
+        app.on_url_copy_progress(connection, current, 0, 1, Some(9));
+        app.on_url_copied(connection, current, 0, Err("stopped".into()));
+        assert_eq!(app.status, status);
+        assert!(app.url_copy_running(connection));
+
+        app.on_url_copy_progress(connection, current, 1, 1, Some(9));
+        assert_ne!(app.status, status);
+        app.on_url_copied(connection, current, 1, Err("refused".into()));
+        assert_eq!(app.status.as_deref(), Some("refused"));
+        assert!(!app.url_copy_running(connection));
     }
 
     #[test]
@@ -566,7 +603,7 @@ mod tests {
             Some(1),
         );
         app.modals.dialogs.clear();
-        app.url_file.as_mut().unwrap().copying = true;
+        app.url_file.as_mut().unwrap().copy = Some(0);
         app.workspace.navigator_focused = false;
 
         app.tabs.consoles[0].connection = Some(other);

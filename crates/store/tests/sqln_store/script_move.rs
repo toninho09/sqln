@@ -100,3 +100,37 @@ fn a_text_that_another_program_changed_stays_in_its_folder() {
     assert_eq!(error, WriteError::Removed);
     assert!(meta_path(&from, &meta.id).exists());
 }
+
+#[test]
+fn a_rename_keeps_a_change_of_another_program() {
+    let root = Root::global(temp_dir!("rename-changed"));
+    let listed = meta();
+    scripts::create(&root, &listed, "select 1").unwrap();
+    let mut changed = listed.clone();
+    changed.connection_id = "c2".into();
+    scripts::write_meta(&root, &changed, Expect::Any).unwrap();
+
+    let error = scripts::rename(&root, &listed, "renamed").unwrap_err();
+
+    assert!(
+        error.contains("Another program changed the script"),
+        "{error}"
+    );
+    let on_disk: ScriptMeta =
+        serde_json::from_slice(&fs::read(meta_path(&root, &listed.id)).unwrap()).unwrap();
+    assert_eq!(on_disk, changed);
+}
+
+#[test]
+fn a_rename_of_an_unchanged_script_writes_the_new_name() {
+    let root = Root::global(temp_dir!("rename-unchanged"));
+    let listed = meta();
+    scripts::create(&root, &listed, "select 1").unwrap();
+
+    scripts::rename(&root, &listed, "renamed").unwrap();
+
+    let on_disk: ScriptMeta =
+        serde_json::from_slice(&fs::read(meta_path(&root, &listed.id)).unwrap()).unwrap();
+    assert_eq!(on_disk.name, "renamed");
+    assert_eq!(on_disk.connection_id, listed.connection_id);
+}

@@ -1,5 +1,6 @@
 //! Reading a connection text: the target of the command line and the URI of a network database.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use super::*;
@@ -240,29 +241,109 @@ fn split_port(place: &str) -> Result<(&str, Option<u16>), String> {
     Ok((host, port))
 }
 
+/// How the text after `://` splits into the user, the password, and the place. Both the
+/// reading of a connection text and the mask of its password use it, so that they agree
+/// on where the password is.
+#[derive(Debug, PartialEq)]
+enum Authority<'a> {
+    /// No `user:` part: the place starts the text, as in `host:port/database`.
+    Place { place: &'a str },
+    /// `user[:password]@place`. `password` is the range of the password in the text.
+    Credentials {
+        user: &'a str,
+        password: Option<Range<usize>>,
+        place: &'a str,
+    },
+    /// A `/` or a `?` of a password not in percent form ended the place early, and the
+    /// rest of the password reads as a path or a query. Then an `@` follows the cut
+    /// place, either in the path or in the name of the first parameter, where it never
+    /// belongs, or after a place that is not a valid host and port. `password` ends at
+    /// that `@`.
+    Cut { password: Range<usize> },
+    /// `user:` and a password without its `@` yet, as while a person types the text.
+    /// The text reads as a place, but a screen hides the range.
+    Typed {
+        place: &'a str,
+        hidden: Range<usize>,
+    },
+}
+
+impl<'a> Authority<'a> {
+    fn read(rest: &'a str) -> Self {
+        let end = rest.find(['/', '?']).unwrap_or(rest.len());
+        let (authority, tail) = rest.split_at(end);
+        // A password can hold `@` only in percent form, so the last one ends the user part.
+        if let Some((credentials, place)) = authority.rsplit_once('@') {
+            let (user, password) = match credentials.split_once(':') {
+                Some((user, _)) => (user, Some(user.len() + 1..credentials.len())),
+                None => (credentials, None),
+            };
+            return Authority::Credentials {
+                user,
+                password,
+                place,
+            };
+        }
+        let first = authority.split(',').next().unwrap_or(authority);
+        let Some((user, typed)) = first.split_once(':') else {
+            return Authority::Place { place: authority };
+        };
+        let start = user.len() + 1;
+        let valid = split_port(first).is_ok();
+        if let Some(at) = rest[end..].find('@').map(|at| end + at) {
+            let query = rest.find('?').unwrap_or(rest.len());
+            let first_name_end = rest[query..]
+                .find(['&', '='])
+                .map_or(rest.len(), |name| query + name);
+            if at < first_name_end || !valid {
+                return Authority::Cut {
+                    password: start..at,
+                };
+            }
+        }
+        let hidden = if !valid {
+            // The place is not a valid host and port, so it is the start of a password,
+            // and the rest of the text can be more of it.
+            start..rest.len()
+        } else if !typed.is_empty() && tail.is_empty() {
+            // A valid port with a path or a query after it is a port.
+            start..end
+        } else {
+            0..0
+        };
+        Authority::Typed {
+            place: authority,
+            hidden,
+        }
+    }
+
+    /// The range of the text that a screen hides.
+    fn hidden(&self) -> Range<usize> {
+        match self {
+            Authority::Place { .. } => 0..0,
+            Authority::Credentials { password, .. } => password.clone().unwrap_or(0..0),
+            Authority::Cut { password } => password.clone(),
+            Authority::Typed { hidden, .. } => hidden.clone(),
+        }
+    }
+}
+
 /// Replaces each character of the password of a connection text, so that a screen can
 /// show the text. The cursor of a field stays valid, because the length does not change.
 pub fn hide_uri_password(uri: &str, mask: char) -> String {
     let Some((scheme, rest)) = uri.split_once("://") else {
         return uri.to_owned();
     };
-    let authority_end = rest.find(['/', '?']).unwrap_or(rest.len());
-    let (authority, tail) = rest.split_at(authority_end);
-    let Some((credentials, place)) = authority.rsplit_once('@') else {
-        return match authority.split_once(':') {
-            // The user can be in the middle of the password, before the `@`.
-            Some((user, typed)) if !typed.is_empty() && !tail.starts_with('/') => {
-                let hidden: String = typed.chars().map(|_| mask).collect();
-                format!("{scheme}://{user}:{hidden}{tail}")
-            }
-            _ => uri.to_owned(),
-        };
-    };
-    let Some((user, password)) = credentials.split_once(':') else {
+    let hidden = Authority::read(rest).hidden();
+    if hidden.is_empty() {
         return uri.to_owned();
-    };
-    let hidden: String = password.chars().map(|_| mask).collect();
-    format!("{scheme}://{user}:{hidden}@{place}{tail}")
+    }
+    let masked: String = rest[hidden.clone()].chars().map(|_| mask).collect();
+    format!(
+        "{scheme}://{}{masked}{}",
+        &rest[..hidden.start],
+        &rest[hidden.end..]
+    )
 }
 
 /// Reads `postgres://user:password@host:port/database?sslmode=verify-full`. The
@@ -309,14 +390,27 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         }
     };
     let srv = scheme == "mongodb+srv";
-    let (location, query) = rest.split_once('?').unwrap_or((rest, ""));
-    let (authority, path) = location.split_once('/').unwrap_or((location, ""));
-    // A password can hold `@` only in percent form, so the last one ends the user part.
-    let (credentials, place) = authority.rsplit_once('@').unwrap_or(("", authority));
-    let (user, password) = match credentials.split_once(':') {
-        Some((user, password)) => (user, Some(password)),
-        None => (credentials, None),
+    let (user, password, place) = match Authority::read(rest) {
+        Authority::Place { place } | Authority::Typed { place, .. } => ("", None, place),
+        Authority::Credentials {
+            user,
+            password,
+            place,
+        } => {
+            let password = password.map(|range| &rest[range]);
+            (user, password, place)
+        }
+        Authority::Cut { .. } => {
+            // The error names no part of the text, because the rest of it is the password.
+            return Err(
+                "A password with / or ?, or a database name with @, needs the percent \
+                 form: %2F for /, %3F for ?, and %40 for @."
+                    .to_owned(),
+            );
+        }
     };
+    let (location, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let path = location.split_once('/').map_or("", |(_, path)| path);
     let user = percent_decode(user, "user")?;
     if user.is_empty() && engine.needs_user() {
         return Err("The connection text needs a user.".to_owned());

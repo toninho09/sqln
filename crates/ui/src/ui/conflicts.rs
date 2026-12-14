@@ -9,6 +9,7 @@ use super::kit::buttons::{self, ButtonState, RowOptions};
 use super::kit::form::choice_value;
 use super::kit::geometry::{centered, list_rows, short_modal_width};
 use super::kit::list::{draw_rows, viewport};
+use super::kit::measure::fit;
 use super::kit::modal::open_modal;
 use super::kit::style::{self, ListRow};
 use super::text;
@@ -69,7 +70,9 @@ pub fn draw_conflicts(
         } else {
             text::STATE_CHANGED
         };
-        let name: String = printable(row.name).chars().take(name_width).collect();
+        // A wide character takes two columns, so the name is cut and padded by columns.
+        let (mut name, used) = fit(&printable(row.name), name_width);
+        name.push_str(&" ".repeat(name_width.saturating_sub(used)));
         let choice = choice_value(row.choice.unwrap_or(text::CHOICE_NONE));
         let style = style::list_row_style(
             if selected {
@@ -80,7 +83,7 @@ pub fn draw_conflicts(
             theme,
         );
         let spans = vec![
-            Span::raw(format!("{name:<name_width$} {state:<9} ")),
+            Span::raw(format!("{name} {state:<9} ")),
             Span::styled(choice, style),
         ];
         frame.render_widget(Paragraph::new(Line::from(spans)), line);

@@ -16,7 +16,6 @@ use crate::exec::{ConnectionId, ConsoleId};
 use crate::navigator::Row;
 use crate::prompt::{NamePrompt, NameTarget};
 use crate::script_file::ScriptFile;
-use crate::store::file::Expect;
 use crate::store::scripts::{self, ScriptEntry};
 use crate::store::workspace;
 use crate::store::{Root, Scope};
@@ -501,9 +500,7 @@ impl App {
             Ok(None) => return Err(text::SCRIPT_BUSY.to_owned()),
             Err(error) => return Err(error.to_string()),
         };
-        let mut meta = entry.meta.clone();
-        meta.name = name.to_owned();
-        scripts::write_meta(&root, &meta, Expect::Any)
+        scripts::rename(&root, &entry.meta, name)
     }
 
     // ---- change of connection ----

@@ -243,6 +243,9 @@ pub(super) struct Counters {
     pub(super) next_console_number: usize,
     pub(super) next_unbound_console: ConsoleId,
     pub(super) next_test: u64,
+    /// The count of copies of network data files. A late event of a stopped copy names
+    /// an older count.
+    pub(super) url_copies: u64,
     /// The count of catalog reads. A new `Connection` keeps its id, so one count serves all.
     pub(super) catalog_reads: u64,
 }

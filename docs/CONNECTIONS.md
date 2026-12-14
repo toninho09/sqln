@@ -54,7 +54,7 @@ Select **Disconnect** to change the other fields.
 | **Entry** | Fields | **Fields** shows one field for each part. **URI** takes one connection text. SQLite and DuckDB have no choice. |
 
 With **URI**, the form shows **URI** and **Credential** in place of the address, credential, and security fields.
-The password comes only from the text. The URI must match the **Type**.
+The password comes only from the text. The URI must match the **Type**. Write `/`, `?`, and `@` of the password in percent form: `%2F`, `%3F`, and `%40`. Write an `@` of the database name as `%40` too.
 Option parameters such as `read_only=true` are refused here. Use the form fields.
 
 ## Address

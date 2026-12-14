@@ -489,6 +489,7 @@ impl App {
                 next_unbound_console: FIRST_UNBOUND_CONSOLE,
                 next_test: 1,
                 catalog_reads: 0,
+                url_copies: 0,
             },
             workspace: Workspace {
                 connections: Vec::new(),

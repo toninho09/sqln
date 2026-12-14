@@ -266,9 +266,49 @@ fn a_hidden_connection_text_keeps_its_length_and_its_other_parts() {
     assert_eq!(hide("postgres://host:5432/db"), "postgres://host:5432/db");
     assert_eq!(hide("postgres://u:pa"), "postgres://u:**");
     assert_eq!(hide("not a uri"), "not a uri");
+    assert_eq!(hide("postgres://u:ab/cd@h/d"), "postgres://u:*****@h/d");
+    assert_eq!(hide("postgres://u:pa?ss@h/d"), "postgres://u:*****@h/d");
+    assert_eq!(hide("postgres://u:12/34@h/d"), "postgres://u:*****@h/d");
+    assert_eq!(hide("postgres://u:12?34@h/d"), "postgres://u:*****@h/d");
+    assert_eq!(hide("postgres://u:pa/ss"), "postgres://u:*****");
+    assert_eq!(hide("postgres://u:pa?ss"), "postgres://u:*****");
+    assert_eq!(hide("postgres://h:5432/d?x=1"), "postgres://h:5432/d?x=1");
+    assert_eq!(
+        hide("postgres://h:5432/d?application_name=a@b"),
+        "postgres://h:5432/d?application_name=a@b"
+    );
+    assert_eq!(hide("postgres://u:12"), "postgres://u:**");
+    assert_eq!(
+        hide("elasticsearch://h:9200?auth=apikey"),
+        "elasticsearch://h:9200?auth=apikey"
+    );
     let uri = "mysql://ação:日本語@host/db?sslmode=disable";
     assert_eq!(hide(uri).chars().count(), uri.chars().count());
     assert!(!hide(uri).contains("日本語"));
+}
+
+#[test]
+fn the_mask_hides_the_password_that_the_reading_finds() {
+    use sqln_session::connector::target::hide_uri_password;
+    for uri in [
+        "postgres://u:pass@host/db",
+        "postgres://u:p@ss@host/db",
+        "postgres://u:12@h:5432/d?sslmode=disable",
+        "mysql://u:a%2Fb@h/d",
+        "redis://:s3cret@127.0.0.1/3",
+        "mongodb://u:9200@a:1/d",
+        "elasticsearch://u:secret@h:9200?auth=basic",
+    ] {
+        let password = parse_uri(uri).unwrap().password.unwrap();
+        let hidden = hide_uri_password(uri, '*');
+        let masked = uri.chars().filter(|c| *c != '*').count()
+            - hidden.chars().filter(|c| *c != '*').count();
+        let raw = uri.split_once("://").unwrap().1.rsplit_once('@').unwrap().0;
+        let raw = raw.split_once(':').unwrap().1;
+        assert_eq!(masked, raw.chars().count(), "{uri}");
+        assert!(!hidden.contains(raw), "{uri}");
+        assert!(!password.expose().is_empty());
+    }
 }
 
 #[test]
@@ -683,4 +723,28 @@ fn only_some_engines_take_a_socket_or_a_command_before_the_connection() {
         );
     }
     assert!(parse_uri("postgres://u@/d?host=/tmp").is_ok());
+}
+
+#[test]
+fn an_at_sign_in_a_database_name_needs_the_percent_form() {
+    let error = parse_uri("mongodb://h:27017/a@b").unwrap_err();
+    assert!(error.contains("%40"), "{error}");
+    assert!(parse_uri("mongodb://h:27017/a%40b").is_ok());
+}
+
+#[test]
+fn a_password_with_a_slash_or_a_question_mark_is_refused_without_its_text() {
+    for uri in [
+        "postgres://u:pa?xyz@host9/d",
+        "postgres://u:ab/qwz@host9/d",
+        "postgres://u:12/qwz@host9/d",
+        "postgres://u:12?xyz@host9/d",
+    ] {
+        let error = parse_uri(uri).unwrap_err();
+        assert!(error.contains("%2F"), "{error}");
+        for part in ["xyz", "qwz", "host9"] {
+            assert!(!error.contains(part), "{error}");
+        }
+    }
+    assert!(parse_uri("postgres://u:pa%3Fss@h/d").is_ok());
 }

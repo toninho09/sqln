@@ -763,10 +763,12 @@ impl Manager {
 
     /// Copies the file at a URL to the temporary folder of the connection. `name` is the
     /// name of the copy, and `limit` is the most bytes that the copy takes. The events tell
-    /// the progress and the end. A copy that was in progress stops first.
+    /// the progress and the end, with `copy`, so the interface can tell an old copy from
+    /// the current one. A copy that was in progress stops first.
     pub fn copy_url(
         &self,
         connection: ConnectionId,
+        copy: u64,
         url: String,
         name: &str,
         limit: u64,
@@ -786,6 +788,7 @@ impl Manager {
                     let _ = sender.try_send(ExecEvent::UrlCopyProgress {
                         connection,
                         pool,
+                        copy,
                         bytes,
                         total,
                     });
@@ -798,6 +801,7 @@ impl Manager {
                 let _ = events.try_send(ExecEvent::UrlCopyProgress {
                     connection,
                     pool,
+                    copy,
                     bytes: total,
                     total: Some(total),
                 });
@@ -810,6 +814,7 @@ impl Manager {
                 .send(ExecEvent::UrlCopied {
                     connection,
                     pool,
+                    copy,
                     result: result.map_err(|error| error.message),
                 })
                 .await;

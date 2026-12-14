@@ -163,6 +163,8 @@ pub enum ExecEvent {
     UrlCopyProgress {
         connection: ConnectionId,
         pool: u64,
+        /// The attempt that the interface gave to the copy.
+        copy: u64,
         bytes: u64,
         total: Option<u64>,
     },
@@ -171,6 +173,8 @@ pub enum ExecEvent {
     UrlCopied {
         connection: ConnectionId,
         pool: u64,
+        /// The attempt that the interface gave to the copy.
+        copy: u64,
         result: Result<std::path::PathBuf, String>,
     },
     /// The idle sessions of a connection closed.
