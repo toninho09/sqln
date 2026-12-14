@@ -548,6 +548,9 @@ pub struct ConnectionEntry {
     /// password, and SQLN keeps no other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password_command: Option<String>,
+    /// The patterns of the names of the columns that the results hide.
+    #[serde(default, rename = "maskColumns", skip_serializing_if = "Vec::is_empty")]
+    pub mask_columns: Vec<String>,
 }
 
 /// The configuration of a scope that cannot load. The text names the file, and the
@@ -662,6 +665,6 @@ mod tests {
             let name = serde_json::to_string(&kind).unwrap();
             assert_eq!(name, format!("\"{}\"", engine.id()));
         }
-        assert_eq!(engines, 12);
+        assert_eq!(engines, 13);
     }
 }

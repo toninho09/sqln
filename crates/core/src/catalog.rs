@@ -236,6 +236,26 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    /// The patterns of a mask that match no column that the catalog loaded. It says nothing
+    /// while no relation has its columns, since nothing can match then.
+    pub fn unmatched_mask(&self, mask: &crate::mask::ColumnMask) -> Option<Vec<String>> {
+        let mut loaded = false;
+        let names: Vec<&str> = self
+            .schemas
+            .iter()
+            .flat_map(|schema| &schema.relations)
+            .filter_map(|relation| match &relation.columns {
+                Columns::Loaded(columns) => Some(columns),
+                Columns::NotLoaded => None,
+            })
+            .inspect(|_| loaded = true)
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        let unmatched = mask.unmatched(names);
+        (loaded && !unmatched.is_empty()).then_some(unmatched)
+    }
+
     pub fn schema(&self, name: &str) -> Option<&Schema> {
         find_by_name(&self.schemas, name, |schema| &schema.name)
     }

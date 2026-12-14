@@ -415,6 +415,7 @@ impl App {
             || self.on_export_event(&event)
             || self.on_import_event(&mut event)
             || self.on_definition_event(&mut event)
+            || self.on_remote_event(&mut event)
         {
             return;
         }

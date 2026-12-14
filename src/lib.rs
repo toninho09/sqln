@@ -8,7 +8,7 @@ pub use sqln_agent as agent;
 pub use sqln_connector::{connector, pool, trace, vault};
 pub use sqln_core::{
     catalog, chart, clipboard, cycle, filter_list, find, grid, input, limited, line_input, log,
-    mark_list, message, progress, sink, text, wake, wrap,
+    mark_list, mask, message, progress, sink, text, wake, wrap,
 };
 pub use sqln_exec::{
     ai, analysis, arrange, command_log, compare, complete, connection, data_edit, definition,

@@ -70,7 +70,8 @@ impl SqlDialect for Cassandra {
                 | Scope::Locks
                 | Scope::Queries
                 | Scope::TableSizes
-                | Scope::UnusedIndexes,
+                | Scope::UnusedIndexes
+                | Scope::Statements,
                 _,
             ) => None,
             (Scope::Schema, _) => Some(format!(

@@ -16,6 +16,7 @@ mod postgres;
 mod prometheus;
 mod redis;
 mod sqlite;
+mod trino;
 
 use crate::catalog::Catalog;
 use crate::complete::Completion;
@@ -120,6 +121,7 @@ pub enum Engine {
     Kafka,
     Databricks,
     ClickHouse,
+    Trino,
     Mongodb,
     Elasticsearch,
     Cassandra,
@@ -144,7 +146,7 @@ pub enum ImportStyle {
 pub enum Upsert {
     /// `ON CONFLICT (keys) DO NOTHING | DO UPDATE SET c = excluded.c`.
     OnConflict,
-    /// `INSERT IGNORE` and `ON DUPLICATE KEY UPDATE c = VALUES(c)`.
+    /// `ON DUPLICATE KEY UPDATE c = VALUES(c)`, or `c = c` to skip a row.
     OnDuplicate,
 }
 
@@ -297,6 +299,7 @@ pub fn features(dialect: Dialect) -> &'static dyn Features {
         Dialect::Kafka => &kafka::Kafka,
         Dialect::Databricks => &databricks::Databricks,
         Dialect::ClickHouse => &clickhouse::ClickHouse,
+        Dialect::Trino => &trino::Trino,
         Dialect::Mongodb => &mongodb::Mongodb,
         Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
         Dialect::Cassandra => &cassandra::Cassandra,

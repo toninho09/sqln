@@ -51,6 +51,7 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
     definition
         .password_command
         .clone_from(&entry.password_command);
+    definition.mask_columns.clone_from(&entry.mask_columns);
     definition
 }
 
@@ -231,6 +232,7 @@ impl ConnectionEntry {
             loki_header: None,
             pre_connect: definition.pre_connect.clone(),
             password_command: definition.password_command.clone(),
+            mask_columns: definition.mask_columns.clone(),
         }
     }
 }
@@ -313,6 +315,7 @@ fn network_entry(id: &str, definition: &Definition, target: &NetworkTarget) -> C
         | Engine::MySql
         | Engine::Redis
         | Engine::ClickHouse
+        | Engine::Trino
         | Engine::Libsql
         | Engine::Cassandra => {}
     }

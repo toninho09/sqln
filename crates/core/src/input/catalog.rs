@@ -83,6 +83,13 @@ pub(super) const DEFAULTS: &[Item] = &[
         &[],
     ),
     both(
+        Action::OpenStatements,
+        Region::Global,
+        "openStatements",
+        &["ctrl+w W"],
+        &[],
+    ),
+    both(
         Action::OpenDiagram,
         Region::Global,
         "openDiagram",
@@ -555,6 +562,13 @@ pub(super) const DEFAULTS: &[Item] = &[
         &[],
     ),
     both(
+        Action::NavigatorStatements,
+        Region::Navigator,
+        "navigatorStatements",
+        &["W"],
+        &[],
+    ),
+    both(
         Action::NavigatorGenerate,
         Region::Navigator,
         "navigatorGenerate",
@@ -946,6 +960,14 @@ pub(super) const DEFAULTS: &[Item] = &[
         Region::Grid,
         "gridComparePrevious",
         &["D"],
+        &[],
+    )
+    .only(Grids::CONSOLE),
+    both(
+        Action::GridCompareConnection,
+        Region::Grid,
+        "gridCompareConnection",
+        &["X"],
         &[],
     )
     .only(Grids::CONSOLE),

@@ -144,7 +144,7 @@ Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unw
 | `sink` | Result sink, statement keys, and read limits |
 | `progress` | Read counts that the screen shows during a read |
 | `pool` | Limit, queue, reservation, and cleaning |
-| `connector` | Contract and PostgreSQL, MySQL, SQLite, DuckDB, Redis/Valkey, Kafka, Databricks, ClickHouse, libSQL, MongoDB, Elasticsearch, Cassandra/ScyllaDB, Prometheus, and Loki connectors, with the Schema Registry client and the field paths of a schema (`kafka/fields.rs`), which are the columns of a topic |
+| `connector` | Contract and PostgreSQL, MySQL, SQLite, DuckDB, Redis/Valkey, Kafka, Databricks, ClickHouse, Trino, libSQL, MongoDB, Elasticsearch, Cassandra/ScyllaDB, Prometheus, and Loki connectors, with the Schema Registry client and the field paths of a schema (`kafka/fields.rs`), which are the columns of a topic |
 | `grid` | Rows in one block each (`row`), widths, search, budget, TSV, and readable JSON shape (`json`) |
 | `export` | Export formats and temporary file, and the text of **Copy as** (`copy`). `export_form` holds the modal form |
 | `import` | File readers, `INSERT` text, batches, and the error log. `import_form` holds the modal form |
@@ -576,6 +576,7 @@ Closing the connection is the only case that abandons that future.
 | Kafka | Nothing: the read watches the stop token of the sink | Nothing: each read owns its consumer | Always `None`: each command only reads |
 | Databricks | `POST /statements/{id}/cancel`; `run` polls the status to the final state | Back to the catalog of the connection, without a schema | Always `None`: the API has no session |
 | ClickHouse | `KILL QUERY WHERE query_id = …` in a request without the session | A new `session_id`, and back to the database of the connection | Always `None`: the source has no transactions |
+| Trino | `DELETE` of the `nextUri` of the last page | Back to the catalog of the connection, without a schema | Always `None`: the source has no transactions |
 | MongoDB | `$currentOp` finds the operation by the `sqln-<uuid>` key at the start of its comment, then `killOp` | Back to the database of the connection; the driver client keeps the connections | Always `None`: the source has no transactions in SQLN |
 | Cassandra/ScyllaDB | Ends the wait only: CQL has no cancel request. The session stays | Back to the keyspace of the connection; without one, close the session after a `USE` | Always `None`: the source has no transactions |
 | libSQL | Ends the wait only: Hrana cannot stop a statement, so the session closes | `close` of the Hrana stream; the next statement opens a new stream | `get_autocommit` on the open stream; `None` without a stream |
@@ -828,7 +829,7 @@ No scope receives `password`. The plain-text authorized password stays in `crede
 
 | Field | Values |
 |---|---|
-| `kind` | `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `elasticsearch`, or `cassandra` |
+| `kind` | `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `trino`, `libsql`, `mongodb`, `elasticsearch`, or `cassandra` |
 | `elasticAuth` | Optional, only for `elasticsearch`. `basic` (the default) or `apiKey`: the password field holds an API key |
 | `cloudId` | Optional, only for `elasticsearch`. The Elastic Cloud ID, which gives the host and the port, and always uses TLS |
 | `credential` | `vault`, `session`, `globalPlainText`, or `none` |

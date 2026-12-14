@@ -71,9 +71,8 @@ impl App {
                 | SqlDiagnostics | ToggleComment | OpenHistory => text::GROUP_RUN,
                 ToggleMode | Commit | Rollback => text::GROUP_TRANSACTION,
                 ChooseSchema | ChangeConnection | OpenSessions | OpenLocks | OpenQueries
-                | OpenTableSizes | OpenUnusedIndexes | OpenDiagram | OpenCompare | FollowKey => {
-                    text::GROUP_CONNECTION
-                }
+                | OpenTableSizes | OpenUnusedIndexes | OpenStatements | OpenDiagram
+                | OpenCompare | FollowKey => text::GROUP_CONNECTION,
                 NextTab | PreviousTab | CloseTab | RenameConsole => text::GROUP_TABS,
                 FocusLeft | FocusRight | FocusUp | FocusDown | ToggleNavigator
                 | ExplorerCommands | ContextCommands => text::GROUP_PANELS,

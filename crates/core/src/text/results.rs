@@ -80,6 +80,8 @@ pub const QUERIES_REFUSED: &str = "SQLN lists the running queries only on Postgr
 pub const TABLE_SIZES_REFUSED: &str = "SQLN lists the table sizes only on PostgreSQL and MySQL.";
 pub const UNUSED_INDEXES_REFUSED: &str =
     "SQLN lists the unused indexes only on PostgreSQL and MySQL.";
+pub const STATEMENTS_REFUSED: &str =
+    "SQLN lists the slowest statements only on PostgreSQL and MySQL.";
 pub const LOCKS_REFUSED: &str = "SQLN lists lock waits only on PostgreSQL and MySQL.";
 pub const DIAGRAM_REFUSED: &str = "This source has no diagram. Keys have no columns.";
 pub const DIAGRAM_NO_SCHEMA: &str =
@@ -263,8 +265,37 @@ pub fn unused_indexes_title(connection: &str) -> String {
     format!("{connection} · unused indexes")
 }
 
+pub fn statements_unavailable(setup: &str, error: &str) -> String {
+    format!("{setup} The server said: {error}")
+}
+
+pub fn statements_title(connection: &str) -> String {
+    format!("{connection} · slowest statements")
+}
+
+pub const REMOTE_NO_OTHER: &str =
+    "No other connection of the same database kind can run the statement.";
+pub const REMOTE_NEEDS_STATEMENT: &str =
+    "Only a result of one plain read that ran alone can run on another connection.";
+pub const REMOTE_BUSY: &str = "Another run on a connection is still waiting. Wait for it.";
+pub const REMOTE_TITLE: &str = "Run the statement on";
+pub const REMOTE_STOPPED: &str = "The run on the other connection stopped. Nothing was compared.";
+pub const REMOTE_COLUMNS: &str = "The other connection returned other columns, so the rows are in a new tab without a comparison.";
+pub const REMOTE_MASKED: &str = "The result has hidden columns, and both sides would show the mask, so the rows are in a new tab without a comparison.";
+pub const REMOTE_NO_CONSOLE: &str = "The other connection could not open a console. Check that the connection is still available, then try again.";
+pub const REMOTE_CUT: &str = "The run on the other connection did not reach its last row, so the rows are in a new tab without a comparison.";
+
+pub fn remote_summary(connection: &str, rows: usize, seconds: f64) -> String {
+    format!("{} on {connection} in {seconds:.1}s", plural(rows, "row"))
+}
+
 pub fn rows_read(rows: usize) -> String {
     plural(rows, "row")
+}
+
+/// The note of a result that has hidden columns: the connection shows no value of them.
+pub fn hidden_columns(count: usize) -> String {
+    format!("{} hidden", plural(count, "column"))
 }
 
 /// The rows of a read as a sentence, before more sentences.

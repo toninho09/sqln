@@ -96,6 +96,7 @@ impl App {
                     (&[NavigatorQueries], text::MENU_QUERIES),
                     (&[NavigatorTableSizes], text::MENU_TABLE_SIZES),
                     (&[NavigatorUnusedIndexes], text::MENU_UNUSED_INDEXES),
+                    (&[NavigatorStatements], text::MENU_STATEMENTS),
                     (&[NavigatorMoveUp], text::MENU_MOVE_UP),
                     (&[NavigatorMoveDown], text::MENU_MOVE_DOWN),
                     (&[NavigatorMoveToFolder], text::MENU_MOVE_TO_FOLDER),
@@ -266,6 +267,7 @@ impl App {
                     (&[OpenQueries], text::MENU_QUERIES),
                     (&[OpenTableSizes], text::MENU_TABLE_SIZES),
                     (&[OpenUnusedIndexes], text::MENU_UNUSED_INDEXES),
+                    (&[OpenStatements], text::MENU_STATEMENTS),
                     (&[OpenDiagram], text::MENU_DIAGRAM),
                     (&[OpenCompare], text::MENU_COMPARE),
                     (&[FollowKey], text::MENU_FOLLOW),
@@ -417,6 +419,7 @@ impl App {
             Action::OpenQueries => self.can_open_monitor(Scope::Queries),
             Action::OpenTableSizes => self.can_open_monitor(Scope::TableSizes),
             Action::OpenUnusedIndexes => self.can_open_monitor(Scope::UnusedIndexes),
+            Action::OpenStatements => self.can_open_monitor(Scope::Statements),
             Action::RenameConsole | Action::ChangeConnection => !in_table,
             Action::OpenSqlFile => !self.workspace.connections.is_empty(),
             Action::FocusParameters | Action::ToggleParameters => {

@@ -32,6 +32,7 @@ pub fn action_text(action: Action) -> &'static str {
         Action::OpenQueries => "Show the running queries of the server",
         Action::OpenTableSizes => "Show the table sizes of the server",
         Action::OpenUnusedIndexes => "Show the unused indexes of the server",
+        Action::OpenStatements => "Show the statements that cost the most on the server",
         Action::ExplorerCommands => "Show the commands of the explorer",
         Action::ContextCommands => "Show the commands of the current panel",
         Action::EditorSave => "Save the console now",
@@ -98,6 +99,7 @@ pub fn action_text(action: Action) -> &'static str {
         Action::NavigatorQueries => "Show the running queries of the server",
         Action::NavigatorTableSizes => "Show the table sizes of the server",
         Action::NavigatorUnusedIndexes => "Show the unused indexes of the server",
+        Action::NavigatorStatements => "Show the statements that cost the most on the server",
         Action::NavigatorFilter => "Filter the tables of the explorer",
         Action::NavigatorClearFilter => "Clear the filter of the explorer",
         Action::NavigatorGenerate => "Generate SQL or the DDL of the row",
@@ -136,6 +138,7 @@ pub fn action_text(action: Action) -> &'static str {
         Action::ChartColumns => "Choose the chart type and columns",
         Action::ChartServerCount => "Count the log lines on the server",
         Action::GridComparePrevious => "Compare with another result tab",
+        Action::GridCompareConnection => "Run the statement on another connection and compare",
         Action::GridCountRows => "Count the rows",
         Action::GridFind => "Find in the loaded rows",
         Action::GridNarrow => "Make the column narrow",
@@ -222,6 +225,7 @@ pub fn panel_command_text(action: Action) -> &'static str {
         ChartColumns => "Chart columns",
         ChartServerCount => "Count on the server",
         GridComparePrevious => "Compare results",
+        GridCompareConnection => "Compare on other",
         GridFind => "Find",
         GridNarrow => "Narrow column",
         GridWiden => "Widen column",
@@ -289,6 +293,9 @@ pub fn command_aliases(action: Action) -> &'static str {
         Action::ChartColumns => "chart graph plot columns series axis type volume",
         Action::ChartServerCount => "loki volume count logs lines server count_over_time limit",
         Action::GridComparePrevious => "diff compare result tab execution snapshot",
+        Action::GridCompareConnection => {
+            "diff compare other connection server environment staging production"
+        }
         Action::NavigatorRefresh => "refresh reload catalog rename console",
         Action::GridFocusFilter => "where filter range prometheus",
         Action::GridFocusOrder | Action::GridSortColumn => "order by sort step prometheus",

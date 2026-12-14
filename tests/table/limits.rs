@@ -141,6 +141,7 @@ fn the_extra_row_of_a_page_leaves_the_budget_with_the_exact_cost() {
             live: None,
             progress: None,
             chart: None,
+            masked: 0,
         }),
         &budget,
     );

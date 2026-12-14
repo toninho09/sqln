@@ -133,6 +133,15 @@ impl App {
         let cursor = picker.cursor;
         match picker.kind {
             PickerKind::Analysis(choice) => self.choose_analysis(choice, cursor),
+            PickerKind::RemoteRun {
+                console,
+                generation,
+                connections,
+            } => {
+                if let Some(connection) = connections.get(cursor) {
+                    self.choose_remote(console, generation, *connection);
+                }
+            }
             PickerKind::Chart(choice) => self.choose_chart(choice, cursor),
             PickerKind::Agent(choices) => {
                 if let Some(choice) = choices.get(cursor) {
@@ -600,6 +609,7 @@ impl App {
         if credential == CredentialName::Vault {
             self.write_registry_password(&definition);
         }
+        let unmatched = editing.and_then(|id| self.unmatched_mask(id, &definition));
         let id = match editing {
             Some(id) => {
                 self.replace_definition(id, definition);
@@ -623,9 +633,24 @@ impl App {
             }
         }
         self.modals.form = None;
+        let before = self.status.clone();
         if let Some(id) = id {
             self.authorize(id, crate::app::auth::Use::Save);
         }
+        // The note of the patterns comes only without a status of the save, which explains
+        // a refusal or a pending change.
+        if let Some(patterns) = unmatched
+            && self.status == before
+        {
+            self.status = Some(text::mask_unmatched(&patterns));
+        }
+    }
+
+    /// The hidden-column patterns that match no column that the catalog of the connection
+    /// loaded.
+    fn unmatched_mask(&self, id: ConnectionId, definition: &Definition) -> Option<Vec<String>> {
+        let mask = crate::mask::ColumnMask::new(&definition.mask_columns)?;
+        self.catalog(id)?.unmatched_mask(&mask)
     }
 
     /// Applies a changed definition. A session never survives a change of access.

@@ -71,6 +71,7 @@ fn console_with(
             live: None,
             progress: None,
             chart: Some(hint),
+            masked: 0,
         }),
         budget,
     );

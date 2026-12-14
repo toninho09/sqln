@@ -77,6 +77,14 @@ pub(super) enum Use {
         statements: Vec<String>,
         schema: String,
     },
+    /// The run of the statement of a result on another connection.
+    RemoteRun {
+        console: ConsoleId,
+        connection: ConnectionId,
+        statements: Vec<String>,
+        schema: Option<String>,
+        parameters: Vec<crate::sql::parameters::Parameter>,
+    },
     Export {
         console: ConsoleId,
         read: ExportRead,
@@ -120,6 +128,7 @@ impl Use {
             | Self::Diagram { .. }
             | Self::Compare { .. }
             | Self::Definition { .. }
+            | Self::RemoteRun { .. }
             | Self::Export { .. }
             | Self::Import { .. }
             | Self::Edit { .. }
@@ -138,6 +147,7 @@ impl Use {
             | Self::Diagram { console, .. }
             | Self::Compare { console, .. }
             | Self::Definition { console, .. }
+            | Self::RemoteRun { console, .. }
             | Self::Export { console, .. }
             | Self::Edit { console, .. }
             | Self::Import { console, .. } => Some(*console),

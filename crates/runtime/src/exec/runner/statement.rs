@@ -46,6 +46,14 @@ impl ConsoleTask {
         } = delivery;
         let mut sink = ResultSink::new(key, self.events.clone(), self.budget.clone(), cap);
         sink.stream(stream);
+        sink.mask(self.settings.mask.clone());
+        if let Some(mask) = &self.settings.mask {
+            sink.mask_derived(crate::sql::derived_columns(
+                sql,
+                self.binding.pool.dialect(),
+                mask,
+            ));
+        }
         sink.copy_from(copy_input);
         if live {
             sink.live();

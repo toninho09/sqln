@@ -367,6 +367,24 @@ fn a_clickhouse_text_gives_the_user_the_database_and_the_http_port() {
 }
 
 #[test]
+fn a_trino_text_gives_the_user_the_catalog_and_the_http_port() {
+    let target = parse_uri("trino://sqln:secret@trino.example.com/hive").unwrap();
+    assert_eq!(target.engine, Engine::Trino);
+    assert_eq!(target.user, "sqln");
+    assert_eq!(target.database.as_deref(), Some("hive"));
+    assert_eq!(
+        target.address,
+        Address::Tcp {
+            host: "trino.example.com".into(),
+            port: 8080
+        }
+    );
+    assert!(parse_uri("trino://h").is_err(), "a user is required");
+    assert!(parse_uri("trino://u@?socket=/tmp/s").is_err());
+    assert!(Engine::Trino.accepts_password_command());
+}
+
+#[test]
 fn a_libsql_text_gives_the_token_and_has_no_database() {
     let target = parse_uri("libsql://:tok@db-org.turso.io").unwrap();
     assert_eq!(target.engine, Engine::Libsql);

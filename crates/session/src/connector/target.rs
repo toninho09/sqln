@@ -50,6 +50,8 @@ pub enum Engine {
     Kafka,
     Databricks,
     ClickHouse,
+    /// Trino, over its REST protocol.
+    Trino,
     /// libSQL and Turso: SQLite over the Hrana protocol.
     Libsql,
     Mongodb,
@@ -73,6 +75,7 @@ impl Engine {
             Engine::Kafka => Dialect::Kafka,
             Engine::Databricks => Dialect::Databricks,
             Engine::ClickHouse => Dialect::ClickHouse,
+            Engine::Trino => Dialect::Trino,
             Engine::Libsql => Dialect::Sqlite,
             Engine::Mongodb => Dialect::Mongodb,
             Engine::Elasticsearch => Dialect::Elasticsearch,
@@ -91,6 +94,7 @@ impl Engine {
             Engine::Kafka => text::VALUE_KAFKA,
             Engine::Databricks => text::VALUE_DATABRICKS,
             Engine::ClickHouse => text::VALUE_CLICKHOUSE,
+            Engine::Trino => text::VALUE_TRINO,
             Engine::Libsql => text::VALUE_LIBSQL,
             Engine::Mongodb => text::VALUE_MONGODB,
             Engine::Elasticsearch => text::VALUE_ELASTICSEARCH,
@@ -111,6 +115,7 @@ impl Engine {
             Engine::Kafka => "kafka",
             Engine::Databricks => "databricks",
             Engine::ClickHouse => "clickhouse",
+            Engine::Trino => "trino",
             Engine::Libsql => "libsql",
             Engine::Mongodb => "mongodb",
             Engine::Elasticsearch => "elasticsearch",
@@ -128,6 +133,7 @@ impl Engine {
             Engine::Kafka => 9092,
             Engine::Databricks | Engine::Libsql => 443,
             Engine::ClickHouse => 8123,
+            Engine::Trino => 8080,
             Engine::Mongodb => 27017,
             Engine::Elasticsearch => 9200,
             Engine::Cassandra => 9042,
@@ -176,7 +182,7 @@ impl Engine {
     /// Returns true for a source whose password a command can give: the SQL servers
     /// that take a short token as the password, such as Amazon RDS IAM and Azure AD.
     pub fn accepts_password_command(self) -> bool {
-        matches!(self, Engine::Postgres | Engine::MySql)
+        matches!(self, Engine::Postgres | Engine::MySql | Engine::Trino)
     }
 
     /// Returns true for a source that speaks HTTP.
@@ -185,6 +191,7 @@ impl Engine {
             self,
             Engine::Databricks
                 | Engine::ClickHouse
+                | Engine::Trino
                 | Engine::Libsql
                 | Engine::Elasticsearch
                 | Engine::Prometheus
@@ -210,7 +217,11 @@ impl Engine {
             | Engine::Loki => false,
             Engine::Mongodb => mongodb_database(name),
             Engine::Cassandra => cassandra_keyspace(name),
-            Engine::Postgres | Engine::MySql | Engine::Databricks | Engine::ClickHouse => true,
+            Engine::Postgres
+            | Engine::MySql
+            | Engine::Databricks
+            | Engine::ClickHouse
+            | Engine::Trino => true,
         }
     }
 
@@ -225,9 +236,11 @@ impl Engine {
             Engine::Redis => "The Redis database must be a number.",
             Engine::Mongodb => text::MONGODB_BAD_DATABASE,
             Engine::Cassandra => text::CASSANDRA_BAD_KEYSPACE,
-            Engine::Postgres | Engine::MySql | Engine::Databricks | Engine::ClickHouse => {
-                "The database name is not valid."
-            }
+            Engine::Postgres
+            | Engine::MySql
+            | Engine::Databricks
+            | Engine::ClickHouse
+            | Engine::Trino => "The database name is not valid.",
         }
     }
 }

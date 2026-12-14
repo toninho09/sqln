@@ -8,6 +8,8 @@ name: sqln-test
 services:
   postgres:
     image: postgres:18
+    # The list of the slowest statements reads pg_stat_statements.
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
     environment:
       POSTGRES_PASSWORD: spike
       POSTGRES_DB: spike
@@ -84,6 +86,17 @@ services:
       interval: 1s
       timeout: 3s
       retries: 120
+
+  # Client protocol over HTTP, without authentication. The `memory` catalog keeps tables.
+  trino:
+    image: trinodb/trino:470
+    ports:
+      - "127.0.0.1:18088:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "/usr/lib/trino/bin/health-check"]
+      interval: 2s
+      timeout: 5s
+      retries: 90
 
   # Hrana over HTTP, without authentication. The image has no curl, so bash opens the
   # port.

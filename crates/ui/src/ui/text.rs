@@ -266,6 +266,7 @@ pub fn session_signal_body(
     user: &str,
     query: &str,
     blocking: bool,
+    chain: Option<&str>,
 ) -> String {
     let effect = match signal {
         SessionSignal::CancelQuery => "The query stops, and the session stays open.",
@@ -278,7 +279,12 @@ pub fn session_signal_body(
     } else {
         "Session"
     };
-    format!("{role} {session} of {user}.\n{effect}\n\n{query}")
+    // A chain of more than one wait: the session of the row also waits for another one.
+    let waits = chain
+        .filter(|chain| chain.matches(" > ").count() > 1)
+        .map(|chain| format!("\nIt is in the chain of waits {chain}."))
+        .unwrap_or_default();
+    format!("{role} {session} of {user}.{waits}\n{effect}\n\n{query}")
 }
 
 /// Returns the name of an access level, as the options of the access request show it.

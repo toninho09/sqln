@@ -233,6 +233,7 @@ fn the_palette_offers_the_commands_of_a_session_source() {
         Action::OpenQueries,
         Action::OpenTableSizes,
         Action::OpenUnusedIndexes,
+        Action::OpenStatements,
         Action::ChooseSchema,
     ] {
         assert!(palette_offers(&mut app, action), "{action:?} missing");
@@ -254,6 +255,7 @@ fn the_palette_offers_the_commands_of_a_session_source() {
         Action::NavigatorQueries,
         Action::NavigatorTableSizes,
         Action::NavigatorUnusedIndexes,
+        Action::NavigatorStatements,
     ] {
         assert!(palette_offers(&mut app, action), "{action:?} missing");
     }
@@ -264,6 +266,7 @@ fn the_palette_offers_the_commands_of_a_session_source() {
         Action::OpenQueries,
         Action::OpenTableSizes,
         Action::OpenUnusedIndexes,
+        Action::OpenStatements,
     ] {
         assert!(!palette_offers(&mut app, action), "{action:?} duplicated");
     }

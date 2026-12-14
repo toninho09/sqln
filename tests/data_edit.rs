@@ -485,6 +485,34 @@ fn read_only_and_empty_tables_offer_no_edit_command() {
 }
 
 #[test]
+fn a_table_with_a_hidden_column_shows_the_mask_and_refuses_every_edit() {
+    let mut f = Fixture::new("edit-masked", KeyboardMode::Conventional);
+    let mut definition = Definition::sqlite(SqliteTarget::new(&f.path));
+    definition.mask_columns = vec!["val*".to_owned()];
+    f.app = App::new(
+        Options {
+            connections: vec![definition],
+            ..Options::default()
+        },
+        Rc::new(RefCell::new(MemoryClipboard::default())),
+        Theme::plain(),
+    );
+    f.open("items");
+    f.idle();
+    f.press(KeyCode::Right);
+    let shown = f.screen(100, 30);
+    assert!(
+        shown.contains("********") && !shown.contains("│ old "),
+        "{shown}"
+    );
+    f.press(KeyCode::F(2));
+    let screen = f.screen(100, 30);
+    assert!(screen.contains("hidden column"), "{screen}");
+    assert_eq!(f.value(1).as_deref(), Some("old"));
+    assert!(f.app.table().unwrap().result.edits.is_empty());
+}
+
+#[test]
 fn the_cell_editor_keeps_global_shortcuts_local_and_supports_mouse_buttons() {
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
     let mut f = Fixture::new("edit-modal", KeyboardMode::Conventional);

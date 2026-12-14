@@ -663,6 +663,7 @@ impl App {
         }
         self.close_tabs_using(id);
         self.cancel_definitions_of(id);
+        self.cancel_remote_runs_of(id);
         self.discard_url_file(id);
         if let Some(manager) = &mut self.runtime.manager {
             manager.remove_connection(id);

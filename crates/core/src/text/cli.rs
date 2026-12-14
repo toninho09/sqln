@@ -173,9 +173,9 @@ Connection options (they need a target and last for this session):
 
 Development options:
   --dialect <name>       Use postgres, mysql, sqlite, duckdb, redis, kafka,
-                         databricks, clickhouse, mongodb, elasticsearch,
-                         cassandra, prometheus, or loki for a console
-                         without a connection.
+                         databricks, clickhouse, trino, mongodb,
+                         elasticsearch, cassandra, prometheus, or loki for a
+                         console without a connection.
 
 Examples:
   sqln app.db --execute \"SELECT * FROM users\" --output json

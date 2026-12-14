@@ -13,6 +13,7 @@ pub const EDIT_DISCARD: &str = "Discard changes";
 pub const EDIT_BEFORE: &str = "Before";
 pub const EDIT_AFTER: &str = "After";
 pub const EDIT_UNCERTAIN_LABEL: &str = "Commit result unknown";
+pub const EDIT_MASKED: &str = "This table has a hidden column, so its values cannot be edited here. Remove the column from Hide columns in the connection, or edit with SQL.";
 pub const EDIT_NO_CELL: &str = "No cell is selected. Open a table and select a value.";
 pub const EDIT_UNAVAILABLE: &str = "This table does not support editing, or the connection is read-only. Use SQL on a writable table.";
 pub const EDIT_MANUAL_TRANSACTION: &str = "Resolve the open transaction before editing table data.";

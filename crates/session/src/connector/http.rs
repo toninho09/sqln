@@ -119,6 +119,17 @@ pub fn endpoint(
     Ok((format!("{scheme}://{host}:{url_port}"), build(builder)?))
 }
 
+/// Returns true when `uri` names the host and the scheme of `base`. A server writes the
+/// next page of a result at the address of its own protocol, so a port of 80 or 443 stays
+/// out of the URI, and a tunnel keeps the port of the server. The port is not part of the
+/// check: the host is what receives the credentials of the connection.
+pub fn same_host(base: &str, uri: &str) -> bool {
+    match (reqwest::Url::parse(base), reqwest::Url::parse(uri)) {
+        (Ok(base), Ok(uri)) => base.scheme() == uri.scheme() && base.host_str() == uri.host_str(),
+        _ => false,
+    }
+}
+
 /// A client for a file at a URL that the user gave. It checks the certificate of the
 /// server with the roots of the system, and it follows a limited number of redirects.
 fn copy_client() -> Result<reqwest::Client, ConnectError> {

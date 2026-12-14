@@ -7,4 +7,5 @@ mod audit;
 mod elastic_import;
 mod exec;
 mod import;
+mod mask;
 mod pool;

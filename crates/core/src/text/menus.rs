@@ -77,6 +77,7 @@ pub const MENU_LOCKS: &str = "Lock waits";
 pub const MENU_QUERIES: &str = "Running queries";
 pub const MENU_TABLE_SIZES: &str = "Table sizes";
 pub const MENU_UNUSED_INDEXES: &str = "Unused indexes";
+pub const MENU_STATEMENTS: &str = "Slowest statements";
 pub const MENU_MOVE_UP: &str = "Move up";
 pub const MENU_MOVE_DOWN: &str = "Move down";
 pub const MENU_MOVE_TO_FOLDER: &str = "Move to folder";

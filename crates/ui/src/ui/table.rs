@@ -337,6 +337,9 @@ pub fn draw_table(
             Some(structure) if structure.scope == Scope::UnusedIndexes => {
                 text::unused_indexes_title(bar.connection)
             }
+            Some(structure) if structure.scope == Scope::Statements => {
+                text::statements_title(bar.connection)
+            }
             Some(structure) => text::structure_title(bar.connection, &structure.name),
             None => text::table_title(
                 bar.connection,

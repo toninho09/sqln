@@ -5,10 +5,11 @@ use sqln_core::catalog::RelationRef;
 use sqln_core::grid::Value;
 use sqln_core::text;
 use sqln_exec::table_sql::{
-    and_filter, clicked_order, count_sql, page_sql, sort_click_refusal, structure_page_sql,
-    value_condition,
+    and_filter, clicked_order, count_sql, page_sql, sort_click_refusal, structure_page_rows,
+    structure_page_sql, value_condition,
 };
 use sqln_sql::sql::Dialect;
+use sqln_sql::structure::Scope;
 
 fn orders() -> RelationRef {
     RelationRef {
@@ -88,23 +89,39 @@ fn prometheus_and_loki_have_no_table_tab() {
 fn a_structure_page_follows_the_language() {
     let read = Some("SELECT name FROM columns".to_owned());
     assert_eq!(
-        structure_page_sql(Dialect::Postgres, read.clone(), 50, 50),
+        structure_page_sql(Dialect::Postgres, Scope::Relation, read.clone(), 50, 50),
         Ok("SELECT name FROM columns\nLIMIT 51 OFFSET 50".to_owned())
     );
-    let cql = structure_page_sql(Dialect::Cassandra, read.clone(), 50, 50).unwrap();
+    let cql =
+        structure_page_sql(Dialect::Cassandra, Scope::Relation, read.clone(), 50, 50).unwrap();
     assert!(!cql.contains("OFFSET"), "{cql}");
     assert_eq!(
-        structure_page_sql(Dialect::Elasticsearch, read.clone(), 50, 0),
+        structure_page_sql(Dialect::Elasticsearch, Scope::Relation, read.clone(), 50, 0),
         Ok("SELECT name FROM columns".to_owned())
     );
     assert_eq!(
-        structure_page_sql(Dialect::Elasticsearch, read, 50, 50),
+        structure_page_sql(Dialect::Elasticsearch, Scope::Relation, read, 50, 50),
         Err(text::ELASTIC_STRUCTURE_ONE_PAGE.to_owned())
     );
     assert_eq!(
-        structure_page_sql(Dialect::Postgres, None, 50, 0),
+        structure_page_sql(Dialect::Postgres, Scope::Relation, None, 50, 0),
         Err(text::STRUCTURE_REFUSED.to_owned())
     );
+}
+
+#[test]
+fn the_statements_page_keeps_the_bound_of_the_query() {
+    let read = Some("SELECT 1\nLIMIT 200".to_owned());
+    assert_eq!(
+        structure_page_sql(Dialect::Postgres, Scope::Statements, read.clone(), 50, 0),
+        Ok("SELECT 1\nLIMIT 200".to_owned())
+    );
+    assert_eq!(
+        structure_page_sql(Dialect::MySql, Scope::Statements, read, 50, 50),
+        Ok("SELECT 1\nLIMIT 200".to_owned())
+    );
+    assert_eq!(structure_page_rows(Scope::Statements), Some(200));
+    assert_eq!(structure_page_rows(Scope::Relation), None);
 }
 
 #[test]

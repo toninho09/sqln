@@ -96,3 +96,31 @@ fn an_edit_keeps_the_password_command() {
         Some("echo token")
     );
 }
+
+#[test]
+fn the_hidden_columns_go_to_the_definition_and_back_to_an_edit() {
+    let mut form = postgres_form();
+    form.focus_on(Field::MaskColumns);
+    form.on_paste("email, card_*, email");
+    let definition = form.definition().unwrap();
+    assert_eq!(definition.mask_columns, ["email", "card_*"]);
+    let edit = ConnectionForm::editing(1, &definition, false);
+    assert_eq!(edit.text(Field::MaskColumns), "email, card_*");
+    assert_eq!(
+        edit.definition().unwrap().mask_columns,
+        definition.mask_columns
+    );
+}
+
+#[test]
+fn too_many_hidden_columns_are_refused_at_the_field() {
+    let mut form = postgres_form();
+    form.focus_on(Field::MaskColumns);
+    form.on_paste(
+        &(0..33)
+            .map(|n| format!("c{n}"))
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    assert_eq!(form.definition().unwrap_err().field, Field::MaskColumns);
+}

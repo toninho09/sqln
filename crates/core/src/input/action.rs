@@ -44,6 +44,8 @@ pub enum Action {
     OpenTableSizes,
     /// Opens the indexes that no statement has read.
     OpenUnusedIndexes,
+    /// Opens the statements that cost the most on the server.
+    OpenStatements,
     OpenDiagram,
     OpenCompare,
     /// Follows a key of the row of the cursor of a table tab.
@@ -111,6 +113,7 @@ pub enum Action {
     NavigatorQueries,
     NavigatorTableSizes,
     NavigatorUnusedIndexes,
+    NavigatorStatements,
     NavigatorGenerate,
     NavigatorImport,
     NavigatorCopyName,
@@ -142,6 +145,8 @@ pub enum Action {
     ChartColumns,
     ChartServerCount,
     GridComparePrevious,
+    /// Runs the statement of the result on another connection, then compares the rows.
+    GridCompareConnection,
     GridFind,
     GridNarrow,
     GridWiden,

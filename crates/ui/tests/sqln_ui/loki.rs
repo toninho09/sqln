@@ -175,6 +175,7 @@ fn bar_of(sql: &str) -> Option<RangeBar> {
             live: None,
             progress: None,
             chart: None,
+            masked: 0,
         }),
         &budget,
     );

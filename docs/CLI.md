@@ -43,7 +43,7 @@ sqln version
 ```
 
 `target` is one SQLite file path, one DuckDB target with the `duckdb:` scheme, one data file, or one connection URI. SQLN asks before creating a missing database file.
-Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `redis`, `rediss`, `valkey`, `valkeys`, `kafka`, `kafkas`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `mongodb+srv`, `elasticsearch`, `opensearch`, `cassandra`, `scylladb`, `prometheus`, and `loki`.
+Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `redis`, `rediss`, `valkey`, `valkeys`, `kafka`, `kafkas`, `databricks`, `clickhouse`, `trino`, `libsql`, `mongodb`, `mongodb+srv`, `elasticsearch`, `opensearch`, `cassandra`, `scylladb`, `prometheus`, and `loki`.
 
 | Option | Purpose |
 |---|---|
@@ -70,7 +70,7 @@ Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `red
 | `--log <file>` | Write the event log |
 | `-h`, `--help` | Show command-line help; after a command, show its topic |
 | `-V`, `--version` | Show the version |
-| `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, or `loki` for an unconnected console; development option |
+| `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `trino`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, or `loki` for an unconnected console; development option |
 
 `sqln help` prints the command-line help, and `sqln <command> --help` prints the topic of a command.
 `sqln help [topic]` prints the topic `describe`, `execute`, `watch`, `connections`, `completions`, or `mcp`.

@@ -31,6 +31,14 @@ In the order of the original record. Undated entries are the early records or ca
 
 | Date | Decision | Area |
 |---|---|---|
+| 2026-12-14 | [The grid says how many columns are hidden](decisions/results-and-grid.md#the-grid-says-how-many-columns-are-hidden--2026-12-14) | Results and grid |
+| 2026-12-14 | [Hidden columns follow aliases and expressions](decisions/results-and-grid.md#hidden-columns-follow-aliases-and-expressions--2026-12-14) | Results and grid |
+| 2026-12-14 | [Trino connector](decisions/connectors.md#trino-connector--2026-12-14) | Connectors and sessions |
+| 2026-12-14 | [Missing PostgreSQL functions on compatible servers](decisions/connectors.md#missing-postgresql-functions-on-compatible-servers--2026-12-14) | Connectors and sessions |
+| 2026-12-14 | [Hidden columns of a connection](decisions/results-and-grid.md#hidden-columns-of-a-connection--2026-12-14) | Results and grid |
+| 2026-12-14 | [Bucket patterns in a DuckDB data URL](decisions/connectors.md#bucket-patterns-in-a-duckdb-data-url--2026-12-14) | Connectors and sessions |
+| 2026-12-14 | [Lock chain](decisions/connectors.md#lock-chain--2026-12-14) | Connectors and sessions |
+| 2026-12-14 | [Slowest statements](decisions/connectors.md#slowest-statements--2026-12-14) | Connectors and sessions |
 | 2026-12-13 | [The password command](decisions/credentials.md#the-password-command--2026-12-13) | Credentials |
 | 2026-12-13 | [Import: a new table, a known key, and a SQL file](decisions/execution.md#import-a-new-table-a-known-key-and-a-sql-file--2026-12-13) | Execution |
 | 2026-12-13 | [The profile of the statements](decisions/files-and-persistence.md#the-profile-of-the-statements--2026-12-13) | Files and persistence |
@@ -41,6 +49,7 @@ In the order of the original record. Undated entries are the early records or ca
 | 2026-12-12 | [`sqln watch`](decisions/execution.md#sqln-watch--2026-12-12) | Execution |
 | 2026-12-12 | [The audit log of production connections](decisions/files-and-persistence.md#the-audit-log-of-production-connections--2026-12-12) | Files and persistence |
 | 2026-12-12 | [Server monitor lists](decisions/connectors.md#server-monitor-lists--2026-12-12) | Connectors and sessions |
+| 2026-12-14 | [Compare a result with the same statement on another connection](decisions/results-and-grid.md#compare-a-result-with-the-same-statement-on-another-connection--2026-12-14) | Results and grid |
 | 2026-12-12 | [Result differences as a grid tab](decisions/results-and-grid.md#result-differences-as-a-grid-tab--2026-12-12) | Results and grid |
 | 2026-12-12 | [Richer plan grid](decisions/execution.md#richer-plan-grid--2026-12-12) | Execution |
 | 2026-12-12 | [Join candidates and user functions in autocomplete](decisions/editor.md#join-candidates-and-user-functions-in-autocomplete--2026-12-12) | Editor |

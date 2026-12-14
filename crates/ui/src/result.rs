@@ -50,6 +50,8 @@ pub struct ResultTab {
     /// The database type of each column, as the connector gives it. Empty when the
     /// connector gives no types. Only the agent replies show them.
     pub column_types: Vec<Option<String>>,
+    /// How many columns the connection hides in this result.
+    pub masked: usize,
     pub edits: crate::data_edit::Edits,
     pub view: GridView,
     pub summary: String,
@@ -67,6 +69,10 @@ pub struct ResultTab {
     /// True when the grid shows the differences of two results. The tab is a snapshot: a
     /// new run of its statement removes it.
     pub diff: bool,
+    /// The name of the connection that ran the statement of this result, when it is not
+    /// the connection of the console. The tab is a snapshot: a new run of its statement
+    /// removes it.
+    pub remote: Option<String>,
     /// The row cap of a live result. At the cap, the oldest rows leave the grid.
     pub live: Option<usize>,
     /// The rows of a live result that left the grid or never entered it.
@@ -204,6 +210,7 @@ impl ResultTab {
             source: ResultSource::default(),
             table: ResultTable::new(columns),
             column_types: Vec::new(),
+            masked: 0,
             edits: crate::data_edit::Edits::default(),
             view: GridView::default(),
             summary: String::new(),
@@ -214,6 +221,7 @@ impl ResultTab {
             plan: false,
             plan_nodes: Vec::new(),
             diff: false,
+            remote: None,
             live: None,
             dropped: 0,
             progress: None,
@@ -282,7 +290,7 @@ impl ResultTab {
         } else if self.explained || self.plan {
             Some(text::PLAN_TAB)
         } else {
-            None
+            self.remote.as_deref()
         };
         text::result_tab(self.number, self.part, prefix)
     }

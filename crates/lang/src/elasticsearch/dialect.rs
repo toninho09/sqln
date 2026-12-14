@@ -64,7 +64,8 @@ impl SqlDialect for Elasticsearch {
                 | Scope::Locks
                 | Scope::Queries
                 | Scope::TableSizes
-                | Scope::UnusedIndexes,
+                | Scope::UnusedIndexes
+                | Scope::Statements,
                 _,
             ) => None,
             (Scope::Schema | Scope::Connection, _) => Some(INDEX_LIST.to_owned()),

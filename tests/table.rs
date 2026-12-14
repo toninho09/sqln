@@ -158,14 +158,17 @@ impl Connector for RecordingConnector {
     }
 }
 
-/// Reads the numbers after `LIMIT` and `OFFSET`.
+/// Reads the numbers after `LIMIT` and `OFFSET`. A list that bounds itself has the `LIMIT`
+/// of its query and no `OFFSET`, so the page starts at the first row.
 fn page_of(sql: &str) -> (usize, usize) {
     let words: Vec<&str> = sql.split_whitespace().collect();
     let after = |name: &str| {
-        let at = words.iter().position(|word| *word == name).unwrap();
-        words[at + 1].parse().unwrap()
+        words
+            .iter()
+            .position(|word| *word == name)
+            .map(|at| words[at + 1].parse().unwrap())
     };
-    (after("LIMIT"), after("OFFSET"))
+    (after("LIMIT").unwrap(), after("OFFSET").unwrap_or(0))
 }
 
 #[async_trait]
@@ -187,8 +190,11 @@ impl Session for RecordingSession {
             return Err(ExecError::new("canceled"));
         }
         let failing = self.0.fail_when.lock().unwrap().clone();
-        if failing.is_some_and(|fragment| sql.contains(&fragment)) {
-            return Err(ExecError::new("syntax error near the filter"));
+        if let Some(fragment) = failing.filter(|fragment| sql.contains(fragment)) {
+            // The error of a server names the source that it cannot read.
+            return Err(ExecError::new(format!(
+                "syntax error near the filter: {fragment}"
+            )));
         }
         // A page of a key is not SQL, and these tests read no value.
         if self.0.redis {

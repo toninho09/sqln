@@ -5,7 +5,7 @@ A terminal database client with several connections, SQL consoles, and table tab
 SQLN brings an editor, a database explorer, and a results grid into one terminal.
 Use familiar editor keys or Vim mode. Keep scripts with a project, or use global connections across projects.
 
-**Databases:** SQLite, DuckDB, PostgreSQL, MySQL, Redis, Valkey, Kafka with the Schema Registry, Databricks SQL warehouses, ClickHouse, libSQL (Turso and `sqld`), MongoDB, Elasticsearch or OpenSearch, Cassandra or ScyllaDB, Prometheus, and Grafana Loki.
+**Databases:** SQLite, DuckDB, PostgreSQL, MySQL, Redis, Valkey, Kafka with the Schema Registry, Databricks SQL warehouses, ClickHouse, Trino, libSQL (Turso and `sqld`), MongoDB, Elasticsearch or OpenSearch, Cassandra or ScyllaDB, Prometheus, and Grafana Loki.
 
 **Compatible servers, best effort:** CockroachDB and YugabyteDB with the PostgreSQL type, and MariaDB and TiDB with the MySQL type. Use their `postgresql://` or `mysql://` connection text. Neon, Supabase, AlloyDB, and TimescaleDB run PostgreSQL, so they use the PostgreSQL type. See the [known limitations](#known-limitations).
 
@@ -76,7 +76,7 @@ Start here if SQLN is new to you.
 - **Query plans.** See the plan of a statement as a tree, with the share of each node.
 - **Server sessions.** List the sessions of PostgreSQL or MySQL, cancel a query, or end a session.
 - **Lock waits.** See which session blocks which on PostgreSQL or MySQL, and cancel or end the session that blocks.
-- **Server monitor.** List the running queries, the size of each table, and the indexes that no statement reads on PostgreSQL or MySQL.
+- **Server monitor.** List the running queries, the slowest statements, the size of each table, and the indexes that no statement reads on PostgreSQL or MySQL.
 - **ER diagrams.** Draw the tables and foreign keys of a schema or a table, and search it, save it as an SVG file, and copy it as Mermaid text.
 - **Compare.** Compare table structures or data across SQL connections, and open a sync script without running it.
 - **Transactions.** Use autocommit or manual mode, with transaction state and age on screen.
@@ -224,7 +224,7 @@ For a missing SQLite file, SQLN asks before allowing creation. Cancel leaves the
 
 #### Build with selected drivers
 
-Each database driver is a Cargo feature: `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, and `loki`. All are on by default. A build with fewer drivers compiles faster and is smaller. DuckDB and Kafka take the most time to compile.
+Each database driver is a Cargo feature: `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `trino`, `libsql`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, and `loki`. All are on by default. A build with fewer drivers compiles faster and is smaller. DuckDB and Kafka take the most time to compile.
 
 ```sh
 cargo install --path . --locked --no-default-features --features postgres,sqlite
@@ -441,6 +441,7 @@ Uppercase keys matter: `Ctrl+W C` and `Ctrl+W c` are different actions.
 | Show the running queries of the server | `Ctrl+W Q` |
 | Show the table sizes of the server | `Ctrl+W Z` |
 | Show the unused indexes of the server | `Ctrl+W U` |
+| Show the slowest statements of the server | `Ctrl+W W` |
 | Show the ER diagram of the tab or the row | `Ctrl+W D` |
 | Compare the tab or the row | `Ctrl+W v` |
 | Follow a key of the row of a table tab | `Ctrl+W F` |
@@ -570,6 +571,7 @@ Read-only connections do not offer editing.
 6. Press `F2` in the review to apply the changes.
 
 Production connections ask for another confirmation.
+A table with a column that the connection hides (**Hide columns**) cannot be edited in the grid.
 `Ctrl+N` sets a cell to SQL `NULL`; empty text and the text `NULL` remain different.
 
 ![A new row waiting for insert at the end of a table](docs/images/new-row.png)
@@ -648,6 +650,8 @@ For result comparison:
 2. In one of them, press `D` and choose the other tab.
 3. Select key columns with `Enter`, and choose **Compare with selected key columns**.
 
+To compare the same read on two connections (for example a staging and a production database), press `X` instead of `D`, choose the other connection of the same database kind, and wait. SQLN runs the statement once there, opens its rows in a new tab named after that connection, and then asks for the key columns. Only a plain read that ran alone can run there: a script, a write, or a plan is refused with a reason. The run on the other connection is audited and follows its credential, trust, and timeout rules. The statement uses the schema and the parameters of the original run.
+
 Comparison requires complete data results, the same column names and order, and unique selected keys.
 The result opens as a new read-only tab `Diff #N.P`, after the grids of the statement. Its first column, `Change`, marks each row: `+ added`, `- removed`, and a pair `~ before` and `~ after` for a changed row, with `*` on each cell that differs. The grid keeps the search, the copy, and the export. Row order alone does not count as a change.
 A memory limit or a failure cancels the comparison without a partial grid, a retry, or another query. The source grids remain available. Pending table edits block analysis.
@@ -711,24 +715,28 @@ The database user needs the right to act on the sessions of other users.
 ### Lock waits
 
 Press `L` in the explorer, or `Ctrl+W L` in any panel, to see the sessions of a PostgreSQL or MySQL server that wait for a lock.
-Each row is one wait: the session that blocks comes first, then the session that waits, the lock, the object, and both queries.
+Each row is one wait: the session that blocks comes first, then the session that waits, the `chain` of waits, the lock, the object, and both queries.
+The rows follow the line of waits. The session that waits for no one comes first, with the sessions that wait for it below, and the `chain` column shows the line, as `101 > 102 > 103`. A deadlock that the server has not yet ended shows as a cycle that starts at its lowest session and ends at the session that closes it, as `101 > 102 > 101`. The question of `q` and `K` names the line when the session is in one, so you know that ending it frees the sessions behind it.
 
 - Press `q` to cancel the query of the session that blocks, or `K` to end it. SQLN asks first, and a read-only connection refuses both keys.
 - Press `R` to read the waits again. An empty list means that no session waits.
 
-PostgreSQL reads `pg_blocking_pids`. MySQL and MariaDB read `sys.innodb_lock_waits`, so they show InnoDB row locks only, and the database user needs grants on `sys` and `performance_schema`.
+PostgreSQL reads `pg_blocking_pids`. MySQL and MariaDB read `sys.innodb_lock_waits`, so they show InnoDB row locks only, and the database user needs grants on `sys` and `performance_schema`. The chain needs a recursive query: MySQL 8.0 or newer, and MariaDB 10.6 or newer. MySQL 5.7 shows the error of the server.
 
 ### Server monitor
 
-Three more lists read the server of the tab, or of the row in the explorer. They work on PostgreSQL and MySQL, and the other sources refuse them with a reason. Each one opens in a tab that has pages, search, copy, and export.
+Four more lists read the server of the tab, or of the row in the explorer. They work on PostgreSQL and MySQL, and the other sources refuse them with a reason. Each one opens in a tab that has pages, search, copy, and export.
 
 | List | Key | What it shows |
 |---|---|---|
 | Running queries | `Q` in the explorer, `Ctrl+W Q` | The sessions with a statement in progress, the oldest first. `q` and `K` cancel or end the session, as in the sessions tab |
 | Table sizes | `Z` in the explorer, `Ctrl+W Z` | The tables of the user with their size in bytes and an estimate of their rows, the largest first |
 | Unused indexes | `U` in the explorer, `Ctrl+W U` | The indexes that no statement has read, without a unique index or a primary key |
+| Slowest statements | `W` in the explorer, `Ctrl+W W` | The 200 statements with the most total time: calls, total, mean and maximum time, rows, and the text |
 
 The commands are also in the palette. The counters of the unused indexes start again when the server restarts or the statistics reset, so wait for a representative load before you act on the list. MySQL and MariaDB read `sys.schema_unused_indexes`, so the database user needs grants on `sys` and `performance_schema`.
+
+The slowest statements need the server to keep statistics. PostgreSQL 13 or newer reads `pg_stat_statements`: add it to `shared_preload_libraries`, restart the server, and run `CREATE EXTENSION pg_stat_statements`. MySQL and MariaDB read `performance_schema.events_statements_summary_by_digest`, so `performance_schema` must be on and the `statements_digest` consumer enabled. When the read fails because the server does not have that source, the tab shows these steps with the error of the server.
 
 ### ER diagrams
 
@@ -970,6 +978,7 @@ sqln help kafka
 - DuckDB lacks schema compare, ER diagram, the DDL window, `EXPLAIN`, grid editing, and foreign-key reads. A read-only DuckDB connection opens the file with `access_mode = READ_ONLY`; the global read-only preference refuses a write in the connector instead, because a DuckDB connection cannot change its access mode. The bundled build compiles DuckDB and makes the first build long.
 - A DuckDB console can `ATTACH` other databases. Their schemas appear in the explorer with the `catalog.schema` name, and SQLN opens their tables with the catalog name, because a schema name alone cannot reach them. An `ATTACH` is not saved in the database file: it ends when the connection closes. A local DuckDB schema whose own name has a dot does not open, because SQLN reads the dot as the catalog separator.
 - Databricks connections read and run SQL only: they have no transactions, grid editing, query parameters, `EXPLAIN`, ER diagram, or schema compare. They accept a personal access token only. The API keeps no session, so `SET` and `USE` in a console do not reach the next statement; choose the schema in the explorer. The explorer lists Unity Catalog schemas as `catalog.schema`, without `hive_metastore`.
+- Trino connections read and run SQL only: they have no transactions, grid editing, `EXPLAIN`, ER diagram, or schema compare. The server keeps no session, so each statement carries the user, the catalog, and the schema. The **Catalog** of the connection gives the tables of the explorer; without it, the explorer is empty, and a statement names `catalog.schema.table`. A password goes only over TLS, and SQLN refuses to send it over plain HTTP. A stop sends a `DELETE` to the next page of the query.
 - ClickHouse connections read and run SQL only: they have no transactions, grid editing, query parameters, `EXPLAIN`, ER diagram, or schema compare. The structure tab shows only the columns. A session keeps `SET` and temporary tables between its statements, but ClickHouse ends an idle session after its `session_timeout` (60 seconds by default), and the pool cleanup starts a new one. A statement with its own `FORMAT` clause shows each line of the answer in one `result` column. A statement without a result shows no count of changed rows.
 - MongoDB connections run a subset of the `mongosh` syntax, without JavaScript. They have no transactions, grid editing, query parameters, ER diagram, schema compare, or import. A collection tab shows one `document` column; **Filter** takes a filter document and **Order** a sort document. `use` is refused: choose the database in the console selector. A connection has one host. See the [MongoDB guide](docs/MONGODB.md#limits).
 - Elasticsearch and OpenSearch connections take REST requests and SQL. They have no transactions, grid editing, plan, ER diagram, schema compare, or export of all rows. An import uses `_bulk` without **All or nothing**. A structure tab has one page, and a comment cannot stand on the line of a method. There is no AWS SigV4. See the [Elasticsearch guide](docs/ELASTICSEARCH.md#limits).
@@ -984,8 +993,8 @@ sqln help kafka
 - With a command before the connection, Databricks downloads large results from cloud storage without that command. The HTTP sources use HTTP/1.1 and no system proxy, and libSQL ignores a `base_url` of the server.
 - MariaDB has no tree plan, so `Ctrl+W E` shows the error of the server. MySQL has no tree plan for a write on one table.
 - CockroachDB has no JSON plan, and TiDB has no tree plan, so `Ctrl+W E` shows the error of the server. A manual `EXPLAIN` in a console still works.
-- Lock waits show the error of the server on CockroachDB and TiDB: CockroachDB has no `pg_blocking_pids`, and TiDB has no `sys.innodb_lock_waits`.
-- CockroachDB lists its server sessions, but the cancel and end commands show the error of the server, because it has no `pg_cancel_backend` or `pg_terminate_backend`. Use `CANCEL QUERY` or `CANCEL SESSION` in a console.
+- Lock waits show the error of the server on CockroachDB and TiDB: CockroachDB has no `pg_blocking_pids`, and TiDB has no `sys.innodb_lock_waits`. On CockroachDB, the error adds that the server is not PostgreSQL.
+- CockroachDB lists its server sessions, but the cancel and end commands show the error of the server, because it has no `pg_cancel_backend` or `pg_terminate_backend`; the error says so. Use `CANCEL QUERY` or `CANCEL SESSION` in a console.
 - The explorer hides the `crdb_internal` schema of CockroachDB and the `METRICS_SCHEMA` schema of TiDB with the other system schemas. A user schema with one of these names stays hidden too.
 - PostgreSQL `COPY TO STDOUT` in the binary format is refused, and `COPY FROM STDIN` runs alone and reads a file of the client. `COPY ... PROGRAM` and `COPY` to a server file follow the rules of the server. See [Consoles](docs/CONSOLES.md#copy-with-the-client).
 - An ER diagram exports only to SVG, with no PNG. The zoom changes the columns of each box, not the size of the picture. The Mermaid copy and the SVG hold the boxes with the level of detail on screen.
@@ -1056,7 +1065,7 @@ make test-integration TLS=1
 ```
 
 The command builds the tests first. Then it runs one group of databases at a time: it starts the databases of the group, runs only the tests that use them, and removes the databases with their volumes.
-The groups are `sql` (PostgreSQL, MySQL, CockroachDB, TiDB), `redis` (Redis, Valkey), `kafka` (Kafka, Schema Registry), `http` (ClickHouse, libSQL), `mongodb`, `search` (Elasticsearch, OpenSearch), `metrics` (Prometheus), `logs` (Loki), and `cql` (Cassandra, ScyllaDB). `DB` selects groups; without it, all groups run.
+The groups are `sql` (PostgreSQL, MySQL, CockroachDB, TiDB), `redis` (Redis, Valkey), `kafka` (Kafka, Schema Registry), `http` (ClickHouse, Trino, libSQL), `mongodb`, `search` (Elasticsearch, OpenSearch), `metrics` (Prometheus), `logs` (Loki), and `cql` (Cassandra, ScyllaDB). `DB` selects groups; without it, all groups run.
 The command does not run the tests without a database. `make test` runs them.
 When you add a database test, add its target or module to the group plan in `scripts/test-integration.sh`.
 The command fails when a filter of the plan matches no test. It also fails when a test skips, unless the group leaves out its variable on purpose, such as the variable of another group, or `SQLN_TEST_TLS` without `TLS=1`. A test that skips must print `skipped: ` with the name of its variable.

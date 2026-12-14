@@ -190,7 +190,8 @@ pub fn structure_sql(scope: Scope, relation: &RelationRef, section: Section) -> 
             | Scope::Locks
             | Scope::Queries
             | Scope::TableSizes
-            | Scope::UnusedIndexes,
+            | Scope::UnusedIndexes
+            | Scope::Statements,
             _,
         ) => None,
         (Scope::Schema | Scope::Connection, _) => {

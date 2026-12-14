@@ -28,6 +28,7 @@ mod import;
 mod key_help;
 mod keys;
 mod main_loop;
+mod remote_run;
 pub use main_loop::run;
 mod menus;
 mod modal;
@@ -364,6 +365,12 @@ enum PickerKind {
     /// the file browser chooses the file after the connection.
     SqlFile {
         path: Option<std::path::PathBuf>,
+        connections: Vec<ConnectionId>,
+    },
+    /// The connections that can run the statement of grid `generation` of `console`.
+    RemoteRun {
+        console: ConsoleId,
+        generation: u64,
         connections: Vec<ConnectionId>,
     },
     /// The formats of "Copy as".

@@ -23,7 +23,10 @@ use crate::line_input::{Edit, LineInput};
 use crate::result::ResultTab;
 use crate::sql::Dialect;
 use crate::sql::dialect::Language;
-use crate::structure::{Scope, Section, SessionSignal, Structure, signal_sql, structure_sql};
+use crate::structure::{
+    Scope, Section, SessionSignal, Structure, signal_sql, statements_missing, statements_setup,
+    structure_sql,
+};
 use crate::ui::text;
 
 pub use crate::table_sql::*;
@@ -248,7 +251,7 @@ impl TableTab {
         Some(PageRequest {
             sql,
             first: true,
-            row_cap: self.page_size.saturating_add(1),
+            row_cap: self.row_cap(),
             show: Some(page),
             kind: PageKind::Rows,
         })
@@ -310,6 +313,7 @@ impl TableTab {
             _ if self.shows_scope(Scope::Queries) => "queries",
             _ if self.shows_scope(Scope::TableSizes) => "sizes",
             _ if self.shows_scope(Scope::UnusedIndexes) => "unused indexes",
+            _ if self.shows_scope(Scope::Statements) => "statements",
             (None, ..) if self.kind_word.is_some() => self.kind_word.unwrap_or("key"),
             (Some(_), ..) => "structure",
             (None, false, _) => "key",
@@ -407,7 +411,13 @@ impl TableTab {
     /// Builds the query of one page of this tab.
     fn page_sql(&self, dialect: Dialect, offset: usize) -> Result<String, String> {
         match &self.structure {
-            Some(_) => structure_page_sql(dialect, self.read_sql(dialect), self.page_size, offset),
+            Some(item) => structure_page_sql(
+                dialect,
+                item.scope,
+                self.read_sql(dialect),
+                self.page_size,
+                offset,
+            ),
             None => page_sql(
                 dialect,
                 &self.relation,
@@ -417,6 +427,21 @@ impl TableTab {
                 offset,
             ),
         }
+    }
+
+    /// Returns the rows of the grid that the query of this tab bounds itself, when it
+    /// does, so the tab asks for no other page.
+    fn rows_bound(&self) -> Option<usize> {
+        self.structure
+            .as_ref()
+            .and_then(|item| structure_page_rows(item.scope))
+    }
+
+    /// Returns the cap of the rows of one page: the bound of the query, or one row more
+    /// than a page, to know that another page exists.
+    fn row_cap(&self) -> usize {
+        self.rows_bound()
+            .unwrap_or_else(|| self.page_size.saturating_add(1))
     }
 
     /// Frees the rows of the grid and their budget.
@@ -511,7 +536,7 @@ impl TableTab {
             Ok(sql) => Some(PageRequest {
                 sql,
                 first: true,
-                row_cap: self.page_size.saturating_add(1),
+                row_cap: self.row_cap(),
                 show: None,
                 kind: PageKind::Rows,
             }),
@@ -547,7 +572,7 @@ impl TableTab {
         Ok(PageRequest {
             sql,
             first: false,
-            row_cap: self.page_size.saturating_add(1),
+            row_cap: self.row_cap(),
             show: None,
             kind: PageKind::Rows,
         })
@@ -656,7 +681,7 @@ impl TableTab {
                 status: StatementStatus::Error(message),
                 ..
             } if self.is_current(key.execution) => {
-                self.message = Some(Message::error(message));
+                self.message = Some(Message::error(self.failure_text(message)));
             }
             ExecEvent::ExecutionFinished {
                 execution,
@@ -714,12 +739,13 @@ impl TableTab {
     }
 
     fn on_page_done(&mut self, limit: ReadLimit, budget: &Budget) {
+        let bounded = self.rows_bound().is_some();
         let Some(load) = &mut self.load else { return };
         load.done = true;
         if load.kind != PageKind::Rows {
             return;
         }
-        self.has_more = load.extra || limit != ReadLimit::None;
+        self.has_more = !bounded && (load.extra || limit != ReadLimit::None);
         self.limit = limit;
         self.blocked_at = budget.used();
     }
@@ -755,7 +781,7 @@ impl TableTab {
         let note = match end {
             // The error of a statement is already in `message`.
             ExecutionEnd::Completed | ExecutionEnd::Refused => None,
-            ExecutionEnd::Failed => message.map(Message::error),
+            ExecutionEnd::Failed => message.map(|error| Message::error(self.failure_text(error))),
             ExecutionEnd::Stopped => Some(Message::info(text::TABLE_STOPPED)),
             ExecutionEnd::TimedOut => Some(Message::error(text::TABLE_TIMEOUT)),
             ExecutionEnd::CanceledBeforeStart => Some(Message::info(text::TABLE_CANCELED)),
@@ -763,6 +789,23 @@ impl TableTab {
         };
         if note.is_some() {
             self.message = note;
+        }
+    }
+
+    /// The error of a read. The list of statements adds what the server needs to keep
+    /// them, and only when the error names the source that the server does not have.
+    fn failure_text(&self, error: String) -> String {
+        match &self.structure {
+            Some(structure)
+                if structure.scope == Scope::Statements
+                    && statements_missing(self.dialect, &error) =>
+            {
+                match statements_setup(self.dialect) {
+                    Some(setup) => text::statements_unavailable(setup, &error),
+                    None => error,
+                }
+            }
+            _ => error,
         }
     }
 

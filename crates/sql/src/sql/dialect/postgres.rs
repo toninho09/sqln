@@ -72,7 +72,23 @@ impl SqlDialect for Postgres {
             (Scope::Queries, _) => QUERIES.to_owned(),
             (Scope::TableSizes, _) => TABLE_SIZES.to_owned(),
             (Scope::UnusedIndexes, _) => UNUSED_INDEXES.to_owned(),
+            (Scope::Statements, _) => STATEMENTS.to_owned(),
         })
+    }
+
+    fn statements_setup(&self) -> Option<&'static str> {
+        Some(
+            "The list needs the pg_stat_statements extension, from PostgreSQL 13. Add it to \
+             shared_preload_libraries, restart the server, and run CREATE EXTENSION \
+             pg_stat_statements.",
+        )
+    }
+
+    fn statements_missing(&self, message: &str) -> bool {
+        // A server without the extension names it, and a server before 13 names the column.
+        message.contains("pg_stat_statements")
+            || message.contains("total_exec_time")
+            || message.contains("mean_exec_time")
     }
 
     fn signal_sql(&self, signal: SessionSignal, session: u64) -> Option<String> {
@@ -114,6 +130,24 @@ const QUERIES: &str = "\
     AND a.pid <> pg_catalog.pg_backend_pid() \
     ORDER BY a.query_start, a.pid";
 
+/// The statements of `pg_stat_statements` that cost the most, by total time. The times are
+/// in milliseconds. The columns `total_exec_time` and `mean_exec_time` exist from
+/// PostgreSQL 13; an older server answers with an error that names the missing column. The
+/// first 200 statements load, so the sort of the grid covers the whole list, and the text
+/// of the statement is the last column.
+const STATEMENTS: &str = "\
+    SELECT d.datname::text AS database, r.rolname::text AS \"user\", s.calls, \
+    pg_catalog.round(s.total_exec_time::numeric, 2) AS total_ms, \
+    pg_catalog.round(s.mean_exec_time::numeric, 2) AS mean_ms, \
+    pg_catalog.round(s.max_exec_time::numeric, 2) AS max_ms, \
+    s.rows, s.shared_blks_hit AS blocks_hit, s.shared_blks_read AS blocks_read, \
+    s.query \
+    FROM pg_stat_statements s \
+    LEFT JOIN pg_catalog.pg_database d ON d.oid = s.dbid \
+    LEFT JOIN pg_catalog.pg_roles r ON r.oid = s.userid \
+    ORDER BY s.total_exec_time DESC, s.queryid \
+    LIMIT 200";
+
 /// The tables of the user with their sizes, the largest first. The sizes in bytes sort as
 /// numbers, and the readable columns repeat them. `reltuples` is the estimate of the last
 /// analyze, and it is `-1` for a table that no analyze has read.
@@ -146,11 +180,39 @@ const UNUSED_INDEXES: &str = "\
 
 /// The sessions that wait for a lock, one row for each session that blocks them. The
 /// first column is the session that blocks, so a signal frees the wait; the second is
-/// its user, and the last is its query. The session that reads the list is not offered
-/// as a blocker. A relation of another database has no name here, so it shows its number.
+/// its user, and the last is its query. `chain` follows the wait from the session that
+/// waits for no one down to the session of the row, so a row at the end of a chain shows
+/// the session that frees the others, and the rows of a chain stay together. A cycle that
+/// no such session reaches starts at its lowest session, and its last row names the
+/// session that closes it. The session
+/// that reads the list is not offered as a blocker. A relation of another database has
+/// no name here, so it shows its number.
 const LOCKS: &str = "\
-    SELECT b.pid AS blocking_pid, b.usename::text AS blocking_user, \
-    w.pid AS blocked_pid, w.usename::text AS blocked_user, \
+    WITH RECURSIVE edges AS (\
+      SELECT w.pid AS waiter, k.pid AS blocker \
+      FROM pg_catalog.pg_stat_activity w \
+      CROSS JOIN LATERAL pg_catalog.unnest(pg_catalog.pg_blocking_pids(w.pid)) AS k(pid)), \
+    reach AS (\
+      SELECT e.blocker AS a, e.waiter AS b FROM edges e \
+      UNION \
+      SELECT r.a, e.waiter FROM reach r JOIN edges e ON e.blocker = r.b), \
+    chain AS (\
+      SELECT e.blocker, e.waiter, ARRAY[e.blocker, e.waiter] AS path \
+      FROM edges e \
+      WHERE NOT EXISTS (SELECT 1 FROM edges r WHERE r.waiter = e.blocker) \
+        OR (EXISTS (SELECT 1 FROM reach c WHERE c.a = e.blocker AND c.b = e.blocker) \
+          AND NOT EXISTS (SELECT 1 FROM reach c WHERE c.a = e.blocker AND c.b < e.blocker \
+            AND EXISTS (SELECT 1 FROM reach d WHERE d.a = c.b AND d.b = e.blocker)) \
+          AND NOT EXISTS (SELECT 1 FROM reach x WHERE x.b = e.blocker \
+            AND NOT EXISTS (SELECT 1 FROM edges i WHERE i.waiter = x.a))) \
+      UNION ALL \
+      SELECT e.blocker, e.waiter, c.path || e.waiter \
+      FROM chain c JOIN edges e ON e.blocker = c.waiter \
+      WHERE c.waiter <> c.path[1] AND e.waiter <> ALL (c.path[2:]) \
+        AND pg_catalog.cardinality(c.path) < 20) \
+    SELECT c.blocker AS blocking_pid, b.usename::text AS blocking_user, \
+    c.waiter AS blocked_pid, w.usename::text AS blocked_user, \
+    pg_catalog.array_to_string(c.path, ' > ') AS chain, \
     l.locktype || ': ' || l.mode AS \"lock\", \
     CASE WHEN l.relation IS NULL THEN NULL \
       WHEN l.database = (SELECT d.oid FROM pg_catalog.pg_database d \
@@ -163,14 +225,14 @@ const LOCKS: &str = "\
     pg_catalog.date_trunc('second', pg_catalog.now() - b.xact_start)::text \
       AS blocking_transaction_age, \
     b.query AS blocking_query \
-    FROM pg_catalog.pg_stat_activity w \
-    CROSS JOIN LATERAL pg_catalog.unnest(pg_catalog.pg_blocking_pids(w.pid)) AS k(pid) \
-    JOIN pg_catalog.pg_stat_activity b ON b.pid = k.pid \
+    FROM chain c \
+    JOIN pg_catalog.pg_stat_activity w ON w.pid = c.waiter \
+    JOIN pg_catalog.pg_stat_activity b ON b.pid = c.blocker \
     LEFT JOIN LATERAL (SELECT x.locktype, x.mode, x.relation, x.database \
-      FROM pg_catalog.pg_locks x WHERE x.pid = w.pid AND NOT x.granted \
+      FROM pg_catalog.pg_locks x WHERE x.pid = c.waiter AND NOT x.granted \
       FETCH FIRST 1 ROW ONLY) l ON true \
-    WHERE b.pid <> pg_catalog.pg_backend_pid() \
-    ORDER BY w.query_start NULLS LAST, w.pid, b.pid";
+    WHERE c.blocker <> pg_catalog.pg_backend_pid() \
+    ORDER BY c.path, c.waiter";
 
 /// The columns that a table and a schema share, after the name.
 const COLUMN_DATA: &str = "\

@@ -1,4 +1,4 @@
-//! Redis, Databricks, ClickHouse, libSQL, MongoDB, and DuckDB.
+//! Redis, Databricks, ClickHouse, Trino, libSQL, MongoDB, and DuckDB.
 
 /// The refusal of a transaction command on a source without transactions.
 pub const NO_TRANSACTIONS: &str =
@@ -35,6 +35,19 @@ pub const CLICKHOUSE_REFUSED: &str =
 pub const CLICKHOUSE_BAD_ANSWER: &str = "ClickHouse sent an answer that SQLN cannot read.";
 pub fn clickhouse_status(status: u16) -> String {
     format!("ClickHouse answered with HTTP status {status}.")
+}
+pub const TRINO_REFUSED: &str = "Trino refused the user or the password. Check them and try again.";
+pub const TRINO_BAD_ANSWER: &str = "Trino sent an answer that SQLN cannot read.";
+pub const TRINO_CANCELED: &str = "Trino canceled the query.";
+pub const TRINO_NEEDS_TLS: &str =
+    "Trino takes a password only over TLS. Turn on TLS, or remove the password.";
+pub const POSTGRES_LACKS_BACKEND_FUNCTION: &str = "This server speaks the PostgreSQL protocol but lacks a PostgreSQL function, so it is not PostgreSQL. On CockroachDB, run CANCEL QUERY or CANCEL SESSION in a console.";
+pub const TRINO_NO_CATALOG: &str =
+    "A Trino connection needs a catalog to show its tables. Set the catalog in the connection.";
+pub const TRINO_READ_ONLY: &str =
+    "This connection is read only. Trino keeps no session state, so SQLN refuses the write here.";
+pub fn trino_status(status: u16) -> String {
+    format!("Trino answered with HTTP status {status}.")
 }
 /// The refusal of a socket for a source that `Engine::accepts_socket` refuses.
 pub fn socket_refused(source: &str) -> String {

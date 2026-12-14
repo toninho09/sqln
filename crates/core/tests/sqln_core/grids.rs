@@ -5,6 +5,7 @@ use sqln_core::input::{Action, Grid, Region};
 const LIMITED: &[(Action, [bool; 3])] = &[
     (Action::GridCloseResult, [true, false, false]),
     (Action::GridComparePrevious, [true, false, false]),
+    (Action::GridCompareConnection, [true, false, false]),
     (Action::GridView, [true, false, false]),
     (Action::ChartColumns, [true, false, false]),
     (Action::ChartServerCount, [true, false, false]),

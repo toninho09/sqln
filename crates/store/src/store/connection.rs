@@ -57,6 +57,9 @@ pub struct Definition {
     /// The command that gives the password at each new session, such as
     /// `aws rds generate-db-auth-token`. SQLN keeps no password for the connection.
     pub password_command: Option<String>,
+    /// The patterns of the names of the columns that every result hides. A pattern can
+    /// hold `*`, and the case does not matter.
+    pub mask_columns: Vec<String>,
 }
 
 impl Definition {
@@ -77,6 +80,7 @@ impl Definition {
             schemas: Vec::new(),
             pre_connect: None,
             password_command: None,
+            mask_columns: Vec::new(),
         }
     }
 
@@ -159,7 +163,7 @@ impl Definition {
                 .unwrap_or(path.as_os_str())
                 .to_string_lossy()
                 .into_owned(),
-            DuckdbSource::DataUrl(url) => url.file_name().to_owned(),
+            DuckdbSource::DataUrl(url) => url.label(),
             DuckdbSource::Memory => ":memory:".to_owned(),
         };
         Self::new(name, Source::Duckdb(target))
@@ -185,6 +189,7 @@ impl Definition {
             connect_timeout: self.connect_timeout,
             sql_timeout: self.sql_timeout,
             idle_timeout: if memory { None } else { self.idle_timeout },
+            mask: sqln_core::mask::ColumnMask::new(&self.mask_columns).map(std::sync::Arc::new),
             audit: base
                 .audit
                 .as_ref()
@@ -456,6 +461,8 @@ pub struct Settings {
     /// Where the statements of a production connection go. `None` records nothing:
     /// the preference is off, or the connection is not production.
     pub audit: Option<super::audit::AuditSink>,
+    /// The columns that the results of this connection hide. `None` hides nothing.
+    pub mask: Option<std::sync::Arc<sqln_core::mask::ColumnMask>>,
 }
 
 impl Default for Settings {
@@ -473,6 +480,7 @@ impl Default for Settings {
             cap_in_sql: DEFAULT_CAP_IN_SQL,
             max_scan: sqln_lang::kafka::command::DEFAULT_SCAN,
             audit: None,
+            mask: None,
         }
     }
 }

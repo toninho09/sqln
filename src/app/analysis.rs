@@ -41,6 +41,9 @@ impl App {
                     && result.is_some_and(|result| result.is_complete())
                     && !self.comparison_tabs().is_empty()
             }
+            Action::GridCompareConnection => {
+                usable && self.console_on_screen() && result.is_some_and(|r| r.is_complete())
+            }
             Action::GridProfile => usable,
             Action::GridChart => {
                 usable
@@ -52,7 +55,17 @@ impl App {
         }
     }
 
+    /// Opens the choice of the key columns to compare the active result with the rows
+    /// of the table `other`.
+    pub(super) fn start_compare_with(&mut self, other: u64) {
+        self.analysis_picker(Step::Keys(other, Vec::new()), 0);
+    }
+
     pub(super) fn perform_analysis(&mut self, action: Action) {
+        if action == Action::GridCompareConnection {
+            self.start_remote_pick();
+            return;
+        }
         if !self.analysis_available(action) {
             self.status = Some(text::ANALYSIS_UNAVAILABLE.into());
             return;

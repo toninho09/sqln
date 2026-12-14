@@ -92,13 +92,7 @@ impl Target {
             .iter()
             .map(|column| quote_identifier(&column.name, self.dialect))
             .collect();
-        let ignore = self.conflict == Conflict::Skip && self.upsert() == Some(Upsert::OnDuplicate);
-        format!(
-            "INSERT {}INTO {} ({}) VALUES ",
-            if ignore { "IGNORE " } else { "" },
-            self.table,
-            names.join(", ")
-        )
+        format!("INSERT INTO {} ({}) VALUES ", self.table, names.join(", "))
     }
 
     fn upsert(&self) -> Option<Upsert> {
@@ -106,7 +100,9 @@ impl Target {
     }
 
     /// Writes the text after the rows: the clause that skips or updates a row that
-    /// exists. A statement that fails on a key has none.
+    /// exists. A statement that fails on a key has none. MySQL skips with a no-op update,
+    /// not with `INSERT IGNORE`: `IGNORE` also turns a `NOT NULL`, type, or foreign key
+    /// error into a warning, and the import would lose the row without a word.
     pub fn tail(&self) -> String {
         let Some(style) = self.upsert() else {
             return String::new();
@@ -117,7 +113,12 @@ impl Target {
             Conflict::Skip => {
                 return match style {
                     Upsert::OnConflict => " ON CONFLICT DO NOTHING".to_owned(),
-                    Upsert::OnDuplicate => String::new(),
+                    Upsert::OnDuplicate => {
+                        let first = self.columns.first().map(|column| name(&column.name));
+                        first.map_or_else(String::new, |first| {
+                            format!(" ON DUPLICATE KEY UPDATE {first} = {first}")
+                        })
+                    }
                 };
             }
             Conflict::Update(keys) => keys,

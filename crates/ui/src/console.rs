@@ -448,6 +448,36 @@ impl Console {
         self.active = self.insert_result(result);
     }
 
+    /// Adds the rows that another connection returned for the statement of grid `number`,
+    /// in a new tab after the grids of that statement. The selected tab stays. The rows
+    /// hold `bytes` in the budget, and the tab owns them.
+    pub fn show_remote(
+        &mut self,
+        number: usize,
+        connection: &str,
+        columns: Vec<String>,
+        rows: Vec<Row>,
+        bytes: usize,
+        summary: String,
+    ) -> u64 {
+        let part = self
+            .results
+            .iter()
+            .filter(|result| result.number == number && !result.explained)
+            .map(|result| result.part)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let mut result = ResultTab::new(number, columns);
+        result.part = part;
+        result.remote = Some(connection.to_owned());
+        result.table.append(rows, bytes);
+        result.summary = summary;
+        let generation = result.table.generation;
+        self.insert_result(result);
+        generation
+    }
+
     /// Puts a tab at its place in the row, and keeps the selected tab.
     fn insert_result(&mut self, result: ResultTab) -> usize {
         let place = result.place();

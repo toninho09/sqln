@@ -20,7 +20,7 @@ The owner chose to close three limits of the import: it could not create a table
 | Item | Point | Decision | Rejected | Reason |
 |---|---|---|---|---|
 | Known key | Choice | **Existing key**: Fail (the start), Skip the row, Update the row, with the key columns marked in **Columns** | A mode that replaces the whole table | The three actions cover the uses, and Fail keeps the old behavior |
-| Known key | SQL | `ON CONFLICT` (PostgreSQL, SQLite, DuckDB) and `INSERT IGNORE` / `ON DUPLICATE KEY UPDATE` (MySQL), chosen by `Features::upsert` | A select and an update from the application | One statement is atomic and keeps the batch logic |
+| Known key | SQL | `ON CONFLICT` (PostgreSQL, SQLite, DuckDB) and `ON DUPLICATE KEY UPDATE` (MySQL; skip is `c = c`, not `INSERT IGNORE`, which turns every row error into a warning), chosen by `Features::upsert` | A select and an update from the application | One statement is atomic and keeps the batch logic |
 | Known key | Other databases | The form shows the reason, and the choice stays at Fail | A silent fallback | A fallback could change rows that the user did not choose |
 | New table | Types | Read from the first rows of the file: integer, decimal, date, timestamp, text. A value that does not fit makes the column text | Text for each column | Text hides the type of the data |
 | New table | Names | The column names come from the file, and only the type is editable | Edit each name | A name edit needs a second mapping |

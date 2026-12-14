@@ -292,6 +292,7 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         "kafka" | "kafkas" => Engine::Kafka,
         "databricks" => Engine::Databricks,
         "clickhouse" => Engine::ClickHouse,
+        "trino" => Engine::Trino,
         "libsql" => Engine::Libsql,
         "mongodb" | "mongodb+srv" => Engine::Mongodb,
         "elasticsearch" | "opensearch" => Engine::Elasticsearch,
@@ -301,7 +302,7 @@ pub fn parse_uri_options(uri: &str) -> Result<(NetworkTarget, ConnectionOptions)
         _ => {
             return Err(
                 "The scheme must be postgres, mysql, redis, kafka, databricks, \
-                 clickhouse, libsql, mongodb, mongodb+srv, elasticsearch, opensearch, \
+                 clickhouse, trino, libsql, mongodb, mongodb+srv, elasticsearch, opensearch, \
                  cassandra, scylladb, prometheus, or loki. Prefix a data file address with duckdb:."
                     .to_owned(),
             );

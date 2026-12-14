@@ -11,6 +11,7 @@ For each field of the connection form, see [Connections](CONNECTIONS.md).
 - [TLS](#tls)
 - [Command before a connection](#command-before-a-connection)
 - [Password command](#password-command)
+- [Hidden columns](#hidden-columns)
 - [Local data and diagnostics](#local-data-and-diagnostics)
 
 ## Password storage
@@ -50,7 +51,7 @@ Without a TLS choice, SQLN uses the automatic mode:
 - `localhost`, loopback IP addresses, and Unix sockets start without TLS. When the server refuses a connection without TLS, SQLN connects with verified TLS.
 - A connection with a command before the connection, such as `ssh -L`, counts as a remote address, also when its host is `localhost`.
 - A certificate or hostname error never causes a connection without TLS.
-- Kafka, Databricks, ClickHouse, libSQL, Cassandra, and ScyllaDB do not retry: a remote address uses verified TLS, and a local address uses no TLS.
+- Kafka, Databricks, ClickHouse, Trino, libSQL, Cassandra, and ScyllaDB do not retry: a remote address uses verified TLS, and a local address uses no TLS.
 
 The automatic mode applies when the connection text has no `sslmode` and no TLS files, when the form TLS field is **Automatic**, and when `config.json` has no `tls` object.
 Use `sslmode=verify-full` to require verified TLS explicitly, including for a local endpoint:
@@ -101,7 +102,7 @@ Keep the host and the port of the real database in the connection. Only the TCP 
 - SQLN waits until the local port accepts a connection, inside the connect limit.
 - SQLN shows the command and asks for confirmation before its first run, and again when its text or the project folder changes. In batch mode, `--yes` does not give this confirmation.
 - One command serves all sessions of a connection. It stops on **Disconnect**, on a change of the connection, and at the end of SQLN. A command that ended starts again at the next session.
-- PostgreSQL, MySQL, Redis, Valkey, ClickHouse, libSQL, Elasticsearch, OpenSearch, and Databricks accept the command. Kafka, MongoDB, Cassandra, ScyllaDB, and sockets do not. An HTTP source needs a host name, not an IP address.
+- PostgreSQL, MySQL, Redis, Valkey, ClickHouse, Trino, libSQL, Elasticsearch, OpenSearch, and Databricks accept the command. Kafka, MongoDB, Cassandra, ScyllaDB, and sockets do not. An HTTP source needs a host name, not an IP address.
 
 In `config.json`, the command is the `preConnect` field of the connection. An older SQLN refuses a configuration with this field.
 
@@ -124,6 +125,10 @@ az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv
 - Use TLS with verification. Amazon RDS needs it for IAM tokens; set **CA file** to the bundle of the region.
 
 In `config.json`, the command is the `passwordCommand` field of the connection. An older SQLN refuses a configuration with this field.
+
+## Hidden columns
+
+**Hide columns** in a connection replaces the values of the named result columns with `********` before the grid, the copy, the export, the batch, and the agent read the row. It is a display rule, not a permission: the statement still reads the real values, and a view, or a function of the server, can still show them. A column that the statement renames (`SELECT email AS contact`) or computes (`SELECT upper(email)`) from a hidden column is hidden too, because SQLN reads the select lists of the text, including subqueries and `WITH`. This is best effort. Use database permissions to protect data. A table with a hidden column cannot be edited in the grid. The summary of a result shows `N columns hidden`, and saving a connection warns about a pattern that matches no loaded column.
 
 ## Local data and diagnostics
 

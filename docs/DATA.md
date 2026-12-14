@@ -144,6 +144,7 @@ These keys use only the loaded rows. They run no new query.
 | `p` | Profile of the current column |
 | `b` | Bar or line chart of two numeric columns |
 | `D` | Compare with another result tab of the console. The differences open in a `Diff` result tab |
+| `X` | Run the statement of the result on another connection of the same kind, then compare the two grids. The rows of the other connection open in a new tab named after it |
 | `V` | Switch between the grid and the chart view of a console result |
 | `B` | Choose the type and the columns of the chart view |
 

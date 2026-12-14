@@ -123,6 +123,7 @@ impl App {
             NavigatorUnusedIndexes => {
                 self.can_open_row_monitor(crate::structure::Scope::UnusedIndexes)
             }
+            NavigatorStatements => self.can_open_row_monitor(crate::structure::Scope::Statements),
             NavigatorStructure => {
                 !on_console
                     && !on_kind(RowKind::Consoles)
@@ -141,7 +142,10 @@ impl App {
 
     pub(super) fn grid_command_available(&self, action: Action) -> bool {
         use Action::*;
-        if matches!(action, GridProfile | GridChart | GridComparePrevious) {
+        if matches!(
+            action,
+            GridProfile | GridChart | GridComparePrevious | GridCompareConnection
+        ) {
             return self.analysis_available(action);
         }
         if matches!(action, GridView | ChartColumns | ChartServerCount) {
@@ -430,6 +434,7 @@ impl App {
                             | OpenQueries
                             | OpenTableSizes
                             | OpenUnusedIndexes
+                            | OpenStatements
                     ) | (Some(Region::Grid), FollowKey)
                 )
         }));
@@ -508,7 +513,12 @@ fn command_priority(action: Action) -> u8 {
         GridFocusFilter => 9,
         GridSortColumn => 10,
         GridOpenRow => 11,
-        GridProfile | GridChart | GridComparePrevious | GridView | ChartColumns
+        GridProfile
+        | GridChart
+        | GridComparePrevious
+        | GridCompareConnection
+        | GridView
+        | ChartColumns
         | ChartServerCount => 14,
         GridFollowKey | GridFilterValue | GridExcludeValue => 12,
         GridLoadMore => 13,
@@ -521,7 +531,8 @@ fn command_priority(action: Action) -> u8 {
         | NavigatorLocks
         | NavigatorQueries
         | NavigatorTableSizes
-        | NavigatorUnusedIndexes => 12,
+        | NavigatorUnusedIndexes
+        | NavigatorStatements => 12,
         NavigatorCopyName => 13,
         NavigatorMoveUp | NavigatorMoveDown | NavigatorMoveToFolder => 15,
         NavigatorGenerate => 14,
@@ -546,7 +557,12 @@ fn command_group(action: Action) -> &'static str {
         EditorUndo | EditorRedo | EditorSelectAll | EditorCopy | EditorCut | EditorPaste
         | GridSelectAll | GridToggleSelection | GridClearSelection | GridNarrow | GridWiden
         | GridAutoWidth => text::GROUP_SELECTION_VIEW,
-        GridProfile | GridChart | GridComparePrevious | GridView | ChartColumns
+        GridProfile
+        | GridChart
+        | GridComparePrevious
+        | GridCompareConnection
+        | GridView
+        | ChartColumns
         | ChartServerCount => text::GROUP_ANALYSIS,
         GridFocusFilter | GridFocusOrder | GridSortColumn | GridLoadMore | GridCountRows
         | GridPreviousResult | GridNextResult | GridReload | GridCancelQuery | GridEndSession => {

@@ -264,6 +264,14 @@ pub const GUIDE: &[GuideText] = &[
                 "In the navigator, show the indexes that no statement has read",
             ),
             (
+                Action::OpenStatements,
+                "Show the statements that cost the most on the server",
+            ),
+            (
+                Action::NavigatorStatements,
+                "In the navigator, show the statements that cost the most on the server",
+            ),
+            (
                 Action::GridCancelQuery,
                 "In the sessions, locks, or running queries tab, stop the query of the session",
             ),

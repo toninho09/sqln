@@ -23,6 +23,9 @@ pub enum Scope {
     TableSizes,
     /// The indexes of the user that no statement has read since the statistics began.
     UnusedIndexes,
+    /// The statements that cost the most since the statistics began, by total time. A row
+    /// is a normalized statement, not a session, so no signal reaches it.
+    Statements,
 }
 
 impl Scope {
@@ -36,7 +39,12 @@ impl Scope {
     pub fn is_monitor(self) -> bool {
         matches!(
             self,
-            Self::Sessions | Self::Locks | Self::Queries | Self::TableSizes | Self::UnusedIndexes
+            Self::Sessions
+                | Self::Locks
+                | Self::Queries
+                | Self::TableSizes
+                | Self::UnusedIndexes
+                | Self::Statements
         )
     }
 }
@@ -144,6 +152,22 @@ pub fn name_literal(name: &str, dialect: Dialect) -> String {
     } else {
         quote_literal(name, dialect)
     }
+}
+
+/// What the server needs before it lists the statements by cost, or `None` when the source
+/// has no such list.
+pub fn statements_setup(dialect: Dialect) -> Option<&'static str> {
+    dialect.sql().statements_setup()
+}
+
+/// The rows that the list of statements reads. The query carries the bound, so a tab that
+/// shows the list asks for no other page.
+pub const STATEMENTS_BOUND: usize = 200;
+
+/// Returns true when the error of the list of statements names the source that the server
+/// does not have, so the steps of the setup help.
+pub fn statements_missing(dialect: Dialect, message: &str) -> bool {
+    dialect.sql().statements_missing(message)
 }
 
 /// Returns the statement of a signal. The number of a session is a `u64`, so no text of

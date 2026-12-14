@@ -6,7 +6,8 @@ use rusqlite::types::ValueRef;
 use sqln_core::catalog::RelationRef;
 use sqln_sql::sql::{Dialect, changes_state};
 use sqln_sql::structure::{
-    Scope, Section, SessionSignal, Structure, has_locks, has_monitor, signal_sql, structure_sql,
+    STATEMENTS_BOUND, Scope, Section, SessionSignal, Structure, has_locks, has_monitor, signal_sql,
+    statements_missing, statements_setup, structure_sql,
 };
 
 const SETUP: &str = "
@@ -456,21 +457,36 @@ fn only_postgres_and_mysql_list_lock_waits() {
 fn a_lock_wait_starts_with_the_blocking_session_and_hides_the_reader() {
     let postgres = locks_sql(Dialect::Postgres).unwrap();
     assert!(
-        postgres.starts_with("SELECT b.pid AS blocking_pid, b.usename"),
+        postgres.contains("SELECT c.blocker AS blocking_pid, b.usename"),
         "{postgres}"
     );
-    assert!(postgres.contains("b.pid <> pg_catalog.pg_backend_pid()"));
-    assert!(
-        postgres
-            .trim_end()
-            .ends_with("ORDER BY w.query_start NULLS LAST, w.pid, b.pid")
-    );
+    assert!(postgres.contains("c.blocker <> pg_catalog.pg_backend_pid()"));
+    assert!(postgres.trim_end().ends_with("ORDER BY c.path, c.waiter"));
     let mysql = locks_sql(Dialect::MySql).unwrap();
     assert!(
-        mysql.starts_with("SELECT w.blocking_pid, b.USER AS blocking_user"),
+        mysql.contains("SELECT c.blocker AS blocking_pid, b.USER AS blocking_user"),
         "{mysql}"
     );
-    assert!(mysql.contains("w.blocking_pid <> CONNECTION_ID()"));
+    assert!(mysql.contains("c.blocker <> CONNECTION_ID()"));
+}
+
+/// A chain of waits starts at a session that waits for no one. A cycle that no such session
+/// reaches starts at its lowest session, so a deadlock that waits for its detector still
+/// shows. A long chain ends. The rows of a chain stay together, and `chain` is a column of
+/// the list.
+#[test]
+fn a_lock_wait_lists_the_chain_from_the_session_that_waits_for_no_one() {
+    for dialect in [Dialect::Postgres, Dialect::MySql] {
+        let sql = locks_sql(dialect).unwrap();
+        assert!(sql.starts_with("WITH RECURSIVE edges AS"), "{sql}");
+        assert!(sql.contains("NOT EXISTS (SELECT 1 FROM edges r WHERE r.waiter = e.blocker)"));
+        assert!(sql.contains("AS chain"), "{sql}");
+        assert!(
+            sql.contains("reach AS ("),
+            "{dialect:?} has no start for a cycle"
+        );
+        assert!(sql.contains("< 20"), "{dialect:?} has no bound for a chain");
+    }
 }
 
 #[test]
@@ -480,6 +496,7 @@ fn only_lists_of_sessions_take_signals() {
     assert!(Scope::Queries.takes_signals());
     assert!(!Scope::TableSizes.takes_signals());
     assert!(!Scope::UnusedIndexes.takes_signals());
+    assert!(!Scope::Statements.takes_signals());
     assert!(!Scope::Relation.takes_signals());
     assert!(!Scope::Schema.takes_signals());
     assert!(!Scope::Connection.takes_signals());
@@ -519,7 +536,12 @@ fn a_source_without_sessions_has_no_signal() {
 // The monitor lists: the running queries, the table sizes, and the unused indexes.
 // `tests/servers.rs` runs these queries.
 
-const MONITORS: [Scope; 3] = [Scope::Queries, Scope::TableSizes, Scope::UnusedIndexes];
+const MONITORS: [Scope; 4] = [
+    Scope::Queries,
+    Scope::TableSizes,
+    Scope::UnusedIndexes,
+    Scope::Statements,
+];
 
 fn monitor_sql(dialect: Dialect, scope: Scope) -> Option<String> {
     structure_sql(dialect, scope, &RelationRef::default(), Section::Columns)
@@ -601,6 +623,84 @@ fn the_unused_indexes_keep_the_ones_that_enforce_a_rule_out() {
     assert!(postgres.contains("NOT x.indisprimary"), "{postgres}");
     let mysql = monitor_sql(Dialect::MySql, Scope::UnusedIndexes).unwrap();
     assert!(mysql.contains("sys.schema_unused_indexes"), "{mysql}");
+}
+
+#[test]
+fn the_statements_rank_by_total_time_with_a_bound_and_the_text_last() {
+    let postgres = monitor_sql(Dialect::Postgres, Scope::Statements).unwrap();
+    assert!(postgres.contains("FROM pg_stat_statements"), "{postgres}");
+    assert!(postgres.contains("s.total_exec_time"), "{postgres}");
+    assert!(
+        postgres.contains("ORDER BY s.total_exec_time DESC, s.queryid"),
+        "{postgres}"
+    );
+    let bound = format!("LIMIT {STATEMENTS_BOUND}");
+    assert!(postgres.ends_with(&bound), "{postgres}");
+    assert!(postgres.contains("s.query FROM"), "{postgres}");
+    let mysql = monitor_sql(Dialect::MySql, Scope::Statements).unwrap();
+    assert!(
+        mysql.contains("performance_schema.events_statements_summary_by_digest"),
+        "{mysql}"
+    );
+    assert!(
+        mysql.contains("ORDER BY SUM_TIMER_WAIT DESC, DIGEST"),
+        "{mysql}"
+    );
+    assert!(mysql.ends_with(&bound), "{mysql}");
+    assert!(mysql.contains("DIGEST_TEXT AS query FROM"), "{mysql}");
+}
+
+#[test]
+fn only_postgres_and_mysql_say_what_the_statements_need() {
+    for dialect in [Dialect::Postgres, Dialect::MySql] {
+        assert!(statements_setup(dialect).is_some(), "{dialect:?}");
+    }
+    assert!(
+        statements_setup(Dialect::Postgres)
+            .unwrap()
+            .contains("pg_stat_statements")
+    );
+    assert!(
+        statements_setup(Dialect::MySql)
+            .unwrap()
+            .contains("performance_schema")
+    );
+    for dialect in [
+        Dialect::Sqlite,
+        Dialect::DuckDb,
+        Dialect::Redis,
+        Dialect::Kafka,
+    ] {
+        assert_eq!(statements_setup(dialect), None, "{dialect:?}");
+    }
+}
+
+#[test]
+fn the_setup_of_the_statements_follows_the_error() {
+    assert!(statements_missing(
+        Dialect::Postgres,
+        "ERROR: relation \"pg_stat_statements\" does not exist"
+    ));
+    assert!(statements_missing(
+        Dialect::Postgres,
+        "ERROR: column s.total_exec_time does not exist"
+    ));
+    assert!(!statements_missing(
+        Dialect::Postgres,
+        "ERROR: syntax error at or near \"LIMIT\""
+    ));
+    assert!(statements_missing(
+        Dialect::MySql,
+        "Table 'performance_schema.events_statements_summary_by_digest' doesn't exist"
+    ));
+    assert!(!statements_missing(
+        Dialect::MySql,
+        "ERROR 1064 (42000): You have an error in your SQL syntax"
+    ));
+    assert!(!statements_missing(
+        Dialect::Sqlite,
+        "no such table: pg_stat_statements"
+    ));
 }
 
 #[test]

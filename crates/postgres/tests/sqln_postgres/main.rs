@@ -78,3 +78,27 @@ async fn a_stop_before_the_start_writes_nothing() {
         first_cell(session, "DROP TABLE t_stop_start").await;
     }
 }
+
+/// CockroachDB has no `pg_cancel_backend`, `pg_terminate_backend`, or `pg_blocking_pids`.
+/// The error must say the server is not PostgreSQL and name the commands it has.
+#[tokio::test]
+async fn cockroach_explains_the_missing_session_functions() {
+    use sqln_core::text;
+    use sqln_testkit::sink::new_sink;
+    let Some(connector) = cockroach() else { return };
+    let mut session = connector.connect().await.unwrap();
+    for sql in [
+        "SELECT pg_catalog.pg_cancel_backend(1)",
+        "SELECT pg_catalog.pg_terminate_backend(1)",
+        "SELECT pg_catalog.pg_blocking_pids(1)",
+    ] {
+        let error = session.run(sql, new_sink(10).0).await.err().unwrap();
+        assert!(
+            error
+                .message
+                .ends_with(text::POSTGRES_LACKS_BACKEND_FUNCTION),
+            "{sql}: {}",
+            error.message
+        );
+    }
+}

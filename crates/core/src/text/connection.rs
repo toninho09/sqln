@@ -235,6 +235,16 @@ pub const FIELD_BUSY: &str = "Lock limit (seconds)";
 pub const FIELD_POOL: &str = "Pool limit";
 pub const FIELD_READ_ONLY: &str = "Read only";
 pub const FIELD_PRODUCTION: &str = "Production";
+pub const FIELD_MASK_COLUMNS: &str = "Hide columns";
+pub const FORM_MASK_COLUMNS_LONG: &str =
+    "Hide columns takes at most 32 names of 128 characters, without control characters.";
+/// The note of a save whose hidden patterns match no loaded column.
+pub fn mask_unmatched(patterns: &[String]) -> String {
+    format!(
+        "Saved. No loaded column matches the hidden pattern {}. Columns load as you open tables, so check the spelling.",
+        patterns.join(", ")
+    )
+}
 pub const FIELD_SRV: &str = "SRV record";
 pub const FIELD_CLOUD_ID: &str = "Cloud ID";
 pub const FIELD_AUTH: &str = "Sign in with";
@@ -259,6 +269,7 @@ pub const VALUE_REDIS: &str = "Redis/Valkey";
 pub const VALUE_KAFKA: &str = "Kafka";
 pub const VALUE_DATABRICKS: &str = "Databricks";
 pub const VALUE_CLICKHOUSE: &str = "ClickHouse";
+pub const VALUE_TRINO: &str = "Trino";
 pub const VALUE_LIBSQL: &str = "libSQL/Turso";
 pub const VALUE_MONGODB: &str = "MongoDB";
 pub const VALUE_ELASTICSEARCH: &str = "Elasticsearch/OpenSearch";

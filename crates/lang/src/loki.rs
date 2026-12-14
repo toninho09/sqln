@@ -286,7 +286,8 @@ pub fn structure_sql(scope: Scope, relation: &RelationRef, section: Section) -> 
             | Scope::Locks
             | Scope::Queries
             | Scope::TableSizes
-            | Scope::UnusedIndexes,
+            | Scope::UnusedIndexes
+            | Scope::Statements,
             _,
         ) => None,
         (Scope::Schema | Scope::Connection, _) => Some("GET /loki/api/v1/labels".to_owned()),

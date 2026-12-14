@@ -207,6 +207,7 @@ const OTHER_FIXTURES: &[Action] = &[
     Action::OpenQueries,
     Action::OpenTableSizes,
     Action::OpenUnusedIndexes,
+    Action::OpenStatements,
     Action::ChooseSchema,
     Action::NavigatorDisconnect,
     Action::NavigatorSessions,
@@ -214,6 +215,7 @@ const OTHER_FIXTURES: &[Action] = &[
     Action::NavigatorQueries,
     Action::NavigatorTableSizes,
     Action::NavigatorUnusedIndexes,
+    Action::NavigatorStatements,
     Action::GridCancelQuery,
     Action::GridEndSession,
 ];

@@ -85,6 +85,9 @@ pub enum Field {
     Pool,
     ReadOnly,
     Production,
+    /// The names of the result columns whose values the grid, the copy, the export, and the
+    /// agent show as `********`. A name can hold `*` as a wildcard.
+    MaskColumns,
     ConnectTimeout,
     SqlTimeout,
     IdleTimeout,
@@ -404,6 +407,7 @@ impl ConnectionForm {
         let idle_seconds = definition.idle_timeout.map_or(0, |time| time.as_secs());
         form.set(Field::IdleTimeout, idle_seconds.to_string());
         form.set(Field::Schemas, definition.schemas.join(", "));
+        form.set(Field::MaskColumns, definition.mask_columns.join(", "));
         form.set(
             Field::PreConnect,
             definition.pre_connect.clone().unwrap_or_default(),
@@ -664,6 +668,7 @@ impl ConnectionForm {
             fields.push(Field::ReadOnly);
         }
         fields.push(Field::Production);
+        fields.push(Field::MaskColumns);
         if !self.kind.is_file() {
             fields.push(Field::ConnectTimeout);
         }

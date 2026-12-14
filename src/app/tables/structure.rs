@@ -191,7 +191,22 @@ impl App {
         let user = cell(1).unwrap_or_default();
         let query = cell(row.columns().saturating_sub(1)).unwrap_or_default();
         let blocking = tab.shows_locks();
-        let body = text::session_signal_body(signal, session, &user, &short(&query), blocking);
+        let chain = tab
+            .result
+            .table
+            .columns
+            .iter()
+            .position(|name| name == "chain")
+            .and_then(cell)
+            .filter(|_| blocking);
+        let body = text::session_signal_body(
+            signal,
+            session,
+            &user,
+            &short(&query),
+            blocking,
+            chain.as_deref(),
+        );
         let (title, option) = match signal {
             SessionSignal::CancelQuery => (text::TITLE_CANCEL_QUERY, text::OPTION_CANCEL_QUERY),
             SessionSignal::EndSession => (text::TITLE_END_SESSION, text::OPTION_END_SESSION),
@@ -284,6 +299,7 @@ impl App {
                 Scope::Queries => text::QUERIES_REFUSED,
                 Scope::TableSizes => text::TABLE_SIZES_REFUSED,
                 Scope::UnusedIndexes => text::UNUSED_INDEXES_REFUSED,
+                Scope::Statements => text::STATEMENTS_REFUSED,
                 _ => text::STRUCTURE_REFUSED,
             };
             self.status = Some(reason.to_owned());

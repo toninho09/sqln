@@ -19,6 +19,7 @@ pub enum SourceKind {
     Kafka,
     Databricks,
     ClickHouse,
+    Trino,
     Libsql,
     Mongodb,
     Elasticsearch,
@@ -29,11 +30,12 @@ pub enum SourceKind {
 
 impl SourceKind {
     /// The kinds in the order of the choice of the connection form.
-    pub const FORM_ORDER: [SourceKind; 14] = [
+    pub const FORM_ORDER: [SourceKind; 15] = [
         SourceKind::Postgres,
         SourceKind::MySql,
         SourceKind::Databricks,
         SourceKind::ClickHouse,
+        SourceKind::Trino,
         SourceKind::Sqlite,
         SourceKind::Libsql,
         SourceKind::Redis,
@@ -55,6 +57,7 @@ impl SourceKind {
             SourceKind::Kafka => Some(Engine::Kafka),
             SourceKind::Databricks => Some(Engine::Databricks),
             SourceKind::ClickHouse => Some(Engine::ClickHouse),
+            SourceKind::Trino => Some(Engine::Trino),
             SourceKind::Libsql => Some(Engine::Libsql),
             SourceKind::Mongodb => Some(Engine::Mongodb),
             SourceKind::Elasticsearch => Some(Engine::Elasticsearch),
@@ -74,6 +77,7 @@ impl SourceKind {
             Engine::Kafka => SourceKind::Kafka,
             Engine::Databricks => SourceKind::Databricks,
             Engine::ClickHouse => SourceKind::ClickHouse,
+            Engine::Trino => SourceKind::Trino,
             Engine::Libsql => SourceKind::Libsql,
             Engine::Mongodb => SourceKind::Mongodb,
             Engine::Elasticsearch => SourceKind::Elasticsearch,

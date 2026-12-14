@@ -73,6 +73,8 @@ pub enum SinkEvent {
         progress: Option<Arc<ReadProgress>>,
         /// What the connector knows of the chart of the result.
         chart: Option<crate::chart::ChartHint>,
+        /// How many columns of the result the connection hides.
+        masked: usize,
     },
     Rows {
         key: StatementKey,
@@ -182,6 +184,10 @@ pub struct ResultSink {
     chart: Option<crate::chart::ChartHint>,
     /// What a `COPY ... FROM STDIN` sends to the server.
     copy_input: Option<CopyInput>,
+    /// The columns of the connection that no row leaves with its value.
+    /// The mask, and one flag for each column of the open result. Boxed: most sinks have
+    /// no mask.
+    masking: Option<Box<Masking>>,
 }
 
 /// What a `COPY ... FROM STDIN` sends: the file that the user chose, or the rows of an
@@ -226,7 +232,35 @@ impl ResultSink {
             progress: None,
             chart: None,
             copy_input: None,
+            masking: None,
         }
+    }
+
+    fn hide(&self, row: Row) -> Row {
+        match &self.masking {
+            Some(masking) => crate::mask::hide(row, &masking.hidden),
+            None => row,
+        }
+    }
+
+    /// Adds what the statement text says about its hidden columns: an alias or an expression
+    /// of a hidden column is hidden too. Needs `mask`.
+    pub fn mask_derived(&mut self, derived: Option<crate::mask::Derived>) {
+        if let Some(masking) = &mut self.masking {
+            masking.derived = derived;
+        }
+    }
+
+    /// Hides the value of the columns that the mask names, in every result of this sink:
+    /// the grid, a capture, and an export all receive the hidden row.
+    pub fn mask(&mut self, mask: Option<Arc<crate::mask::ColumnMask>>) {
+        self.masking = mask.map(|mask| {
+            Box::new(Masking {
+                mask,
+                derived: None,
+                hidden: Vec::new(),
+            })
+        });
     }
 
     pub fn stream(&mut self, stream: bool) {
@@ -279,6 +313,7 @@ impl ResultSink {
     }
 
     fn store(&mut self, row: Row) -> Flow {
+        let row = self.hide(row);
         if self.stopping.is_cancelled() {
             return Flow::Discard;
         }
@@ -366,7 +401,13 @@ impl ResultSink {
         types: Vec<Option<String>>,
     ) -> Option<SinkEvent> {
         self.open = true;
+        if let Some(masking) = &mut self.masking {
+            masking.hidden = masking.mask.flags(&columns, masking.derived.as_ref());
+        }
         let chart = self.chart.take();
+        let masked = self.masking.as_ref().map_or(0, |masking| {
+            masking.hidden.iter().filter(|hidden| **hidden).count()
+        });
         if let Some(capture) = &self.capture {
             capture
                 .lock()
@@ -385,6 +426,7 @@ impl ResultSink {
             live: self.live,
             progress: self.progress.clone(),
             chart,
+            masked,
         })
     }
 
@@ -432,6 +474,7 @@ impl ResultSink {
     /// live drops the row after the stop.
     pub async fn push_received(&mut self, row: Row) {
         if self.live.is_some() && self.stopping.is_cancelled() {
+            let row = self.hide(row);
             self.batch.push(row);
             self.stored += 1;
             self.flush().await;
@@ -519,4 +562,11 @@ impl ResultSink {
         }
         (self.total, self.first_limit)
     }
+}
+
+/// The mask of a sink, with the columns that it hides in the open result.
+struct Masking {
+    mask: Arc<crate::mask::ColumnMask>,
+    derived: Option<crate::mask::Derived>,
+    hidden: Vec<bool>,
 }

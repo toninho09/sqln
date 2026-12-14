@@ -129,6 +129,56 @@ fn the_lock_list_names_the_blocker_and_its_end_frees_the_wait() {
     }
 }
 
+/// Three sessions wait in a line for one row: the second waits for the first, and the
+/// third for the second. The list shows the line as a chain from the session that waits
+/// for no one, and each row names its direct blocker first.
+#[test]
+fn the_lock_list_shows_a_line_of_waits_as_a_chain() {
+    let Some(server) = only(Kind::Postgres) else {
+        return;
+    };
+    let mut first = Harness::open(&server, sessions(1));
+    first.run_ok(&[
+        "DROP TABLE IF EXISTS t_lock_chain",
+        "CREATE TABLE t_lock_chain (id int PRIMARY KEY, a int)",
+        "INSERT INTO t_lock_chain VALUES (1, 0)",
+    ]);
+    let first_id = first.run_ok(&[server.backend_id()]).text(0, 0);
+    first.run_ok(&["BEGIN", "UPDATE t_lock_chain SET a = 1 WHERE id = 1"]);
+    let mut second = Harness::open(&server, sessions(1));
+    let second_id = second.run_ok(&[server.backend_id()]).text(0, 0);
+    let waiting_second = second.start(&["UPDATE t_lock_chain SET a = 2 WHERE id = 1"], false);
+    second.wait_started();
+    let mut third = Harness::open(&server, sessions(1));
+    let third_id = third.run_ok(&[server.backend_id()]).text(0, 0);
+    let waiting_third = third.start(&["UPDATE t_lock_chain SET a = 3 WHERE id = 1"], false);
+    third.wait_started();
+
+    let mut reader = Harness::open(&server, sessions(1));
+    let run = wait_for_lock(&server, &mut reader, &second_id, &third_id);
+    let chain = run.column("chain");
+    let line = format!("{first_id} > {second_id} > {third_id}");
+    assert!(chain.contains(&line), "{line} {chain:?}");
+    let short = format!("{first_id} > {second_id}");
+    assert!(chain.contains(&short), "{short} {chain:?}");
+
+    let end = signal_sql(
+        server.dialect(),
+        SessionSignal::EndSession,
+        first_id.parse().unwrap(),
+    );
+    reader.run_ok(&[&end.unwrap()]);
+    assert_eq!(
+        second.collect(waiting_second).end,
+        Some(ExecutionEnd::Completed)
+    );
+    assert_eq!(
+        third.collect(waiting_third).end,
+        Some(ExecutionEnd::Completed)
+    );
+    third.run_ok(&["DROP TABLE t_lock_chain"]);
+}
+
 #[test]
 fn a_signal_to_a_missing_session_reaches_the_tab_of_each_server() {
     let missing = 2_147_483_647;
@@ -273,5 +323,30 @@ fn the_table_sizes_and_the_unused_indexes_list_a_new_table() {
             server.kind
         );
         h.run_ok(&["DROP TABLE t_monitor"]);
+    }
+}
+
+/// A statement that ran is ranked with its calls and its text.
+#[test]
+fn the_slowest_statements_list_a_statement_that_ran() {
+    for server in servers() {
+        let mut h = Harness::open(&server, sessions(1));
+        if server.dialect() == Dialect::Postgres {
+            h.run_ok(&["CREATE EXTENSION IF NOT EXISTS pg_stat_statements"]);
+        }
+        // A slow statement ranks near the top, so the cap of 200 rows keeps it.
+        let sleep = match server.dialect() {
+            Dialect::Postgres => "SELECT pg_sleep(0.5) AS sqln_marker",
+            _ => "SELECT SLEEP(0.5) AS sqln_marker",
+        };
+        h.run_ok(&[sleep]);
+        let run = monitor_list(&mut h, server.dialect(), Scope::Statements);
+        assert!(!run.column("calls").is_empty(), "{:?}", server.kind);
+        let texts = run.column("query");
+        assert!(
+            texts.iter().any(|text| text.contains("sqln_marker")),
+            "{:?} {texts:?}",
+            server.kind
+        );
     }
 }

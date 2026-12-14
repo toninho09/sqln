@@ -329,7 +329,10 @@ impl App {
         }
         if matches!(
             action,
-            Action::GridProfile | Action::GridChart | Action::GridComparePrevious
+            Action::GridProfile
+                | Action::GridChart
+                | Action::GridComparePrevious
+                | Action::GridCompareConnection
         ) {
             self.perform_analysis(action);
             return true;
@@ -392,6 +395,7 @@ impl App {
             Action::OpenQueries => self.open_monitor(crate::structure::Scope::Queries),
             Action::OpenTableSizes => self.open_monitor(crate::structure::Scope::TableSizes),
             Action::OpenUnusedIndexes => self.open_monitor(crate::structure::Scope::UnusedIndexes),
+            Action::OpenStatements => self.open_monitor(crate::structure::Scope::Statements),
             Action::OpenSqlFile => self.start_open_sql_file(),
             Action::OpenDiagram => self.open_diagram_here(),
             Action::OpenCompare => self.open_compare_here(),
@@ -458,6 +462,7 @@ impl App {
             | Action::NavigatorQueries
             | Action::NavigatorTableSizes
             | Action::NavigatorUnusedIndexes
+            | Action::NavigatorStatements
             | Action::NavigatorGenerate
             | Action::NavigatorImport
             | Action::NavigatorCopyName
@@ -709,6 +714,7 @@ fn home_allows(action: Action) -> bool {
                 | OpenQueries
                 | OpenTableSizes
                 | OpenUnusedIndexes
+                | OpenStatements
                 | OpenDiagram
                 | OpenCompare
                 | OpenSqlFile

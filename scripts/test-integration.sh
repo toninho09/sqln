@@ -28,7 +28,7 @@ services() {
     sql) echo "postgres mysql cockroach tidb" ;;
     redis) echo "redis redis-open valkey" ;;
     kafka) echo "kafka schema-registry" ;;
-    http) echo "clickhouse libsql" ;;
+    http) echo "clickhouse trino libsql" ;;
     mongodb) echo "mongodb" ;;
     search) echo "elasticsearch opensearch" ;;
     metrics) echo "prometheus" ;;
@@ -56,7 +56,7 @@ vars() {
     sql) echo "SQLN_TEST_POSTGRES SQLN_TEST_MYSQL SQLN_TEST_COCKROACH SQLN_TEST_TIDB" ;;
     redis) echo "SQLN_TEST_REDIS SQLN_TEST_REDIS_OPEN SQLN_TEST_VALKEY" ;;
     kafka) echo "SQLN_TEST_KAFKA SQLN_TEST_KAFKA_SASL SQLN_TEST_SCHEMA_REGISTRY" ;;
-    http) echo "SQLN_TEST_CLICKHOUSE SQLN_TEST_LIBSQL" ;;
+    http) echo "SQLN_TEST_CLICKHOUSE SQLN_TEST_TRINO SQLN_TEST_LIBSQL" ;;
     mongodb) echo "SQLN_TEST_MONGODB" ;;
     search) echo "SQLN_TEST_ELASTICSEARCH SQLN_TEST_OPENSEARCH" ;;
     metrics) echo "SQLN_TEST_PROMETHEUS SQLN_PROMETHEUS_TLS_PORT" ;;
@@ -76,7 +76,7 @@ plan() {
       "sqln_runtime ai_schema::" ;;
     redis) printf '%s\n' "sqln redis:: agent::" ;;
     kafka) printf '%s\n' "sqln kafka:: ai_explain::" ;;
-    http) printf '%s\n' "sqln data_edit_exec::" "sqln_http clickhouse::" "sqln_http libsql::" ;;
+    http) printf '%s\n' "sqln data_edit_exec::" "sqln_http clickhouse::" "sqln_http trino::" "sqln_http libsql::" ;;
     mongodb) printf '%s\n' "sqln_mongodb" "sqln_runtime ai_schema::mongodb" ;;
     search) printf '%s\n' "sqln_http elasticsearch::" ;;
     metrics) printf '%s\n' "sqln_http prometheus::" "sqln_lang prometheus::" \

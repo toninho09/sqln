@@ -1,4 +1,4 @@
-//! The connectors of SQLN that speak HTTP: ClickHouse, libSQL, Elasticsearch, Loki, and
+//! The connectors of SQLN that speak HTTP: ClickHouse, Trino, libSQL, Elasticsearch, Loki, and
 //! Prometheus. They share `reqwest` and the REST layer of `sqln-session`. Each one is a
 //! feature, so a build keeps only the drivers that it names.
 
@@ -12,6 +12,8 @@ pub mod libsql;
 pub mod loki;
 #[cfg(feature = "prometheus")]
 pub mod prometheus;
+#[cfg(feature = "trino")]
+pub mod trino;
 
 // Each driver uses a part of these names, so a build with few features leaves some unused.
 #[allow(unused_imports)]

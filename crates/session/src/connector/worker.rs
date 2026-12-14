@@ -73,7 +73,7 @@ pub fn control_sql(command: TransactionCommand) -> &'static str {
 enum Request {
     Trace(Option<TraceContext>),
     Context(SessionContext, Reply<()>),
-    Run(String, Vec<Parameter>, ResultSink, Reply<StatementEnd>),
+    Run(String, Vec<Parameter>, Box<ResultSink>, Reply<StatementEnd>),
     TransactionState(oneshot::Sender<TransactionState>),
     Control(TransactionCommand, Reply<()>),
     Catalog(Reply<Catalog>),
@@ -110,7 +110,7 @@ impl Inbox {
                 Request::Run(sql, parameters, sink, reply) => {
                     let command = crate::sql::parameters::command(&sql, &parameters);
                     let _ = reply.send(trace::observe_blocking(&trace, command, || {
-                        connection.run(&sql, &parameters, sink)
+                        connection.run(&sql, &parameters, *sink)
                     }));
                 }
                 Request::TransactionState(reply) => {
@@ -161,7 +161,7 @@ impl Worker {
         parameters: &[Parameter],
         sink: ResultSink,
     ) -> Result<StatementEnd, ExecError> {
-        self.ask(|reply| Request::Run(sql.to_owned(), parameters.to_vec(), sink, reply))
+        self.ask(|reply| Request::Run(sql.to_owned(), parameters.to_vec(), Box::new(sink), reply))
             .await
     }
 

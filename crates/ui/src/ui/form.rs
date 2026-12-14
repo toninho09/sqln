@@ -71,7 +71,9 @@ fn label(kind: SourceKind, field: Field) -> &'static str {
         Field::Host => text::FIELD_HOST,
         Field::Srv => text::FIELD_SRV,
         Field::Port => text::FIELD_PORT,
-        Field::Database if kind == SourceKind::Databricks => text::FIELD_CATALOG,
+        Field::Database if matches!(kind, SourceKind::Databricks | SourceKind::Trino) => {
+            text::FIELD_CATALOG
+        }
         Field::Database if kind == SourceKind::Cassandra => text::FIELD_KEYSPACE,
         Field::Database => text::FIELD_DATABASE,
         Field::User => text::FIELD_USER,
@@ -106,6 +108,7 @@ fn label(kind: SourceKind, field: Field) -> &'static str {
         Field::Pool => text::FIELD_POOL,
         Field::ReadOnly => text::FIELD_READ_ONLY,
         Field::Production => text::FIELD_PRODUCTION,
+        Field::MaskColumns => text::FIELD_MASK_COLUMNS,
         Field::ConnectTimeout => text::FIELD_CONNECT,
         Field::SqlTimeout => text::FIELD_SQL_TIMEOUT,
         Field::IdleTimeout => text::FIELD_IDLE_TIMEOUT,

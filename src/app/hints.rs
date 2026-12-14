@@ -336,6 +336,7 @@ impl App {
             (Action::ChartServerCount, "count on server", true),
             (Action::GridChart, "chart", true),
             (Action::GridComparePrevious, "compare", true),
+            (Action::GridCompareConnection, "other conn", true),
             (Action::GridCloseResult, "close result", true),
         ]);
         self.hints_when(&commands)
@@ -526,6 +527,7 @@ impl App {
             (Action::NavigatorQueries, "queries", true),
             (Action::NavigatorTableSizes, "sizes", true),
             (Action::NavigatorUnusedIndexes, "unused idx", true),
+            (Action::NavigatorStatements, "slow", true),
             (Action::NavigatorCopyName, "copy name", true),
             (Action::NavigatorMoveToFolder, "move to folder", true),
             (Action::NavigatorMoveUp, "move up", true),

@@ -218,6 +218,8 @@ pub(super) struct Background {
     pub(super) exports: export::Exports,
     /// The imports in progress, with at most one for each tab.
     pub(super) imports: Vec<import::ImportRun>,
+    /// The runs of a statement on another connection in progress.
+    pub(super) remote_runs: Vec<remote_run::RemoteRead>,
     /// The reads of a DDL in progress.
     pub(super) definitions: Vec<definition::DefinitionRead>,
     /// The answers of the file reads of the import dialog.

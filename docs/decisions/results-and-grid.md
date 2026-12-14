@@ -2,6 +2,52 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## The grid says how many columns are hidden — 2026-12-14
+
+The owner approved two aids around the hidden columns.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Summary | The summary of a result of a console ends with `N columns hidden` when the connection hid any. The event of the columns carries the count (`masked`) | A mark in the header of each column | A derived column has no name rule to show. The header text feeds copy and sort |
+| Save | After saving a connection, if the loaded catalog has columns and a pattern of Hide columns matches none of them, the status line names the pattern | A refusal of the save. A warning with no loaded column | Columns load while the user opens tables, so a pattern can match later. The warning only helps a typo |
+
+## Hidden columns follow aliases and expressions — 2026-12-14
+
+The owner approved closing the alias gap of the hidden columns. This replaces the "Alias" row of the decision below.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Rule | A result column is hidden when its name matches, or when its select item reads a hidden column or an alias that carries one: `email AS contact`, `upper(email)`, `SELECT e FROM (SELECT email AS e ...)`, a `WITH` alias, and each branch of a `UNION` | Name only | An alias or a function showed the value |
+| Where | `sqln_sql::sql::derived_columns` reads the tokens of the statement, and the runner gives its `Derived` to the sink with `mask_derived`. The sink combines it with the name flags when the columns arrive | A rule in each screen | The sink is the one place that every output passes |
+| Position | By item position when the list has no `*`. With `*` or `t.*`, by the alias names only | Guessing the columns of a wildcard | The server decides them |
+| Cost | A computed item that only reads a hidden column, such as `count(email)`, is hidden too | An exception for aggregates | One simple rule is easy to explain |
+| Limit | Best effort: a view, a function of the server, and a `SELECT *` over a renamed table column still show the value. SQL languages only (SQL and CQL) | A full SQL parser | The mask guards against a slip. The text still says to use database permissions |
+
+## Hidden columns of a connection — 2026-12-14
+
+The owner approves a list of column names for each connection whose values SQLN replaces with `********`, so a screen share, a copy, an export, or the agent of the connection never receives them.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Setting | `maskColumns` of the connection (field **Hide columns**): up to 32 names of up to 128 characters. A name matches the name of a result column, ignoring case, and `*` matches any text | A rule for each table, or a regex | A short list is easy to read and to review in a shared file |
+| Where | `ResultSink` of every statement, before the memory budget, the grid, a capture, or an export read the row. One place covers the grid, the copy, the export, the agent, and the batch | A mask in each screen | A new screen could skip it |
+| Value | `NULL` stays `NULL`. Any other value, text or binary, becomes `********` | Keeping a part of the value | A part of a card or an email still identifies it |
+| Alias | The mask names the column of the result. `SELECT email AS contact` shows the value | Parsing the SQL for the source column | It is a display rule, not a permission. The text says to use database permissions for real protection |
+| Edit | A table tab with a hidden column refuses every cell edit, new row, and delete mark, and says why | Editing the other columns | A key or an old value in the `WHERE` would be `********` |
+| Diff and compare | Both sides use the masked values | Reading the real values | The same rule must hold in every output |
+
+## Compare a result with the same statement on another connection — 2026-12-14
+
+The owner approves comparing the same read on two connections, for example a staging and a production database, with the diff that `D` already gives.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Command | `gridCompareConnection` (`X`) in the result of a console. A list of the other connections with the same dialect, then the run, then the key picker of `D` | A new dialog with two connection fields | The result already holds the statement, the schema, and the parameters |
+| What runs | Only a complete result of one plain read that ran alone (`is_plain_read`). The refusal says the reason | Any statement | A write would run on a second database |
+| Run | A temporary task of the pool of the chosen connection, like the read of a DDL, with its credential, trust, audit, row cap, and timeout | A shared console of the connection | The run must not touch a console or a transaction of the user |
+| Output | A new tab named after the connection, after the grids of the statement. The selected tab stays. A new run of the statement removes it | Keeping the rows only inside the diff | The user can read, search, and export the other side |
+| Different columns, or rows cut by the cap | The tab opens with a message, and no comparison starts | A partial diff | `D` already requires complete tabs with the same columns |
+
 ## Result differences as a grid tab — 2026-12-12
 
 The owner asks for the differences of two results in a grid, with no fixed baseline. The comparison of `D` keeps its choice of the other tab and of the key columns.

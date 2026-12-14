@@ -22,6 +22,7 @@ pub mod worker;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use tokio_util::sync::CancellationToken;
 
 use self::duckdb::Extension;
 use self::target::Secret;
@@ -259,7 +260,13 @@ pub trait Canceller: Send + Sync {
 /// here, and a stop after it finds a statement that the canceller knows. A database that
 /// runs in its own thread keeps a short time between the check and the start.
 pub fn check_stop(sink: &ResultSink) -> Result<(), ExecError> {
-    if sink.stop_token().is_cancelled() {
+    check_stop_token(&sink.stop_token())
+}
+
+/// Refuses a request when its stop came first. A driver that retries a request calls it
+/// between two tries, where only the token is at hand.
+pub fn check_stop_token(token: &CancellationToken) -> Result<(), ExecError> {
+    if token.is_cancelled() {
         return Err(ExecError::with_kind(
             ErrorKind::Canceled,
             crate::text::STOPPED_BEFORE_SEND,

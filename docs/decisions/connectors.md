@@ -2,6 +2,68 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Missing PostgreSQL functions on compatible servers — 2026-12-14
+
+The owner approved a clear message for the commands that CockroachDB cannot run, with no detection of the server.
+
+| Point | Decision | Rejected | Reason |
+|---|---|---|---|
+| When | A PostgreSQL error `42883` on a statement that names `pg_blocking_pids`, `pg_cancel_backend`, or `pg_terminate_backend` | A flavor read from `version()` at each connection | The error already proves the server lacks the function, and the connection needs no extra round trip |
+| Text | The error of the server, then a line that says the server is not PostgreSQL and names `CANCEL QUERY` and `CANCEL SESSION` | Replacing the error of the server | The original text stays visible |
+| Tests | One unit test of the rule, and one test against the CockroachDB service of `compose.test.yaml` | Only a unit test | The real error code is the proof |
+| Later | A stored flavor (CockroachDB, YugabyteDB, Redshift) can come when a feature needs to branch on it, such as a CockroachDB lock query | A flavor now | No feature uses it yet |
+
+## Trino connector — 2026-12-14
+
+The owner approved Trino as a source over the client REST protocol, as a feature of `sqln-http`.
+
+| Point | Decision | Rejected | Reason |
+|---|---|---|---|
+| Protocol | `POST /v1/statement`, then a `GET` of each `nextUri`; a stop is a `DELETE` of the last `nextUri` | A JDBC or native driver | The protocol is plain HTTP and needs no library beyond `reqwest` |
+| Session | None: each request carries `X-Trino-User`, the catalog, and the schema | A `SET SESSION` chain | The server keeps no state that SQLN must clean up, so the pool cleanup is `ResetOutcome::Clean` |
+| Catalog | The **Catalog** of the connection (`database`) gives the tree: the schemas and relations of its `information_schema`. Without it, the tree explains why it is empty | The `catalog.schema` names of all catalogs, as in Databricks | A federated Trino has many catalogs, and reading all of them is slow and can fail |
+| Password | Only over TLS, with Basic authentication. The next page is followed only when it is on the host of the connection | Plain HTTP with a password | Trino refuses it, and a link to another host could take the password |
+| Capabilities | Read and run only: no transactions, data edit, `EXPLAIN` tab, or compare | A guess for each connector behind Trino | Trino accepts the statements of its catalogs, and the result has no key to edit |
+| Password command | `accepts_password_command` is true, as for the other HTTP sources | Only a static password | A token of an OAuth or JWT setup often comes from a command |
+| Guide | No `docs/TRINO.md`: the section of the README and `docs/CONNECTIONS.md` are enough for a SQL source with no own language | One more guide | The language is Trino SQL |
+
+## Bucket patterns in a DuckDB data URL — 2026-12-14
+
+The owner approved reading many files of a bucket as one table, such as `s3://bucket/events/**/*.parquet`.
+
+| Point | Decision | Rejected | Reason |
+|---|---|---|---|
+| Where | The path of an `s3`, `gs`, or `azure` URL takes `*` and `**`. `http`, `https`, `hf`, and a local path still refuse `*` | A pattern in every scheme | A web server cannot list files, and a local pattern could read a file that the user did not name |
+| Other pattern characters | `?` and `[` stay refused, and `*` in the host is refused | Full glob syntax | One simple rule is easy to review before DuckDB reads the files |
+| Columns | The view reads with `union_by_name = true`: a column that a file lacks is `NULL` | The columns of the first file only | Files of a bucket drift over time |
+| Name | A pattern has no file name, so the folder before the first `*`, or the bucket, names the view and the connection | A fixed `data` name | The navigator shows what the connection reads |
+| Credentials | The same storage keys and consent of the extension as a single URL | A new credential mode | Nothing changes for the secret |
+
+## Lock chain — 2026-12-14
+
+The owner approved the list of the lock waits as a line of waits, not as a flat list of pairs.
+
+| Point | Decision | Rejected | Reason |
+|---|---|---|---|
+| Order | A recursive query walks the waits from the sessions that wait for no one, and the rows follow the line | A tree widget in the grid | The grid keeps its pages, search, copy, and export |
+| Column | A `chain` column after the two users of the blocker and the two of the waiter, as `5 > 7 > 9` | An indent in the name of a column | The text copies and exports as it shows |
+| Signal | The first column is still the session that blocks the row, and the question names the line when it holds more than two sessions | A signal to the root of the line | The user chooses the session; the question says what ending it frees |
+| Cycle | A cycle that no session outside it reaches starts at its lowest session, and its last row names the session that closes it, as `5 > 7 > 5`. A walk from a session that waits for no one stops at a session that it already shows | Only the sessions that wait for no one start a line | A deadlock that waits for its detector (`deadlock_timeout` of PostgreSQL) would show no row |
+| Versions | MySQL 8.0 and MariaDB 10.6 or newer. MySQL 5.7 shows the error of the server | A flat list for MySQL 5.7 | MySQL 5.7 has no recursive query, and its support has ended |
+
+## Slowest statements — 2026-12-14
+
+The owner approved a list of the statements that cost the most, as one more scope of the structure tab.
+
+| Point | Decision | Rejected | Reason |
+|---|---|---|---|
+| Place | `Scope::Statements` with `Ctrl+W W`, `W` in the explorer, and a palette command each | A tab of its own | The monitor scopes already give pages, search, copy, export, and refresh |
+| Sources | PostgreSQL: `pg_stat_statements`. MySQL: `performance_schema.events_statements_summary_by_digest` | The slow query log | The two views need no file access on the server |
+| Order and bound | Total time, largest first, with a unique tie-breaker and `LIMIT 200` inside the query | Paging the whole view | The grid sorts the loaded rows, and 200 rows hold the cost head of the list |
+| PostgreSQL version | 13 or newer (`total_exec_time`, `mean_exec_time`) | A version input of `structure_sql` | Older servers show the error of the server with the steps; PostgreSQL 12 is out of support |
+| Missing extension | The tab adds the steps to the error: the text comes from `SqlDialect::statements_setup` | A new `Fix` or a SQLSTATE check | The text stays in the interface and needs no new error plumbing |
+| Signals | None | `q` and `K` on a digest | A row is a digest, not a session |
+
 ## Server monitor lists — 2026-12-12
 
 The owner approved three lists that read the server, as new scopes of the structure tab, not as a new kind of tab.

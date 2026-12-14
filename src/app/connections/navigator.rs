@@ -85,6 +85,9 @@ impl App {
             Action::NavigatorUnusedIndexes => {
                 self.open_row_monitor(&row, crate::structure::Scope::UnusedIndexes)
             }
+            Action::NavigatorStatements => {
+                self.open_row_monitor(&row, crate::structure::Scope::Statements)
+            }
             Action::NavigatorGenerate => self.open_templates(&row),
             Action::NavigatorImport => self.import_row(&row),
             Action::NavigatorCopyName => {

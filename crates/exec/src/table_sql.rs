@@ -8,6 +8,7 @@ use crate::grid::{Row, Value};
 use crate::sql::dialect::Language;
 use crate::sql::literal::value_literal;
 use crate::sql::{Dialect, TokenKind, cql, from_clause, quote_identifier, split, tokenize};
+use crate::structure::Scope;
 use crate::text;
 
 /// Returns true when the text is one statement without an open token. A semicolon,
@@ -112,15 +113,27 @@ pub fn page_sql(
     }
 }
 
+/// Returns the rows that the query of a structure bounds itself, when it does. The list of
+/// statements carries `LIMIT 200`, so a tab that shows it asks for no other page.
+pub fn structure_page_rows(scope: Scope) -> Option<usize> {
+    (scope == Scope::Statements).then_some(crate::structure::STATEMENTS_BOUND)
+}
+
 /// Builds the query of one page of the structure of a relation. `read_sql` is the query
-/// of the whole structure, or `None` when the dialect has none.
+/// of the whole structure, or `None` when the dialect has none. The list of statements
+/// carries its own bound, so its single page is the query itself.
 pub fn structure_page_sql(
     dialect: Dialect,
+    scope: Scope,
     read_sql: Option<String>,
     page_size: usize,
     offset: usize,
 ) -> Result<String, String> {
     match dialect.language() {
+        // The list of statements carries its own bound, so one page holds the head of it.
+        _ if scope == Scope::Statements => {
+            read_sql.ok_or_else(|| text::STRUCTURE_REFUSED.to_owned())
+        }
         Language::Cql => read_sql
             .map(|sql| cql::page_text(&sql, offset, page_size.saturating_add(1)))
             .ok_or_else(|| text::STRUCTURE_REFUSED.to_owned()),

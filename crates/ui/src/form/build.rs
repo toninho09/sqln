@@ -15,6 +15,19 @@ use crate::connector::target::{
 use crate::ui::text;
 
 impl ConnectionForm {
+    /// Returns the column names to hide, one for each item of the comma list.
+    pub fn mask_columns(&self) -> Result<Vec<String>, Invalid> {
+        let names = schema_names(self.text(Field::MaskColumns));
+        if names.len() > 32
+            || names
+                .iter()
+                .any(|name| name.chars().count() > 128 || name.contains(char::is_control))
+        {
+            return Err(invalid(Field::MaskColumns, text::FORM_MASK_COLUMNS_LONG));
+        }
+        Ok(names)
+    }
+
     /// Returns the visible schemas of the field. A Redis database must be a number.
     pub fn schemas(&self) -> Result<Vec<String>, Invalid> {
         if !self.has_schemas() {
@@ -458,6 +471,7 @@ impl ConnectionForm {
         let mut definition = Definition::new(name, source);
         definition.pre_connect = pre_connect;
         definition.password_command = password_command;
+        definition.mask_columns = self.mask_columns()?;
         definition.read_only = self.read_only;
         definition.production = self.production;
         definition.theme = self.theme.clone();

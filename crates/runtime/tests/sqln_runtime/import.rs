@@ -477,9 +477,10 @@ fn a_known_key_skips_or_updates_in_the_words_of_the_dialect() {
     );
     let mysql = with_conflict(Dialect::MySql, update());
     assert_eq!(mysql.tail(), " ON DUPLICATE KEY UPDATE `b` = VALUES(`b`)");
-    let ignore = with_conflict(Dialect::MySql, Conflict::Skip);
-    assert_eq!(ignore.head(), "INSERT IGNORE INTO t (`a`, `b`) VALUES ");
-    assert_eq!(ignore.tail(), "");
+    // `INSERT IGNORE` would also hide a `NOT NULL`, type, or foreign key error.
+    let skip = with_conflict(Dialect::MySql, Conflict::Skip);
+    assert_eq!(skip.head(), "INSERT INTO t (`a`, `b`) VALUES ");
+    assert_eq!(skip.tail(), " ON DUPLICATE KEY UPDATE `a` = `a`");
     // A dialect without the clause never writes one.
     let click = with_conflict(Dialect::ClickHouse, Conflict::Skip);
     assert_eq!(click.tail(), "");

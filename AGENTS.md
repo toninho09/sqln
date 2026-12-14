@@ -73,7 +73,7 @@ crates/session/    sqln-session: connector contract, targets, pools, traces, TLS
 crates/lang/       sqln-lang: the languages without a driver library: Kafka, MongoDB, Elasticsearch, Loki, and Prometheus (parsers, rules, guides). ← core, sql
 crates/vault/      sqln-vault: system vault. ← session
 crates/<driver>/   sqln-postgres, -mysql, -sqlite, -duckdb, -redis, -kafka, -databricks, -mongodb, -cassandra: one driver each. ← core, sql, session (kafka: vault, lang; mongodb: lang)
-crates/http/       sqln-http: the drivers over HTTP, one feature each: ClickHouse, libSQL, Elasticsearch, Loki, and Prometheus. ← core, sql, session, lang
+crates/http/       sqln-http: the drivers over HTTP, one feature each: ClickHouse, Trino, libSQL, Elasticsearch, Loki, and Prometheus. ← core, sql, session, lang
 crates/connector/  sqln-connector: facade of the contract and drivers, and the connector factory. ← drivers, store
 crates/store/      sqln-store: configuration, scripts, credentials, and persistence. ← core, session, vault, lang
 crates/agent/      sqln-agent: the protocol, the access policy, and the socket of the local assistant. ← core, sql, session, lang

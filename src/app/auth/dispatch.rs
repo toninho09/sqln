@@ -123,6 +123,13 @@ impl App {
                 statements,
                 schema,
             } => self.start_definition_read(console, connection, statements, schema),
+            Use::RemoteRun {
+                console,
+                connection,
+                statements,
+                schema,
+                parameters,
+            } => self.start_remote_read(console, connection, statements, (schema, parameters)),
             Use::Export { console, read } => self.start_read(console, read),
             Use::Edit { console, job } => self.start_edit_job(console, job),
             Use::Import { console, step } => self.start_import_step(console, step),
@@ -169,6 +176,7 @@ impl App {
             }
             self.cancel_compare_side(id);
             self.cancel_definition(id);
+            self.cancel_remote(id);
         }
         match action {
             Use::Catalog(id, read) => {

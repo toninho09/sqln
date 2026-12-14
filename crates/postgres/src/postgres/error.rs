@@ -4,7 +4,7 @@ use std::io;
 
 use tokio_postgres::error::{DbError, ErrorPosition, SqlState};
 
-use crate::{ErrorKind, ExecError, Fix, describe};
+use crate::{ErrorKind, ExecError, Fix, describe, text};
 
 /// The kind of an error that has no SQLSTATE: the connection or the client library.
 pub(super) fn client_error_kind(error: &tokio_postgres::Error) -> ErrorKind {
@@ -76,12 +76,33 @@ pub(super) fn with_detail(mut message: String, database: &DbError) -> String {
     message
 }
 
+/// The functions that the session commands and the lock waits use, and that PostgreSQL
+/// compatible servers such as CockroachDB lack.
+const BACKEND_FUNCTIONS: [&str; 3] = [
+    "pg_blocking_pids",
+    "pg_cancel_backend",
+    "pg_terminate_backend",
+];
+
+/// Explains an undefined backend function: the server is not PostgreSQL, and a bare
+/// "unknown function" would hide that.
+fn with_server_hint(message: String, state: &SqlState, sql: &str) -> String {
+    let lacks = *state == SqlState::UNDEFINED_FUNCTION
+        && BACKEND_FUNCTIONS.iter().any(|name| sql.contains(name));
+    if lacks {
+        format!("{message}\n{}", text::POSTGRES_LACKS_BACKEND_FUNCTION)
+    } else {
+        message
+    }
+}
+
 pub(super) fn exec_error(error: &tokio_postgres::Error, sql: &str) -> ExecError {
     let Some(database) = error.as_db_error() else {
         return ExecError::with_kind(client_error_kind(error), describe(error));
     };
     let message = format!("{} ({})", database.message(), database.code().code());
     let message = with_detail(message, database);
+    let message = with_server_hint(message, database.code(), sql);
     let offset = match database.position() {
         Some(ErrorPosition::Original(position)) => byte_offset(sql, *position),
         _ => None,
@@ -95,6 +116,23 @@ pub(super) fn exec_error(error: &tokio_postgres::Error, sql: &str) -> ExecError 
 mod tests {
     use super::*;
     use crate::Fix;
+
+    #[test]
+    fn a_missing_backend_function_names_the_server() {
+        let message = "unknown function: pg_blocking_pids() (42883)".to_owned();
+        let hint = |state: &SqlState, sql: &str| with_server_hint(message.clone(), state, sql);
+        let sql = "SELECT pg_catalog.pg_cancel_backend(1)";
+        assert!(
+            hint(&SqlState::UNDEFINED_FUNCTION, sql)
+                .ends_with(text::POSTGRES_LACKS_BACKEND_FUNCTION)
+        );
+        // Another function or another error keeps the message of the server.
+        assert_eq!(
+            hint(&SqlState::UNDEFINED_FUNCTION, "SELECT nope()"),
+            message
+        );
+        assert_eq!(hint(&SqlState::SYNTAX_ERROR, sql), message);
+    }
 
     #[test]
     fn a_configuration_state_gives_its_fix() {

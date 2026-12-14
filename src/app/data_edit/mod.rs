@@ -13,6 +13,7 @@ use crate::edit_form::{Body, EditForm};
 use crate::exec::{ConsoleId, ExecEvent, ExecutionEnd};
 use crate::grid::Value;
 use crate::input::{Action, Chord, Lookup, Region};
+use crate::mask::ColumnMask;
 use crate::sql::literal::is_number;
 use crate::table::EditAfter;
 use crate::ui::text;
@@ -30,18 +31,37 @@ impl App {
         })
     }
 
+    /// The reason that blocks every edit of a table that has a hidden column: the grid
+    /// holds `********`, so a write or a key of a `WHERE` would use the wrong value.
+    fn masked_refusal(&self) -> Option<String> {
+        let tab = self.table()?;
+        let mask = self
+            .connection(tab.connection)?
+            .definition()
+            .and_then(|definition| ColumnMask::new(&definition.mask_columns))?;
+        let hidden = tab
+            .result
+            .table
+            .columns
+            .iter()
+            .any(|column| mask.hides(column));
+        hidden.then(|| text::EDIT_MASKED.to_owned())
+    }
+
     /// The reasons that block a new pending insert row.
     pub(super) fn new_row_refusal(&self) -> Option<String> {
         rules::new_row_refusal(self.table(), self.table_writable())
+            .or_else(|| self.masked_refusal())
     }
 
     /// The reasons that block the delete mark of the row of the cursor.
     pub(super) fn delete_row_refusal(&self) -> Option<String> {
         rules::delete_row_refusal(self.table(), self.table_writable())
+            .or_else(|| self.masked_refusal())
     }
 
     pub(super) fn edit_refusal(&self) -> Option<String> {
-        rules::cell_refusal(self.table()?, self.table_writable())
+        rules::cell_refusal(self.table()?, self.table_writable()).or_else(|| self.masked_refusal())
     }
 
     pub(super) fn can_edit_cell(&self) -> bool {

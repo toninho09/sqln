@@ -72,7 +72,8 @@ impl SqlDialect for Databricks {
                 | Scope::Locks
                 | Scope::Queries
                 | Scope::TableSizes
-                | Scope::UnusedIndexes,
+                | Scope::UnusedIndexes
+                | Scope::Statements,
                 _,
             ) => None,
             (Scope::Schema, _) => Some(all_columns(&namespace(&relation.schema))),

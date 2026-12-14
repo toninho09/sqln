@@ -49,6 +49,7 @@ mod prometheus;
 mod query_parameters;
 mod redis;
 mod refused;
+mod remote_run;
 mod render;
 mod servers;
 mod sql_file;

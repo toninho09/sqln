@@ -47,7 +47,7 @@ Select **Disconnect** to change the other fields.
 
 | Field | Default | Rules |
 |---|---|---|
-| **Type** | PostgreSQL | PostgreSQL, MySQL, Databricks, ClickHouse, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, Prometheus, Grafana Loki, DuckDB, or Kafka. |
+| **Type** | PostgreSQL | PostgreSQL, MySQL, Databricks, ClickHouse, Trino, SQLite, libSQL/Turso, Redis/Valkey, MongoDB, Elasticsearch/OpenSearch, Cassandra/ScyllaDB, Prometheus, Grafana Loki, DuckDB, or Kafka. |
 | **Name** | Empty | Required. Unique in its scope. Letter case does not make names different. |
 | **Folder** | Empty | Optional. Groups connections in the explorer. No space at the start or end. No control characters. |
 | **Scope** | Project, when a project is open | **Project** saves in `.sqln/config.json`. **Global** saves in your user folder. The field shows only for a new connection with a project. |
@@ -65,7 +65,7 @@ Option parameters such as `read_only=true` are refused here. Use the form fields
 |---|---|---|
 | **Host or socket** | Network types | Required. A text that starts with `/` is a Unix socket. Only PostgreSQL, MySQL, and Redis/Valkey accept a socket. |
 | **Port** | Network types | Optional. A number. Empty uses the default port of the type. |
-| **Database** | PostgreSQL, MySQL, Redis/Valkey, ClickHouse, MongoDB | Optional. Redis needs a number. See the MongoDB rule below. |
+| **Database** | PostgreSQL, MySQL, Redis/Valkey, ClickHouse, Trino (**Catalog**), MongoDB | Optional. Redis needs a number. See the MongoDB rule below. |
 | **Catalog** | Databricks | Optional. The start catalog. |
 | **Keyspace** | Cassandra/ScyllaDB | Optional. 1 to 48 ASCII letters, digits, or `_`. The letter case stays. |
 | **Warehouse** | Databricks | Required. The SQL warehouse id. Letters and digits only. |
@@ -87,6 +87,7 @@ Other rules:
 | PostgreSQL | 5432 | Yes |
 | MySQL | 3306 | Yes |
 | ClickHouse | 8123 (ClickHouse Cloud: write 8443) | Yes |
+| Trino | 8080 | Yes |
 | Redis/Valkey | 6379 | No |
 | Kafka | 9092 | No |
 | MongoDB | 27017 | No |
@@ -108,6 +109,8 @@ Select **DuckDB** and enter the URL in **File**. The supported formats are CSV, 
 | `azure`, `abfs`, `abfss` | `azure` | Access key is the account name. Secret key is the account key. Endpoint is optional. |
 | `hf` | `httpfs` | Public datasets only. |
 
+A bucket URL can read many files as one table: `s3://bucket/events/**/*.parquet` or `gs://bucket/logs/*.csv.gz`. `*` matches inside a folder name and `**` matches every folder below. SQLN reads the files that match with the same columns by name, and a column that a file lacks is `NULL`. The view and the connection take the name of the folder before the first `*`, or the bucket name. `?` and `[` are refused, and `http`, `https`, and `hf` take no pattern.
+
 For a public bucket, leave the storage fields empty. To set storage fields, enter an access key. For bucket credentials, select **System vault** to keep the secret key after the session. The `storage` object holds `accessKey`, `region`, and `endpoint`. The connection's `credential` field selects how to store the secret key. SQLN does not write the secret key to `storage`.
 
 SQLN asks to download the extension only if it is missing. For HTTP and HTTPS, **Copy the file** uses a temporary copy instead. In the explorer, **Stop** cancels the copy of the selected connection. In a console, **Stop** cancels the copy of that connection when the console is idle. Disconnect to remove the copy and return to the URL. SQLN asks again when the size is unknown or above 1 GiB. If you confirm a copy of unknown size, SQLN copies until the server finishes or you stop it.
@@ -120,7 +123,7 @@ SQLN asks to download the extension only if it is missing. For HTTP and HTTPS, *
 |---|---|---|
 | **Sign in with** | Elasticsearch/OpenSearch | **User and password** (default) or **API key**. With an API key, **User** hides. |
 | **Sign in with** | Prometheus and Loki | **User and password** (default), **Bearer token**, or **Authorization header**. With a token or a header value, **User** hides, and **Password** holds the secret. The separate **Header** field accepts an optional `Name: value` in all three modes. |
-| **User** | All types except Databricks and libSQL | Required for PostgreSQL, MySQL, and ClickHouse. |
+| **User** | All types except Databricks and libSQL | Required for PostgreSQL, MySQL, ClickHouse, and Trino. |
 | **Password** | Network types | Named **Token** for Databricks and libSQL, and **API key** with that sign-in. |
 | **SASL** | Kafka | `PLAIN`, `SCRAM-SHA-256`, or `SCRAM-SHA-512` (default). Applies with a user. |
 | **Credential** | Network types | **Session only** (default) keeps the password in memory. **System vault** saves it in the Keychain or Secret Service. |
@@ -164,9 +167,10 @@ MongoDB reads the certificate and the key from one PEM file. Give that file in b
 | **Pool limit** | 5 | All | 1 or more sessions. A database in memory uses 1. |
 | **Read only** | Off | All except Kafka | SQLN refuses writes. Use database permissions for real protection. |
 | **Production** | Off | All | Marks the connection. A run that can change data asks first. |
+| **Hide columns** | Empty | All | Names of result columns, with commas and `*`, such as `email, card_*`. Their values show as `********` in the grid, the copy, the export, and the agent. `NULL` stays. A table with a hidden column cannot be edited in the grid. It also hides a column that the statement renames or computes from a hidden column, such as `email AS contact` or `upper(email)`, by reading the select lists of the SQL. This is best effort, and a view still shows the value: use database permissions for real protection. The summary of a result shows `N columns hidden`, and saving the connection warns when a pattern matches no loaded column. |
 | **Connect limit (seconds)** | 30 | Network types | 1 or more. |
 | **Password command** | Empty | PostgreSQL, MySQL | A command whose output is the password of each new session, such as a token of Amazon RDS IAM. See [Password command](SECURITY.md#password-command). |
-| **Run before connecting** | Empty | PostgreSQL, MySQL, Redis, ClickHouse, libSQL, Elasticsearch, Databricks | See below. |
+| **Run before connecting** | Empty | PostgreSQL, MySQL, Redis, ClickHouse, Trino, libSQL, Elasticsearch, Databricks | See below. |
 | **Statement (s, 0 = none)** | 30 | All | Time limit of one statement. `0` removes the limit. |
 | **Idle limit (s, 0 = none)** | 300 | All | An idle pooled session closes after this time. `0` keeps it open. A database in memory never closes. |
 | **Theme** | Default | All | Colors the tabs of this connection. |
@@ -178,7 +182,7 @@ The command opens a local port, for example with `ssh` or `kubectl`.
 
 - It is one line, and it uses `SQLN_LOCAL_PORT`.
 - It needs a host name. It does not work with a socket.
-- Databricks, ClickHouse, libSQL, and Elasticsearch need a host name, not an IP address.
+- Databricks, ClickHouse, Trino, libSQL, and Elasticsearch need a host name, not an IP address.
 - SQLN asks you to trust the command before the first run.
 
 See the full rules and examples in [Command before a connection](SECURITY.md#command-before-a-connection).
@@ -210,7 +214,7 @@ See [Settings](SETTINGS.md#files-and-folders) for the file location.
 
 | Key | Meaning |
 |---|---|
-| `id`, `name`, `kind` | Identity. `kind` is `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, or `loki`. |
+| `id`, `name`, `kind` | Identity. `kind` is `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `trino`, `libsql`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, or `loki`. |
 | `host`, `port`, `database`, `username` | Network address and user. |
 | `file` | SQLite or DuckDB file, or a DuckDB data URL. |
 | `storage` | Optional bucket settings for a DuckDB data URL. |
@@ -221,6 +225,7 @@ See [Settings](SETTINGS.md#files-and-folders) for the file location.
 | `readOnly`, `production` | Safety flags. |
 | `foreignKeys`, `busyTimeoutMillis` | SQLite. |
 | `theme`, `icon`, `folder`, `schemas` | Appearance and explorer. |
+| `maskColumns` | List of the column names to hide. |
 | `sasl`, `schemaRegistry`, `consumerGroup`, `topics`, `maxScan` | Kafka only. |
 | `warehouse` | Databricks only, and required there. |
 | `srv`, `mongodbOptions` | MongoDB only. Options: `authSource`, `authMechanism`, `replicaSet`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, `directConnection`. |

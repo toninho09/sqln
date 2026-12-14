@@ -92,6 +92,14 @@ impl SqlDialect for MySqlMode {
         MySql.structure_sql(scope, relation, section)
     }
 
+    fn statements_setup(&self) -> Option<&'static str> {
+        MySql.statements_setup()
+    }
+
+    fn statements_missing(&self, message: &str) -> bool {
+        MySql.statements_missing(message)
+    }
+
     fn signal_sql(&self, signal: SessionSignal, session: u64) -> Option<String> {
         MySql.signal_sql(signal, session)
     }
@@ -149,7 +157,19 @@ impl SqlDialect for MySql {
             (Scope::Queries, _) => QUERIES.to_owned(),
             (Scope::TableSizes, _) => TABLE_SIZES.to_owned(),
             (Scope::UnusedIndexes, _) => UNUSED_INDEXES.to_owned(),
+            (Scope::Statements, _) => STATEMENTS.to_owned(),
         })
+    }
+
+    fn statements_setup(&self) -> Option<&'static str> {
+        Some(
+            "The list needs performance_schema. Start the server with performance_schema=ON, \
+             and enable the statements_digest consumer.",
+        )
+    }
+
+    fn statements_missing(&self, message: &str) -> bool {
+        message.contains("events_statements_summary_by_digest")
     }
 
     fn signal_sql(&self, signal: SessionSignal, session: u64) -> Option<String> {
@@ -177,6 +197,22 @@ const QUERIES: &str = "\
     WHERE ID <> CONNECTION_ID() AND COMMAND NOT IN ('Sleep', 'Daemon') \
     ORDER BY TIME DESC, ID";
 
+/// The statements that cost the most, by total time, from the digests of the
+/// `performance_schema`. The timers count picoseconds, so the columns divide them into
+/// milliseconds. The first 200 digests load, so the sort of the grid covers the whole list,
+/// and the text of the digest is the last column.
+const STATEMENTS: &str = "\
+    SELECT SCHEMA_NAME AS `schema`, COUNT_STAR AS calls, \
+    ROUND(SUM_TIMER_WAIT / 1000000000, 2) AS total_ms, \
+    ROUND(AVG_TIMER_WAIT / 1000000000, 2) AS mean_ms, \
+    ROUND(MAX_TIMER_WAIT / 1000000000, 2) AS max_ms, \
+    SUM_ROWS_SENT AS rows_sent, SUM_ROWS_EXAMINED AS rows_examined, \
+    SUM_NO_INDEX_USED AS no_index, DIGEST_TEXT AS query \
+    FROM performance_schema.events_statements_summary_by_digest \
+    WHERE DIGEST_TEXT IS NOT NULL \
+    ORDER BY SUM_TIMER_WAIT DESC, DIGEST \
+    LIMIT 200";
+
 /// The tables of the user with their sizes, the largest first. The count of rows is an
 /// estimate of the storage engine.
 const TABLE_SIZES: &str = concat!(
@@ -199,22 +235,52 @@ const UNUSED_INDEXES: &str = "\
     ORDER BY object_schema, object_name, index_name";
 
 /// The InnoDB lock waits of the `sys` schema, one row for each lock. The first column is
-/// the session that blocks, the second is its user, and the last is its query. MySQL 5.7,
-/// MySQL 8, and MariaDB 10.6 or newer give this view; it needs grants on `sys` and on
+/// the session that blocks, the second is its user, and the last is its query. `chain`
+/// follows the wait from the session that waits for no one down to the session of the
+/// row, so the rows of a chain stay together. A cycle that no such session reaches starts
+/// at its lowest session, and its last row names the session that closes it. MySQL 8.0, MySQL 8.4, and MariaDB 10.6 or
+/// newer give the view and the recursive query; it needs grants on `sys` and on
 /// `performance_schema` or the InnoDB tables of `information_schema`.
 const LOCKS: &str = "\
-    SELECT w.blocking_pid, b.USER AS blocking_user, \
-    w.waiting_pid AS blocked_pid, a.USER AS blocked_user, \
+    WITH RECURSIVE edges AS (\
+      SELECT DISTINCT blocking_pid AS blocker, waiting_pid AS waiter \
+      FROM sys.innodb_lock_waits), \
+    reach AS (\
+      SELECT e.blocker AS a, e.waiter AS b FROM edges e \
+      UNION \
+      SELECT r.a, e.waiter FROM reach r JOIN edges e ON e.blocker = r.b), \
+    chain AS (\
+      SELECT e.blocker, e.waiter, \
+        CAST(CONCAT(e.blocker, ' > ', e.waiter) AS CHAR(500)) AS path, \
+        CAST(CONCAT(' ', e.waiter, ' ') AS CHAR(500)) AS seen, \
+        e.blocker AS origin, 1 AS depth \
+      FROM edges e \
+      WHERE NOT EXISTS (SELECT 1 FROM edges r WHERE r.waiter = e.blocker) \
+        OR (EXISTS (SELECT 1 FROM reach c WHERE c.a = e.blocker AND c.b = e.blocker) \
+          AND NOT EXISTS (SELECT 1 FROM reach c WHERE c.a = e.blocker AND c.b < e.blocker \
+            AND EXISTS (SELECT 1 FROM reach d WHERE d.a = c.b AND d.b = e.blocker)) \
+          AND NOT EXISTS (SELECT 1 FROM reach x WHERE x.b = e.blocker \
+            AND NOT EXISTS (SELECT 1 FROM edges i WHERE i.waiter = x.a))) \
+      UNION ALL \
+      SELECT e.blocker, e.waiter, CONCAT(c.path, ' > ', e.waiter), \
+        CONCAT(c.seen, e.waiter, ' '), c.origin, c.depth + 1 \
+      FROM chain c JOIN edges e ON e.blocker = c.waiter \
+      WHERE c.waiter <> c.origin AND c.depth < 20 \
+        AND LOCATE(CONCAT(' ', e.waiter, ' '), c.seen) = 0) \
+    SELECT c.blocker AS blocking_pid, b.USER AS blocking_user, \
+    c.waiter AS blocked_pid, a.USER AS blocked_user, c.path AS chain, \
     CONCAT(w.locked_type, ': ', w.waiting_lock_mode) AS `lock`, \
     w.locked_table AS object, CAST(w.wait_age AS CHAR) AS wait_age, \
     w.waiting_query AS blocked_query, b.COMMAND AS blocking_state, \
     CAST(w.blocking_trx_age AS CHAR) AS blocking_transaction_age, \
     w.blocking_query \
-    FROM sys.innodb_lock_waits w \
-    LEFT JOIN information_schema.PROCESSLIST b ON b.ID = w.blocking_pid \
-    LEFT JOIN information_schema.PROCESSLIST a ON a.ID = w.waiting_pid \
-    WHERE w.blocking_pid <> CONNECTION_ID() \
-    ORDER BY w.wait_started, w.waiting_pid, w.blocking_pid";
+    FROM chain c \
+    JOIN sys.innodb_lock_waits w \
+      ON w.blocking_pid = c.blocker AND w.waiting_pid = c.waiter \
+    LEFT JOIN information_schema.PROCESSLIST b ON b.ID = c.blocker \
+    LEFT JOIN information_schema.PROCESSLIST a ON a.ID = c.waiter \
+    WHERE c.blocker <> CONNECTION_ID() \
+    ORDER BY c.path, w.wait_started";
 
 const COLUMN_DATA: &str = "\
     COLUMN_NAME AS name, COLUMN_TYPE AS type, LOWER(IS_NULLABLE) AS nullable, \

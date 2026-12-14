@@ -95,8 +95,10 @@ fn non_empty(value: Option<&String>) -> bool {
     value.is_some_and(|text| !text.trim().is_empty())
 }
 
+/// Checks a connection of any kind.
 fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
     validate_common(entry, scope)?;
+    validate_mask_columns(entry)?;
     match entry.kind.engine() {
         None => validate_file_entry(entry),
         Some(engine) => validate_network_entry(entry, engine),
@@ -180,6 +182,22 @@ fn validate_file_entry(entry: &ConnectionEntry) -> Result<(), String> {
         if storage.access_key.trim().is_empty() {
             return Err("storage: The access key is empty.".to_owned());
         }
+    }
+    Ok(())
+}
+
+/// Checks the patterns of the hidden columns, which a connection of any kind has.
+fn validate_mask_columns(entry: &ConnectionEntry) -> Result<(), String> {
+    if entry.mask_columns.len() > 32
+        || entry
+            .mask_columns
+            .iter()
+            .any(|name| name.chars().count() > 128 || name.contains(char::is_control))
+    {
+        return Err(
+            "maskColumns takes at most 32 names of 128 characters, without control characters."
+                .to_owned(),
+        );
     }
     Ok(())
 }
