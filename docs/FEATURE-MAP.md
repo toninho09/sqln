@@ -1,5 +1,7 @@
 # SQLN — Feature map
 
+<!-- Agents: this file is long. Read the map, then one feature: scripts/doc-section.sh docs/FEATURE-MAP.md '## Map', then '<feature name>'. -->
+
 ## State of this document
 
 This document lists each feature of the application, its main files, and how it works.

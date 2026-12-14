@@ -1,5 +1,7 @@
 # SQLN — Architecture
 
+<!-- Agents: this file is long. Find a heading with scripts/doc-section.sh --toc docs/ARCHITECTURE.md 2 (or --find 'text'), then read one section: scripts/doc-section.sh [--top] docs/ARCHITECTURE.md 'heading'. -->
+
 ## State of this document
 
 **Defined:** this document is approved.

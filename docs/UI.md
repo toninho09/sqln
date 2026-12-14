@@ -1,5 +1,7 @@
 # SQLN — Screen sketches
 
+<!-- Agents: this file is long. Find a heading with scripts/doc-section.sh --toc docs/UI.md 2 (or --find 'text'), then read one section: scripts/doc-section.sh [--top] docs/UI.md 'heading'. -->
+
 ## State of the design
 
 This document presents a visual proposal based on the [functional plan](INITIAL_PLAN.md).

@@ -1,5 +1,7 @@
 # SQLN — Consolidated plan
 
+<!-- Agents: this file is long. Find a heading with scripts/doc-section.sh --toc docs/INITIAL_PLAN.md 2 (or --find 'text'), then read one section: scripts/doc-section.sh [--top] docs/INITIAL_PLAN.md 'heading'. -->
+
 ## 1. State of this document
 
 This document records the exploration and current functional rules.
@@ -329,6 +331,7 @@ The development option `--dialect` applies only to a console without a connectio
 | File | Content |
 |---|---|
 | [AGENTS.md](../AGENTS.md) | Rules for agents in this repository |
+| [docs/AGENT-REFERENCE.md](AGENT-REFERENCE.md) | Details for agents: documents to update, Makefile commands, integration tests, module map |
 | [INITIAL_PLAN.md](INITIAL_PLAN.md) | Functional rules and verification scenarios |
 | [docs/UI.md](UI.md) | Screen sketches |
 | [docs/KEYMAP.md](KEYMAP.md) | Navigation, shortcuts, and key priority |

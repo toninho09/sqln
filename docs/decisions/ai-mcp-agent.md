@@ -1,5 +1,7 @@
 # Decisions — AI, MCP, and agent
 
+<!-- Agents: newest first. List the headings with scripts/doc-section.sh --toc docs/decisions/ai-mcp-agent.md, then read one: scripts/doc-section.sh docs/decisions/ai-mcp-agent.md 'heading'. -->
+
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
 ## Removed values of saved AI settings — 2026-11-30

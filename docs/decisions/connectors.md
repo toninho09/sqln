@@ -1,5 +1,7 @@
 # Decisions — Connectors and sessions
 
+<!-- Agents: newest first. List the headings with scripts/doc-section.sh --toc docs/decisions/connectors.md, then read one: scripts/doc-section.sh docs/decisions/connectors.md 'heading'. -->
+
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
 ## Missing PostgreSQL functions on compatible servers — 2026-12-14

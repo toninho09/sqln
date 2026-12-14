@@ -1,5 +1,7 @@
 # Decisions — Execution
 
+<!-- Agents: newest first. List the headings with scripts/doc-section.sh --toc docs/decisions/execution.md, then read one: scripts/doc-section.sh docs/decisions/execution.md 'heading'. -->
+
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
 ## Import by `COPY` on PostgreSQL — 2026-12-13

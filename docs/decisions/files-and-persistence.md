@@ -1,5 +1,7 @@
 # Decisions — Files and persistence
 
+<!-- Agents: newest first. List the headings with scripts/doc-section.sh --toc docs/decisions/files-and-persistence.md, then read one: scripts/doc-section.sh docs/decisions/files-and-persistence.md 'heading'. -->
+
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
 ## The profile of the statements — 2026-12-13

@@ -1,5 +1,7 @@
 # SQLN — Decision record
 
+<!-- Agents: this is only the index. To find a decision, run scripts/doc-section.sh --toc docs/decisions/<area>.md and read the matching section. To add a line, edit the top of the table "All decisions" without reading the rest. -->
+
 This document records the choices and the rejected alternatives.
 The complete rules are in the [plan](INITIAL_PLAN.md).
 Do not reopen a decision without a new fact.

@@ -1,5 +1,7 @@
 # Decisions — Results and grid
 
+<!-- Agents: newest first. List the headings with scripts/doc-section.sh --toc docs/decisions/results-and-grid.md, then read one: scripts/doc-section.sh docs/decisions/results-and-grid.md 'heading'. -->
+
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
 ## The grid says how many columns are hidden — 2026-12-14

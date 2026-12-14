@@ -1,5 +1,7 @@
 # Decisions — Kafka
 
+<!-- Agents: newest first. List the headings with scripts/doc-section.sh --toc docs/decisions/kafka.md, then read one: scripts/doc-section.sh docs/decisions/kafka.md 'heading'. -->
+
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
 ## Registry failures in one read — 2026-12-03
