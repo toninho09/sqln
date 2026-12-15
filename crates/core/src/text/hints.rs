@@ -172,6 +172,23 @@ pub const HINT_OVERLAY_ROW: &[HintPart] = &[
     ("Ctrl+C", "copy"),
     ("Esc", "close"),
 ];
+pub const HINT_OVERLAY_EDIT: &[HintPart] = &[
+    ("F2", "edit"),
+    ("Ctrl+F", "find"),
+    ("Up/Down", "scroll"),
+    ("Shift+arrows", "select"),
+    ("Ctrl+C", "copy"),
+    ("Esc", "close"),
+];
+pub const HINT_OVERLAY_ROW_EDIT: &[HintPart] = &[
+    ("F2", "edit"),
+    ("Ctrl+F", "find"),
+    ("Left/Right", "row"),
+    ("Up/Down", "scroll"),
+    ("Shift+arrows", "select"),
+    ("Ctrl+C", "copy"),
+    ("Esc", "close"),
+];
 pub const HINT_OVERLAY_JSON: &[HintPart] = &[
     ("Ctrl+F", "find"),
     ("f", "switch form"),

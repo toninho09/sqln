@@ -332,6 +332,56 @@ impl Fixture {
 }
 
 #[test]
+fn a_binary_cell_edits_as_hex_and_reviews_a_binary_literal() {
+    let path = temp_db!("edit-hex");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE blobs (id INTEGER PRIMARY KEY, data BLOB);
+             INSERT INTO blobs VALUES (1, X'00ff');",
+        )
+        .unwrap();
+    let options = Options {
+        keyboard: KeyboardMode::Conventional,
+        connections: vec![Definition::sqlite(SqliteTarget::new(&path))],
+        ..Options::default()
+    };
+    let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));
+    let app = App::new(options, clipboard.clone(), Theme::plain());
+    let mut f = Fixture {
+        app,
+        path,
+        clipboard,
+    };
+    f.open("blobs");
+    f.press(KeyCode::Right);
+    f.press(KeyCode::F(2));
+    f.idle();
+    let screen = f.screen(100, 30);
+    assert!(screen.contains("HEX valid"), "{screen}");
+    assert!(screen.contains("0x00FF"), "{screen}");
+    assert!(screen.contains(text::EDIT_USE_TEXT), "{screen}");
+
+    f.app.on_event(Event::Key(ctrl('a')));
+    f.app.on_event(Event::Paste("0x4".into()));
+    f.press(KeyCode::F(2));
+    assert!(
+        f.screen(100, 30).contains("odd number of hex digits"),
+        "{}",
+        f.screen(100, 30)
+    );
+    f.app.on_event(Event::Key(ctrl('a')));
+    f.app.on_event(Event::Paste("0x4142".into()));
+    f.press(KeyCode::F(2));
+    f.apply();
+    let stored: Vec<u8> = rusqlite::Connection::open(&f.path)
+        .unwrap()
+        .query_row("SELECT data FROM blobs WHERE id = 1", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(stored, b"AB");
+}
+
+#[test]
 fn a_cell_stays_local_until_review_and_apply() {
     let mut f = Fixture::new("edit-local", KeyboardMode::Conventional);
     f.open("items");
@@ -1208,7 +1258,8 @@ fn each_edit_refusal_keeps_its_message() {
             text::EDIT_SCHEMA_CHANGED.to_owned(),
         ),
         (EditError::Protected, text::EDIT_PROTECTED.to_owned()),
-        (EditError::Binary, text::EDIT_BINARY.to_owned()),
+        (EditError::Bit, text::EDIT_BIT.to_owned()),
+        (EditError::Hex, text::EDIT_HEX_INVALID.to_owned()),
         (EditError::NotNull, text::EDIT_NOT_NULL.to_owned()),
         (EditError::NoChanges, text::EDIT_NO_CHANGES.to_owned()),
         (EditError::NoCell, text::EDIT_NO_CELL.to_owned()),

@@ -59,6 +59,7 @@ mod table;
 mod target_arg;
 mod terminal;
 mod transaction_age;
+mod transfer;
 mod tree_filter;
 mod tree_folders;
 mod tree_objects;

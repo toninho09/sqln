@@ -85,6 +85,13 @@ pub(super) enum Use {
         schema: Option<String>,
         parameters: Vec<crate::sql::parameters::Parameter>,
     },
+    /// The run of a transfer script, in one transaction of the target connection.
+    TransferRun {
+        console: ConsoleId,
+        connection: ConnectionId,
+        statements: Vec<String>,
+        schema: String,
+    },
     Export {
         console: ConsoleId,
         read: ExportRead,
@@ -129,6 +136,7 @@ impl Use {
             | Self::Compare { .. }
             | Self::Definition { .. }
             | Self::RemoteRun { .. }
+            | Self::TransferRun { .. }
             | Self::Export { .. }
             | Self::Import { .. }
             | Self::Edit { .. }
@@ -148,6 +156,7 @@ impl Use {
             | Self::Compare { console, .. }
             | Self::Definition { console, .. }
             | Self::RemoteRun { console, .. }
+            | Self::TransferRun { console, .. }
             | Self::Export { console, .. }
             | Self::Edit { console, .. }
             | Self::Import { console, .. } => Some(*console),

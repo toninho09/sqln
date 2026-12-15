@@ -98,7 +98,8 @@ Redis, Kafka, MongoDB, Elasticsearch, Cassandra/ScyllaDB, Prometheus, and Loki o
 ## Edit table values
 
 Editing works in SQLite, PostgreSQL, and MySQL InnoDB tables with a primary key.
-Views, console results, binary values, key columns, identities, and generated columns stay protected.
+Views, console results, bit columns, key columns, identities, and generated columns stay protected.
+Binary columns (`blob`, `binary`, `bytea`) open the cell editor as hex text, with an optional `0x` prefix and ASCII whitespace ignored. The status shows the byte count or the first invalid position. A **Use text** / **Use hex** button switches the form of the cell. In the value window or row window of a table cell, `F2` opens the same editor. In a binary value window, `f` switches between the hex and text forms.
 
 | You want to | Key |
 |---|---|
@@ -164,12 +165,12 @@ Press `e` in a grid, or run **Export the result to a file** from the palette.
 
 | Field | Formats | Default | Rules |
 |---|---|---|---|
-| Format (left list) | All | CSV | CSV, TSV, JSON, JSON Lines, SQL INSERT. |
+| Format (left list) | All | CSV | CSV, TSV, JSON, JSON Lines, Markdown, Parquet, XLSX, SQL INSERT. |
 | **Rows** | All | Selection, if one exists. Then all rows, if possible. Then loaded rows. | **Selection**, **Loaded rows**, or **All rows**. |
 | **File** | All | Name from the tab and the time | Accepts `~` and relative paths. SQLN makes missing folders. `Ctrl+O` browses. |
-| **Header** | CSV, TSV | On | |
+| **Header** | CSV, TSV, Markdown, XLSX | On | |
 | **Delimiter** | CSV | `,` | `,`, `;`, or `\|`. |
-| **NULL text** | CSV, TSV | Empty | Empty or `NULL`. |
+| **NULL text** | CSV, TSV, Markdown | Empty | Empty or `NULL`. |
 | **UTF-8 BOM** | CSV, TSV | Off | |
 | **Table** | SQL INSERT | | Required. |
 | **INSERT** | SQL INSERT | One per row | **One per row** or **Grouped**. |

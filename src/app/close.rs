@@ -355,6 +355,7 @@ impl App {
                     self.run_confirmed(index, target);
                 }
             }
+            DialogAction::TransferRunNow(index) => self.run_transfer_now(index),
             DialogAction::AutoRefresh(seconds) => self.choose_auto_refresh(seconds),
             DialogAction::RemoveConnection(connection) => self.remove_connection(connection),
             DialogAction::Ungroup(folder) => self.ungroup(&folder),

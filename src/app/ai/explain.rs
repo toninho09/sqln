@@ -176,7 +176,9 @@ impl App {
             scroll: 0,
             dragging: false,
             other: None,
+            showing_json: false,
             row: None,
+            edit: None,
         });
     }
 

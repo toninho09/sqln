@@ -190,6 +190,7 @@ pub struct SqlEditor {
     ai_pending: Vec<(Index2, std::time::Instant)>,
     list_area: (Rect, usize),
     literal_text: bool,
+    hex_text: bool,
     handler: EditorEventHandler,
     dialect: Dialect,
     clipboard: SharedClipboard,
@@ -264,6 +265,7 @@ impl SqlEditor {
             ai_pending: Vec::new(),
             list_area: Default::default(),
             literal_text: false,
+            hex_text: false,
             handler: EditorEventHandler::vim_mode(),
             dialect,
             clipboard,
@@ -490,7 +492,12 @@ impl SqlEditor {
         let cached = current.unwrap_or_else(|| {
             (
                 revision,
-                Snapshot::new(&self.state.lines, self.dialect, self.literal_text),
+                Snapshot::new(
+                    &self.state.lines,
+                    self.dialect,
+                    self.literal_text,
+                    self.hex_text,
+                ),
             )
         });
         &mut self.snapshot.insert(cached).1
@@ -598,6 +605,10 @@ impl SqlEditor {
 
     pub fn json_validation(&mut self) -> Option<&crate::grid::json::Validation> {
         self.snapshot().json_validation.as_ref()
+    }
+
+    pub fn hex_validation(&mut self) -> Option<&Result<usize, crate::grid::HexError>> {
+        self.snapshot().hex_validation.as_ref()
     }
 
     /// Formats the complete cell as one undo step. This action never saves it.

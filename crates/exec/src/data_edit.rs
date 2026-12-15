@@ -6,7 +6,9 @@ use std::sync::Arc;
 use crate::catalog::RelationRef;
 use crate::compare::schema::{self, Table};
 use crate::dialect::{Family, family};
-use crate::grid::{Budget, Reservation, ResultTable, Row, RowWriter, Value, printable, row_cost};
+use crate::grid::{
+    Budget, Reservation, ResultTable, Row, RowWriter, Value, parse_hex, printable, row_cost,
+};
 use crate::sql::from_clause;
 use crate::sql::literal::{is_number, value_literal};
 use crate::sql::{Dialect, quote_identifier};
@@ -28,7 +30,10 @@ pub enum EditError {
     SchemaChanged,
     /// A key, automatic, or generated column.
     Protected,
-    Binary,
+    /// A bit column, which has no binary editor.
+    Bit,
+    /// Hex text that is not a binary value.
+    Hex,
     NotNull,
     NoChanges,
     NoCell,
@@ -49,7 +54,8 @@ impl std::fmt::Display for EditError {
             Self::NoKey => text::EDIT_NO_KEY,
             Self::SchemaChanged => text::EDIT_SCHEMA_CHANGED,
             Self::Protected => text::EDIT_PROTECTED,
-            Self::Binary => text::EDIT_BINARY,
+            Self::Bit => text::EDIT_BIT,
+            Self::Hex => text::EDIT_HEX_INVALID,
             Self::NotNull => text::EDIT_NOT_NULL,
             Self::NoChanges => text::EDIT_NO_CHANGES,
             Self::NoCell => text::EDIT_NO_CELL,
@@ -260,6 +266,7 @@ impl Edits {
             col: usize,
             text: String,
             number: bool,
+            binary: Option<Vec<u8>>,
         }
         let mut ops = Vec::new();
         for (offset, cells) in block.iter().enumerate() {
@@ -273,6 +280,10 @@ impl Edits {
                 let current = table.rows[target_row]
                     .get(target_col)
                     .ok_or(EditError::OutOfRange)?;
+                let binary = metadata.binary(target_col) || matches!(current, Value::Binary(_));
+                let bytes = binary
+                    .then(|| parse_hex(text).map_err(|_| EditError::Hex))
+                    .transpose()?;
                 // A number follows the column in a NULL cell or a pending insert row,
                 // and the shape of the cell otherwise.
                 let numeric = if insert {
@@ -280,8 +291,10 @@ impl Edits {
                 } else {
                     keeps_number(Some(metadata), Some(&current), target_col)
                 };
-                let number = numeric && is_number(text);
-                let value = if number {
+                let number = !binary && numeric && is_number(text);
+                let value = if let Some(bytes) = &bytes {
+                    Value::binary(bytes)
+                } else if number {
                     Value::Number(text)
                 } else {
                     Value::Text(text)
@@ -302,6 +315,7 @@ impl Edits {
                     col: target_col,
                     text: text.clone(),
                     number,
+                    binary: bytes,
                 });
             }
         }
@@ -338,10 +352,10 @@ impl Edits {
                         .map(|(index, value)| {
                             if let Some(op) = group.get(at).filter(|op| op.col == index) {
                                 at += 1;
-                                if op.number {
-                                    Value::Number(op.text.as_str())
-                                } else {
-                                    Value::Text(op.text.as_str())
+                                match &op.binary {
+                                    Some(bytes) => Value::binary(bytes),
+                                    None if op.number => Value::Number(op.text.as_str()),
+                                    None => Value::Text(op.text.as_str()),
                                 }
                             } else {
                                 value
@@ -752,15 +766,29 @@ impl Metadata {
         {
             return Err(EditError::Protected);
         }
-        let ty = column.ty.to_ascii_lowercase();
-        if matches!(row.get(col), Some(Value::Binary(_)))
-            || ["blob", "binary", "bytea", "bit"]
-                .iter()
-                .any(|name| ty.contains(name))
-        {
-            return Err(EditError::Binary);
+        if self.bit(col) {
+            return Err(EditError::Bit);
         }
         Ok(())
+    }
+
+    /// Returns true when the type of the column holds bytes. The hex editor serves
+    /// these columns.
+    pub fn binary(&self, col: usize) -> bool {
+        self.table.columns.get(col).is_some_and(|column| {
+            let ty = column.ty.to_ascii_lowercase();
+            ["blob", "binary", "bytea"]
+                .iter()
+                .any(|name| ty.contains(name))
+        })
+    }
+
+    /// Returns true when the type of the column is a bit string.
+    pub fn bit(&self, col: usize) -> bool {
+        self.table
+            .columns
+            .get(col)
+            .is_some_and(|column| column.ty.to_ascii_lowercase().contains("bit"))
     }
 
     /// Checks one column of a pending insert row. A key column stays editable,
@@ -776,12 +804,8 @@ impl Metadata {
         if column.auto.is_some() || column.generated.is_some() {
             return Err(EditError::Protected);
         }
-        let ty = column.ty.to_ascii_lowercase();
-        if ["blob", "binary", "bytea", "bit"]
-            .iter()
-            .any(|name| ty.contains(name))
-        {
-            return Err(EditError::Binary);
+        if self.bit(col) {
+            return Err(EditError::Bit);
         }
         Ok(())
     }

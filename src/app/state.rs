@@ -146,6 +146,8 @@ pub(super) struct ScreenLayout {
     pub(super) diagram: Rect,
     /// The grid of the compare on screen.
     pub(super) compare: Rect,
+    /// The grid of the transfer tab on screen.
+    pub(super) transfer: Rect,
     pub(super) compare_form: CompareLayout,
     pub(super) overlay: Rect,
     pub(super) form: FormLayout,

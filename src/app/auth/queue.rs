@@ -21,6 +21,9 @@ impl App {
             if let Some(tab) = self.tabs.compares.iter_mut().find(|tab| tab.owns(id)) {
                 tab.phase = Phase::Waiting;
             }
+            if let Some(tab) = self.tabs.transfers.iter_mut().find(|tab| tab.owns(id)) {
+                tab.phase = Phase::Waiting;
+            }
         }
         let token = self.auth.next;
         self.auth.next += 1;

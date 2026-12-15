@@ -191,6 +191,7 @@ impl App {
             loaded: result.table.rows.len(),
             selection,
             all_rows: self.all_rows(result, dialect),
+            types: result.column_types.clone(),
         })
     }
 

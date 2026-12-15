@@ -836,6 +836,7 @@ pub(super) const DEFAULTS: &[Item] = &[
     )
     .only(Grids::TABLE),
     both(Action::GridExport, Region::Grid, "gridExport", &["e"], &[]),
+    both(Action::Transfer, Region::Grid, "transfer", &[], &[]),
     both(Action::GridImport, Region::Grid, "gridImport", &["I"], &[]).only(Grids::RESULTS),
     both(
         Action::GridEditCell,

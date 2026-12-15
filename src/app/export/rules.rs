@@ -144,6 +144,7 @@ mod tests {
             loaded: 1,
             selection: None,
             all_rows: AllRows::Complete,
+            types: Vec::new(),
         }
     }
 

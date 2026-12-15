@@ -31,7 +31,33 @@ pub fn draw_edit(frame: &mut Frame, form: &mut EditForm, theme: &Theme) -> EditL
     );
     let inner = open_modal(frame, area, &printable(&form.title), theme);
     let validation = match &mut form.body {
-        Body::Cell { editor, .. } => editor.json_validation().cloned(),
+        Body::Cell { editor, hex, .. } if *hex => {
+            editor.hex_validation().cloned().map(|check| match check {
+                Ok(bytes) => (text::edit_hex_valid(bytes), false),
+                Err(error) => (text::edit_hex_error(error.index, error.reason), true),
+            })
+        }
+        Body::Cell { editor, .. } => editor.json_validation().cloned().map(|validation| {
+            use crate::grid::json::Validation;
+            match validation {
+                Validation::Valid => ("JSON valid".to_owned(), false),
+                Validation::Invalid {
+                    line,
+                    column,
+                    reason,
+                } => (
+                    format!(
+                        "JSON error · line {line}, column {column}: {reason}. Correct the JSON."
+                    ),
+                    true,
+                ),
+                Validation::TooLarge => (
+                    "JSON check skipped: value exceeds 1 MiB. Reduce the value to check it."
+                        .to_owned(),
+                    false,
+                ),
+            }
+        }),
         _ => None,
     };
     let [contents, diagnostic, note, controls] = Layout::vertical([
@@ -75,23 +101,8 @@ pub fn draw_edit(frame: &mut Frame, form: &mut EditForm, theme: &Theme) -> EditL
         hint.to_owned()
     };
     frame.render_widget(Paragraph::new(printable(&hint)).style(theme.hint), note);
-    if let Some(validation) = validation {
-        use crate::grid::json::Validation;
-        let (message, style) = match validation {
-            Validation::Valid => ("JSON valid".to_owned(), theme.hint),
-            Validation::Invalid {
-                line,
-                column,
-                reason,
-            } => (
-                format!("JSON error · line {line}, column {column}: {reason}. Correct the JSON."),
-                theme.error,
-            ),
-            Validation::TooLarge => (
-                "JSON check skipped: value exceeds 1 MiB. Reduce the value to check it.".to_owned(),
-                theme.hint,
-            ),
-        };
+    if let Some((message, error)) = validation {
+        let style = if error { theme.error } else { theme.hint };
         frame.render_widget(Paragraph::new(printable(&message)).style(style), diagnostic);
     }
     let labels: Vec<&str> = if review {
@@ -112,10 +123,19 @@ pub fn draw_edit(frame: &mut Frame, form: &mut EditForm, theme: &Theme) -> EditL
         })
         .collect();
     if !review {
-        let label = form.format_key.as_ref().map_or_else(
-            || "Format JSON".to_owned(),
-            |key| format!("Format JSON ({key})"),
-        );
+        let label = match &form.body {
+            Body::Cell { hex: true, .. } => text::EDIT_USE_TEXT.to_owned(),
+            Body::Cell {
+                hex: false,
+                hex_supported: true,
+                ..
+            } => text::EDIT_USE_HEX.to_owned(),
+            _ => "Format JSON".to_owned(),
+        };
+        let label = form
+            .format_key
+            .as_ref()
+            .map_or_else(|| label.clone(), |key| format!("{label} ({key})"));
         let label = if form.focus == 4 {
             format!("> {label} <")
         } else {

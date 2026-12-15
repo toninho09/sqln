@@ -82,6 +82,7 @@ impl App {
             || self.tabs.tables.iter().any(TableTab::is_busy)
             || self.tabs.diagrams.iter().any(DiagramTab::is_busy)
             || self.tabs.compares.iter().any(CompareTab::is_busy)
+            || self.tabs.transfers.iter().any(|tab| tab.is_busy())
     }
 
     pub(super) fn clear_status(&mut self) {
@@ -315,6 +316,9 @@ impl App {
                 Screen::Compare(index) => {
                     self.tabs.compares[index].result.continue_search(deadline)
                 }
+                Screen::Transfer(index) => {
+                    self.tabs.transfers[index].result.continue_search(deadline)
+                }
                 Screen::Table(index) => self.tabs.tables[index].result.continue_search(deadline),
                 Screen::Console | Screen::Diagram(_) => {
                     let budget = self.runtime.budget.clone();
@@ -434,6 +438,10 @@ impl App {
         }
         let Some(id) = event.console() else { return };
         let budget = self.runtime.budget.clone();
+        if let Some(tab) = self.tabs.transfers.iter_mut().find(|tab| tab.owns(id)) {
+            tab.on_event(event, &budget);
+            return;
+        }
         if let Some(tab) = self.tabs.compares.iter_mut().find(|tab| tab.owns(id)) {
             tab.on_event(event, &budget);
             self.continue_compare(id);

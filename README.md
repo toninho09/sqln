@@ -68,7 +68,8 @@ Start here if SQLN is new to you.
 - **Table statistics.** See sizes, row estimates, scan counts, and maintenance dates of a table in its structure tab. PostgreSQL and MySQL only.
 - **Results inspection.** Select cells, search loaded rows, inspect a row vertically, and format JSON values.
 - **Local analysis.** Profile a column, draw text charts, chart time series of Prometheus and Loki, and compare two result tabs as a grid of differences without another query.
-- **Export.** Write CSV, TSV, JSON, JSON Lines, or SQL inserts from the export dialog.
+- **Export.** Write CSV, TSV, JSON, JSON Lines, Markdown, Parquet, XLSX, or SQL inserts from the export dialog.
+- **Transfer.** Send the rows of a table (with its filter) or a result to an existing table of another connection as one transaction, with a preview grid, an insert or upsert mode, and a script.
 - **Copy as.** Copy cells as CSV, JSON, a Markdown table, SQL inserts, or an `IN` list.
 - **Import.** Load CSV, TSV, JSON, or JSON Lines into a table, with column mapping and a preview.
 - **Execution controls.** Run a statement, a selection, or a script, with row limits, deadlines, and cancellation.
@@ -560,7 +561,7 @@ Redis and Valkey use key-value views instead of SQL filter fields.
 ### Edit table values
 
 Grid editing supports SQLite, PostgreSQL, and MySQL InnoDB tables with a primary key.
-Views, console results, binary values, key columns, identities, and generated columns stay protected.
+Views, console results, bit columns, key columns, identities, and generated columns stay protected. Binary columns (`blob`, `binary`, `bytea`) edit as hex text in the cell editor, and `F2` in the value window or row window edits the cell.
 Read-only connections do not offer editing.
 
 1. Select a non-key cell in a table tab.
@@ -619,7 +620,7 @@ In a results grid:
 Without a selection, copy uses the current cell. Grid search never queries the database.
 CSV and Markdown copies have a header. An `IN` list takes one column and leaves out `NULL`. In a console result, `INSERT` writes `table_name`: replace it. Redis, Kafka, MongoDB, and Elasticsearch offer CSV, JSON, and Markdown.
 
-Export supports CSV, TSV, JSON, JSON Lines, and SQL inserts.
+Export supports CSV, TSV, JSON, JSON Lines, Markdown, Parquet, XLSX, and SQL inserts.
 Choose a selection, loaded rows, or all rows. An all-rows export can run a new read and observe newer data.
 Only the **Export** button writes the file. `Esc` cancels the dialog. Confirm replacement before the export can replace a file.
 
@@ -987,7 +988,10 @@ sqln help kafka
 - Redis and Valkey connections run commands and show the keys with their values. They have no transactions, no grid editing, no query parameters, and no AI completion. `MONITOR`, the replication commands, and Pub/Sub grow their result live until **Stop**. See the [Redis and Valkey guide](docs/REDIS.md).
 - Cassandra and ScyllaDB connections run CQL. They have no transactions, grid editing, `EXPLAIN`, ER diagram, schema compare, or import. A read-only connection runs only `SELECT`, `DESCRIBE`, `LIST`, and `USE`. CQL has no `OFFSET`, so a late page of a table tab reads the earlier rows again. **Stop** ends the wait only. See the [Cassandra and ScyllaDB guide](docs/CASSANDRA.md#limits).
 - libSQL connections use the SQLite rules: transactions, grid editing, query parameters, `EXPLAIN QUERY PLAN`, ER diagram, and schema compare. The server cannot stop a statement: **Stop** ends the wait, and SQLN closes the session. A result arrives in one answer, inside the memory limit. The server closes an idle session after a short time; an open transaction then ends without a commit, and SQLN shows the reason. `sqld` refuses temporary tables and many `PRAGMA` statements. A read-only libSQL connection refuses a write in the connector, because the server has no read-only session.
-- Grid editing changes, inserts, and deletes rows of keyed table tabs. Use SQL for binary values or other grids.
+- Grid editing changes, inserts, and deletes rows of keyed table tabs. Use SQL for bit columns or other grids.
+- Parquet export maps declared integer, float, and decimal columns to Arrow numeric types; untyped numeric columns are inferred from the first batch. XLSX writes through a seekable stream.
+- Transfer copies the rows of a table tab with its applied filter, or the loaded rows of a console result, into an existing target table. Target generated columns stay out, upsert needs the target primary key, and the target connection needs transactions. It does not create a target table.
+- `--output` accepts `csv`, `json`, `markdown`, and `parquet`; XLSX writes from the export dialog only.
 - A console linked to an external `.sql` file lives in the session only: closing SQLN closes it, and the file keeps its text. The file must be UTF-8, and the link has no autosave: `Ctrl+S` and the close questions write it.
 - There is no integrated SSH client, native IAM authentication, or Kerberos authentication. Use a [command before the connection](docs/SECURITY.md#command-before-a-connection) for `ssh` or a proxy, and a [password command](docs/SECURITY.md#password-command) for the token of Amazon RDS IAM, Cloud SQL IAM, or Azure AD (PostgreSQL and MySQL).
 - With a command before the connection, Databricks downloads large results from cloud storage without that command. The HTTP sources use HTTP/1.1 and no system proxy, and libSQL ignores a `base_url` of the server.

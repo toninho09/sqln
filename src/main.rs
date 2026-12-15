@@ -190,7 +190,9 @@ fn options(mut args: impl Iterator<Item = String>, mode: Mode) -> Result<Command
                 let format = match args.next().as_deref() {
                     Some("csv") => ExportFormat::Csv,
                     Some("json") => ExportFormat::Json,
-                    _ => return Err("--output needs csv or json.".into()),
+                    Some("markdown") => ExportFormat::Markdown,
+                    Some("parquet") => ExportFormat::Parquet,
+                    _ => return Err("--output needs csv, json, markdown, or parquet.".into()),
                 };
                 if cli.output.replace(format).is_some() {
                     return Err("Use --output only once.".into());

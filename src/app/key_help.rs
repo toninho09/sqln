@@ -142,7 +142,7 @@ impl App {
     pub(super) fn help_actions(&self, region: Region) -> Vec<(Action, String, &'static str)> {
         let grid = match self.tabs.screen {
             Screen::Table(_) => Grid::Table,
-            Screen::Compare(_) => Grid::Compare,
+            Screen::Compare(_) | Screen::Transfer(_) => Grid::Compare,
             Screen::Console | Screen::Diagram(_) => Grid::Console,
         };
         let in_table = grid != Grid::Console;

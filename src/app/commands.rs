@@ -154,6 +154,9 @@ impl App {
         if self.diagram_index().is_some() {
             return false;
         }
+        if self.transfer_index().is_some() && !self.transfer_command_available(action) {
+            return false;
+        }
         if self.compare_index().is_some() && !self.compare_command_available(action) {
             return false;
         }
@@ -190,6 +193,7 @@ impl App {
             GridDiscardEdits => pending && tab.is_some_and(|tab| !tab.is_busy()),
             GridExport => self.can_export(),
             GridImport => self.can_import(),
+            Transfer => self.can_transfer(),
             GridOpenValue if tab.is_some_and(|tab| tab.pending) => {
                 tab.is_some_and(|tab| !tab.is_busy())
             }
@@ -337,6 +341,8 @@ impl App {
                 tab.label()
             } else if let Some(tab) = self.compare() {
                 tab.label()
+            } else if let Some(tab) = self.transfer() {
+                tab.label()
             } else if action.region() == Region::Grid {
                 text::command_result_target(&self.console().name, &self.active_result()?.label())
             } else {
@@ -390,6 +396,7 @@ impl App {
             Some(Region::Diagram) => text::REGION_DIAGRAM,
             Some(Region::Review) => text::REGION_REVIEW,
             _ if self.compare_index().is_some() => text::REGION_COMPARE,
+            _ if self.transfer_index().is_some() => text::TITLE_TRANSFER,
             _ if self.table_index().is_some() => text::REGION_TABLE,
             _ => text::REGION_GRID,
         };
@@ -489,6 +496,7 @@ pub(super) fn waits_for_edits(action: Action) -> bool {
             | GridCopyAs
             | GridExport
             | GridImport
+            | Transfer
             | GridApply
             | GridClearFilters
             | GridSortColumn
@@ -515,6 +523,7 @@ fn command_priority(action: Action) -> u8 {
         GridEditCell | GridNewRow | GridDeleteRow | GridRevertCell | GridPaste => 5,
         GridSaveEdits | GridReviewEdits | GridDiscardEdits => 3,
         GridCopy | GridCopyAs => 6,
+        Transfer => 5,
         GridOpenValue => 7,
         GridFind => 8,
         GridFocusFilter => 9,

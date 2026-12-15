@@ -54,3 +54,73 @@ impl std::ops::Deref for Binary<'_> {
         self.bytes()
     }
 }
+
+/// A text that is not a hex value, with the 1-based character of the problem.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HexError {
+    pub index: usize,
+    pub reason: &'static str,
+}
+
+/// Reads bytes from hex text: an optional `0x` prefix, ASCII whitespace ignored, and an
+/// even number of digits.
+pub fn parse_hex(text: &str) -> Result<Vec<u8>, HexError> {
+    let prefix = if text.starts_with("0x") || text.starts_with("0X") {
+        2
+    } else {
+        0
+    };
+    let mut bytes = Vec::new();
+    let mut high = None;
+    let mut position = 0usize;
+    for (offset, ch) in text.char_indices() {
+        position += 1;
+        if offset < prefix {
+            continue;
+        }
+        if ch.is_ascii_whitespace() {
+            continue;
+        }
+        let Some(digit) = ch.to_digit(16) else {
+            return Err(HexError {
+                index: position,
+                reason: "not a hex digit",
+            });
+        };
+        let digit = digit as u8;
+        if let Some(high) = high.take() {
+            bytes.push(high * 16 + digit);
+        } else {
+            high = Some(digit);
+        }
+    }
+    if high.is_some() {
+        return Err(HexError {
+            index: position,
+            reason: "odd number of hex digits",
+        });
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_hex;
+
+    #[test]
+    fn hex_reads_prefixed_text_with_spaces() {
+        assert_eq!(parse_hex("0x00ff").unwrap(), vec![0x00, 0xff]);
+        assert_eq!(parse_hex("0X 41 42\n").unwrap(), b"AB".to_vec());
+        assert_eq!(parse_hex("").unwrap(), Vec::<u8>::new());
+        assert_eq!(parse_hex("0x").unwrap(), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn hex_reports_an_odd_count_and_a_bad_digit() {
+        let odd = parse_hex("0xabc").unwrap_err();
+        assert_eq!(odd.reason, "odd number of hex digits");
+        let bad = parse_hex("0xzz").unwrap_err();
+        assert_eq!(bad.reason, "not a hex digit");
+        assert_eq!(bad.index, 3);
+    }
+}

@@ -10,7 +10,7 @@ mod tsv;
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-pub use self::binary::Binary;
+pub use self::binary::{Binary, HexError, parse_hex};
 pub use self::budget::{Budget, DEFAULT_LIMIT, Reservation, SavedRow, row_cost};
 pub use self::row::{Row, RowWriter};
 pub use self::search::RowSearch;

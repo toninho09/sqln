@@ -30,7 +30,7 @@ sqln store.db --execute "SELECT status, count(*) AS n FROM orders GROUP BY statu
 
 ```text
 sqln [options] [target]
-sqln <target> --execute <SQL> [--output csv|json]
+sqln <target> --execute <SQL> [--output csv|json|markdown|parquet]
 sqln describe <target> [<object>] [options]
 sqln watch <target> --execute <SQL> [--interval <s>] [--when <condition>]
            [--exec <command>] [--exit-on-match]
@@ -50,7 +50,7 @@ Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `red
 | `--project <folder>` | Select the project root |
 | `--script <file>` | Open a `.sql` file as a console at the start; it needs a target or a saved connection |
 | `--execute <SQL>` | Run SQL without the terminal interface; `-` reads the script from standard input |
-| `--output csv\|json` | Set the result format for `--execute` and `describe`; optional |
+| `--output csv\|json\|markdown\|parquet` | Set the result format for `--execute` and `describe`; optional |
 | `-c <name>`, `--connection <name>` | Open the interface on a saved connection, or select it for `--execute` or `describe` instead of a target |
 | `--scope global\|project` | Select the scope when a saved connection name is ambiguous |
 | `--schema <name>` | Read only this schema with `describe` |
@@ -183,7 +183,7 @@ With an object, `describe` writes the sections of the structure view, one result
 A source without a section leaves it out, and standard error names each section. A Kafka topic gives its field paths and types, and a consumer group has the kind `group`. Redis and MongoDB have no structure of an object.
 `--ddl` writes the DDL of a table, a view, or another object, such as each overload of a function. PostgreSQL, MySQL, SQLite, and libSQL give it.
 
-The default output is TSV with a header. `--output csv|json` selects another format.
+The default output is TSV with a header. `--output csv|json|markdown|parquet` selects another format. Markdown writes one table per result set, and Parquet accepts one result set.
 `describe` opens a read-only session and creates no database. It uses the password and the trust rules of `--execute`, and it takes the same exit statuses.
 Of the connection options, `describe` takes `--read-only`, `--connect-timeout`, `--sql-timeout`, and `--registry-user`; it refuses the others, because they change nothing in a read.
 
@@ -207,7 +207,7 @@ Supply exactly one target or `--connection`. Names ignore case. Use `--scope glo
 A saved connection takes one connection option, `--read-only`, for this command. It saves nothing. Kafka refuses it.
 Relative paths of saved connections keep their configured base folder.
 
-Standard output contains only CSV or JSON, and it stays empty without `--output`. CSV has a header, a comma delimiter, UTF-8, and no BOM.
+Standard output contains only the chosen format, and it stays empty without `--output`. CSV has a header, a comma delimiter, UTF-8, and no BOM. XLSX is not a `--output` format: use the export dialog.
 JSON is one array of objects per result set, one set per line, and uses the existing export rules for numbers, binary values, and repeated names.
 Several result sets are written in order: CSV repeats the header for each set.
 An empty result writes the CSV header or `[]`. A command without columns leaves standard output empty and reports affected rows on standard error.

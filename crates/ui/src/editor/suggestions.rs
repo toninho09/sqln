@@ -86,6 +86,17 @@ impl SqlEditor {
 
     /// Keeps database value bytes, including CRLF, instead of normalizing script line endings.
     pub fn use_literal_text(&mut self, text: &str) {
+        self.hex_text = false;
+        self.load_literal(text);
+    }
+
+    /// Shows hex text, without SQL suggestions, syntax, or JSON checks.
+    pub fn use_hex_text(&mut self, text: &str) {
+        self.hex_text = true;
+        self.load_literal(text);
+    }
+
+    fn load_literal(&mut self, text: &str) {
         self.literal_text = true;
         self.state.lines = Lines::new(
             text.split('\n')

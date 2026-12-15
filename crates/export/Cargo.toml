@@ -13,6 +13,10 @@ sqln-sql.workspace = true
 sqln-store.workspace = true
 chrono.workspace = true
 serde_json.workspace = true
+arrow-array.workspace = true
+arrow-schema.workspace = true
+parquet.workspace = true
+zip.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true

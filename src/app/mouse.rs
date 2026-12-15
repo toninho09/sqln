@@ -155,6 +155,12 @@ impl App {
                     .done
                     .then_some((&mut tab.result, self.view.layout.compare));
             }
+            Screen::Transfer(index) => {
+                let tab = &mut self.tabs.transfers[index];
+                return tab
+                    .done
+                    .then_some((&mut tab.result, self.view.layout.transfer));
+            }
             Screen::Table(index) => {
                 return Some((
                     &mut self.tabs.tables[index].result,
@@ -202,6 +208,7 @@ impl App {
             match self.tabs.screen {
                 Screen::Diagram(_) => self.on_diagram_press(mouse, position),
                 Screen::Compare(_) => self.on_compare_press(mouse, position),
+                Screen::Transfer(_) => {}
                 Screen::Table(_) => self.on_table_press(mouse, position),
                 Screen::Console => self.on_console_press(mouse, position),
             }

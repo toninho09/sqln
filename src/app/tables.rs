@@ -14,6 +14,7 @@ use crate::sql::Dialect;
 use crate::structure::SessionSignal;
 use crate::tab_item::{TabItem, item_view};
 use crate::table::{TableFocus, TableTab};
+use crate::transfer_tab::TransferTab;
 use crate::ui::{TabView, main_tab_label, run_badge};
 
 mod close;
@@ -28,6 +29,7 @@ pub(super) enum Tab {
     Table(usize),
     Diagram(usize),
     Compare(usize),
+    Transfer(usize),
 }
 
 /// The tab on screen. `Console` shows the active console.
@@ -38,6 +40,7 @@ pub(super) enum Screen {
     Table(usize),
     Diagram(usize),
     Compare(usize),
+    Transfer(usize),
 }
 
 /// The tabs and the tab on screen. The tab row mixes the kinds in the order of opening.
@@ -52,6 +55,8 @@ pub(super) struct Tabs {
     pub(super) diagrams: Vec<DiagramTab>,
     /// The compare tabs.
     pub(super) compares: Vec<CompareTab>,
+    /// The transfer tabs.
+    pub(super) transfers: Vec<TransferTab>,
     /// The tab on screen.
     pub(super) screen: Screen,
     /// The count of opened tabs.
@@ -102,12 +107,20 @@ impl Tabs {
         }
     }
 
+    pub(super) fn transfer_index(&self) -> Option<usize> {
+        match self.screen {
+            Screen::Transfer(index) => Some(index),
+            _ => None,
+        }
+    }
+
     /// Returns the tab on screen when it is not a console.
     pub(super) fn screen_item_mut(&mut self) -> Option<&mut dyn TabItem> {
         match self.screen {
             Screen::Table(index) => Some(&mut self.tables[index]),
             Screen::Diagram(index) => Some(&mut self.diagrams[index]),
             Screen::Compare(index) => Some(&mut self.compares[index]),
+            Screen::Transfer(index) => Some(&mut self.transfers[index]),
             Screen::Console => None,
         }
     }
@@ -124,6 +137,7 @@ impl Tabs {
             .chain(opened(&self.tables, Tab::Table))
             .chain(opened(&self.diagrams, Tab::Diagram))
             .chain(opened(&self.compares, Tab::Compare))
+            .chain(opened(&self.transfers, Tab::Transfer))
             .collect()
     }
 }
@@ -215,6 +229,7 @@ impl App {
                 Tab::Table(index) => item_view(&self.tabs.tables[index], &self.view.theme),
                 Tab::Diagram(index) => item_view(&self.tabs.diagrams[index], &self.view.theme),
                 Tab::Compare(index) => item_view(&self.tabs.compares[index], &self.view.theme),
+                Tab::Transfer(index) => item_view(&self.tabs.transfers[index], &self.view.theme),
             };
             let picture = self.time.run_frame / FRAMES_PER_PICTURE;
             TabView {
@@ -230,6 +245,7 @@ impl App {
     pub(super) fn active_tab(&self) -> usize {
         let active = match self.tabs.screen {
             Screen::Compare(index) => Tab::Compare(index),
+            Screen::Transfer(index) => Tab::Transfer(index),
             Screen::Diagram(index) => Tab::Diagram(index),
             Screen::Table(index) => Tab::Table(index),
             Screen::Console => Tab::Console(self.tabs.active),
@@ -246,6 +262,7 @@ impl App {
             Some(Tab::Console(console)) => self.select_console(*console),
             Some(Tab::Diagram(diagram)) => self.select_diagram(*diagram),
             Some(Tab::Compare(compare)) => self.select_compare(*compare),
+            Some(Tab::Transfer(transfer)) => self.select_transfer(*transfer),
             None => {}
         }
     }
@@ -259,6 +276,7 @@ impl App {
             Some(Tab::Console(console)) => self.close_step(self.tabs.consoles[*console].id),
             Some(Tab::Diagram(diagram)) => self.close_diagram(*diagram),
             Some(Tab::Compare(compare)) => self.close_compare(*compare),
+            Some(Tab::Transfer(transfer)) => self.close_transfer(*transfer),
             None => {}
         }
     }

@@ -193,6 +193,7 @@ pub fn action_text(action: Action) -> &'static str {
             "Compare the structure or the data of the row with another source"
         }
         Action::CompareScript => "Open the sync script in a new console",
+        Action::Transfer => "Transfer the loaded rows to a table of another connection",
         Action::CompareCopy => "Copy the sync script",
     }
 }
@@ -262,6 +263,7 @@ pub fn panel_command_text(action: Action) -> &'static str {
         GridCancelQuery => "Cancel query",
         GridEndSession => "End session",
         CompareScript => "Open sync script",
+        Transfer => "Transfer rows",
         CompareCopy => "Copy sync script",
         DiagramOpen => "Open data",
         DiagramStructure => "Structure",

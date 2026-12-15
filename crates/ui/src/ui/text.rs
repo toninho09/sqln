@@ -167,6 +167,9 @@ pub fn export_format_name(format: ExportFormat) -> &'static str {
         ExportFormat::Tsv => "TSV",
         ExportFormat::Json => "JSON",
         ExportFormat::JsonLines => "JSON Lines",
+        ExportFormat::Markdown => "Markdown",
+        ExportFormat::Parquet => "Parquet",
+        ExportFormat::Xlsx => "XLSX",
         ExportFormat::SqlInsert => "SQL INSERT",
     }
 }

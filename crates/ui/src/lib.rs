@@ -22,6 +22,8 @@ pub mod runs;
 pub mod settings;
 pub mod tab_item;
 pub mod table;
+pub mod transfer_form;
+pub mod transfer_tab;
 pub mod ui;
 
 pub(crate) use sqln_agent as agent;
@@ -31,7 +33,7 @@ pub(crate) use sqln_core::{
 };
 pub(crate) use sqln_exec::{
     ai, arrange, command_log, compare, complete, connection, data_edit, definition, diagram,
-    dialect, exec, import, navigator, plan, table_sql,
+    dialect, exec, import, navigator, plan, table_sql, transfer,
 };
 pub(crate) use sqln_export as export;
 pub(crate) use sqln_session::connector;

@@ -140,7 +140,7 @@ fn bash(flags: &str, dialects: &str, topics: &str, commands: &str) -> String {
             fi
             ;;
         --scope) COMPREPLY=($(compgen -W "global project" -- "$cur")); return ;;
-        --output) COMPREPLY=($(compgen -W "csv json" -- "$cur")); return ;;
+        --output) COMPREPLY=($(compgen -W "csv json markdown parquet" -- "$cur")); return ;;
         --dialect) COMPREPLY=($(compgen -W "{dialects}" -- "$cur")); return ;;
         connections) COMPREPLY=($(compgen -W "list test" -- "$cur")); return ;;
         completions) COMPREPLY=($(compgen -W "bash zsh fish" -- "$cur")); return ;;
@@ -170,7 +170,7 @@ _sqln() {{
                 return
             fi ;;
         --scope) compadd global project; return ;;
-        --output) compadd csv json; return ;;
+        --output) compadd csv json markdown parquet; return ;;
         --dialect) compadd {dialects}; return ;;
         connections) compadd list test; return ;;
         completions) compadd bash zsh fish; return ;;
@@ -215,7 +215,7 @@ fn fish(flags: &[&str], dialects: &str, topics: &str, commands: &str) -> String 
         let values = match long {
             "connection" => format!(" -x -a '{names}'"),
             "scope" => " -x -a 'global project'".to_owned(),
-            "output" => " -x -a 'csv json'".to_owned(),
+            "output" => " -x -a 'csv json markdown parquet'".to_owned(),
             "dialect" => format!(" -x -a '{dialects}'"),
             "schema" => " -x".to_owned(),
             _ => String::new(),

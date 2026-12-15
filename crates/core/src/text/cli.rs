@@ -66,7 +66,7 @@ pub const HELP: &str = "\
 sqln: terminal database client
 
 Usage: sqln [options] [target]
-       sqln <target> --execute <SQL> [--output csv|json]
+       sqln <target> --execute <SQL> [--output csv|json|markdown|parquet]
        sqln describe <target> [<object>] [options]
        sqln watch <target> --execute <SQL> [--interval <s>] [--when <condition>]
                   [--exec <command>] [--exit-on-match]
@@ -109,7 +109,7 @@ Options:
   --execute <SQL>       Run SQL without the terminal interface. Several
                          instructions run in order. Use - to read the script
                          from standard input, up to 10 MiB.
-  --output csv|json     Set the result format of --execute and describe. Every
+  --output csv|json|markdown|parquet     Set the result format of --execute and describe. Every
                          result set is written in order. Without it, --execute
                          keeps standard output empty, and describe writes TSV.
   -c, --connection <name> Open the interface on a saved connection, or use it
@@ -221,7 +221,7 @@ gives its fields. Redis and MongoDB have no structure.
   --schema <name>        Read only this schema, or find the object in it.
   --ddl                  Write the DDL of the object. PostgreSQL, MySQL, SQLite,
                          and libSQL give it.
-  --output csv|json      Set the format. The default is TSV with a header.
+  --output csv|json|markdown|parquet      Set the format. The default is TSV with a header.
   --scope global|project Select the scope of a saved connection name.
   --project <folder>     Use the project in this folder.
   --password-file <file> Read the password. Next come SQLN_PASSWORD, a saved
@@ -259,7 +259,7 @@ Standard output holds only the results, in the format of --output. Without
 --output it stays empty, and the error stream gets the row counts. Several
 instructions run in order on one session.
 
-  --output csv|json      Set the result format. JSON writes one array for each set.
+  --output csv|json|markdown|parquet      Set the result format. JSON writes one array for each set.
   --read-only            Refuse changes to data. Not for Kafka.
   --single-transaction   Run all instructions in one transaction.
   --continue-on-error    Keep running after a failed instruction.

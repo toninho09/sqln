@@ -24,6 +24,7 @@ use crate::ui::kit::feedback::hint_line;
 use crate::ui::kit::panel::{draw_panel_title, draw_rule};
 use crate::ui::navigator::draw_navigator;
 use crate::ui::statusline::{StatusData, StatusPanel, draw_statusline, run_time};
+use crate::ui::transfer::draw_transfer_tab;
 use crate::ui::welcome::draw_welcome;
 use crate::ui::which_key::draw_which_key;
 use crate::ui::{
@@ -63,6 +64,7 @@ impl App {
         let main = self.draw_side(frame, body);
         match self.tabs.screen {
             Screen::Compare(_) => self.draw_active_compare(frame, main, tall),
+            Screen::Transfer(_) => self.draw_active_transfer(frame, main, tall),
             Screen::Diagram(_) => self.draw_active_diagram(frame, main, tall),
             Screen::Table(_) => self.draw_active_table(frame, main, tall),
             Screen::Console if self.home() => self.draw_home(frame, main),
@@ -241,6 +243,21 @@ impl App {
             frame,
             area,
             &mut self.tabs.compares[index],
+            tall,
+            focused,
+            &self.view.theme,
+        );
+    }
+
+    pub(super) fn draw_active_transfer(&mut self, frame: &mut Frame, area: Rect, tall: bool) {
+        let Some(index) = self.transfer_index() else {
+            return;
+        };
+        let focused = !self.workspace.navigator_focused;
+        self.view.layout.transfer = draw_transfer_tab(
+            frame,
+            area,
+            &mut self.tabs.transfers[index],
             tall,
             focused,
             &self.view.theme,

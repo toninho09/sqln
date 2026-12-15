@@ -47,6 +47,8 @@ arrow-array = { version = "60.2.0", default-features = false }
 arrow-cast = { version = "60.2.0", default-features = false }
 arrow-ipc = { version = "60.2.0", default-features = false }
 arrow-schema = { version = "60.2.0", default-features = false }
+parquet = { version = "60.2.0", default-features = false, features = ["arrow"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 arboard = { version = "3.7.0", default-features = false }
 async-trait = "0.1"
 bytes = "1"

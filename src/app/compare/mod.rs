@@ -389,6 +389,14 @@ impl App {
         statements: Vec<String>,
         (schema, untimed): (String, bool),
     ) {
+        if self.start_transfer_read(
+            console,
+            connection,
+            statements.clone(),
+            (schema.clone(), untimed),
+        ) {
+            return;
+        }
         let Some(manager) = &self.runtime.manager else {
             return;
         };

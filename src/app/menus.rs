@@ -390,6 +390,7 @@ impl App {
             }
             Action::Stop => match self.tabs.screen {
                 Screen::Compare(index) => self.tabs.compares[index].is_busy(),
+                Screen::Transfer(index) => self.tabs.transfers[index].is_busy(),
                 Screen::Diagram(index) => self.tabs.diagrams[index].is_busy(),
                 Screen::Table(index) => self.tabs.tables[index].is_busy(),
                 Screen::Console => {

@@ -502,7 +502,8 @@ In analysis reports, the value window, and the row window, the keys are the same
 | Action | Key |
 |---|---|
 | Scroll | `Up` and `Down`, `j` and `k`, PageUp/PageDown, or the mouse wheel |
-| Toggle JSON formatting, in the value window only | `f` |
+| Toggle JSON formatting, or Hex/Text of a binary value, in the value window | `f` |
+| Edit the cell of a table value or row window | `F2` |
 | Change row, in the row window | `Left` and `Right`, or `h` and `l` |
 | Select text | `Shift` + arrows or a mouse drag |
 | Find text in a value, row, or report window | `Ctrl+F` or the configured editor Find key |
@@ -511,7 +512,7 @@ In analysis reports, the value window, and the row window, the keys are the same
 | Copy selected text, or all text without a selection | `Ctrl+C` |
 | Close | `Esc` or `Enter` |
 
-Grid editing requires a writable table with a primary key. Key, identity, generated, and binary columns remain protected.
+Grid editing requires a writable table with a primary key. Key, identity, generated, and bit columns remain protected. Binary columns edit as hex text, and a table value or row window edits its cell with `F2`.
 The action names are `gridEditCell`, `gridSetNull`, `gridNewRow`, `gridDeleteRow`, `gridRevertCell`, `gridPaste`, `gridReviewEdits`, `gridSaveEdits`, and `gridDiscardEdits`.
 `u` restores the cell of the cursor to its original value, or clears one column of a pending insert row.
 `Ctrl+V` and a terminal paste read a TSV block and apply it as pending changes at the cursor or the top left of the selection, without writing to the database.

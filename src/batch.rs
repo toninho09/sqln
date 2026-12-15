@@ -9,7 +9,7 @@ mod output;
 mod url;
 mod watch;
 
-use std::io::{self, BufWriter, IsTerminal, Read, Write};
+use std::io::{self, BufWriter, IsTerminal, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -739,8 +739,31 @@ fn drain(
 
 /// The writers of one invocation: the error stream and the optional result encoder.
 /// The encoder drops first: its last flush runs while the output is still non-blocking.
+/// Standard output is not seekable. No format of `--output` seeks, so the encoder
+/// never calls this method.
+struct SeekStdout<W>(W);
+
+impl<W: Write> Write for SeekStdout<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
+impl<W: Write> Seek for SeekStdout<W> {
+    fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "standard output is not seekable",
+        ))
+    }
+}
+
 struct Sinks<'a> {
-    encoder: Option<Encoder<StdoutSink<'a>>>,
+    encoder: Option<Encoder<SeekStdout<StdoutSink<'a>>>>,
     errors: ErrorsSink<'a>,
     /// True when at least one result set arrived. Without a set, standard output
     /// stays empty: no format writes its empty form.
@@ -773,7 +796,7 @@ impl<'a> Sinks<'a> {
         let errors = io::stderr();
         let encoder = match format {
             Some(format) => Some(Encoder::new(
-                stdout_sink(stopped, stream_stopped)?,
+                SeekStdout(stdout_sink(stopped, stream_stopped)?),
                 ExportOptions {
                     format,
                     ..ExportOptions::default()

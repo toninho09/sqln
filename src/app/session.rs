@@ -56,7 +56,7 @@ impl App {
             // A structure, a diagram, or a compare costs one key to open, so it does not
             // come back.
             Tab::Table(index) if self.tabs.tables[index].structure.is_some() => None,
-            Tab::Diagram(_) | Tab::Compare(_) => None,
+            Tab::Diagram(_) | Tab::Compare(_) | Tab::Transfer(_) => None,
             Tab::Table(index) => {
                 let tab = &self.tabs.tables[index];
                 let key = self.connection(tab.connection)?.key().cloned()?;

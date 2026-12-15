@@ -22,6 +22,7 @@ use crate::palette::Palette;
 use crate::prompt::NamePrompt;
 use crate::runs::RunsWindow;
 use crate::settings::SettingsForm;
+use crate::transfer_form::TransferForm;
 use crate::ui::text::HintPart;
 
 mod browser;
@@ -43,6 +44,7 @@ mod picker;
 mod rename;
 mod runs;
 mod settings;
+mod transfer;
 
 /// How a window over the screen behaves. The AI prompts have their own routing and are
 /// not here.
@@ -102,7 +104,7 @@ impl std::ops::Deref for Modal {
 
 impl Modal {
     /// The windows from the top to the bottom. The first open window gets the input.
-    pub(super) const ALL: [Modal; 18] = [
+    pub(super) const ALL: [Modal; 19] = [
         Modal(&dialog::VIEW),
         Modal(&password::VIEW),
         Modal(&conflicts::VIEW),
@@ -117,6 +119,7 @@ impl Modal {
         Modal(&edit::VIEW),
         Modal(&import::VIEW),
         Modal(&compare::VIEW),
+        Modal(&transfer::VIEW),
         Modal(&picker::VIEW),
         Modal(&help::VIEW),
         Modal(&overlay::VIEW),
@@ -149,6 +152,7 @@ pub(super) struct Modals {
     pub(super) edit_form: Option<crate::edit_form::EditForm>,
     pub(super) import_form: Option<ImportForm>,
     pub(super) compare_form: Option<CompareForm>,
+    pub(super) transfer_form: Option<TransferForm>,
     pub(super) picker: Option<Picker>,
     pub(super) help: Option<Help>,
     pub(super) overlay: Option<Overlay>,

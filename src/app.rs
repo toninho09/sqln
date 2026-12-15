@@ -48,6 +48,7 @@ mod settings;
 mod sql_file;
 mod state;
 mod tables;
+mod transfer;
 use tables::{Screen, Tabs};
 
 use std::path::PathBuf;
@@ -244,6 +245,8 @@ enum DialogAction {
     RunAnyway(ConsoleId, RunTarget),
     /// Run the statements that the question of `run_warning` showed.
     RunConfirmed(ConsoleId, RunTarget),
+    /// Run the transfer of a transfer tab after the production question.
+    TransferRunNow(usize),
     /// The interval of the auto-refresh of the tab on screen. `None` turns it off.
     AutoRefresh(Option<u64>),
     RemoveConnection(ConnectionId),
@@ -313,6 +316,14 @@ struct Dialog {
     focus: usize,
 }
 
+/// The cell of a table tab that a value window shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CellRef {
+    pub console: ConsoleId,
+    pub row: usize,
+    pub col: usize,
+}
+
 struct Overlay {
     _analysis_memory: Option<crate::analysis::Memory>,
     _ai_memory: Option<crate::ai::Memory>,
@@ -321,21 +332,29 @@ struct Overlay {
     footer: String,
     scroll: usize,
     dragging: bool,
-    /// The other form of a JSON value, with its footer. `f` shows it.
-    other: Option<(String, String)>,
+    /// The other form of a value, with its footer, and whether it is JSON. `f` shows it.
+    other: Option<(crate::wrap::Content, String, bool)>,
+    /// True when the window shows the JSON form.
+    showing_json: bool,
     /// The row of the grid that a row window shows. The side keys change it.
     row: Option<usize>,
+    /// The editable cell of a table tab that a value window shows. `F2` edits it.
+    edit: Option<CellRef>,
 }
 
 impl Overlay {
-    /// Shows the other form of a JSON value from its first row.
+    /// Shows the other form of a value from its first row.
     fn switch_form(&mut self) {
-        if let Some((text, footer)) = self.other.take() {
-            let shown = self.contents.to_text();
+        if let Some((content, footer, json)) = self.other.take() {
+            let shown = self.contents.content();
+            let was_json = self.showing_json;
             let old_footer = std::mem::replace(&mut self.footer, footer);
-            self.contents = WrappedText::new(text);
-            self.contents.highlight_json();
-            self.other = Some((shown, old_footer));
+            self.contents = WrappedText::from_source(content);
+            if json || was_json {
+                self.contents.highlight_json();
+            }
+            self.showing_json = json;
+            self.other = Some((shown, old_footer, was_json));
             self.scroll = 0;
             self.dragging = false;
         }

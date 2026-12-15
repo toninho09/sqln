@@ -8,14 +8,17 @@ pub(crate) use sqln_store::store;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{self, BufWriter, Write};
+use std::io::{self, BufWriter, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 mod copy;
+mod markdown;
+mod parquet;
 #[cfg(test)]
 mod tests;
+mod xlsx;
 
 pub use copy::{Copied, CopyFormat, copy_text};
 
@@ -45,6 +48,8 @@ pub struct ExportOptions {
     /// The target of `INSERT`, as the statement writes it.
     pub table: String,
     pub dialect: Dialect,
+    /// The type name of each column, when the result knows it.
+    pub types: Vec<Option<String>>,
 }
 
 impl Default for ExportOptions {
@@ -58,6 +63,7 @@ impl Default for ExportOptions {
             batch: 1,
             table: String::new(),
             dialect: Dialect::Sqlite,
+            types: Vec::new(),
         }
     }
 }
@@ -106,10 +112,22 @@ fn unique_names(columns: &[String]) -> Vec<String> {
         .collect()
 }
 
+fn closed() -> io::Error {
+    io::Error::other("the export writer is closed")
+}
+
+enum Sink<W: Write + Seek + Send> {
+    /// The formats that write row by row.
+    Stream(W),
+    Parquet(Option<Box<parquet::ParquetSink<W>>>),
+    Xlsx(Option<Box<xlsx::XlsxSink<W>>>),
+    Closed,
+}
+
 /// Writes one result in one format. The rows go out as they arrive, so the size of a
 /// file does not change the memory that the encoder uses.
-pub struct Encoder<W: Write> {
-    out: W,
+pub struct Encoder<W: Write + Seek + Send> {
+    sink: Sink<W>,
     options: ExportOptions,
     /// The JSON keys, already in JSON form.
     keys: Vec<String>,
@@ -122,10 +140,10 @@ pub struct Encoder<W: Write> {
     line: String,
 }
 
-impl<W: Write> Encoder<W> {
+impl<W: Write + Seek + Send> Encoder<W> {
     pub fn new(out: W, options: ExportOptions) -> Self {
         Self {
-            out,
+            sink: Sink::Stream(out),
             options,
             keys: Vec::new(),
             insert: String::new(),
@@ -160,7 +178,20 @@ impl<W: Write> Encoder<W> {
     /// The BOM goes only before the first set.
     pub fn start_set(&mut self, columns: &[String]) -> io::Result<()> {
         if std::mem::replace(&mut self.started, true) {
+            if matches!(
+                self.options.format,
+                ExportFormat::Parquet | ExportFormat::Xlsx
+            ) {
+                return Err(io::Error::other("this format writes only one result set"));
+            }
             self.close_set()?;
+            if self.options.format == ExportFormat::Markdown {
+                let Encoder { sink, .. } = self;
+                let Sink::Stream(out) = sink else {
+                    return Err(closed());
+                };
+                out.write_all(b"\n")?;
+            }
             self.begin_set(columns, false)
         } else {
             self.begin_set(columns, true)
@@ -171,18 +202,25 @@ impl<W: Write> Encoder<W> {
     fn begin_set(&mut self, columns: &[String], bom: bool) -> io::Result<()> {
         self.started = true;
         if self.is_delimited() {
-            if bom && self.options.bom {
-                self.out.write_all(BOM)?;
+            let Encoder { sink, options, .. } = self;
+            let Sink::Stream(out) = sink else {
+                return Err(closed());
+            };
+            if bom && options.bom {
+                out.write_all(BOM)?;
             }
-            if self.options.header {
-                let null = self.options.null;
-                let delimiter = self.delimiter();
+            if options.header {
+                let null = options.null;
+                let delimiter = match options.format {
+                    ExportFormat::Tsv => b'\t',
+                    _ => options.delimiter,
+                };
                 let names: Vec<String> = columns
                     .iter()
                     .map(|name| delimited_text(name, delimiter, null))
                     .collect();
                 let line = names.join(&char::from(delimiter).to_string());
-                writeln!(self.out, "{line}")?;
+                writeln!(out, "{line}")?;
             }
         }
         match self.options.format {
@@ -199,6 +237,41 @@ impl<W: Write> Encoder<W> {
                 let names = names.join(", ");
                 self.insert = format!("INSERT INTO {} ({names}) VALUES", self.options.table);
             }
+            ExportFormat::Markdown => {
+                if self.options.header {
+                    let Encoder { sink, .. } = self;
+                    let Sink::Stream(out) = sink else {
+                        return Err(closed());
+                    };
+                    markdown::header(out, columns)?;
+                }
+            }
+            ExportFormat::Parquet => {
+                let columns = columns.to_vec();
+                let writer = match std::mem::replace(&mut self.sink, Sink::Closed) {
+                    Sink::Stream(writer) => writer,
+                    _ => return Err(closed()),
+                };
+                self.sink = Sink::Parquet(Some(Box::new(parquet::ParquetSink::new(
+                    writer,
+                    &columns,
+                    &self.options.types,
+                ))));
+            }
+            ExportFormat::Xlsx => {
+                let columns = columns.to_vec();
+                let writer = match std::mem::replace(&mut self.sink, Sink::Closed) {
+                    Sink::Stream(writer) => writer,
+                    _ => return Err(closed()),
+                };
+                let sheet = if self.options.table.is_empty() {
+                    "Sheet1"
+                } else {
+                    self.options.table.as_str()
+                };
+                let xlsx = xlsx::XlsxSink::new(writer, &columns, self.options.header, sheet)?;
+                self.sink = Sink::Xlsx(Some(Box::new(xlsx)));
+            }
             ExportFormat::Csv | ExportFormat::Tsv => {}
         }
         Ok(())
@@ -207,9 +280,27 @@ impl<W: Write> Encoder<W> {
     /// Closes the open set: the JSON array or the `INSERT`.
     fn close_set(&mut self) -> io::Result<()> {
         match self.options.format {
-            ExportFormat::Json if self.open_rows == 0 => self.out.write_all(b"[]\n")?,
-            ExportFormat::Json => self.out.write_all(b"\n]\n")?,
-            ExportFormat::SqlInsert if self.open_rows > 0 => self.out.write_all(b";\n")?,
+            ExportFormat::Json if self.open_rows == 0 => {
+                let Encoder { sink, .. } = self;
+                let Sink::Stream(out) = sink else {
+                    return Err(closed());
+                };
+                out.write_all(b"[]\n")?;
+            }
+            ExportFormat::Json => {
+                let Encoder { sink, .. } = self;
+                let Sink::Stream(out) = sink else {
+                    return Err(closed());
+                };
+                out.write_all(b"\n]\n")?;
+            }
+            ExportFormat::SqlInsert if self.open_rows > 0 => {
+                let Encoder { sink, .. } = self;
+                let Sink::Stream(out) = sink else {
+                    return Err(closed());
+                };
+                out.write_all(b";\n")?;
+            }
             _ => {}
         }
         self.open_rows = 0;
@@ -217,48 +308,67 @@ impl<W: Write> Encoder<W> {
     }
 
     fn write_json_object<'a>(&mut self, row: impl Iterator<Item = Value<'a>>) -> io::Result<()> {
-        self.out.write_all(b"{")?;
-        for (index, (key, value)) in self.keys.iter().zip(row).enumerate() {
+        let Encoder { sink, keys, .. } = self;
+        let Sink::Stream(out) = sink else {
+            return Err(closed());
+        };
+        out.write_all(b"{")?;
+        for (index, (key, value)) in keys.iter().zip(row).enumerate() {
             if index > 0 {
-                self.out.write_all(b",")?;
+                out.write_all(b",")?;
             }
-            self.out.write_all(key.as_bytes())?;
-            self.out.write_all(b":")?;
-            write_json_value(&mut self.out, value)?;
+            out.write_all(key.as_bytes())?;
+            out.write_all(b":")?;
+            write_json_value(out, value)?;
         }
-        self.out.write_all(b"}")
+        out.write_all(b"}")
     }
 
     fn write_delimited<'a>(&mut self, row: impl Iterator<Item = Value<'a>>) -> io::Result<()> {
         let delimiter = self.delimiter();
-        self.line.clear();
+        let null = self.options.null;
+        let Encoder { sink, line, .. } = self;
+        let Sink::Stream(out) = sink else {
+            return Err(closed());
+        };
+        line.clear();
         for (index, value) in row.enumerate() {
             if index > 0 {
-                self.line.push(char::from(delimiter));
+                line.push(char::from(delimiter));
             }
-            push_cell(&mut self.line, value, delimiter, self.options.null);
+            push_cell(line, value, delimiter, null);
         }
-        self.line.push('\n');
-        self.out.write_all(self.line.as_bytes())
+        line.push('\n');
+        out.write_all(line.as_bytes())
     }
 
     fn write_insert<'a>(&mut self, row: impl Iterator<Item = Value<'a>>) -> io::Result<()> {
         let batch = self.options.batch.max(1);
-        match (self.open_rows, batch) {
-            (0, 1) => write!(self.out, "{} (", self.insert)?,
-            (0, _) => write!(self.out, "{}\n  (", self.insert)?,
-            _ => self.out.write_all(b",\n  (")?,
+        let dialect = self.options.dialect;
+        let Encoder {
+            sink,
+            insert,
+            open_rows,
+            ..
+        } = self;
+        let Sink::Stream(out) = sink else {
+            return Err(closed());
+        };
+        match (*open_rows, batch) {
+            (0, 1) => write!(out, "{} (", insert)?,
+            (0, _) => write!(out, "{}\n  (", insert)?,
+            _ => out.write_all(b",\n  (")?,
         }
         for (index, value) in row.enumerate() {
             if index > 0 {
-                self.out.write_all(b", ")?;
+                out.write_all(b", ")?;
             }
-            let text = sql_value(value, self.options.dialect);
-            self.out.write_all(text.as_bytes())?;
+            let text = sql_value(value, dialect);
+            out.write_all(text.as_bytes())?;
         }
-        self.open_rows = (self.open_rows + 1) % batch;
-        let end: &[u8] = if self.open_rows == 0 { b");\n" } else { b")" };
-        self.out.write_all(end)
+        *open_rows = (*open_rows + 1) % batch;
+        let end: &[u8] = if *open_rows == 0 { b");\n" } else { b")" };
+        out.write_all(end)
     }
 
     pub fn row<'a>(&mut self, row: impl Iterator<Item = Value<'a>>) -> io::Result<()> {
@@ -267,13 +377,37 @@ impl<W: Write> Encoder<W> {
             ExportFormat::Json => {
                 let start: &[u8] = if self.open_rows == 0 { b"[\n" } else { b",\n" };
                 self.open_rows += 1;
-                self.out.write_all(start)?;
+                let Encoder { sink, .. } = self;
+                let Sink::Stream(out) = sink else {
+                    return Err(closed());
+                };
+                out.write_all(start)?;
                 self.write_json_object(row)
             }
             ExportFormat::JsonLines => {
                 self.write_json_object(row)?;
-                self.out.write_all(b"\n")
+                let Encoder { sink, .. } = self;
+                let Sink::Stream(out) = sink else {
+                    return Err(closed());
+                };
+                out.write_all(b"\n")
             }
+            ExportFormat::Markdown => {
+                let null = self.options.null;
+                let Encoder { sink, .. } = self;
+                let Sink::Stream(out) = sink else {
+                    return Err(closed());
+                };
+                markdown::values(out, row, null)
+            }
+            ExportFormat::Parquet => match &mut self.sink {
+                Sink::Parquet(Some(sink)) => sink.push(row),
+                _ => Err(closed()),
+            },
+            ExportFormat::Xlsx => match &mut self.sink {
+                Sink::Xlsx(Some(sink)) => sink.push(row),
+                _ => Err(closed()),
+            },
             ExportFormat::SqlInsert => self.write_insert(row),
         }
     }
@@ -281,7 +415,40 @@ impl<W: Write> Encoder<W> {
     /// Closes the format and sends the waiting bytes to the writer.
     pub fn finish(&mut self) -> io::Result<()> {
         self.close_set()?;
-        self.out.flush()
+        let sink = std::mem::replace(&mut self.sink, Sink::Closed);
+        let out = match sink {
+            Sink::Stream(out) => out,
+            Sink::Parquet(Some(sink)) => sink.finish()?,
+            Sink::Xlsx(Some(sink)) => sink.finish()?,
+            Sink::Parquet(None) | Sink::Xlsx(None) | Sink::Closed => return Err(closed()),
+        };
+        let mut out = out;
+        let flushed = out.flush();
+        self.sink = Sink::Stream(out);
+        flushed
+    }
+
+    /// The writer after `finish`, so that the file can be synced before the rename.
+    fn writer(&self) -> Option<&W> {
+        match &self.sink {
+            Sink::Stream(out) => Some(out),
+            _ => None,
+        }
+    }
+
+    fn into_stream(self) -> Option<W> {
+        match self.sink {
+            Sink::Stream(out) => Some(out),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stream_mut(&mut self) -> Option<&mut W> {
+        match &mut self.sink {
+            Sink::Stream(out) => Some(out),
+            _ => None,
+        }
     }
 }
 
@@ -291,6 +458,12 @@ struct Output {
     /// The bytes that the file still takes. `None` has no limit.
     #[cfg(test)]
     room: Option<usize>,
+}
+
+impl Seek for Output {
+    fn seek(&mut self, position: io::SeekFrom) -> io::Result<u64> {
+        self.file.seek(position)
+    }
 }
 
 impl Write for Output {
@@ -431,14 +604,22 @@ impl ExportWriter {
         let Some(mut encoder) = state.encoder.take() else {
             return;
         };
-        let result = encoder
-            .finish()
-            .and_then(|()| encoder.out.get_ref().file.sync_all());
+        let result = encoder.finish().and_then(|()| {
+            encoder
+                .writer()
+                .map_or(Ok(()), |out| out.get_ref().file.sync_all())
+        });
         if let Err(error) = result {
             state.error.get_or_insert_with(|| error.to_string());
         }
         // A failed flush keeps the file and its lock too: a question can still keep it.
-        let out = match encoder.out.into_inner() {
+        let Some(out) = encoder.into_stream() else {
+            state
+                .error
+                .get_or_insert_with(|| "the export writer is closed".to_owned());
+            return;
+        };
+        let out = match out.into_inner() {
             Ok(out) => out,
             Err(error) => error.into_inner().into_parts().0,
         };

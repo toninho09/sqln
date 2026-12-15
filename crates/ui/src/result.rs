@@ -128,8 +128,8 @@ pub enum GridAction {
         title: String,
         text: ValueText,
         footer: String,
-        /// The formatted form of a JSON value, with its footer.
-        json: Option<(String, String)>,
+        /// The other form of the value, with its footer, and whether it is JSON.
+        other: Option<(ValueText, String, bool)>,
     },
     /// The window of one row of the grid.
     OpenRow(usize),
@@ -687,22 +687,60 @@ fn open_value(table: &ResultTable, view: &GridView) -> GridAction {
         value => ValueText::Text(value.full_text()),
     };
     let chars = text.chars();
-    // Only a value that shows as text can hold JSON.
-    let formatted = match (value, &text) {
-        (Value::Text(_) | Value::Binary(_), ValueText::Text(contents)) => pretty(contents),
-        _ => None,
-    };
-    let kind = match value {
-        _ if formatted.is_some() => text::VALUE_JSON_ORIGINAL,
-        Value::Null => text::VALUE_NULL,
-        Value::Text(_) => text::VALUE_TEXT,
-        Value::Number(_) => text::VALUE_NUMBER,
-        Value::Binary(_) => text::VALUE_BINARY,
+    let (footer_kind, other) = match (value, &text) {
+        (Value::Binary(bytes), ValueText::Binary(_)) => {
+            // The primary view is hex. The text view reads the bytes as UTF-8 with
+            // printable characters.
+            let shown = String::from_utf8_lossy(bytes.bytes())
+                .chars()
+                .map(crate::grid::printable_char)
+                .collect::<String>();
+            let chars = shown.chars().count();
+            (
+                text::VALUE_BINARY,
+                Some((
+                    ValueText::Text(shown),
+                    text::value_footer(chars, text::VALUE_TEXT),
+                    false,
+                )),
+            )
+        }
+        (Value::Binary(bytes), _) => {
+            let hex = ValueText::Binary(Arc::from(bytes.bytes()));
+            let chars = hex.chars();
+            (
+                text::VALUE_BINARY,
+                Some((hex, text::value_footer(chars, text::VALUE_BINARY), false)),
+            )
+        }
+        (_, _) => {
+            // Only a value that shows as text can hold JSON.
+            match (value, &text) {
+                (Value::Text(_), ValueText::Text(contents)) => {
+                    let json = pretty(contents).map(|json| {
+                        (
+                            ValueText::Text(json),
+                            text::value_footer(chars, text::VALUE_JSON),
+                            true,
+                        )
+                    });
+                    let kind = if json.is_some() {
+                        text::VALUE_JSON_ORIGINAL
+                    } else {
+                        text::VALUE_TEXT
+                    };
+                    (kind, json)
+                }
+                (Value::Number(_), _) => (text::VALUE_NUMBER, None),
+                (Value::Null, _) => (text::VALUE_NULL, None),
+                _ => (text::VALUE_BINARY, None),
+            }
+        }
     };
     GridAction::OpenValue {
         title: text::value_title(&printable(column), view.row),
-        footer: text::value_footer(chars, kind),
+        footer: text::value_footer(chars, footer_kind),
         text,
-        json: formatted.map(|json| (json, text::value_footer(chars, text::VALUE_JSON))),
+        other,
     }
 }

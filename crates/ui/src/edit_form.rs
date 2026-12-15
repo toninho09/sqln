@@ -9,6 +9,10 @@ pub enum Body {
         row: usize,
         col: usize,
         editor: Box<SqlEditor>,
+        /// The cell holds bytes, so the editor reads and writes hex text.
+        hex: bool,
+        /// The column or the cell can use the hex editor.
+        hex_supported: bool,
     },
     Review {
         contents: Box<WrappedText>,

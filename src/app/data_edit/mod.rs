@@ -11,14 +11,36 @@ use crate::console::Phase;
 use crate::data_edit::{DeleteToggle, Job, Outcome, Restore, SavedRow, keeps_number};
 use crate::edit_form::{Body, EditForm};
 use crate::exec::{ConnectionId, ConsoleId, ExecEvent, ExecutionEnd};
-use crate::grid::Value;
 use crate::grid::paste::{PasteError, parse as parse_tsv};
+use crate::grid::{Value, hex, parse_hex};
 use crate::input::{Action, Chord, Lookup, Region};
 use crate::mask::ColumnMask;
 use crate::sql::literal::is_number;
 use crate::table::{EditAfter, TableFocus};
 use crate::ui::text;
 use crate::ui::wrap::WrappedText;
+
+/// The value that the cell form gives back.
+enum CellValue {
+    Text(String),
+    Binary(Vec<u8>),
+}
+
+/// The decision of a press of the buttons of the cell form.
+enum EditPress {
+    Review {
+        id: ConsoleId,
+        apply: bool,
+    },
+    Cancel(ConsoleId),
+    Set {
+        id: ConsoleId,
+        row: usize,
+        col: usize,
+        value: Option<CellValue>,
+    },
+    Note(String),
+}
 
 fn paste_error_text(error: PasteError) -> &'static str {
     match error {
@@ -44,7 +66,7 @@ impl App {
     /// holds `********`, so a write or a key of a `WHERE` would use the wrong value. The
     /// mask that produced the rows counts, as Hide columns can change while the grid is
     /// open, and so does the current one, which hides the column at the next read.
-    fn masked_refusal(&self) -> Option<String> {
+    pub(super) fn masked_refusal(&self) -> Option<String> {
         let tab = self.table()?;
         let hidden_now = || {
             self.connection(tab.connection)
@@ -416,7 +438,16 @@ impl App {
             self.set_cell_value(id, row, col, None);
             return;
         }
-        let value = values.text(col).unwrap_or_default();
+        let cell = values.get(col);
+        let binary = metadata.binary(col) || matches!(cell, Some(Value::Binary(_)));
+        let value = if binary {
+            match cell {
+                Some(Value::Binary(bytes)) => hex(bytes.bytes()),
+                _ => String::new(),
+            }
+        } else {
+            values.text(col).unwrap_or_default()
+        };
         let title = format!(
             "{} · {}.{}",
             text::EDIT_TITLE,
@@ -424,7 +455,11 @@ impl App {
             tab.result.table.columns[col]
         );
         let mut editor = self.new_editor(&value, metadata.dialect);
-        editor.use_literal_text(&value);
+        if binary {
+            editor.use_hex_text(&value);
+        } else {
+            editor.use_literal_text(&value);
+        }
         self.modals.edit_form = Some(EditForm {
             console: id,
             title,
@@ -432,6 +467,8 @@ impl App {
                 row,
                 col,
                 editor: Box::new(editor),
+                hex: binary,
+                hex_supported: binary,
             },
             focus: 0,
             keys: Vec::new(),
@@ -445,7 +482,7 @@ impl App {
         id: ConsoleId,
         row: usize,
         col: usize,
-        value: Option<&str>,
+        value: Option<CellValue>,
     ) -> bool {
         let budget = &self.runtime.budget;
         let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
@@ -459,19 +496,19 @@ impl App {
             if insert {
                 metadata
                     .editable_insert(&tab.result.table.columns, col)
-                    .map_err(|_| text::EDIT_PROTECTED)?;
+                    .map_err(|error| error.to_string())?;
             } else {
                 metadata
                     .editable(&tab.result.table.columns, values, col)
-                    .map_err(|_| text::EDIT_PROTECTED)?;
+                    .map_err(|error| error.to_string())?;
             }
             if value.is_none() && !metadata.table.columns[col].nullable {
-                return Err(text::EDIT_NOT_NULL);
+                return Err(text::EDIT_NOT_NULL.to_owned());
             }
             Ok(())
         })();
         if let Err(reason) = result {
-            self.edit_error(reason.to_owned());
+            self.edit_error(reason);
             return false;
         }
         let tab = &mut self.tabs.tables[index];
@@ -488,10 +525,11 @@ impl App {
                 col,
             )
         };
-        let value = match value {
+        let value = match &value {
             None => Value::Null,
-            Some(value) if number_column && is_number(value) => Value::Number(value),
-            Some(value) => Value::Text(value),
+            Some(CellValue::Binary(bytes)) => Value::binary(bytes),
+            Some(CellValue::Text(text)) if number_column && is_number(text) => Value::Number(text),
+            Some(CellValue::Text(text)) => Value::Text(text),
         };
         let result = if tab.result.edits.is_insert(row) {
             tab.result
@@ -917,7 +955,12 @@ impl App {
         }
         if let Some(form) = &mut self.modals.edit_form {
             match &mut form.body {
-                Body::Cell { editor, .. } if form.focus == 0 => {
+                Body::Cell {
+                    editor,
+                    hex,
+                    hex_supported,
+                    ..
+                } if form.focus == 0 => {
                     let text_key = editor.is_inserting()
                         && (key.modifiers - KeyModifiers::SHIFT).is_empty()
                         && matches!(key.code, KeyCode::Char(_));
@@ -932,7 +975,15 @@ impl App {
                         };
                         match lookup {
                             Lookup::Action(Action::FormatSql) => {
-                                form.note = editor.format_json().err().map(str::to_owned);
+                                if *hex {
+                                    *hex = false;
+                                    form.note = None;
+                                } else if *hex_supported {
+                                    *hex = true;
+                                    form.note = None;
+                                } else {
+                                    form.note = editor.format_json().err().map(str::to_owned);
+                                }
                             }
                             Lookup::Action(action) => editor.on_command(action, None),
                             Lookup::Sequence => form.keys = keys,
@@ -954,36 +1005,114 @@ impl App {
 
     fn edit_button(&mut self, button: usize) {
         if button == 4 {
-            if let Some(form) = &mut self.modals.edit_form
-                && let Body::Cell { editor, .. } = &mut form.body
-            {
-                form.note = editor.format_json().err().map(str::to_owned);
+            if let Some(form) = &mut self.modals.edit_form {
+                let mut note = None;
+                if let Body::Cell {
+                    editor,
+                    hex,
+                    hex_supported,
+                    ..
+                } = &mut form.body
+                {
+                    if *hex {
+                        *hex = false;
+                    } else if *hex_supported {
+                        *hex = true;
+                    } else {
+                        note = editor.format_json().err().map(str::to_owned);
+                    }
+                }
+                form.note = note;
             }
             return;
         }
-        let Some(form) = &self.modals.edit_form else {
-            return;
+        let press = match &self.modals.edit_form {
+            None => return,
+            Some(form) => match &form.body {
+                Body::Review { .. } => EditPress::Review {
+                    id: form.console,
+                    apply: button == 1,
+                },
+                Body::Cell {
+                    row,
+                    col,
+                    editor,
+                    hex,
+                    ..
+                } => {
+                    let id = form.console;
+                    let (row, col) = (*row, *col);
+                    if button == 3 {
+                        EditPress::Cancel(id)
+                    } else if button == 1 {
+                        let value = editor.text();
+                        if *hex {
+                            match parse_hex(&value) {
+                                Ok(bytes) => EditPress::Set {
+                                    id,
+                                    row,
+                                    col,
+                                    value: Some(CellValue::Binary(bytes)),
+                                },
+                                Err(error) => {
+                                    EditPress::Note(text::edit_hex_error(error.index, error.reason))
+                                }
+                            }
+                        } else {
+                            EditPress::Set {
+                                id,
+                                row,
+                                col,
+                                value: Some(CellValue::Text(value)),
+                            }
+                        }
+                    } else {
+                        EditPress::Set {
+                            id,
+                            row,
+                            col,
+                            value: None,
+                        }
+                    }
+                }
+            },
         };
-        let id = form.console;
-        match &form.body {
-            Body::Review { .. } => {
-                if button == 1 {
+        match press {
+            EditPress::Review { id, apply } => {
+                if apply {
                     self.request_apply_edits(id);
                 } else {
                     self.cancel_edits(id);
                 }
             }
-            Body::Cell { row, col, editor } => {
-                let (row, col) = (*row, *col);
-                let value = editor.text();
-                if button == 3 {
-                    self.cancel_edits(id);
-                } else if self.set_cell_value(id, row, col, (button == 1).then_some(value.as_str()))
-                {
+            EditPress::Cancel(id) => self.cancel_edits(id),
+            EditPress::Set {
+                id,
+                row,
+                col,
+                value,
+            } => {
+                if self.set_cell_value(id, row, col, value) {
                     self.modals.edit_form = None;
                 }
             }
+            EditPress::Note(message) => self.edit_error(message),
         }
+    }
+
+    /// Opens the editor of the cell that the value window shows.
+    pub(crate) fn edit_overlay_cell(&mut self, cell: super::CellRef) {
+        if let Some(index) = self
+            .tabs
+            .tables
+            .iter()
+            .position(|tab| tab.id == cell.console)
+        {
+            let tab = &mut self.tabs.tables[index];
+            let table = &tab.result.table;
+            tab.result.view.move_to(cell.row, cell.col, table, false);
+        }
+        self.edit_cell(false);
     }
 
     pub(super) fn on_edit_mouse(&mut self, mouse: MouseEvent) {

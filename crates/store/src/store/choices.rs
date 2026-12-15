@@ -22,15 +22,21 @@ pub enum ExportFormat {
     Tsv,
     Json,
     JsonLines,
+    Markdown,
+    Parquet,
+    Xlsx,
     SqlInsert,
 }
 
 impl ExportFormat {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::Csv,
         Self::Tsv,
         Self::Json,
         Self::JsonLines,
+        Self::Markdown,
+        Self::Parquet,
+        Self::Xlsx,
         Self::SqlInsert,
     ];
 
@@ -40,6 +46,9 @@ impl ExportFormat {
             Self::Tsv => "tsv",
             Self::Json => "json",
             Self::JsonLines => "jsonl",
+            Self::Markdown => "md",
+            Self::Parquet => "parquet",
+            Self::Xlsx => "xlsx",
             Self::SqlInsert => "sql",
         }
     }

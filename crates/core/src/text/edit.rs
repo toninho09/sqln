@@ -21,7 +21,20 @@ pub const EDIT_NO_KEY: &str =
     "Editing needs a primary key with non-NULL values. Use SQL for this table.";
 pub const EDIT_PROTECTED: &str =
     "This column cannot be edited. Select a non-key, non-generated column.";
-pub const EDIT_BINARY: &str = "Binary values do not support editing. Use SQL for this column.";
+pub const EDIT_BIT: &str = "Bit columns do not support editing here. Use SQL for this column.";
+pub const EDIT_HEX_INVALID: &str =
+    "Enter an even number of hex digits, with an optional 0x prefix.";
+pub const EDIT_USE_TEXT: &str = "Use text";
+pub const EDIT_USE_HEX: &str = "Use hex";
+
+pub fn edit_hex_error(index: usize, reason: &str) -> String {
+    format!("Hex error at position {index}: {reason}. Correct the value.")
+}
+
+pub fn edit_hex_valid(bytes: usize) -> String {
+    let unit = if bytes == 1 { "byte" } else { "bytes" };
+    format!("HEX valid · {} {unit}", count(bytes))
+}
 pub const EDIT_NOT_NULL: &str = "This column does not accept NULL. Enter a value.";
 pub const EDIT_SCHEMA_CHANGED: &str =
     "The table definition changed. Discard changes and reload the table.";

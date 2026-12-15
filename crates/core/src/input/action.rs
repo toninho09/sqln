@@ -168,6 +168,7 @@ pub enum Action {
     GridCountRows,
     GridExport,
     GridImport,
+    Transfer,
     AutoRefresh,
     GridEditCell,
     GridSetNull,

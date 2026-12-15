@@ -424,7 +424,7 @@ fn a_console_insert_needs_a_table_name() {
     let mut f = Fixture::new("export-table");
     f.run_script("SELECT 1 AS a, 'x' AS b;");
     f.open_export();
-    for _ in 0..4 {
+    for _ in 0..7 {
         f.press(key(KeyCode::Down));
     }
     f.set_export_path(&path);
@@ -458,7 +458,7 @@ fn a_table_writes_its_filter_and_its_name() {
     f.prefix('j');
     f.press(key(KeyCode::Char('e')));
     f.assert_sees("All rows");
-    for _ in 0..4 {
+    for _ in 0..7 {
         f.press(key(KeyCode::Down));
     }
     f.set_export_path(&path);

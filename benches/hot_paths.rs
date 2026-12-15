@@ -16,7 +16,7 @@ mod measure;
 
 use std::cell::{OnceCell, RefCell};
 use std::fs::{self, File};
-use std::io::{self, BufWriter};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -797,6 +797,7 @@ fn export_options(format: ExportFormat) -> ExportOptions {
         batch: 100,
         table: "orders".to_owned(),
         dialect: Dialect::Postgres,
+        types: Vec::new(),
     }
 }
 
@@ -817,7 +818,7 @@ fn export(bench: &mut Bench) {
         bench.rate(
             &format!("export/encode 200,000 rows as {name}"),
             (ROWS, "rows"),
-            || Encoder::new(BufWriter::new(io::sink()), export_options(format)),
+            || Encoder::new(io::Cursor::new(Vec::new()), export_options(format)),
             |encoder| {
                 encoder.start(&columns).unwrap();
                 for row in table() {

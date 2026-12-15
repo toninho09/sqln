@@ -33,6 +33,9 @@ impl App {
         if let Some(tab) = self.compare() {
             return tab.result.search.is_none().then_some(Region::Grid);
         }
+        if let Some(tab) = self.transfer() {
+            return tab.result.search.is_none().then_some(Region::Grid);
+        }
         if let Some(tab) = self.table() {
             let in_grid = tab.focus == TableFocus::Grid && tab.result.search.is_none();
             return in_grid.then_some(Region::Grid);
@@ -46,7 +49,7 @@ impl App {
         if self.workspace.navigator_focused || self.diagram_index().is_some() {
             return false;
         }
-        if self.compare_index().is_some() {
+        if self.compare_index().is_some() || self.transfer_index().is_some() {
             return true;
         }
         match self.table() {
@@ -300,6 +303,7 @@ impl App {
         let done = match self.tabs.screen {
             Screen::Diagram(_) => self.perform_on_diagram(action),
             Screen::Compare(_) => self.perform_on_compare(action),
+            Screen::Transfer(_) => self.perform_on_transfer(action),
             Screen::Table(_) => self.perform_on_table(action),
             Screen::Console => false,
         };
@@ -439,6 +443,7 @@ impl App {
                 }
             }
             Action::GridImport => self.open_import(),
+            Action::Transfer => self.open_transfer(),
             Action::GridCopyAs => self.open_copy_as(),
             // A table tab takes the value before this match.
             Action::GridFilterValue | Action::GridExcludeValue => {
@@ -507,6 +512,9 @@ impl App {
             Screen::Compare(index) => self.tabs.compares[index]
                 .result
                 .on_action(action, extend, vim),
+            Screen::Transfer(index) => self.tabs.transfers[index]
+                .result
+                .on_action(action, extend, vim),
             Screen::Table(index) => self.tabs.tables[index]
                 .result
                 .on_action(action, extend, vim),
@@ -514,6 +522,12 @@ impl App {
                 self.console_mut().on_results_action(action, extend)
             }
         };
+        let cell = self.table().map(|tab| super::CellRef {
+            console: tab.id,
+            row: tab.result.view.row,
+            col: tab.result.view.col,
+        });
+        let editable = self.can_edit_cell();
         match outcome {
             GridAction::None => {}
             GridAction::Copy(tsv) => self.copy(&tsv),
@@ -521,27 +535,37 @@ impl App {
                 title,
                 text,
                 footer,
-                json,
+                other,
             } => {
                 let formatted = self
                     .config
                     .persist
                     .as_ref()
                     .is_none_or(|item| item.format_json);
-                let (mut contents, footer, other) = match json {
-                    Some((json, json_footer)) if formatted => (
-                        WrappedText::new(json),
-                        json_footer,
-                        Some((text.source().to_text(), footer)),
+                let has_json = other.as_ref().is_some_and(|item| item.2);
+                let (contents, footer, other, showing_json) = match other {
+                    Some((form, form_footer, true)) if formatted => (
+                        WrappedText::from_source(form.source()),
+                        form_footer,
+                        Some((text.source(), footer, false)),
+                        true,
                     ),
-                    Some((json, json_footer)) => (
+                    Some((form, form_footer, true)) => (
                         WrappedText::from_source(text.source()),
                         footer,
-                        Some((json, json_footer)),
+                        Some((form.source(), form_footer, true)),
+                        false,
                     ),
-                    None => (WrappedText::from_source(text.source()), footer, None),
+                    Some((form, form_footer, false)) => (
+                        WrappedText::from_source(text.source()),
+                        footer,
+                        Some((form.source(), form_footer, false)),
+                        false,
+                    ),
+                    None => (WrappedText::from_source(text.source()), footer, None, false),
                 };
-                if other.is_some() {
+                let mut contents = contents;
+                if has_json {
                     contents.highlight_json();
                 }
                 self.modals.overlay = Some(Overlay {
@@ -553,7 +577,9 @@ impl App {
                     scroll: 0,
                     dragging: false,
                     other,
+                    showing_json,
                     row: None,
+                    edit: cell.filter(|_| editable),
                 });
             }
             GridAction::OpenRow(row) => self.show_row(row, 0),
@@ -570,6 +596,15 @@ impl App {
     fn show_row(&mut self, row: usize, scroll: usize) {
         let window = self.active_result().and_then(|item| item.row_window(row));
         let Some(window) = window else { return };
+        let edit = if self.can_edit_cell() {
+            self.table().map(|tab| super::CellRef {
+                console: tab.id,
+                row,
+                col: tab.result.view.col,
+            })
+        } else {
+            None
+        };
         self.modals.overlay = Some(Overlay {
             _analysis_memory: None,
             _ai_memory: None,
@@ -579,7 +614,9 @@ impl App {
             scroll,
             dragging: false,
             other: None,
+            showing_json: false,
             row: Some(row),
+            edit,
         });
     }
 
@@ -602,6 +639,7 @@ impl App {
         };
         let result = match self.tabs.screen {
             Screen::Compare(index) => Some(&mut self.tabs.compares[index].result),
+            Screen::Transfer(index) => Some(&mut self.tabs.transfers[index].result),
             Screen::Table(index) => Some(&mut self.tabs.tables[index].result),
             Screen::Console | Screen::Diagram(_) => {
                 let console = &mut self.tabs.consoles[self.tabs.active];

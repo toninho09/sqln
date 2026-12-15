@@ -12,6 +12,7 @@ impl App {
     pub(super) fn agent_active_tab(&self) -> String {
         let id = match self.tabs.screen {
             Screen::Compare(index) => self.tabs.compares[index].sides[0].id,
+            Screen::Transfer(index) => self.tabs.transfers[index].target.id,
             Screen::Diagram(index) => self.tabs.diagrams[index].id,
             Screen::Table(index) => self.tabs.tables[index].id,
             Screen::Console => self.console().id,

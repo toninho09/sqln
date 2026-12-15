@@ -29,6 +29,7 @@ pub mod statusline;
 pub mod table;
 pub mod text;
 pub mod theme;
+pub mod transfer;
 pub mod welcome;
 pub mod which_key;
 pub use sqln_core::wrap;
