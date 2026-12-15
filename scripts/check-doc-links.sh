@@ -42,10 +42,18 @@ while IFS= read -r doc; do
     {
       line = $0
       gsub(/`[^`]*`/, "", line)
-      while (match(line, /\]\([^) ]+\)/)) {
+      while (match(line, /\]\([^)]*\)/)) {
         t = substr(line, RSTART + 2, RLENGTH - 3)
         line = substr(line, RSTART + RLENGTH)
-        if (t !~ /^[a-z]+:/ && t !~ /^\//) print doc "\t" NR "\t" t
+        sub(/^[[:space:]]+/, "", t)
+        sub(/[[:space:]]+$/, "", t)
+        if (t ~ /^</) {
+          t = substr(t, 2)
+          sub(/>.*$/, "", t)
+        } else {
+          sub(/[[:space:]].*$/, "", t)
+        }
+        if (t != "" && t !~ /^[a-z]+:/ && t !~ /^\//) print doc "\t" NR "\t" t
       }
     }' "$doc"
 done < "$tmp/docs" > "$tmp/links"
@@ -54,9 +62,10 @@ awk -F '\t' '
   FILENAME == ARGV[1] { exists[$0] = 1; next }
   FILENAME == ARGV[2] { anchor[$1 "#" $2] = 1; next }
   {
-    target = $3; frag = ""
-    i = index(target, "#")
-    if (i) { frag = substr(target, i + 1); target = substr(target, 1, i - 1) }
+    raw = $3; frag = ""
+    i = index(raw, "#")
+    if (i) { frag = urldecode(substr(raw, i + 1)); raw = substr(raw, 1, i - 1) }
+    target = urldecode(raw)
     if (target == "") path = $1
     else {
       dir = $1; sub(/[^\/]*$/, "", dir)
@@ -66,6 +75,24 @@ awk -F '\t' '
     if (frag != "" && path ~ /\.md$/ && !((path "#" frag) in anchor)) {
       print $1 ":" $2 ": " $3 " has no such heading"; bad = 1
     }
+  }
+  function hex(c) {
+    return index("0123456789ABCDEF", toupper(c)) - 1
+  }
+  function urldecode(s,   out, i, a, b) {
+    out = ""
+    for (i = 1; i <= length(s); i++) {
+      if (substr(s, i, 1) == "%" && i + 2 <= length(s)) {
+        a = hex(substr(s, i + 1, 1)); b = hex(substr(s, i + 2, 1))
+        if (a >= 0 && b >= 0) {
+          out = out sprintf("%c", a * 16 + b)
+          i += 2
+          continue
+        }
+      }
+      out = out substr(s, i, 1)
+    }
+    return out
   }
   function isdir(p,   f) {
     sub(/\/$/, "", p)

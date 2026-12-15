@@ -87,6 +87,7 @@ pub const PHASE_LIVE: &str = "Live";
 pub const PHASE_STOPPING: &str = "Stopping";
 
 pub const COPY_REFUSED: &str = "SQLN does not show COPY TO STDOUT in the binary format, because the grid shows only text. Use the text or CSV format, or COPY to a file on the server.";
+pub const COPY_MASKED: &str = "This connection has hidden columns, and SQLN cannot apply them to COPY TO STDOUT. Use a SELECT, or turn off Hide columns in the connection.";
 /// The name of the only column of the result of `COPY ... TO STDOUT`.
 pub const COPY_COLUMN: &str = "data";
 pub const COPY_NEEDS_FILE: &str = "COPY FROM STDIN needs a file. Run the COPY alone in the console, and choose the file when SQLN asks.";

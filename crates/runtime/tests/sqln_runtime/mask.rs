@@ -118,6 +118,12 @@ fn a_connection_without_a_mask_shows_every_value() {
 }
 
 #[test]
+fn a_masked_connection_refuses_copy_to_stdout() {
+    let run = run("mask-copy", &["email"], &["COPY users TO STDOUT"]);
+    assert_eq!(run.error(), sqln_core::text::COPY_MASKED);
+}
+
+#[test]
 fn the_columns_event_counts_the_hidden_columns() {
     let (mut sink, mut inbox) = sqln_testkit::sink::new_sink(10);
     sink.mask(ColumnMask::new(["email", "card_*"]).map(Arc::new));

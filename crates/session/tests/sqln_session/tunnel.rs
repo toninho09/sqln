@@ -196,6 +196,21 @@ async fn a_drop_stops_the_command() {
 }
 
 #[tokio::test]
+async fn a_release_before_a_connect_ends_it_at_once() {
+    let path = report("released");
+    let connector = connector(waiting(&path));
+    connector.release().await;
+    let Err(error) = connector.connect().await else {
+        panic!("the release ended the connect");
+    };
+    assert_eq!(error.kind, ErrorKind::Canceled);
+    assert!(
+        lines(&path).is_empty(),
+        "no command starts after the release"
+    );
+}
+
+#[tokio::test]
 async fn a_command_that_stopped_gets_a_new_one() {
     let path = report("again");
     listen(path.clone());

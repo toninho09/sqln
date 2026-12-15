@@ -12,6 +12,7 @@ use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use tokio::process::{Child, ChildStderr, Command};
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 use super::target::{Address, Engine, NetworkTarget};
 use super::{Capabilities, ConnectError, Connector, ErrorKind, Fix, Session};
@@ -73,7 +74,7 @@ pub struct TunnelConnector {
     current: Mutex<Arc<dyn Connector>>,
     running: tokio::sync::Mutex<Option<Running>>,
     /// Ends each connect in progress at a release.
-    released: tokio::sync::Notify,
+    released: CancellationToken,
 }
 
 impl TunnelConnector {
@@ -84,7 +85,7 @@ impl TunnelConnector {
             command,
             open,
             running: tokio::sync::Mutex::new(None),
-            released: tokio::sync::Notify::new(),
+            released: CancellationToken::new(),
         }
     }
 
@@ -201,20 +202,17 @@ impl Connector for TunnelConnector {
         &self,
         trace: Option<TraceContext>,
     ) -> Result<Box<dyn Session>, ConnectError> {
-        // This wait starts before the wait for the command, so a release also ends a
-        // connect that waits behind another connect.
-        let released = self.released.notified();
         // A release that comes with the session wins, so no session outlives its command.
         tokio::select! {
             biased;
-            () = released => Err(ConnectError::new(text::PRE_CONNECT_STOPPED)
+            () = self.released.cancelled() => Err(ConnectError::new(text::PRE_CONNECT_STOPPED)
                 .kind(ErrorKind::Canceled)),
             session = self.session(trace) => session,
         }
     }
 
     async fn release(&self) {
-        self.released.notify_waiters();
+        self.released.cancel();
         *self.running.lock().await = None;
     }
 }

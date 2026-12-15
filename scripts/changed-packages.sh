@@ -11,10 +11,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-files=$( {
-  git diff --name-only "${BASE:-HEAD}"
-  git ls-files --others --exclude-standard
-} | sort -u)
+diff=$(git diff --name-only "${BASE:-HEAD}")
+untracked=$(git ls-files --others --exclude-standard)
+files=$(printf '%s\n%s\n' "$diff" "$untracked" | sort -u)
 
 changed=
 for file in $files; do
@@ -34,11 +33,19 @@ done
 
 # Add the workspace packages that depend on a changed package.
 root=$(pwd)
-all=$(for name in $changed; do
-  echo "$name"
-  cargo tree --workspace --offline -i "$name" -e normal,dev --prefix none --format '{p}' 2>/dev/null |
-    awk -v root="$root" 'index($0, "(" root) { print $1 }'
-done | sort -u)
+all=
+for name in $changed; do
+  if ! tree=$(cargo tree --workspace --offline -i "$name" -e normal,dev --prefix none --format '{p}'); then
+    echo "changed-packages: cargo tree failed for $name" >&2
+    exit 1
+  fi
+  deps=$(printf '%s\n' "$tree" |
+    awk -v root="$root" 'index($0, "(" root) { print $1 }')
+  all="$all
+$name
+$deps"
+done
+all=$(printf '%s\n' "$all" | sed '/^[[:space:]]*$/d' | sort -u)
 
 for name in $all; do printf -- '-p %s ' "$name"; done
 echo

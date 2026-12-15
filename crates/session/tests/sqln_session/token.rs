@@ -1,7 +1,10 @@
 // Tests of the password command. The driver records the password that it gets, so a
 // test sees the token that each session used.
 
+use std::path::Path;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures_util::FutureExt;
@@ -153,6 +156,24 @@ async fn a_token_that_the_server_refuses_is_not_a_question_for_the_user() {
     assert_eq!(error.message, sqln_core::text::PASSWORD_COMMAND_REFUSED);
 }
 
+/// True while the process is alive.
+fn alive(process: &str) -> bool {
+    Command::new("kill")
+        .args(["-0", process])
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
+fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[tokio::test]
 async fn a_release_ends_a_command_that_runs() {
     let connector = Arc::new(connector("sleep 30"));
@@ -164,6 +185,45 @@ async fn a_release_ends_a_command_that_runs() {
         panic!("the release ended the connect");
     };
     assert_eq!(error.kind, ErrorKind::Canceled);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_release_stops_the_whole_process_group_of_the_command() {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("token-group");
+    let _ = std::fs::remove_file(&path);
+    let connector = Arc::new(connector(&format!(
+        "sleep 30 & echo \"$$ $!\" > '{}'; wait",
+        path.display()
+    )));
+    let waiting = connector.clone();
+    let task = tokio::spawn(async move { waiting.connect().await });
+    wait_for("the command started", || {
+        std::fs::read_to_string(&path).is_ok_and(|line| line.split_whitespace().count() == 2)
+    });
+    let started: Vec<String> = std::fs::read_to_string(&path)
+        .unwrap()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    connector.release().await;
+    let Err(error) = task.await.unwrap() else {
+        panic!("the release ended the connect");
+    };
+    assert_eq!(error.kind, ErrorKind::Canceled);
+    for process in &started {
+        wait_for("the process still runs", || !alive(process));
+    }
+}
+
+#[tokio::test]
+async fn a_release_before_a_connect_ends_it_at_once() {
+    let connector = connector("echo token-after-release");
+    connector.release().await;
+    let Err(error) = connector.connect().await else {
+        panic!("the release ended the connect");
+    };
+    assert_eq!(error.kind, ErrorKind::Canceled);
+    assert_eq!(seen("token-after-release"), 0);
 }
 
 #[test]

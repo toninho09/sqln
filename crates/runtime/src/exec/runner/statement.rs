@@ -44,6 +44,12 @@ impl ConsoleTask {
             copy_input,
             ..
         } = delivery;
+        if self.settings.mask.is_some()
+            && crate::sql::copy_stdio(sql, self.binding.pool.dialect())
+                .is_some_and(|copy| copy.direction == crate::sql::CopyDirection::Out)
+        {
+            return Err(ExecError::new(crate::text::COPY_MASKED));
+        }
         let mut sink = ResultSink::new(key, self.events.clone(), self.budget.clone(), cap);
         sink.stream(stream);
         sink.mask(self.settings.mask.clone());

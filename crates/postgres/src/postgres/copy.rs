@@ -9,6 +9,7 @@ use bytes::Bytes;
 use futures_util::SinkExt;
 use tokio::io::AsyncReadExt;
 
+use crate::grid::Binary;
 use crate::sink::CopyInput;
 use crate::sql::{CopyDirection, CopyStdio};
 use crate::text;
@@ -79,9 +80,7 @@ impl PostgresSession {
                 if !storing {
                     continue;
                 }
-                let line = String::from_utf8_lossy(&chunk);
-                let line = line.strip_suffix('\n').unwrap_or(&line);
-                writer.push(Value::Text(line));
+                writer.push(copy_value(&chunk));
                 let flow = sink.push(writer.finish()).await;
                 storing = flow == Flow::Continue;
                 // A cancellation undoes the writes of a query, so only the copy of a table
@@ -146,6 +145,16 @@ impl PostgresSession {
     }
 }
 
+/// One line of `COPY ... TO STDOUT`. Bytes that are not UTF-8 stay binary, so the
+/// grid shows their hexadecimal bytes instead of replacing them.
+fn copy_value(chunk: &[u8]) -> Value<'_> {
+    let bytes = chunk.strip_suffix(b"\n").unwrap_or(chunk);
+    match std::str::from_utf8(bytes) {
+        Ok(line) => Value::Text(line),
+        Err(_) => Value::Binary(Binary::new(bytes)),
+    }
+}
+
 /// Where `COPY ... FROM STDIN` reads its data.
 enum Source {
     File(tokio::fs::File, std::path::PathBuf),
@@ -167,5 +176,19 @@ impl Source {
                 Ok(count)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_keeps_its_bytes_and_strips_only_the_line_break() {
+        assert_eq!(copy_value(b"1\tx\n"), Value::Text("1\tx"));
+        assert_eq!(
+            copy_value(b"\xff\xfe\n"),
+            Value::Binary(Binary::new(b"\xff\xfe"))
+        );
     }
 }

@@ -72,7 +72,7 @@ SQLN keeps that history in memory while the console is open.
 
 ### COPY with the client
 
-On PostgreSQL, `COPY ... TO STDOUT` shows its text in a result with one column, `data`, and one row for each line. The row cap of the connection applies. The `FORMAT binary` option is refused, because the grid shows only text.
+On PostgreSQL, `COPY ... TO STDOUT` shows its text in a result with one column, `data`, and one row for each line. The row cap of the connection applies. The `FORMAT binary` option is refused, because the grid shows only text. A connection with **Hide columns** refuses `COPY ... TO STDOUT`, because SQLN cannot apply the hidden columns to the values of the one `data` column. A line that is not valid UTF-8 shows as binary.
 
 `COPY ... FROM STDIN` sends a file of your computer to the table. Run it alone in the console: SQLN asks for the file when you run it, after the checks and the confirmation of the run, and a script that mixes it with other statements is refused. **Stop** ends the transfer, and the server undoes the rows that it received. A read-only connection refuses it before it asks for the file, as it refuses any write. The result gives the number of rows that the server copied.
 

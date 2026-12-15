@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use tokio::io::AsyncReadExt;
-use tokio::process::Command;
+use tokio::process::{Child, Command};
+use tokio_util::sync::CancellationToken;
 
 use super::target::{Address, Engine, NetworkTarget, Secret};
 use super::tunnel::Open;
@@ -46,7 +47,7 @@ pub struct TokenConnector {
     /// it a driver that never connects.
     current: Mutex<Arc<dyn Connector>>,
     /// Ends each connect in progress at a release.
-    released: tokio::sync::Notify,
+    released: CancellationToken,
 }
 
 impl TokenConnector {
@@ -56,7 +57,7 @@ impl TokenConnector {
             target,
             command,
             open,
-            released: tokio::sync::Notify::new(),
+            released: CancellationToken::new(),
         }
     }
 
@@ -108,17 +109,16 @@ impl Connector for TokenConnector {
         &self,
         trace: Option<TraceContext>,
     ) -> Result<Box<dyn Session>, ConnectError> {
-        let released = self.released.notified();
         tokio::select! {
             biased;
-            () = released => Err(ConnectError::new(text::PASSWORD_COMMAND_STOPPED)
+            () = self.released.cancelled() => Err(ConnectError::new(text::PASSWORD_COMMAND_STOPPED)
                 .kind(ErrorKind::Canceled)),
             session = self.session(trace) => session,
         }
     }
 
     async fn release(&self) {
-        self.released.notify_waiters();
+        self.released.cancel();
     }
 }
 
@@ -164,6 +164,7 @@ async fn run(command: &str, target: &NetworkTarget) -> Result<String, ConnectErr
     let mut child = process
         .spawn()
         .map_err(|error| refused(text::password_command_no_start(&error)))?;
+    let mut group = Group::new(&child);
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         return Err(refused(text::PASSWORD_COMMAND_EMPTY.to_owned()));
     };
@@ -186,10 +187,9 @@ async fn run(command: &str, target: &NetworkTarget) -> Result<String, ConnectErr
         if token.len() > TOKEN_BYTES {
             return Err(refused(text::PASSWORD_COMMAND_LONG.to_owned()));
         }
-        let status = child
-            .wait()
-            .await
-            .map_err(|error| refused(text::password_command_no_start(&error)))?;
+        let waited = child.wait().await;
+        group.stopped();
+        let status = waited.map_err(|error| refused(text::password_command_no_start(&error)))?;
         if !status.success() {
             return Err(refused(text::password_command_ended(
                 &status.to_string(),
@@ -230,6 +230,31 @@ fn refused(message: String) -> ConnectError {
     ConnectError::new(message)
         .kind(ErrorKind::Connection)
         .fix(Some(Fix::PasswordCommand))
+}
+
+/// Ends the whole process group of the command when the run drops before the command.
+struct Group(Option<rustix::process::Pid>);
+
+impl Group {
+    fn new(child: &Child) -> Self {
+        let pid = child
+            .id()
+            .and_then(|id| i32::try_from(id).ok())
+            .and_then(rustix::process::Pid::from_raw);
+        Self(pid)
+    }
+
+    fn stopped(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        if let Some(pgid) = self.0 {
+            let _ = rustix::process::kill_process_group(pgid, rustix::process::Signal::KILL);
+        }
+    }
 }
 
 #[cfg(test)]

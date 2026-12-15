@@ -4,6 +4,17 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## COPY TO STDOUT refuses hidden columns — 2026-12-14
+
+The `COPY ... TO STDOUT` result has one column, `data`, so the mask cannot tell which values it carries. The owner approved refusing it on a connection with **Hide columns**.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Rule | A connection with **Hide columns** refuses `COPY ... TO STDOUT` before the statement runs | Masking the one `data` column, or parsing the table columns | `data` is not the hidden column, and the COPY can read any table or query |
+| Where | `prepare_statement` of the runner, before the session, with `text::COPY_MASKED` | A check in the PostgreSQL driver | The runner sees the connection settings and the SQL of every output |
+| `FROM STDIN` | Stays allowed, because it sends rows and returns only the count | Refusing every COPY | The mask does not hide an input |
+| Bytes | A line that is not UTF-8 stays binary and shows its hexadecimal bytes | `from_utf8_lossy` | Replacing bytes changes the data of `SQL_ASCII` and other non-UTF-8 databases |
+
 ## The grid says how many columns are hidden — 2026-12-14
 
 The owner approved two aids around the hidden columns.
