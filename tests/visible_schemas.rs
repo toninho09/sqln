@@ -406,3 +406,36 @@ fn a_list_that_cannot_connect_closes_with_the_error_in_the_form() {
         form.note
     );
 }
+
+#[test]
+fn the_startup_sql_window_edits_several_lines_and_esc_keeps_the_field() {
+    let mut app = app_with(network(Engine::Postgres));
+    crate::common::select_row(&mut app, 0, &[RowKind::Connection], "remote");
+    app.on_event(Event::Key(key(KeyCode::Char('e'))));
+    crate::common::focus_form_field(&mut app, Field::StartupSql);
+    app.on_event(Event::Key(ctrl('o')));
+    app.on_event(Event::Paste("SET a = 1;\nSET b = 2;".into()));
+    app.on_event(Event::Key(ctrl('s')));
+    assert_eq!(
+        app.form().unwrap().text(Field::StartupSql),
+        "SET a = 1;\nSET b = 2;"
+    );
+    assert_eq!(
+        app.form()
+            .unwrap()
+            .definition()
+            .unwrap()
+            .startup_sql
+            .as_deref(),
+        Some("SET a = 1;\nSET b = 2;")
+    );
+    // Esc closes the window and the field keeps its text.
+    app.on_event(Event::Key(ctrl('o')));
+    app.on_event(Event::Paste("SET c = 3;".into()));
+    app.on_event(Event::Key(key(KeyCode::Esc)));
+    assert!(app.form().is_some());
+    assert_eq!(
+        app.form().unwrap().text(Field::StartupSql),
+        "SET a = 1;\nSET b = 2;"
+    );
+}

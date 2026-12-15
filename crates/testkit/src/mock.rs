@@ -61,6 +61,8 @@ struct Inner {
     statements: Mutex<Vec<String>>,
     /// The count of the contexts that the sessions applied.
     contexts: AtomicUsize,
+    /// The startup statements and the contexts, in order.
+    setup_log: Mutex<Vec<String>>,
     /// The transaction commands that reached the sessions, in order.
     controls: Mutex<Vec<TransactionCommand>>,
     capabilities: Capabilities,
@@ -103,6 +105,7 @@ impl MockConnector {
             released: AtomicUsize::new(0),
             statements: Mutex::new(Vec::new()),
             contexts: AtomicUsize::new(0),
+            setup_log: Mutex::new(Vec::new()),
             controls: Mutex::new(Vec::new()),
             capabilities,
             catalog: Mutex::new(Catalog::default()),
@@ -189,6 +192,12 @@ impl MockConnector {
         self.0.contexts.load(Ordering::SeqCst)
     }
 
+    /// The startup statements and the contexts (as `<context>`) that the sessions
+    /// received, in order. A startup statement that holds `fail` fails.
+    pub fn setup_log(&self) -> Vec<String> {
+        self.0.setup_log.lock().unwrap().clone()
+    }
+
     /// The transaction commands that reached the sessions, in order.
     pub fn controls(&self) -> Vec<TransactionCommand> {
         self.0.controls.lock().unwrap().clone()
@@ -257,6 +266,19 @@ impl Session for MockSession {
 
     async fn apply_context(&mut self, _: &SessionContext) -> Result<(), ExecError> {
         self.inner.contexts.fetch_add(1, Ordering::SeqCst);
+        self.inner
+            .setup_log
+            .lock()
+            .unwrap()
+            .push("<context>".to_owned());
+        Ok(())
+    }
+
+    async fn run_setup(&mut self, sql: &str) -> Result<(), ExecError> {
+        self.inner.setup_log.lock().unwrap().push(sql.to_owned());
+        if sql.contains("fail") {
+            return Err(ExecError::new(format!("{sql} refused")));
+        }
         Ok(())
     }
 

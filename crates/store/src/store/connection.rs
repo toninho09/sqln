@@ -60,6 +60,9 @@ pub struct Definition {
     /// The patterns of the names of the columns that every result hides. A pattern can
     /// hold `*`, and the case does not matter.
     pub mask_columns: Vec<String>,
+    /// The statements that each session of the pool runs before it is handed out, such as
+    /// `SET search_path = app`. `None` runs nothing.
+    pub startup_sql: Option<String>,
 }
 
 impl Definition {
@@ -81,6 +84,7 @@ impl Definition {
             pre_connect: None,
             password_command: None,
             mask_columns: Vec::new(),
+            startup_sql: None,
         }
     }
 
@@ -195,6 +199,7 @@ impl Definition {
                 .as_ref()
                 .filter(|_| self.production)
                 .map(|sink| sink.for_connection(&self.name)),
+            startup_sql: self.startup_sql.clone(),
             ..base.clone()
         }
     }
@@ -463,6 +468,9 @@ pub struct Settings {
     pub audit: Option<super::audit::AuditSink>,
     /// The columns that the results of this connection hide. `None` hides nothing.
     pub mask: Option<std::sync::Arc<sqln_core::mask::ColumnMask>>,
+    /// The statements that each new session runs, before the context of a console.
+    /// `None` runs nothing.
+    pub startup_sql: Option<String>,
 }
 
 impl Default for Settings {
@@ -481,6 +489,7 @@ impl Default for Settings {
             max_scan: sqln_lang::kafka::command::DEFAULT_SCAN,
             audit: None,
             mask: None,
+            startup_sql: None,
         }
     }
 }

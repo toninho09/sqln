@@ -25,6 +25,7 @@ pub mod runs;
 pub mod schemes;
 pub mod searchbar;
 pub mod settings;
+pub mod startup;
 pub mod statusline;
 pub mod table;
 pub mod text;

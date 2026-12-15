@@ -71,6 +71,8 @@ pub const DEFAULT_CHART_AUTO_OPEN: bool = true;
 /// A plain read without its own limit receives `LIMIT` with the row cap.
 pub const DEFAULT_CAP_IN_SQL: bool = true;
 pub const DEFAULT_SHOW_SYSTEM_COMMANDS: bool = false;
+/// A new console pins its session when the pool keeps one place free.
+pub const DEFAULT_PIN_SESSIONS: bool = false;
 /// A run of this time or more rings the bell at its end. The value 0 stops the bell.
 pub const DEFAULT_BELL_AFTER_SECONDS: u64 = 10;
 /// The instance opens its MCP endpoint unless a file says otherwise.
@@ -328,6 +330,8 @@ pub struct Preferences {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_system_commands: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin_sessions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bell_after_seconds: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestion_keys: Option<SuggestionKeys>,
@@ -551,6 +555,13 @@ pub struct ConnectionEntry {
     /// The patterns of the names of the columns that the results hide.
     #[serde(default, rename = "maskColumns", skip_serializing_if = "Vec::is_empty")]
     pub mask_columns: Vec<String>,
+    /// The statements that each session runs after it connects, separated by `;`.
+    #[serde(
+        default,
+        rename = "startupSql",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub startup_sql: Option<String>,
 }
 
 /// The configuration of a scope that cannot load. The text names the file, and the
@@ -610,6 +621,8 @@ pub struct Config {
     pub chart_auto_open: bool,
     /// True when Messages shows internal and shared commands.
     pub show_system_commands: bool,
+    /// True when a console pins its session when it receives a connection.
+    pub pin_sessions: bool,
     /// A run of this time or more rings the bell at its end. The value 0 stops the bell.
     pub bell_after_seconds: u64,
     /// The keys that accept a suggestion.

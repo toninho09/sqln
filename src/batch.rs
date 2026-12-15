@@ -875,10 +875,14 @@ impl<'a> Sinks<'a> {
     /// Ends the last set and sends the waiting bytes. Without a set, the writer
     /// sends nothing, so a script of writes leaves standard output empty.
     fn finish(&mut self) -> io::Result<()> {
-        match (&mut self.encoder, self.started) {
-            (Some(encoder), true) => encoder.finish(),
-            _ => Ok(()),
+        let Some(encoder) = self.encoder.as_mut().filter(|_| self.started) else {
+            return Ok(());
+        };
+        encoder.finish()?;
+        for warning in encoder.warnings() {
+            writeln!(self.errors, "sqln: {warning}")?;
         }
+        Ok(())
     }
 }
 

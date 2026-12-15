@@ -1,16 +1,17 @@
 //! Transfer of rows to a table of another connection, in its own tab.
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::Position;
 
 use super::auth::Use;
 use super::tables::{Screen, Tab};
 use super::{App, DialogAction};
 use crate::catalog::RelationRef;
-use crate::compare::sql::table_columns_sql;
+use crate::compare::sql::transfer_columns_sql;
 use crate::exec::{ConnectionId, ConsoleId, RunOptions};
 use crate::input::Action;
 use crate::table_sql;
-use crate::transfer_form::{Request, Source, Target, TransferForm};
+use crate::transfer_form::{Field, Request, Source, Target, TransferForm};
 use crate::transfer_tab::{TransferRead, TransferTab};
 use crate::ui::text;
 
@@ -155,10 +156,139 @@ impl App {
             None => return,
             Some(form) => form.on_key(key),
         };
+        self.on_transfer_request(request);
+    }
+
+    fn on_transfer_request(&mut self, request: Request) {
         match request {
             Request::None => {}
             Request::Cancel => self.modals.transfer_form = None,
             Request::Transfer => self.confirm_transfer(),
+            Request::KeyList => self.open_key_list(),
+        }
+    }
+
+    /// A click chooses a field or a button, the `...` button of the key opens the column
+    /// list, and in the open list a click marks a column and the wheel moves.
+    pub(super) fn on_transfer_mouse(&mut self, mouse: MouseEvent) {
+        let position = Position::new(mouse.column, mouse.row);
+        let layout = &self.view.layout.transfer_form;
+        let (list_area, first) = layout.list;
+        let key_button = layout
+            .key_button
+            .is_some_and(|area| area.contains(position));
+        let field = layout
+            .fields
+            .iter()
+            .find(|(_, area)| area.contains(position))
+            .map(|(field, _)| *field);
+        let button = layout
+            .buttons
+            .iter()
+            .find(|(_, area)| area.contains(position))
+            .map(|(button, _)| *button);
+        let Some(form) = &mut self.modals.transfer_form else {
+            return;
+        };
+        if let Some(open) = &mut form.key_list {
+            match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left)
+                    if !open.loading && list_area.contains(position) =>
+                {
+                    open.list
+                        .toggle(first + usize::from(mouse.row - list_area.y));
+                }
+                MouseEventKind::ScrollUp => open.list.move_by(-1),
+                MouseEventKind::ScrollDown => open.list.move_by(1),
+                _ => {}
+            }
+            return;
+        }
+        if mouse.kind != MouseEventKind::Down(MouseButton::Left) {
+            return;
+        }
+        form.note = None;
+        let request = if key_button {
+            form.focus_on(Field::Key);
+            Request::KeyList
+        } else if let Some(field) = field {
+            form.focus_on(field);
+            form.press()
+        } else if let Some(button) = button {
+            form.focus_on(if button == 0 {
+                Field::Transfer
+            } else {
+                Field::Cancel
+            });
+            form.press()
+        } else {
+            Request::None
+        };
+        self.on_transfer_request(request);
+    }
+
+    /// Opens the list of the columns of the target table for the upsert key. A catalog
+    /// without the columns asks the connection for them, and the list waits.
+    fn open_key_list(&mut self) {
+        let Some(form) = &self.modals.transfer_form else {
+            return;
+        };
+        let Some(target) = form.current().cloned() else {
+            self.set_transfer_note(text::TRANSFER_NO_TARGET.to_owned());
+            return;
+        };
+        let table = form.table_text();
+        if table.is_empty() {
+            self.set_transfer_note(text::TRANSFER_TABLE_NEEDED.to_owned());
+            return;
+        }
+        let schema = form.schema_text();
+        let found = self
+            .connection(target.id)
+            .and_then(|connection| connection.catalog())
+            .and_then(|catalog| {
+                catalog.relation((!schema.is_empty()).then_some(schema.as_str()), &table)
+            })
+            .map(|(found, relation)| {
+                let columns = match &relation.columns {
+                    crate::catalog::Columns::Loaded(columns) => Some(columns.clone()),
+                    crate::catalog::Columns::NotLoaded => None,
+                };
+                (
+                    RelationRef {
+                        schema: found.name.clone(),
+                        relation: relation.name.clone(),
+                    },
+                    columns,
+                )
+            });
+        let Some((relation, columns)) = found else {
+            self.set_transfer_note(text::transfer_key_list_missing(&table));
+            return;
+        };
+        let wait = columns.is_none();
+        if let Some(form) = &mut self.modals.transfer_form {
+            form.note = None;
+            form.open_key_list(target.id, relation.clone(), columns);
+        }
+        if wait {
+            self.request_columns(target.id, relation);
+        }
+    }
+
+    /// Fills the open key list with the columns that arrived, or closes it with the
+    /// reason of a failed read.
+    pub(super) fn fill_key_list(
+        &mut self,
+        id: ConnectionId,
+        relation: &RelationRef,
+        columns: Result<&[String], &str>,
+    ) {
+        if let Some(form) = &mut self.modals.transfer_form {
+            match columns {
+                Ok(columns) => form.fill_key_list(id, relation, columns.to_vec()),
+                Err(reason) => form.fail_key_list(id, relation, reason.to_owned()),
+            }
         }
     }
 
@@ -181,6 +311,7 @@ impl App {
         let schema = form.schema_text();
         let table = form.table_text();
         let mode = form.mode;
+        let key = form.key_columns();
         let source_name = form.source.name.clone();
         if table.is_empty() {
             self.set_transfer_note(text::TRANSFER_TABLE_NEEDED.to_owned());
@@ -228,7 +359,7 @@ impl App {
         } else {
             schema
         };
-        let Some(target_query) = table_columns_sql(target_dialect, &schema, &table) else {
+        let Some(target_query) = transfer_columns_sql(target_dialect, &schema, &table) else {
             self.set_transfer_note(text::TRANSFER_TARGET_READ.to_owned());
             return;
         };
@@ -331,6 +462,7 @@ impl App {
             relation,
             mode,
         );
+        tab.key = key;
         if let Some((columns, rows)) = loaded {
             let budget = self.runtime.budget.clone();
             if let Err(reason) = tab.with_loaded(columns, rows, &budget) {

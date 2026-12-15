@@ -184,6 +184,17 @@ Press `e` in a grid, or run **Export the result to a file** from the palette.
 - A quit waits for the answer of an export question. When a signal or a closed terminal ends SQLN first, the rows go to `<file>.partial` (or `<file>.partial-2`, and so on) beside the destination.
 - A close of the tab, or a quit, during the export asks **Cancel** or **Stop and close**.
 - Redis and Kafka export loaded rows only, without SQL INSERT.
+- Parquet takes the type of each column from the type that the database declares: integers become `Int64` (an unsigned 64-bit integer becomes `Decimal(20,0)`), floats `Float64`, `numeric(p,s)` `Decimal`, booleans `Boolean`, dates `Date32`, and timestamps `Timestamp` in microseconds (UTC for a type with a time zone). Any other column keeps the text of the database, or the bytes of a binary column. A value that its declared type cannot hold, such as `NaN` in a `numeric(10,2)` column or `infinity` in a PostgreSQL timestamp, fails the export, and the message names the column and suggests a `CAST` to text.
+- XLSX follows the limits of Excel. A result with more than 1,048,576 rows, header included, or more than 16,384 columns fails, and the message suggests CSV or Parquet. A cell longer than 32,767 characters is cut, and the end message counts the cut cells. A number with more than 15 significant digits, such as a large `bigint`, is written as text, so Excel keeps every digit.
+
+## Transfer
+
+Run the `transfer` command from the palette in a grid to copy its rows into a table of another connection, in one transaction.
+
+- Each source column goes to the target column of the same name. Without an exact match, the one target column with the same name in another case takes it, so `ID` reaches `id`. Two such columns, or two source columns for one target column, refuse the transfer and name them.
+- The values follow the target. A boolean such as PostgreSQL `t` or MySQL `1` becomes `TRUE` or `FALSE` for a `boolean`, `tinyint(1)`, or `bit(1)` column, and a timestamp offset such as `+00` becomes `+00:00` for a MySQL `datetime` or `timestamp` column.
+- **Mode** is **Insert** or **Upsert**. An upsert updates the row that already holds the key. **Key** names the key columns, separated by commas; empty uses the primary key. Each key column must be among the transferred columns, and its values stay unchanged. `Ctrl+O` in **Key**, or a click on its `...` button, lists the columns of the target table to mark; a click marks a column and the wheel moves. A click selects a field, changes **Target** or **Mode**, or presses a button. Before the run, a key that is neither the primary key nor the columns of one unique index is refused with a message, because `ON CONFLICT` needs such an index and MySQL would match rows by another key. On MySQL any unique key of the row triggers the update, and **Key** decides only which columns stay unchanged.
+- MySQL 8.0.19 or later gets the row alias form, `INSERT ... AS sqln_new ON DUPLICATE KEY UPDATE note = sqln_new.note`, because `VALUES()` there is deprecated. An older MySQL, MariaDB, and TiDB keep `VALUES(note)`. The transfer reads the version with the target table. The line under the preview names the form, such as `Upsert by (id): ON CONFLICT DO UPDATE`.
 
 ## Import
 

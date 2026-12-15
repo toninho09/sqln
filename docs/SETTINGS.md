@@ -30,6 +30,7 @@ Settings writes nothing before **Save**. `Esc` cancels.
 |---|---|---|---|---|
 | **Keyboard** | Conventional, Vim | Conventional | `keyboardMode` | Editor and navigation keys. |
 | **Reopen tabs** | On, Off | On | `reopenTabs` | Opens the tabs of the last session at start. |
+| **Pin sessions** | On, Off | Off | `pinSessions` | A console keeps its session between runs from the moment it receives a connection, as with `pinSession`. The pool keeps one place free, so with a pool of 5 at most 4 consoles of a connection pin, and a pool of 1 pins none. |
 | **Query history** | On, Off | On | `queryHistory` | Saves statements to `history.jsonl`. |
 | **Audit log** | On, Off | Off | `auditProduction` | Writes each statement of a production connection to `audit.jsonl`. See [Security](SECURITY.md#audit-log-of-production-connections). |
 | **Bell seconds** | 0 or more | 10 | `bellAfterSeconds` | A run of this time or more rings the bell. `0` turns it off. |

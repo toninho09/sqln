@@ -73,6 +73,7 @@ pub const FIELD_AUDIT_PRODUCTION: &str = "Audit log";
 pub const FIELD_FORMAT_JSON: &str = "Format JSON";
 pub const FIELD_CHART_AUTO_OPEN: &str = "Time charts";
 pub const FIELD_SHOW_SYSTEM_COMMANDS: &str = "System commands";
+pub const FIELD_PIN_SESSIONS: &str = "Pin sessions";
 pub const FIELD_BELL_AFTER: &str = "Bell seconds";
 pub const FIELD_SUGGESTION_KEYS: &str = "Autocomplete";
 pub const FIELD_UNDO_LIMIT: &str = "Undo (MiB)";

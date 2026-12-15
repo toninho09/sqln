@@ -1,17 +1,27 @@
-//! Parquet files. Numeric columns declared by the result use Arrow numeric types;
-//! text and binary columns keep the database text and bytes.
+//! Parquet files. A column with a declared numeric, boolean, date, or timestamp type
+//! uses the Arrow type; any other column keeps the database text, or the bytes of a
+//! binary column. The writer never guesses a type from the first rows, so a column
+//! without a declared type never fails on a later row. A value that its declared type
+//! cannot hold, such as `infinity` in a PostgreSQL timestamp, fails the export with a
+//! `CAST` hint.
 
 use std::io::{self, Write};
 use std::sync::Arc;
 
 use arrow_array::builder::{
-    BinaryBuilder, Decimal128Builder, Float64Builder, Int64Builder, StringBuilder,
+    BinaryBuilder, BooleanBuilder, Date32Builder, Decimal128Builder, Float64Builder, Int64Builder,
+    StringBuilder, TimestampMicrosecondBuilder,
 };
 use arrow_array::{ArrayRef, RecordBatch};
-use arrow_schema::{DataType, Field, Schema};
+use arrow_schema::{DataType, Field, Schema, TimeUnit};
+use chrono::{NaiveDate, NaiveDateTime};
 use parquet::arrow::ArrowWriter;
 
 use crate::grid::{Value, hex};
+use crate::text;
+
+/// The time zone of a timestamp column with a time zone. Each value moves to UTC.
+const UTC: &str = "UTC";
 
 /// Rows and bytes that wait before a batch goes to the file.
 const BATCH_ROWS: usize = 1024;
@@ -55,27 +65,60 @@ enum Kind {
     Binary,
     Int64,
     Float64,
-    Decimal { precision: u8, scale: i8 },
+    Decimal {
+        precision: u8,
+        scale: i8,
+    },
+    Boolean,
+    Date,
+    /// A timestamp in microseconds. `utc` is true for a type with a time zone.
+    Timestamp {
+        utc: bool,
+    },
+}
+
+/// The type inside the ClickHouse wrappers `Nullable(...)` and `LowCardinality(...)`.
+fn unwrap_type(mut ty: &str) -> &str {
+    loop {
+        let lower = ty.to_ascii_lowercase();
+        let inner = ["nullable(", "lowcardinality("]
+            .iter()
+            .find(|wrapper| lower.starts_with(*wrapper))
+            .and_then(|wrapper| ty[wrapper.len()..].strip_suffix(')'));
+        match inner {
+            Some(inner) => ty = inner.trim(),
+            None => return ty,
+        }
+    }
 }
 
 impl Kind {
     fn from_type(ty: &str) -> Option<Self> {
-        let lower = ty.trim().to_ascii_lowercase();
+        let lower = unwrap_type(ty.trim()).to_ascii_lowercase();
         if lower.contains("bytea") || lower.contains("blob") || lower.contains("binary") {
             return Some(Self::Binary);
         }
         let base = lower.split(['(', ' ']).next().unwrap_or("");
+        let unsigned = lower.contains("unsigned");
+        let zone = lower.contains("with time zone");
         match base {
-            "bigint" | "int8" => {
-                if lower.contains("unsigned") {
-                    None
-                } else {
-                    Some(Self::Int64)
-                }
-            }
+            "bigint" | "int8" if unsigned => Some(Self::Decimal {
+                precision: 20,
+                scale: 0,
+            }),
+            "uint64" => Some(Self::Decimal {
+                precision: 20,
+                scale: 0,
+            }),
             "integer" | "int" | "int4" | "smallint" | "int2" | "tinyint" | "mediumint"
-            | "serial" | "bigserial" | "smallserial" | "int64" | "int32" | "int16" | "long" => {
-                Some(Self::Int64)
+            | "serial" | "bigserial" | "smallserial" | "int64" | "int32" | "int16" | "long"
+            | "bigint" | "int8" | "uint8" | "uint16" | "uint32" => Some(Self::Int64),
+            "bool" | "boolean" => Some(Self::Boolean),
+            "date" | "date32" => Some(Self::Date),
+            "timestamptz" => Some(Self::Timestamp { utc: true }),
+            "timestamp" => Some(Self::Timestamp { utc: zone }),
+            "datetime" | "datetime64" | "datetime2" | "timestamp_ntz" => {
+                Some(Self::Timestamp { utc: false })
             }
             "real" | "float" | "float4" | "float8" | "double" | "float64" | "float32" => {
                 Some(Self::Float64)
@@ -107,6 +150,11 @@ impl Kind {
             Self::Int64 => DataType::Int64,
             Self::Float64 => DataType::Float64,
             Self::Decimal { precision, scale } => DataType::Decimal128(precision, scale),
+            Self::Boolean => DataType::Boolean,
+            Self::Date => DataType::Date32,
+            Self::Timestamp { utc } => {
+                DataType::Timestamp(TimeUnit::Microsecond, utc.then(|| UTC.into()))
+            }
         }
     }
 }
@@ -121,6 +169,67 @@ enum Builder {
         precision: u8,
         scale: i8,
     },
+    Boolean(BooleanBuilder),
+    Date(Date32Builder),
+    Timestamp {
+        builder: TimestampMicrosecondBuilder,
+        utc: bool,
+    },
+}
+
+fn boolean_value(text: &str) -> Option<bool> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "t" | "true" | "1" => Some(true),
+        "f" | "false" | "0" => Some(false),
+        _ => None,
+    }
+}
+
+/// The days of a `YYYY-MM-DD` date since 1970-01-01.
+fn date_value(text: &str) -> Option<i32> {
+    let date = NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok()?;
+    let epoch = NaiveDate::from_ymd_opt(1970, 1, 1)?;
+    i32::try_from(date.signed_duration_since(epoch).num_days()).ok()
+}
+
+fn naive_timestamp(text: &str) -> Option<NaiveDateTime> {
+    let text = text.trim().replacen('T', " ", 1);
+    NaiveDateTime::parse_from_str(&text, "%Y-%m-%d %H:%M:%S%.f").ok()
+}
+
+/// The seconds of an offset such as `+00`, `-03:00`, `+0530`, or `+00:53:28`.
+fn offset_seconds(offset: &str) -> Option<i64> {
+    let (sign, rest) = match offset.as_bytes().first()? {
+        b'+' => (1, &offset[1..]),
+        b'-' => (-1, &offset[1..]),
+        _ => return None,
+    };
+    let digits: String = rest.chars().filter(|ch| *ch != ':').collect();
+    if !digits.bytes().all(|digit| digit.is_ascii_digit()) || ![2, 4, 6].contains(&digits.len()) {
+        return None;
+    }
+    let part = |range: std::ops::Range<usize>| digits.get(range).map_or(Ok(0), str::parse::<i64>);
+    let (hours, minutes, seconds) = (part(0..2).ok()?, part(2..4).ok()?, part(4..6).ok()?);
+    (hours < 24 && minutes < 60 && seconds < 60)
+        .then_some(sign * (hours * 3600 + minutes * 60 + seconds))
+}
+
+/// The microseconds since the epoch of a timestamp. With `utc`, the text needs an
+/// offset or `Z`, and the value moves to UTC; without it, the text has no offset.
+fn timestamp_value(text: &str, utc: bool) -> Option<i64> {
+    let text = text.trim();
+    if !utc {
+        return Some(naive_timestamp(text)?.and_utc().timestamp_micros());
+    }
+    let (local, offset) = if let Some(local) = text.strip_suffix(['Z', 'z']) {
+        (local, 0)
+    } else {
+        // The offset starts after the date, so the dashes of the date stay.
+        let start = text.get(10..)?.rfind(['+', '-'])? + 10;
+        (&text[..start], offset_seconds(&text[start..])?)
+    };
+    let micros = naive_timestamp(local)?.and_utc().timestamp_micros();
+    micros.checked_sub(offset.checked_mul(1_000_000)?)
 }
 
 fn decimal_value(text: &str, scale: i8) -> Option<i128> {
@@ -190,10 +299,22 @@ impl Builder {
                 precision,
                 scale,
             },
+            Kind::Boolean => Self::Boolean(BooleanBuilder::new()),
+            Kind::Date => Self::Date(Date32Builder::new()),
+            Kind::Timestamp { utc } => Self::Timestamp {
+                builder: Self::timestamp_builder(utc),
+                utc,
+            },
         }
     }
 
-    fn append(&mut self, cell: &Cell) -> Result<(), String> {
+    fn timestamp_builder(utc: bool) -> TimestampMicrosecondBuilder {
+        TimestampMicrosecondBuilder::new().with_timezone_opt(utc.then_some(UTC))
+    }
+
+    /// Adds one cell. A value that the declared type cannot hold returns its text, or
+    /// `None` for bytes.
+    fn append(&mut self, cell: &Cell) -> Result<(), Option<String>> {
         let text = match cell {
             Cell::Text(text) | Cell::Number(text) => Some(text.as_str()),
             Cell::Binary { .. } => None,
@@ -204,6 +325,9 @@ impl Builder {
                     Self::Int64(builder) => builder.append_null(),
                     Self::Float64(builder) => builder.append_null(),
                     Self::Decimal { builder, .. } => builder.append_null(),
+                    Self::Boolean(builder) => builder.append_null(),
+                    Self::Date(builder) => builder.append_null(),
+                    Self::Timestamp { builder, .. } => builder.append_null(),
                 }
                 return Ok(());
             }
@@ -238,19 +362,11 @@ impl Builder {
                 Cell::Null => Ok(()),
             },
             Self::Int64(builder) => {
-                let text = text.ok_or_else(|| "a binary value in an integer column".to_owned())?;
-                let value = text
-                    .parse::<i64>()
-                    .map_err(|_| format!("{text} is not an integer"))?;
-                builder.append_value(value);
+                builder.append_value(parsed(text, |text| text.parse::<i64>().ok())?);
                 Ok(())
             }
             Self::Float64(builder) => {
-                let text = text.ok_or_else(|| "a binary value in a float column".to_owned())?;
-                let value = text
-                    .parse::<f64>()
-                    .map_err(|_| format!("{text} is not a number"))?;
-                builder.append_value(value);
+                builder.append_value(parsed(text, |text| text.parse::<f64>().ok())?);
                 Ok(())
             }
             Self::Decimal {
@@ -258,13 +374,23 @@ impl Builder {
                 precision,
                 scale,
             } => {
-                let text = text.ok_or_else(|| "a binary value in a decimal column".to_owned())?;
-                let value = decimal_value(text, *scale)
-                    .ok_or_else(|| format!("{text} is not a decimal with scale {scale}"))?;
-                if !fits_precision(value, *precision) {
-                    return Err(format!("{text} exceeds decimal precision {precision}"));
-                }
+                let value = parsed(text, |text| {
+                    decimal_value(text, *scale).filter(|value| fits_precision(*value, *precision))
+                })?;
                 builder.append_value(value);
+                Ok(())
+            }
+            Self::Boolean(builder) => {
+                builder.append_value(parsed(text, boolean_value)?);
+                Ok(())
+            }
+            Self::Date(builder) => {
+                builder.append_value(parsed(text, date_value)?);
+                Ok(())
+            }
+            Self::Timestamp { builder, utc } => {
+                let utc = *utc;
+                builder.append_value(parsed(text, |text| timestamp_value(text, utc))?);
                 Ok(())
             }
         }
@@ -276,6 +402,9 @@ impl Builder {
             Self::Binary(builder) => Ok(Arc::new(builder.finish())),
             Self::Int64(builder) => Ok(Arc::new(builder.finish())),
             Self::Float64(builder) => Ok(Arc::new(builder.finish())),
+            Self::Boolean(builder) => Ok(Arc::new(builder.finish())),
+            Self::Date(builder) => Ok(Arc::new(builder.finish())),
+            Self::Timestamp { builder, .. } => Ok(Arc::new(builder.finish())),
             Self::Decimal {
                 builder,
                 precision,
@@ -291,6 +420,15 @@ impl Builder {
     }
 }
 
+/// Parses the text of a cell, or returns the text that does not parse.
+fn parsed<T>(
+    text: Option<&str>,
+    parse: impl FnOnce(&str) -> Option<T>,
+) -> Result<T, Option<String>> {
+    let text = text.ok_or(None)?;
+    parse(text).ok_or_else(|| Some(text.to_owned()))
+}
+
 fn schema(columns: &[String], kinds: &[Kind]) -> Arc<Schema> {
     let fields = columns
         .iter()
@@ -303,6 +441,8 @@ fn schema(columns: &[String], kinds: &[Kind]) -> Arc<Schema> {
 pub(crate) struct ParquetSink<W: Write + Send> {
     writer: Option<W>,
     columns: Vec<String>,
+    /// The declared type of each column, for the message of a value that it refuses.
+    types: Vec<String>,
     type_kinds: Vec<Option<Kind>>,
     probe: Vec<Vec<Cell>>,
     probe_bytes: usize,
@@ -328,6 +468,9 @@ impl<W: Write + Send> ParquetSink<W> {
         Self {
             writer: Some(writer),
             columns: columns.to_vec(),
+            types: (0..columns.len())
+                .map(|index| types.get(index).cloned().flatten().unwrap_or_default())
+                .collect(),
             type_kinds,
             probe: Vec::new(),
             probe_bytes: 0,
@@ -358,36 +501,15 @@ impl<W: Write + Send> ParquetSink<W> {
         }
     }
 
+    /// The kind of a column without a known declared type: bytes when the first rows
+    /// hold bytes without text, and text otherwise. A number stays text, so a later
+    /// row that is not a number, or a larger number, still fits.
     fn infer_kind(&self, col: usize) -> Kind {
-        let mut binary = false;
-        let mut numbers = false;
-        let mut all_numbers = true;
-        let mut all_int = true;
-        let mut all_float = true;
-        for row in &self.probe {
-            match row.get(col) {
-                None | Some(Cell::Null) => {}
-                Some(Cell::Binary { text: None, .. }) => {
-                    binary = true;
-                    all_numbers = false;
-                }
-                Some(Cell::Binary { .. }) | Some(Cell::Text(_)) => all_numbers = false,
-                Some(Cell::Number(text)) => {
-                    numbers = true;
-                    all_int &= text.parse::<i64>().is_ok();
-                    all_float &= text.parse::<f64>().is_ok();
-                }
-            }
-        }
-        if binary {
-            Kind::Binary
-        } else if all_numbers && numbers && all_int {
-            Kind::Int64
-        } else if all_numbers && numbers && all_float {
-            Kind::Float64
-        } else {
-            Kind::Text
-        }
+        let binary = self
+            .probe
+            .iter()
+            .any(|row| matches!(row.get(col), Some(Cell::Binary { text: None, .. })));
+        if binary { Kind::Binary } else { Kind::Text }
     }
 
     fn start(&mut self) -> io::Result<()> {
@@ -421,9 +543,14 @@ impl<W: Write + Send> ParquetSink<W> {
     fn append_row(&mut self, cells: &[Cell], bytes: usize) -> io::Result<()> {
         for (index, builder) in self.builders.iter_mut().enumerate() {
             let cell = cells.get(index).unwrap_or(&Cell::Null);
-            if let Err(reason) = builder.append(cell) {
+            if let Err(value) = builder.append(cell) {
                 let name = self.columns.get(index).map_or("", String::as_str);
-                return Err(io::Error::other(format!("Column {name}: {reason}")));
+                let ty = self.types.get(index).map_or("", String::as_str);
+                return Err(io::Error::other(text::parquet_value_refused(
+                    name,
+                    value.as_deref(),
+                    ty,
+                )));
             }
         }
         self.batch_rows += 1;

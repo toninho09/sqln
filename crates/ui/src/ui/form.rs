@@ -109,6 +109,7 @@ fn label(kind: SourceKind, field: Field) -> &'static str {
         Field::ReadOnly => text::FIELD_READ_ONLY,
         Field::Production => text::FIELD_PRODUCTION,
         Field::MaskColumns => text::FIELD_MASK_COLUMNS,
+        Field::StartupSql => text::FIELD_STARTUP_SQL,
         Field::ConnectTimeout => text::FIELD_CONNECT,
         Field::SqlTimeout => text::FIELD_SQL_TIMEOUT,
         Field::IdleTimeout => text::FIELD_IDLE_TIMEOUT,

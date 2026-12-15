@@ -124,3 +124,31 @@ fn too_many_hidden_columns_are_refused_at_the_field() {
     );
     assert_eq!(form.definition().unwrap_err().field, Field::MaskColumns);
 }
+
+#[test]
+fn the_startup_sql_goes_to_the_definition_and_a_read_only_connection_refuses_a_change() {
+    let mut form = postgres_form();
+    form.focus_on(Field::StartupSql);
+    form.on_paste("SET search_path = app; SET TIME ZONE 'UTC'");
+    let definition = form.definition().unwrap();
+    assert_eq!(
+        definition.startup_sql.as_deref(),
+        Some("SET search_path = app; SET TIME ZONE 'UTC'")
+    );
+    let edit = ConnectionForm::editing(1, &definition, false);
+    assert_eq!(
+        edit.text(Field::StartupSql),
+        "SET search_path = app; SET TIME ZONE 'UTC'"
+    );
+
+    form.read_only = true;
+    form.focus_on(Field::StartupSql);
+    form.on_paste("; DELETE FROM audit");
+    let error = form.definition().unwrap_err();
+    assert_eq!(error.field, Field::StartupSql);
+    assert!(error.message.contains("read-only"), "{}", error.message);
+
+    let mut redis = ConnectionForm::new();
+    redis.kind = SourceKind::Redis;
+    assert!(!redis.fields().contains(&Field::StartupSql));
+}

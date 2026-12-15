@@ -336,8 +336,8 @@ fn the_settings_stop_the_notes_at_once() {
     }
     session.press(KeyCode::Right);
     session.press(KeyCode::Right);
-    // Audit log, Bell seconds, then Save.
-    for _ in 0..3 {
+    // Audit log, Bell seconds, Pin sessions, then Save.
+    for _ in 0..4 {
         session.press(KeyCode::Tab);
     }
     session.press(KeyCode::Enter);

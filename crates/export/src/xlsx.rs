@@ -8,6 +8,16 @@ use zip::{CompressionMethod, ZipWriter};
 
 use crate::grid::{Value, hex};
 use crate::sql::literal::is_number;
+use crate::text;
+
+/// The rows of one Excel sheet, with the header.
+const MAX_ROWS: usize = 1_048_576;
+/// The columns of one Excel sheet.
+const MAX_COLUMNS: usize = 16_384;
+/// The UTF-16 units of one Excel cell.
+const MAX_CELL: usize = 32_767;
+/// The significant digits that an Excel number keeps.
+const MAX_DIGITS: usize = 15;
 
 const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>"#;
@@ -29,6 +39,10 @@ const SHEET_CLOSE: &str = "</sheetData></worksheet>";
 pub(crate) struct XlsxSink<W: Write + Seek> {
     zip: ZipWriter<W>,
     row: usize,
+    /// The rows that the sheet takes, `MAX_ROWS` outside the tests.
+    max_rows: usize,
+    /// The cells cut to `MAX_CELL`.
+    cut: usize,
 }
 
 impl<W: Write + Seek + Send> XlsxSink<W> {
@@ -38,6 +52,9 @@ impl<W: Write + Seek + Send> XlsxSink<W> {
         header: bool,
         sheet: &str,
     ) -> io::Result<Self> {
+        if columns.len() > MAX_COLUMNS {
+            return Err(io::Error::other(text::xlsx_too_many_columns(columns.len())));
+        }
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         let mut zip = ZipWriter::new(writer);
         let name = sanitize_sheet(sheet);
@@ -58,7 +75,12 @@ impl<W: Write + Seek + Send> XlsxSink<W> {
         zip.start_file("xl/worksheets/sheet1.xml", options)
             .map_err(zip_error)?;
         zip.write_all(SHEET_OPEN.as_bytes())?;
-        let mut sink = Self { zip, row: 0 };
+        let mut sink = Self {
+            zip,
+            row: 0,
+            max_rows: MAX_ROWS,
+            cut: 0,
+        };
         if header {
             let names = columns.iter().map(|name| Value::Text(name.as_str()));
             sink.write_row(names, true)?;
@@ -75,6 +97,9 @@ impl<W: Write + Seek + Send> XlsxSink<W> {
         row: impl Iterator<Item = Value<'a>>,
         header: bool,
     ) -> io::Result<()> {
+        if self.row >= self.max_rows {
+            return Err(io::Error::other(text::XLSX_TOO_MANY_ROWS));
+        }
         self.row += 1;
         let number = self.row;
         write!(self.zip, "<row r=\"{number}\">")?;
@@ -83,12 +108,15 @@ impl<W: Write + Seek + Send> XlsxSink<W> {
             match value {
                 Value::Null => {}
                 Value::Binary(bytes) => {
-                    write_text(&mut self.zip, &reference, &hex(&bytes), header)?;
+                    let text = hex(&bytes);
+                    let text = self.fit(&text);
+                    write_text(&mut self.zip, &reference, text, header)?;
                 }
-                Value::Number(text) if is_number(text) => {
+                Value::Number(text) if fits_excel_number(text) => {
                     write!(self.zip, "<c r=\"{reference}\"><v>{text}</v></c>")?;
                 }
                 Value::Text(text) | Value::Number(text) => {
+                    let text = self.fit(text);
                     write_text(&mut self.zip, &reference, text, header)?;
                 }
             }
@@ -96,10 +124,53 @@ impl<W: Write + Seek + Send> XlsxSink<W> {
         self.zip.write_all(b"</row>")
     }
 
+    /// Cuts a text to the size of an Excel cell, and counts the cut.
+    fn fit<'t>(&mut self, text: &'t str) -> &'t str {
+        let cut = cut_cell(text);
+        if cut.len() < text.len() {
+            self.cut += 1;
+        }
+        cut
+    }
+
+    /// The cells cut to the size of an Excel cell.
+    pub(crate) fn cut_cells(&self) -> usize {
+        self.cut
+    }
+
     pub(crate) fn finish(mut self) -> io::Result<W> {
         self.zip.write_all(SHEET_CLOSE.as_bytes())?;
         self.zip.finish().map_err(zip_error)
     }
+}
+
+/// Returns the start of a text that fits one Excel cell, which counts UTF-16 units.
+/// The cut keeps whole characters.
+fn cut_cell(text: &str) -> &str {
+    if text.len() <= MAX_CELL {
+        return text;
+    }
+    let mut units = 0;
+    for (index, ch) in text.char_indices() {
+        units += ch.len_utf16();
+        if units > MAX_CELL {
+            return &text[..index];
+        }
+    }
+    text
+}
+
+/// True when Excel keeps every digit of a number. A number with more significant
+/// digits, such as a large `bigint`, becomes text, so no digit changes.
+pub(crate) fn fits_excel_number(text: &str) -> bool {
+    if !is_number(text) || !text.parse::<f64>().is_ok_and(f64::is_finite) {
+        return false;
+    }
+    let unsigned = text.trim_start_matches(['-', '+']);
+    let mantissa = unsigned.split(['e', 'E']).next().unwrap_or_default();
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let significant = digits.trim_start_matches('0').trim_end_matches('0');
+    significant.len() <= MAX_DIGITS
 }
 
 fn part<W: Write + Seek + Send>(
@@ -131,7 +202,9 @@ fn xml_text(text: &str) -> String {
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
             '\t' | '\n' | '\r' => out.push(ch),
-            ch if (ch as u32) < 0x20 => out.push('\u{fffd}'),
+            ch if (ch as u32) < 0x20 || matches!(ch, '\u{fffe}' | '\u{ffff}') => {
+                out.push('\u{fffd}');
+            }
             ch => out.push(ch),
         }
     }
@@ -165,4 +238,56 @@ fn column_name(mut index: usize) -> String {
 
 fn zip_error(error: zip::result::ZipError) -> io::Error {
     io::Error::other(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+
+    #[test]
+    fn a_number_with_more_digits_than_excel_keeps_is_text() {
+        assert!(!fits_excel_number("12345678901234567890"));
+        assert!(!fits_excel_number("-1234567890123456"));
+        assert!(fits_excel_number("123456789012345"));
+        assert!(fits_excel_number("0.000000000000001234"));
+        assert!(fits_excel_number("1000000000000000000000"));
+        assert!(fits_excel_number("1.5e10"));
+        assert!(!fits_excel_number("1e400"));
+        assert!(!fits_excel_number("NaN"));
+    }
+
+    #[test]
+    fn a_long_cell_is_cut_on_a_character() {
+        let text = "é".repeat(MAX_CELL + 5);
+        assert_eq!(cut_cell(&text).chars().count(), MAX_CELL);
+        let emoji = "😀".repeat(MAX_CELL);
+        assert_eq!(cut_cell(&emoji).chars().count(), MAX_CELL / 2);
+        assert_eq!(cut_cell("short"), "short");
+    }
+
+    #[test]
+    fn a_row_after_the_last_excel_row_is_refused() {
+        let columns = vec!["id".to_owned()];
+        let mut sink = XlsxSink::new(Cursor::new(Vec::new()), &columns, true, "s").unwrap();
+        sink.max_rows = 2;
+        sink.push([Value::Number("1")].into_iter()).unwrap();
+        let error = sink.push([Value::Number("2")].into_iter()).unwrap_err();
+        assert_eq!(error.to_string(), text::XLSX_TOO_MANY_ROWS);
+    }
+
+    #[test]
+    fn more_columns_than_excel_holds_are_refused() {
+        let columns = vec![String::new(); MAX_COLUMNS + 1];
+        let Err(error) = XlsxSink::new(Cursor::new(Vec::new()), &columns, false, "s") else {
+            panic!("the sheet took too many columns");
+        };
+        assert!(error.to_string().contains("has 16385"));
+    }
+
+    #[test]
+    fn a_noncharacter_becomes_the_replacement_character() {
+        assert_eq!(xml_text("a\u{fffe}b\u{ffff}"), "a\u{fffd}b\u{fffd}");
+    }
 }

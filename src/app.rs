@@ -171,6 +171,8 @@ pub struct Options {
     pub explorer_side: ExplorerSide,
     /// True when Messages shows internal and shared commands.
     pub show_system_commands: bool,
+    /// True when a console pins its session when it receives a connection.
+    pub pin_sessions: bool,
     /// The MCP preferences of the configuration.
     pub agent: crate::store::config::AgentSettings,
     pub export_choices: ExportChoices,
@@ -208,6 +210,7 @@ impl Default for Options {
             ai_completion: crate::ai::Preferences::default(),
             ai_vault: None,
             show_system_commands: crate::store::config::DEFAULT_SHOW_SYSTEM_COMMANDS,
+            pin_sessions: crate::store::config::DEFAULT_PIN_SESSIONS,
             agent: crate::store::config::AgentSettings::default(),
             export_choices: ExportChoices::default(),
             import_choices: ImportChoices::default(),
@@ -541,6 +544,7 @@ impl App {
                     suggestion_keys: options.suggestion_keys,
                     explorer_side: options.explorer_side,
                     show_system_commands: options.show_system_commands,
+                    pin_sessions: options.pin_sessions,
                 },
                 keymap,
                 database: options.database,

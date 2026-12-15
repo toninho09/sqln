@@ -96,6 +96,42 @@ impl SourceKind {
         }
     }
 
+    /// Returns true for a source with session state that runs startup SQL.
+    pub fn has_startup_sql(self) -> bool {
+        matches!(
+            self,
+            SourceKind::Postgres | SourceKind::MySql | SourceKind::Sqlite | SourceKind::Duckdb
+        )
+    }
+
+    /// The dialect that reads the startup SQL of this kind, before a session tells the
+    /// exact one.
+    pub fn startup_dialect(self) -> crate::sql::Dialect {
+        match self {
+            SourceKind::MySql => crate::sql::Dialect::MySql,
+            SourceKind::Sqlite => crate::sql::Dialect::Sqlite,
+            SourceKind::Duckdb => crate::sql::Dialect::DuckDb,
+            _ => crate::sql::Dialect::Postgres,
+        }
+    }
+
+    /// Returns why a connection of this kind refuses its startup SQL. A read-only or
+    /// production connection (`guarded`) runs only statements that set the session.
+    pub fn startup_sql_refusal(self, sql: &str, guarded: bool) -> Option<&'static str> {
+        if !self.has_startup_sql() {
+            return Some(text::STARTUP_SQL_SOURCE);
+        }
+        if sql.chars().count() > 4096 || sql.chars().any(|c| c.is_control() && !c.is_whitespace()) {
+            return Some(text::STARTUP_SQL_LONG);
+        }
+        let dialect = self.startup_dialect();
+        let refused = guarded
+            && crate::sql::split(sql, dialect).iter().any(|statement| {
+                !crate::sql::is_session_setup(&sql[statement.start..statement.end], dialect)
+            });
+        refused.then_some(text::STARTUP_SQL_GUARDED)
+    }
+
     /// Returns true for a source that holds one file.
     pub fn is_file(self) -> bool {
         self.engine().is_none()

@@ -4,6 +4,22 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## XLSX limits and Parquet types — 2026-12-15
+
+The owner approved the following rules for the binary export formats.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| XLSX rows | More than 1,048,576 rows, header included, fails the export with a message that suggests CSV or Parquet; more than 16,384 columns fails too | A second sheet, or a silent cut | Excel cannot open a larger sheet, and a cut loses rows without notice |
+| XLSX cells | A cell longer than 32,767 UTF-16 units is cut on a character, and the end message counts the cut cells | A failure | The rest of the file is still useful |
+| XLSX numbers | A number with more than 15 significant digits is written as text | A number cell | Excel keeps 15 digits, so a large `bigint` would change |
+| Parquet types | The declared type of a column chooses the Arrow type, including booleans, dates, timestamps, and unsigned integers; a column without a known type is `Utf8` | Guess a numeric type from the first 1,024 rows | A guess failed a later row in the middle of the export, or lost digits |
+| Parquet refusal | A value that the declared type cannot hold, such as `NaN` in `numeric(p,s)`, fails the export with the column, the value, and a `CAST` hint | Write it as null | A null changes data without notice |
+| Transfer key | An upsert takes a key from the `Key` field of the transfer window, empty for the primary key; each name must be an inserted column of the target | Only the primary key | A table often matches rows by a unique code, not by its generated id |
+| MySQL upsert | MySQL 8.0.19 or newer, read with `VERSION()` together with the target columns, gets `AS sqln_new ... col = sqln_new.col`; older MySQL, MariaDB, and TiDB keep `VALUES(col)` | Always `VALUES()` | `VALUES()` in `ON DUPLICATE KEY UPDATE` is deprecated in MySQL 8.0.20 |
+| Key check | The transfer read of the target lists its unique indexes without a predicate or an expression; a key that is neither the primary key nor one of them is refused before the script | Let the database refuse at run time | MySQL accepts any key and matches rows by another unique key without a message |
+| Key list and form | `Ctrl+O` in **Key** marks columns of the catalog, read on demand; the summary line names the upsert form before `F5` | Typing names only | The user sees the column names and what the statement will do |
+
 ## Statement runs window — 2026-12-15
 
 The owner approved a window that shows the recorded profile of each statement.

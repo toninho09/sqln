@@ -56,6 +56,8 @@ pub struct TransferTab {
     pub target: TransferRead,
     pub loaded: Option<LoadedSource>,
     pub mode: Mode,
+    /// The columns of the upsert key that the user named; empty takes the primary key.
+    pub key: Vec<String>,
     pub phase: Phase,
     pub run: RunClock,
     pub message: Option<Message>,
@@ -98,6 +100,7 @@ impl TransferTab {
             target,
             loaded: None,
             mode,
+            key: Vec::new(),
             phase: Phase::Idle,
             run: RunClock::default(),
             message: None,
@@ -404,6 +407,13 @@ impl TransferTab {
             return;
         }
         let target_rows = std::mem::take(&mut self.target.rows);
+        let row_alias = target_rows
+            .first()
+            .and_then(|row| row.text(10))
+            .is_some_and(|version| crate::transfer::reads_row_alias(&version));
+        // An older read has no column of the unique indexes, so its key stays unchecked.
+        let unique =
+            (self.target.columns.len() > 11).then(|| crate::transfer::unique_keys(&target_rows));
         let model = schema::build(
             self.target.dialect,
             &self.target.schema,
@@ -411,7 +421,7 @@ impl TransferTab {
         );
         if let Some(table) = self.target.table_name() {
             if let Some(table) = model.tables.get(&table).cloned() {
-                self.build(table, budget);
+                self.build(table, row_alias, unique.as_deref(), budget);
             } else {
                 self.finish_failure_message(text::TRANSFER_TARGET_READ, budget);
             }
@@ -433,7 +443,13 @@ impl TransferTab {
         self.finish_failure();
     }
 
-    fn build(&mut self, table: Table, budget: &Budget) {
+    fn build(
+        &mut self,
+        table: Table,
+        row_alias: bool,
+        unique: Option<&[Vec<String>]>,
+        budget: &Budget,
+    ) {
         let (columns, rows) = if let Some(read) = &mut self.source {
             (read.columns.clone(), std::mem::take(&mut read.rows))
         } else if let Some(loaded) = &mut self.loaded {
@@ -442,13 +458,25 @@ impl TransferTab {
             self.finish_failure_message(text::TRANSFER_REFUSED, budget);
             return;
         };
-        let plan = match crate::transfer::plan(&columns, &table, self.mode, self.target.dialect) {
-            Ok(plan) => plan,
+        let plan = match crate::transfer::plan(
+            &columns,
+            &table,
+            self.mode,
+            &self.key,
+            self.target.dialect,
+        ) {
+            Ok(plan) => crate::transfer::Plan { row_alias, ..plan },
             Err(reason) => {
                 self.finish_failure_message(&reason, budget);
                 return;
             }
         };
+        if let Some(reason) =
+            unique.and_then(|unique| crate::transfer::key_refusal(&plan, &table.primary, unique))
+        {
+            self.finish_failure_message(&reason, budget);
+            return;
+        }
         let script =
             match crate::transfer::script_plan(&self.relation, &plan, &rows, self.target.dialect) {
                 Ok(script) => script,
@@ -479,6 +507,9 @@ impl TransferTab {
         self.result.table.append(kept, bytes);
         self.result.summary =
             text::transfer_summary(script.rows, script.batches, self.mode.label());
+        if let Some(form) = crate::transfer::upsert_form(&plan, self.target.dialect) {
+            self.result.summary = format!("{} · {form}", self.result.summary);
+        }
         self.rows = script.rows;
         self.batches = script.batches;
         self.script = script.text();

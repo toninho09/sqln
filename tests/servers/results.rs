@@ -478,3 +478,159 @@ fn an_error_during_the_read_keeps_the_rows_and_their_budget_entry() {
     assert_eq!(run.results, [(449, ReadLimit::None)]);
     assert_eq!(h.budget.used(), run.bytes);
 }
+
+#[test]
+fn a_transfer_from_postgres_to_mysql_writes_booleans_and_offsets_that_mysql_reads() {
+    let (Some(postgres), Some(mysql)) = (only(Kind::Postgres), only(Kind::MySql)) else {
+        return;
+    };
+    let mut source = Harness::open(&postgres, Settings::default());
+    let run = source.run_ok(&[
+        "SELECT 1 AS \"ID\", true AS flag, '2024-01-02 03:04:05.5+00'::timestamptz AS at",
+    ]);
+    let mut target = Harness::open(&mysql, Settings::default());
+    target.run_ok(&[
+        "DROP TABLE IF EXISTS t_transfer_types",
+        "CREATE TABLE t_transfer_types (id int PRIMARY KEY, flag tinyint(1), at datetime(6))",
+    ]);
+    let table = Table {
+        name: "t_transfer_types".to_owned(),
+        columns: [("id", "int"), ("flag", "tinyint(1)"), ("at", "datetime(6)")]
+            .into_iter()
+            .map(|(name, ty)| sqln::compare::schema::Column {
+                name: name.to_owned(),
+                ty: ty.to_owned(),
+                ..Default::default()
+            })
+            .collect(),
+        primary: vec!["id".to_owned()],
+        ..Table::default()
+    };
+    let plan = sqln::transfer::plan(
+        &run.columns[0],
+        &table,
+        sqln::transfer::Mode::Insert,
+        &[],
+        Dialect::MySql,
+    )
+    .unwrap();
+    let relation = RelationRef {
+        schema: String::new(),
+        relation: "t_transfer_types".to_owned(),
+    };
+    let script = sqln::transfer::script_plan(&relation, &plan, &run.rows, Dialect::MySql).unwrap();
+    let statements: Vec<&str> = script.statements.iter().map(String::as_str).collect();
+    target.run_ok(&statements);
+    let check = target.run_ok(&["SELECT id, flag, at FROM t_transfer_types"]);
+    assert_eq!(check.text(0, 0), "1");
+    assert_eq!(check.text(0, 1), "1");
+    assert!(check.text(0, 2).starts_with("2024-01-0"), "{check:?}");
+    target.run_ok(&["DROP TABLE t_transfer_types"]);
+}
+
+#[test]
+fn a_mysql_upsert_by_a_chosen_key_updates_the_row_with_the_version_form() {
+    let Some(mysql) = only(Kind::MySql) else {
+        return;
+    };
+    let mut target = Harness::open(&mysql, Settings::default());
+    target.run_ok(&[
+        "DROP TABLE IF EXISTS t_transfer_key",
+        "CREATE TABLE t_transfer_key (id int AUTO_INCREMENT PRIMARY KEY, code varchar(10) UNIQUE, note text)",
+        "INSERT INTO t_transfer_key (code, note) VALUES ('a', 'old')",
+    ]);
+    let version = target.run_ok(&["SELECT VERSION()"]).text(0, 0).to_owned();
+    let table = Table {
+        name: "t_transfer_key".to_owned(),
+        columns: [("id", "int"), ("code", "varchar(10)"), ("note", "text")]
+            .into_iter()
+            .map(|(name, ty)| sqln::compare::schema::Column {
+                name: name.to_owned(),
+                ty: ty.to_owned(),
+                ..Default::default()
+            })
+            .collect(),
+        primary: vec!["id".to_owned()],
+        ..Table::default()
+    };
+    let source = vec!["code".to_owned(), "note".to_owned()];
+    let plan = sqln::transfer::plan(
+        &source,
+        &table,
+        sqln::transfer::Mode::Upsert,
+        &["CODE".to_owned()],
+        Dialect::MySql,
+    )
+    .unwrap();
+    let plan = sqln::transfer::Plan {
+        row_alias: sqln::transfer::reads_row_alias(&version),
+        ..plan
+    };
+    let rows = target.run_ok(&["SELECT 'a', 'new'"]).rows;
+    let relation = RelationRef {
+        schema: String::new(),
+        relation: "t_transfer_key".to_owned(),
+    };
+    let script = sqln::transfer::script_plan(&relation, &plan, &rows, Dialect::MySql).unwrap();
+    let statements: Vec<&str> = script.statements.iter().map(String::as_str).collect();
+    target.run_ok(&statements);
+    let check = target.run_ok(&["SELECT count(*), max(note) FROM t_transfer_key"]);
+    assert_eq!(check.text(0, 0), "1", "{version}");
+    assert_eq!(check.text(0, 1), "new", "{version}");
+    target.run_ok(&["DROP TABLE t_transfer_key"]);
+}
+
+#[test]
+fn the_transfer_read_of_the_target_lists_its_unique_indexes_and_the_server_version() {
+    for server in servers() {
+        let dialect = server.dialect();
+        let mut target = Harness::open(&server, Settings::default());
+        target.run_ok(&[
+            "DROP TABLE IF EXISTS t_transfer_unique",
+            "CREATE TABLE t_transfer_unique (id int PRIMARY KEY, code varchar(10), region varchar(10), note varchar(10), \
+             UNIQUE (region, code))",
+            "CREATE UNIQUE INDEX t_transfer_unique_code ON t_transfer_unique (code)",
+            "CREATE INDEX t_transfer_unique_note ON t_transfer_unique (note)",
+        ]);
+        if server.kind == Kind::Postgres {
+            // An `INCLUDE` column is not part of the key that `ON CONFLICT` matches.
+            target.run_ok(&[
+                "CREATE UNIQUE INDEX t_transfer_unique_id_note ON t_transfer_unique (id) INCLUDE (note)",
+            ]);
+        }
+        let schema = match server.kind {
+            Kind::Postgres => "public".to_owned(),
+            Kind::MySql => target.run_ok(&["SELECT DATABASE()"]).text(0, 0).to_owned(),
+        };
+        let sql = sqln::compare::sql::transfer_columns_sql(dialect, &schema, "t_transfer_unique")
+            .unwrap();
+        let options = RunOptions {
+            schema: Some(schema.clone()),
+            only_schema: true,
+            row_cap: Some(usize::MAX),
+            ..RunOptions::default()
+        };
+        let execution = target.manager.run(target.console, vec![sql], options);
+        let run = target.collect(execution);
+        assert_eq!(run.end, Some(ExecutionEnd::Completed), "{run:?}");
+        let mut unique = sqln::transfer::unique_keys(&run.rows);
+        unique.sort();
+        let names = |list: &[&str]| {
+            list.iter()
+                .map(|name| (*name).to_owned())
+                .collect::<Vec<_>>()
+        };
+        // The primary key may be in the list too; the plan accepts it anyway. On
+        // PostgreSQL the index on `id` with `INCLUDE (note)` is the key `id` too.
+        unique.retain(|key| key != &names(&["id"]));
+        assert_eq!(
+            unique,
+            vec![names(&["code"]), names(&["code", "region"])],
+            "{:?}",
+            server.kind
+        );
+        let version = run.rows.first().and_then(|row| row.text(10));
+        assert_eq!(version.is_some(), server.kind == Kind::MySql, "{version:?}");
+        target.run_ok(&["DROP TABLE t_transfer_unique"]);
+    }
+}

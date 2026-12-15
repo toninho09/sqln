@@ -55,6 +55,7 @@ fn hint(app: &App) -> Option<&'static [text::HintPart]> {
             _ if form.schema_list.is_some() => text::HINT_MARK_LIST,
             _ if form.focus.is_path() => text::HINT_FORM_PATH,
             _ if form.focus == Field::Schemas => text::HINT_FORM_SCHEMAS,
+            _ if form.focus == Field::StartupSql => text::HINT_FORM_STARTUP,
             FieldStyle::Text | FieldStyle::Secret => text::HINT_FORM_TEXT,
             FieldStyle::Button => text::HINT_FORM_BUTTON,
             FieldStyle::Choice | FieldStyle::Flag => text::HINT_FORM,

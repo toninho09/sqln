@@ -38,6 +38,10 @@ impl Blocking for DuckdbThread<'_> {
         apply_context(self.conn, context, trace)
     }
 
+    fn run_setup(&mut self, sql: &str, trace: &Option<TraceContext>) -> Result<(), ExecError> {
+        trace::observe_blocking(trace, sql, || self.conn.execute_batch(sql)).map_err(exec_error)
+    }
+
     fn run(
         &mut self,
         sql: &str,
@@ -360,6 +364,10 @@ impl Session for DuckdbSession {
 
     async fn control(&mut self, command: TransactionCommand) -> Result<(), ExecError> {
         self.worker.control(command).await
+    }
+
+    async fn run_setup(&mut self, sql: &str) -> Result<(), ExecError> {
+        self.worker.run_setup(sql).await
     }
 
     /// A new connection is the only cleanup that removes temporary tables. A database

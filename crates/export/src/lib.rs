@@ -138,6 +138,8 @@ pub struct Encoder<W: Write + Seek + Send> {
     open_rows: usize,
     /// The text of one delimited row. It keeps its memory from row to row.
     line: String,
+    /// The changes that the format made to the rows, known after `finish`.
+    warnings: Vec<String>,
 }
 
 impl<W: Write + Seek + Send> Encoder<W> {
@@ -150,7 +152,14 @@ impl<W: Write + Seek + Send> Encoder<W> {
             started: false,
             open_rows: 0,
             line: String::new(),
+            warnings: Vec::new(),
         }
+    }
+
+    /// The changes that the format made to the rows, such as the XLSX cells cut to the
+    /// size of an Excel cell. It is complete after `finish`.
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 
     fn delimiter(&self) -> u8 {
@@ -419,7 +428,13 @@ impl<W: Write + Seek + Send> Encoder<W> {
         let out = match sink {
             Sink::Stream(out) => out,
             Sink::Parquet(Some(sink)) => sink.finish()?,
-            Sink::Xlsx(Some(sink)) => sink.finish()?,
+            Sink::Xlsx(Some(sink)) => {
+                let cut = sink.cut_cells();
+                if cut > 0 {
+                    self.warnings.push(text::xlsx_cells_cut(cut));
+                }
+                sink.finish()?
+            }
             Sink::Parquet(None) | Sink::Xlsx(None) | Sink::Closed => return Err(closed()),
         };
         let mut out = out;
@@ -490,6 +505,8 @@ struct State {
     /// part from the cleanup of another export while the user chooses.
     sealed: Option<File>,
     error: Option<String>,
+    /// The warnings of the encoder after `seal`.
+    warnings: Vec<String>,
 }
 
 struct Shared {
@@ -557,6 +574,7 @@ impl ExportWriter {
                 encoder: Some(Encoder::new(out, options)),
                 sealed: None,
                 error: None,
+                warnings: Vec::new(),
             }),
             temporary,
             rows: AtomicUsize::new(0),
@@ -612,6 +630,7 @@ impl ExportWriter {
         if let Err(error) = result {
             state.error.get_or_insert_with(|| error.to_string());
         }
+        state.warnings = encoder.warnings().to_vec();
         // A failed flush keeps the file and its lock too: a question can still keep it.
         let Some(out) = encoder.into_stream() else {
             state
@@ -645,6 +664,11 @@ impl ExportWriter {
 
     pub fn error(&self) -> Option<String> {
         self.state().error.clone()
+    }
+
+    /// The changes that the format made to the rows, known after `seal`.
+    pub fn warnings(&self) -> Vec<String> {
+        self.state().warnings.clone()
     }
 
     /// Seals the file and gives it its final name.

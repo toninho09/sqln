@@ -129,6 +129,7 @@ impl Connector for ElasticConnector {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            startup_sql: false,
             namespace: Namespace::None,
             transactions: false,
             table_filters: true,

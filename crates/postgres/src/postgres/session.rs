@@ -360,6 +360,12 @@ impl Session for PostgresSession {
         Ok(())
     }
 
+    async fn run_setup(&mut self, sql: &str) -> Result<(), ExecError> {
+        crate::trace::observe(self.trace.clone(), sql, self.client.batch_execute(sql))
+            .await
+            .map_err(|error| exec_error(&error, sql))
+    }
+
     async fn reset(&mut self) -> ResetOutcome {
         if self.statements_lost {
             return ResetOutcome::Discard;

@@ -136,6 +136,35 @@ pub fn export_done(rows: usize, path: &str) -> String {
     format!("Exported {rows} rows to {path}.")
 }
 
+pub const XLSX_TOO_MANY_ROWS: &str =
+    "Excel holds 1,048,576 rows per sheet. Export as CSV or Parquet.";
+
+pub fn xlsx_too_many_columns(columns: usize) -> String {
+    format!(
+        "Excel holds 16,384 columns per sheet, and the result has {columns}. Export as CSV or Parquet."
+    )
+}
+
+/// The message of a value that the declared type of a Parquet column cannot hold. A
+/// long value is cut.
+pub fn parquet_value_refused(column: &str, value: Option<&str>, ty: &str) -> String {
+    let value = match value {
+        Some(value) if value.chars().count() > 40 => {
+            format!("{}…", value.chars().take(40).collect::<String>())
+        }
+        Some(value) => value.to_owned(),
+        None => "a binary value".to_owned(),
+    };
+    format!(
+        "Column {column}: {value} does not fit the Parquet type of {ty}. Cast the column to text in the query, such as CAST({column} AS text), and export again."
+    )
+}
+
+pub fn xlsx_cells_cut(cells: usize) -> String {
+    let noun = if cells == 1 { "cell was" } else { "cells were" };
+    format!("{cells} {noun} cut to 32,767 characters, the size of an Excel cell.")
+}
+
 pub fn import_title(table: &str) -> String {
     format!("Import to {table}")
 }

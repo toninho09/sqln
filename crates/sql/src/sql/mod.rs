@@ -21,8 +21,8 @@ pub mod window;
 pub use classify::{
     CopyDirection, CopyStdio, TransactionControl, changes_state, changes_without_result,
     copy_stdio, counts_rows, first_keyword, is_continuous, is_known_kafka_read, is_known_read,
-    is_known_redis_read, is_plain_read, is_secret, removes_prepared_statements,
-    transaction_control, with_row_limit,
+    is_known_redis_read, is_plain_read, is_secret, is_session_setup, keeps_session_state,
+    removes_prepared_statements, transaction_control, with_row_limit,
 };
 pub use derived::derived_columns;
 pub use fingerprint::{Fingerprint, fingerprint};

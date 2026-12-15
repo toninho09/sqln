@@ -189,3 +189,49 @@ fn a_transaction_commit_failure_on_a_lost_connection_is_reported() {
         assert_eq!(h.manager.usage(h.connection).0, 0, "{:?}", server.kind);
     }
 }
+
+#[test]
+fn the_startup_sql_holds_in_each_run_and_a_failure_names_the_statement() {
+    for server in servers() {
+        let (startup, read) = match server.kind {
+            Kind::Postgres => (
+                "SET application_name = 'sqln_startup'",
+                "SELECT current_setting('application_name')",
+            ),
+            Kind::MySql => ("SET @sqln_startup = 'sqln_startup'", "SELECT @sqln_startup"),
+        };
+        let settings = Settings {
+            startup_sql: Some(format!("{startup};")),
+            ..Settings::default()
+        };
+        let mut h = Harness::open(&server, settings);
+        for _ in 0..2 {
+            assert_eq!(
+                h.run_ok(&[read]).text(0, 0),
+                "sqln_startup",
+                "{:?}",
+                server.kind
+            );
+        }
+        let failing = Settings {
+            startup_sql: Some("SET a_setting_that_does_not_exist_x = 1".to_owned()),
+            ..Settings::default()
+        };
+        let mut h = Harness::open(&server, failing);
+        let execution = h.start(&["SELECT 1"], false);
+        h.wait_event(|event| match event {
+            ExecEvent::ExecutionFinished {
+                execution: finished,
+                end,
+                message,
+                ..
+            } if finished == execution => {
+                assert_eq!(end, ExecutionEnd::Failed);
+                let message = message.unwrap();
+                assert!(message.contains("Startup statement 1 failed"), "{message}");
+                Some(())
+            }
+            _ => None,
+        });
+    }
+}

@@ -146,6 +146,7 @@ impl Connector for MySqlConnector {
             namespace: Namespace::Database,
             transactions: true,
             parameters: true,
+            startup_sql: true,
             ..Capabilities::default()
         }
     }

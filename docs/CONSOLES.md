@@ -171,6 +171,12 @@ Closing a console with an open transaction asks you to commit, roll back, or can
 The status line shows the age of an open transaction after 1 minute. It uses the error color after 5 minutes.
 See [Transactions and execution](../README.md#transactions-and-execution) for the pool and row limits.
 
+### Keep the session between runs
+
+Each run takes a session from the pool and returns it cleaned, so a `SET`, a `USE`, or a temporary table does not reach the next run. The `pinSession` command of the palette keeps the session of the console on screen open between runs; run it again to release it. **Pin sessions** in [Settings](SETTINGS.md) pins each console when it receives a connection. That preference keeps one place of the pool free for table tabs and other work: a console beyond that runs on the pool, and its first run says so. A pinned session holds a place of the pool, and **Disconnect** releases it.
+
+When a console that is not pinned, holds no transaction, and has no startup SQL runs a session `SET`, a `USE`, or `CREATE TEMP TABLE`, the status bar says once that the session does not stay between runs. The **Startup SQL** of a [connection](CONNECTIONS.md) runs the same statements on each session.
+
 ## Repeat a run
 
 Run **Auto-refresh** from the palette. Choose Off, 1s, 2s, 5s, 10s, 30s, or 60s. **Cancel** and `Esc` keep the current choice.

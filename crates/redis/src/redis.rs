@@ -66,6 +66,7 @@ impl Connector for RedisConnector {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            startup_sql: false,
             namespace: Namespace::Database,
             transactions: false,
             table_filters: false,

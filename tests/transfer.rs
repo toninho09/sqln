@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{Event, KeyCode};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
@@ -248,6 +248,8 @@ fn an_upsert_updates_the_row_of_the_target_key() {
     f.send(Event::Paste("dest".to_owned()));
     f.press(KeyCode::Tab);
     f.press(KeyCode::Right);
+    // An upsert shows the key field; empty, it keeps the primary key.
+    f.press(KeyCode::Tab);
     f.press(KeyCode::Tab);
     f.press(KeyCode::Enter);
     f.wait_transfer();
@@ -294,4 +296,157 @@ fn a_console_result_cut_at_the_row_cap_refuses_the_transfer() {
     assert!(!screen.contains(sqln::ui::text::TITLE_TRANSFER), "{screen}");
     assert!(f.app.transfer().is_none());
     assert_eq!(f.target_count(), 0);
+}
+
+/// Opens the transfer window of the loaded table and starts an upsert into `dest` by `key`.
+fn upsert_by(f: &mut Fixture, key: &str) {
+    open_table(&mut f.app, 0, "items");
+    f.pump_until(|f| {
+        f.app
+            .table()
+            .is_some_and(|tab| !tab.is_busy() && !tab.pending)
+    });
+    f.send(Event::Key(ctrl('p')));
+    f.send(Event::Paste("transfer".to_owned()));
+    f.press(KeyCode::Enter);
+    f.press(KeyCode::Tab);
+    f.press(KeyCode::Tab);
+    f.send(Event::Paste("dest".to_owned()));
+    f.press(KeyCode::Tab);
+    f.press(KeyCode::Right);
+    f.press(KeyCode::Tab);
+    f.send(Event::Paste(key.to_owned()));
+    f.press(KeyCode::Tab);
+    f.press(KeyCode::Enter);
+    f.pump_until(|f| {
+        f.app
+            .transfer()
+            .is_some_and(|tab| !tab.is_busy() && (tab.done || tab.message.is_some()))
+    });
+}
+
+#[test]
+fn an_upsert_key_without_a_unique_index_is_refused_before_the_run() {
+    let mut f = Fixture::new("key-refused");
+    upsert_by(&mut f, "name");
+    let tab = f.app.transfer().unwrap();
+    let message = tab.message.as_ref().map(|message| message.text.clone());
+    assert_eq!(
+        message,
+        Some(sqln::ui::text::transfer_key_not_unique("name")),
+        "{}",
+        tab.script
+    );
+    assert!(tab.script.is_empty(), "{}", tab.script);
+}
+
+#[test]
+fn an_upsert_by_a_unique_index_shows_its_form_and_writes_by_that_key() {
+    let mut f = Fixture::new("key-unique");
+    rusqlite::Connection::open(&f.target)
+        .unwrap()
+        .execute_batch(
+            "CREATE UNIQUE INDEX dest_name ON dest(name); INSERT INTO dest VALUES (7, 'one');",
+        )
+        .unwrap();
+    upsert_by(&mut f, "name");
+    let tab = f.app.transfer().unwrap();
+    assert!(
+        tab.message.is_none(),
+        "{:?}",
+        tab.message.as_ref().map(|m| &m.text)
+    );
+    assert!(
+        tab.result
+            .summary
+            .contains(&sqln::ui::text::transfer_form_on_conflict("name")),
+        "{}",
+        tab.result.summary
+    );
+    assert!(
+        tab.script.contains("ON CONFLICT (\"name\")"),
+        "{}",
+        tab.script
+    );
+    f.press(KeyCode::F(5));
+    f.pump_until(|f| f.target_count() == 2 && !f.app.transfer().unwrap().is_busy());
+    // The row of the key stays one row, and its other columns take the source values.
+    let id: i64 = rusqlite::Connection::open(&f.target)
+        .unwrap()
+        .query_row("SELECT id FROM dest WHERE name = 'one'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(id, 1, "the id comes from the source row");
+}
+
+impl Fixture {
+    /// Clicks the first place on the screen where `needle` follows `row` on the same line.
+    fn click_after(&mut self, row: &str, needle: &str) {
+        let screen = self.screen();
+        let (y, line) = screen
+            .lines()
+            .enumerate()
+            .find(|(_, line)| {
+                line.contains(row) && line[line.find(row).unwrap()..].contains(needle)
+            })
+            .unwrap_or_else(|| panic!("no {row:?} … {needle:?} on the screen:\n{screen}"));
+        let start = line.find(row).unwrap();
+        let byte = start + line[start..].find(needle).unwrap();
+        let x = line[..byte].chars().count();
+        for kind in [
+            MouseEventKind::Down(MouseButton::Left),
+            MouseEventKind::Up(MouseButton::Left),
+        ] {
+            self.send(Event::Mouse(MouseEvent {
+                kind,
+                column: u16::try_from(x).unwrap(),
+                row: u16::try_from(y).unwrap(),
+                modifiers: KeyModifiers::NONE,
+            }));
+        }
+    }
+}
+
+#[test]
+fn the_mouse_chooses_the_mode_the_key_columns_and_runs_the_transfer() {
+    let mut f = Fixture::new("mouse");
+    rusqlite::Connection::open(&f.target)
+        .unwrap()
+        .execute_batch("CREATE UNIQUE INDEX dest_name ON dest(name);")
+        .unwrap();
+    // The open of the target table loads its columns into the explorer.
+    open_table(&mut f.app, 1, "dest");
+    f.pump_until(|f| {
+        f.app
+            .table()
+            .is_some_and(|tab| !tab.is_busy() && !tab.pending)
+    });
+    open_table(&mut f.app, 0, "items");
+    f.pump_until(|f| {
+        f.app
+            .table()
+            .is_some_and(|tab| !tab.is_busy() && !tab.pending)
+    });
+    f.send(Event::Key(ctrl('p')));
+    f.send(Event::Paste("transfer".to_owned()));
+    f.press(KeyCode::Enter);
+    f.click_after("Table:", "Table:");
+    f.send(Event::Paste("dest".to_owned()));
+    // A click on the mode changes it, and an upsert shows the key with its button.
+    f.click_after("Mode", "Insert");
+    f.click_after("Key", sqln::ui::text::BUTTON_BROWSE);
+    f.pump_until(|f| f.screen().contains("[ ] name"));
+    f.click_after("[ ]", "name");
+    assert!(f.screen().contains("[x] name"), "{}", f.screen());
+    f.press(KeyCode::Enter);
+    f.click_after("", sqln::ui::text::TRANSFER_RUN);
+    f.wait_transfer();
+    let tab = f.app.transfer().unwrap();
+    assert_eq!(tab.mode, sqln::transfer::Mode::Upsert);
+    assert!(
+        tab.script.contains("ON CONFLICT (\"name\")"),
+        "{}",
+        tab.script
+    );
 }

@@ -52,6 +52,7 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
         .password_command
         .clone_from(&entry.password_command);
     definition.mask_columns.clone_from(&entry.mask_columns);
+    definition.startup_sql.clone_from(&entry.startup_sql);
     definition
 }
 
@@ -233,6 +234,7 @@ impl ConnectionEntry {
             pre_connect: definition.pre_connect.clone(),
             password_command: definition.password_command.clone(),
             mask_columns: definition.mask_columns.clone(),
+            startup_sql: definition.startup_sql.clone(),
         }
     }
 }

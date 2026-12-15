@@ -200,6 +200,7 @@ fn combine(
         chart_auto_open: layered!(chart_auto_open).unwrap_or(DEFAULT_CHART_AUTO_OPEN),
         show_system_commands: layered!(show_system_commands)
             .unwrap_or(DEFAULT_SHOW_SYSTEM_COMMANDS),
+        pin_sessions: layered!(pin_sessions).unwrap_or(DEFAULT_PIN_SESSIONS),
         bell_after_seconds: layered!(bell_after_seconds).unwrap_or(DEFAULT_BELL_AFTER_SECONDS),
         suggestion_keys: layered!(suggestion_keys).unwrap_or_default(),
         agent: AgentSettings {

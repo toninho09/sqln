@@ -45,6 +45,7 @@ mod notices;
 mod open_object;
 mod operation;
 mod persist;
+mod pin;
 mod plan;
 mod prometheus;
 mod query_parameters;

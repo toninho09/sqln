@@ -572,6 +572,10 @@ The file field reads the file when the focus leaves it.
 Only the **Import** button imports.
 
 `Ctrl+O` also opens the explorer in the path fields of the connection form.
+
+In the **Key** field of the transfer window, `Ctrl+O` lists the columns of the target table: `Space` marks a column and `Enter` writes the marked names in the field.
+
+In the **Startup SQL** field of the connection form, `Ctrl+O` opens a window of several lines: `Ctrl+S` keeps the text and `Esc` closes without a change.
 The **Schemas** or **Databases** field opens a server list instead, as described below.
 
 In the file explorer, the keys are the same in both maps:

@@ -230,6 +230,11 @@ pub struct Console {
     pub chart_auto_open: bool,
     /// True when the session stays open between executions of this console.
     pub pinned: bool,
+    /// True when the `pinSessions` preference did not pin this console because the pool
+    /// keeps one place free. The first run says so once.
+    pub pin_missed: bool,
+    /// True after the console said once that its session does not stay between runs.
+    pub session_hinted: bool,
     /// The number of a result tab that opens as a chart whatever the setting says: the
     /// count of lines that the chart asked the server for.
     pub chart_number: Option<usize>,
@@ -296,6 +301,8 @@ impl Console {
             auto_snapshot: None,
             chart_auto_open: true,
             pinned: false,
+            pin_missed: false,
+            session_hinted: false,
             chart_number: None,
             auto_ordinals: Vec::new(),
             auto_execution: None,

@@ -138,6 +138,7 @@ impl Connector for RecordingConnector {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            startup_sql: false,
             namespace: Namespace::Schema,
             transactions: true,
             table_filters: !self.0.redis,

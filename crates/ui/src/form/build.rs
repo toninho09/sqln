@@ -28,6 +28,22 @@ impl ConnectionForm {
         Ok(names)
     }
 
+    /// Returns the startup SQL of the field, or `None` when it is empty or the source has
+    /// none. A read-only or production connection takes only session settings.
+    pub fn startup_sql(&self) -> Result<Option<String>, Invalid> {
+        let sql = self.trimmed(Field::StartupSql);
+        if sql.is_empty() || !self.kind.has_startup_sql() {
+            return Ok(None);
+        }
+        match self
+            .kind
+            .startup_sql_refusal(sql, self.read_only || self.production)
+        {
+            Some(reason) => Err(invalid(Field::StartupSql, reason)),
+            None => Ok(Some(sql.to_owned())),
+        }
+    }
+
     /// Returns the visible schemas of the field. A Redis database must be a number.
     pub fn schemas(&self) -> Result<Vec<String>, Invalid> {
         if !self.has_schemas() {
@@ -472,6 +488,7 @@ impl ConnectionForm {
         definition.pre_connect = pre_connect;
         definition.password_command = password_command;
         definition.mask_columns = self.mask_columns()?;
+        definition.startup_sql = self.startup_sql()?;
         definition.read_only = self.read_only;
         definition.production = self.production;
         definition.theme = self.theme.clone();

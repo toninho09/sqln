@@ -11,6 +11,7 @@ trait Connector: Send + Sync {
 trait Session: CatalogRead {
     fn canceller(&self) -> Arc<dyn Canceller>;
     async fn apply_context(&mut self, context: &SessionContext) -> Result<(), ExecError>;
+    async fn run_setup(&mut self, sql: &str) -> Result<(), ExecError>; // default: text::STARTUP_SQL_UNSUPPORTED
     async fn run(&mut self, sql: &str, sink: ResultSink) -> Result<StatementEnd, ExecError>;
     async fn run_parameters(&mut self, sql: &str, parameters: &[Parameter], sink: ResultSink) -> Result<StatementEnd, ExecError>;
     async fn transaction_state(&mut self) -> TransactionState; // default: None

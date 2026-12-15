@@ -4,7 +4,34 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Startup SQL of a connection — 2026-12-15
+
+The owner approved statements that each session of a connection runs, so `SET` and `USE` hold without a pin.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Place | `startupSql` of the connection; `Pool::acquire_traced` runs it on each session it hands out, new or idle | Running it in the runner, or only on a new session | One place covers consoles, table tabs, catalog reads, and the command line; the cleanup of a release removes the settings, so an idle session needs them again |
+| Order | Before `apply_context` | After it | Read-only mode and the schema of the console win over a `SET` of the startup |
+| Sources | `Capabilities::startup_sql`: PostgreSQL, MySQL, SQLite, DuckDB; a single-session source runs it only on connect | Every SQL source | The other sources keep no session state, or run no SQL |
+| Failure | The acquire fails with the number of the statement, and the session closes | Running the console without the setting | A console must not run on a session without the settings the user asked for |
+| Guard | A read-only or production connection accepts only `SET`, `RESET`, and `USE` of the session | Any statement | The startup runs before the session turns read-only |
+| Hint | A run without a pin, a transaction, or startup SQL that holds a session `SET`, a `USE`, or `CREATE TEMP TABLE` says once for each console that the session does not stay | Silence, or a refusal | The lost state surprised users, and the run itself is valid |
+| Editor | `Ctrl+O` on the field opens a window with the SQL editor; `Ctrl+S` keeps the text, `Esc` leaves the field unchanged | A one-line field only | A script of several statements is hard to read on one line |
+
+## Pin by default — 2026-12-15
+
+The owner approved a preference that pins consoles without the command.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Preference | `pinSessions` (global or project, off by default) pins a console when it receives a connection: a new console, an opened file, a reopened tab, or the consoles of a connection after **Disconnect** | A field of each connection | The owner asked for one switch; the pin stays a choice of the console |
+| Pool | The preference pins while the pinned consoles of the connection stay below the pool limit minus one; a pool of 1 never pins. A console beyond that runs on the pool, and its first run says why once | Pinning up to the limit | Table tabs, catalog reads, and grid edits need a free place |
+| Command | `pinSession` keeps its own rule: it refuses only with a limit of 1 | The same reserve for the command | The user who pins by hand chooses the pool use |
+| Other tabs | Agent tabs and table tabs never pin by default | Pinning every console task | Agents open many short tasks, and table tabs must not hold pool places |
+
 ## Pinned session per console — 2026-12-15
+
+Partly replaced by [Pin by default — 2026-12-15](#pin-by-default--2026-12-15).
 
 The owner approved an optional pin that keeps one console's session open between executions.
 

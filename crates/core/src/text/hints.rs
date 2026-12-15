@@ -81,9 +81,21 @@ pub const HINT_FORM_LIST: &[HintPart] = &[
     ("Esc", "close list"),
 ];
 pub const HINT_FORM_BUTTON: &[HintPart] = &[("Tab", "next"), ("Enter", "press"), ("Esc", "cancel")];
+pub const HINT_TRANSFER_KEY: &[HintPart] = &[
+    ("Tab", "next"),
+    ("Ctrl+O", "columns"),
+    ("Enter", "next"),
+    ("Esc", "cancel"),
+];
 pub const HINT_FORM_SCHEMAS: &[HintPart] = &[
     ("Tab", "next"),
     ("Ctrl+O", "list"),
+    ("Enter", "next"),
+    ("Esc", "cancel"),
+];
+pub const HINT_FORM_STARTUP: &[HintPart] = &[
+    ("Tab", "next"),
+    ("Ctrl+O", "edit lines"),
     ("Enter", "next"),
     ("Esc", "cancel"),
 ];

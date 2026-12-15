@@ -75,6 +75,7 @@ impl Connector for LokiConnector {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            startup_sql: false,
             namespace: Namespace::None,
             transactions: false,
             table_filters: false,

@@ -88,6 +88,8 @@ pub enum Field {
     /// The names of the result columns whose values the grid, the copy, the export, and the
     /// agent show as `********`. A name can hold `*` as a wildcard.
     MaskColumns,
+    /// The statements that each session runs after it connects, separated by `;`.
+    StartupSql,
     ConnectTimeout,
     SqlTimeout,
     IdleTimeout,
@@ -180,7 +182,7 @@ impl Field {
     /// Returns true for a field with a button that opens a window: the file browser or
     /// the list of the schemas.
     pub fn opens_window(self) -> bool {
-        self.is_path() || self == Field::Schemas
+        self.is_path() || matches!(self, Field::Schemas | Field::StartupSql)
     }
 }
 
@@ -409,6 +411,10 @@ impl ConnectionForm {
         form.set(Field::Schemas, definition.schemas.join(", "));
         form.set(Field::MaskColumns, definition.mask_columns.join(", "));
         form.set(
+            Field::StartupSql,
+            definition.startup_sql.clone().unwrap_or_default(),
+        );
+        form.set(
             Field::PreConnect,
             definition.pre_connect.clone().unwrap_or_default(),
         );
@@ -508,7 +514,7 @@ impl ConnectionForm {
         }
     }
 
-    fn set(&mut self, field: Field, value: String) {
+    pub fn set(&mut self, field: Field, value: String) {
         self.texts.insert(field, Zeroizing::new(value));
     }
 
@@ -669,6 +675,9 @@ impl ConnectionForm {
         }
         fields.push(Field::Production);
         fields.push(Field::MaskColumns);
+        if self.kind.has_startup_sql() {
+            fields.push(Field::StartupSql);
+        }
         if !self.kind.is_file() {
             fields.push(Field::ConnectTimeout);
         }

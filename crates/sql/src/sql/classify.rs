@@ -400,6 +400,59 @@ pub fn first_keyword(sql: &str, dialect: Dialect) -> Option<&str> {
     (first.kind == TokenKind::Word).then(|| &sql[first.start()..first.end()])
 }
 
+/// The words after `SET` that reach past the session: a server setting, a saved
+/// setting, or a password.
+const SERVER_SET_WORDS: &[&str] = &["GLOBAL", "PERSIST", "PERSIST_ONLY", "PASSWORD"];
+
+/// Returns true for one statement that only sets the session: `SET`, `RESET`, or `USE`,
+/// without `GLOBAL`, `PERSIST`, or `PASSWORD`. A read-only connection runs only these
+/// as its startup SQL, because the startup runs before the session turns read-only.
+pub fn is_session_setup(sql: &str, dialect: Dialect) -> bool {
+    let tokens = tokenize(sql, dialect);
+    let mut words = tokens
+        .iter()
+        .filter(|token| token.kind == TokenKind::Word)
+        .map(|token| &sql[token.start()..token.end()]);
+    let Some(first) = words.next() else {
+        return false;
+    };
+    let delimiters = tokens
+        .iter()
+        .filter(|token| {
+            token.kind == TokenKind::Punctuation && &sql[token.start()..token.end()] == ";"
+        })
+        .count();
+    let only_trailing = delimiters == 0 || (delimiters == 1 && sql.trim_end().ends_with(';'));
+    only_trailing
+        && is_any(first, &["SET", "RESET", "USE"])
+        && !words.any(|word| is_any(word, SERVER_SET_WORDS))
+}
+
+/// Returns true for one statement that leaves state in its session for a later run: a
+/// session `SET` (not `SET LOCAL`, which ends with its transaction), a `USE`, or a
+/// `CREATE TEMP TABLE`. A session that returns to the pool loses this state.
+pub fn keeps_session_state(sql: &str, dialect: Dialect) -> bool {
+    let tokens = tokenize(sql, dialect);
+    let words: Vec<&str> = tokens
+        .iter()
+        .filter(|token| token.kind == TokenKind::Word)
+        .take(3)
+        .map(|token| &sql[token.start()..token.end()])
+        .collect();
+    match words.as_slice() {
+        [first, rest @ ..] if is_any(first, &["SET", "USE"]) => {
+            is_session_setup(sql, dialect)
+                && !rest
+                    .first()
+                    .is_some_and(|word| word.eq_ignore_ascii_case("LOCAL"))
+        }
+        [create, temporary, ..] if create.eq_ignore_ascii_case("CREATE") => {
+            is_any(temporary, &["TEMP", "TEMPORARY"])
+        }
+        _ => false,
+    }
+}
+
 /// Returns true for a Redis command out of the known reads. A name in quotes also asks,
 /// because the server reads that name as the command.
 fn redis_changes_state(sql: &str) -> bool {

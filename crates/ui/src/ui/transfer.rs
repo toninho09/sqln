@@ -9,27 +9,35 @@ use ratatui::widgets::Paragraph;
 use super::console::draw_grid;
 use super::kit::buttons::{self, RowOptions};
 use super::kit::feedback::message_style;
+use super::kit::form::{browse_width, draw_browse_button};
 use super::kit::input::{self, FieldMode, FieldText};
+use super::kit::list::{ListWindow, draw_list_window};
 use super::kit::modal::open_modal;
 use super::kit::panel::draw_panel_title;
+use super::kit::style::{self, ListRow};
 use super::searchbar::search_line;
 use super::text;
 use super::theme::Theme;
 use crate::console::Phase;
+use crate::filter_list::FilterList;
 use crate::grid::printable;
-use crate::transfer_form::{Field, TransferForm};
+use crate::transfer_form::{Field, KeyList, TransferForm};
 use crate::transfer_tab::TransferTab;
 
 #[derive(Clone, Debug, Default)]
 pub struct TransferLayout {
     pub fields: Vec<(Field, Rect)>,
     pub buttons: Vec<(usize, Rect)>,
+    /// The `...` button of the key field, which opens the column list.
+    pub key_button: Option<Rect>,
+    /// The rows of the open column list and the index of its first row.
+    pub list: (Rect, usize),
 }
 
 pub fn draw_transfer(frame: &mut Frame, form: &TransferForm, theme: &Theme) -> TransferLayout {
     let screen = frame.area();
     let width = screen.width.saturating_sub(4).min(78);
-    let height = screen.height.saturating_sub(4).min(12);
+    let height = screen.height.saturating_sub(4).min(13);
     let area = Rect::new(
         screen.x + (screen.width - width) / 2,
         screen.y + (screen.height - height) / 2,
@@ -42,8 +50,13 @@ pub fn draw_transfer(frame: &mut Frame, form: &TransferForm, theme: &Theme) -> T
     let mut lines: Vec<Line<'static>> = Vec::new();
     let mut layout = TransferLayout::default();
     let mut row = fields_area.y;
-    let rows = [Field::Connection, Field::Schema, Field::Table, Field::Mode];
+    let rows: Vec<Field> = form
+        .stops()
+        .into_iter()
+        .filter(|field| !matches!(field, Field::Transfer | Field::Cancel))
+        .collect();
     let field_width = usize::from(fields_area.width).saturating_sub(14);
+    let key_width = field_width.saturating_sub(usize::from(browse_width(theme)));
     for field in rows {
         let focused = form.focus == field;
         let line = match field {
@@ -67,12 +80,21 @@ pub fn draw_transfer(frame: &mut Frame, form: &TransferForm, theme: &Theme) -> T
             _ => {
                 let input = form.input(field);
                 let mut spans = vec![Span::raw(format!("{}: ", label(field)))];
-                if let Some(input) = input {
+                if field == Field::Key
+                    && input.is_some_and(|input| input.text().is_empty())
+                    && !focused
+                {
+                    spans.push(Span::styled(text::TRANSFER_KEY_HINT, theme.hint));
+                } else if let Some(input) = input {
                     let line = input::line(
                         FieldText {
                             text: input.text(),
                             cursor: input.cursor(),
-                            width: field_width,
+                            width: if field == Field::Key {
+                                key_width
+                            } else {
+                                field_width
+                            },
                             focused,
                             mode: FieldMode::Text,
                         },
@@ -109,12 +131,61 @@ pub fn draw_transfer(frame: &mut Frame, form: &TransferForm, theme: &Theme) -> T
         lines.push(Line::styled(printable(note), theme.error));
     }
     frame.render_widget(Paragraph::new(lines), fields_area);
+    if let Some((_, row)) = layout.fields.iter().find(|(field, _)| *field == Field::Key) {
+        layout.key_button = Some(draw_browse_button(
+            frame,
+            *row,
+            form.focus == Field::Key,
+            theme,
+        ));
+    }
     let items = buttons::toolbar_items([
         (0usize, theme.button(text::TRANSFER_RUN), true),
         (1usize, theme.button(text::OPTION_CANCEL), true),
     ]);
     layout.buttons = buttons::draw(frame, buttons_area, RowOptions::TOOLBAR, &items, theme);
+    if let Some(open) = &form.key_list {
+        layout.list = draw_key_list(frame, open, theme);
+    }
     layout
+}
+
+/// Draws the list of the target columns over the dialog; the marked names form the key.
+fn draw_key_list(frame: &mut Frame, open: &KeyList, theme: &Theme) -> (Rect, usize) {
+    let window = ListWindow {
+        title: text::FIELD_TRANSFER_KEY,
+        empty: if open.loading {
+            text::TRANSFER_KEY_LIST_READING
+        } else {
+            text::TRANSFER_NO_COLUMN_MATCH
+        },
+        width: 50,
+    };
+    let waiting = FilterList::new(Vec::new(), String::clone);
+    let list = if open.loading {
+        &waiting
+    } else {
+        open.list.list()
+    };
+    draw_list_window(
+        frame,
+        &window,
+        list,
+        theme,
+        |frame, area, name, selected| {
+            let row = if selected {
+                ListRow::Selected
+            } else {
+                ListRow::Normal
+            };
+            frame
+                .buffer_mut()
+                .set_style(area, style::list_row_style(row, theme));
+            let mark = super::kit::form::flag_mark(open.list.is_marked(name));
+            let line = format!(" {mark} {}", printable(name));
+            frame.render_widget(Paragraph::new(line), area);
+        },
+    )
 }
 
 fn label(field: Field) -> &'static str {
@@ -123,6 +194,7 @@ fn label(field: Field) -> &'static str {
         Field::Schema => text::TRANSFER_SCHEMA,
         Field::Table => text::TRANSFER_TABLE,
         Field::Mode => text::TRANSFER_MODE,
+        Field::Key => text::FIELD_TRANSFER_KEY,
         Field::Transfer | Field::Cancel => "",
     }
 }

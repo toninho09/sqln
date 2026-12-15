@@ -15,7 +15,7 @@ use crate::store::Scope;
 use crate::store::config::{
     AgentAccess, AgentDefault, DEFAULT_AUDIT_PRODUCTION, DEFAULT_BELL_AFTER_SECONDS,
     DEFAULT_CAP_IN_SQL, DEFAULT_CHART_AUTO_OPEN, DEFAULT_FORMAT_JSON, DEFAULT_MCP,
-    DEFAULT_MCP_REMEMBER_CLIENTS, DEFAULT_QUERY_HISTORY, DEFAULT_REOPEN_TABS,
+    DEFAULT_MCP_REMEMBER_CLIENTS, DEFAULT_PIN_SESSIONS, DEFAULT_QUERY_HISTORY, DEFAULT_REOPEN_TABS,
     DEFAULT_SHOW_SYSTEM_COMMANDS, ExplorerSide, KeyboardName, Keymaps, Preferences, ThemeName,
 };
 use crate::ui::text;
@@ -138,6 +138,10 @@ impl SettingsForm {
 
     pub fn show_system_commands(&self) -> Option<bool> {
         self.draft().show_system_commands
+    }
+
+    pub fn pin_sessions(&self) -> Option<bool> {
+        self.draft().pin_sessions
     }
 
     pub fn cap_in_sql(&self) -> Option<bool> {
@@ -275,6 +279,9 @@ impl SettingsForm {
             Field::ShowSystemCommands => global
                 .show_system_commands
                 .map(|value| text::on_off(value).to_owned()),
+            Field::PinSessions => global
+                .pin_sessions
+                .map(|value| text::on_off(value).to_owned()),
             Field::FormatJson => global
                 .format_json
                 .map(|value| text::on_off(value).to_owned()),
@@ -321,6 +328,9 @@ impl SettingsForm {
             }
             _ if field == Field::ShowSystemCommands => {
                 text::default_value(text::on_off(DEFAULT_SHOW_SYSTEM_COMMANDS))
+            }
+            _ if field == Field::PinSessions => {
+                text::default_value(text::on_off(DEFAULT_PIN_SESSIONS))
             }
             _ if field == Field::FormatJson => {
                 text::default_value(text::on_off(DEFAULT_FORMAT_JSON))
@@ -424,6 +434,9 @@ impl SettingsForm {
             Field::ShowSystemCommands => {
                 self.draft_mut().show_system_commands =
                     next_bool(self.draft().show_system_commands, forward);
+            }
+            Field::PinSessions => {
+                self.draft_mut().pin_sessions = next_bool(self.draft().pin_sessions, forward);
             }
             Field::FormatJson => {
                 self.draft_mut().format_json = next_bool(self.draft().format_json, forward);
@@ -797,6 +810,7 @@ impl SettingsForm {
         preferences.format_json = draft.format_json;
         preferences.chart_auto_open = draft.chart_auto_open;
         preferences.show_system_commands = draft.show_system_commands;
+        preferences.pin_sessions = draft.pin_sessions;
         preferences.cap_in_sql = draft.cap_in_sql;
         preferences.suggestion_keys = draft.suggestion_keys;
         preferences.theme = draft.theme.clone();

@@ -678,3 +678,57 @@ fn the_hidden_columns_stay_in_the_file_and_a_bad_list_is_refused() {
         control.message
     );
 }
+
+#[test]
+fn the_startup_sql_stays_in_the_file_and_a_source_or_a_guard_refuses_it() {
+    let dir = temp_dir!("config-startup-sql");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let load = |connection: &str| {
+        let text = format!(r#"{{"version":1,"connections":[{connection}]}}"#);
+        fs::write(store.global.config_file(), text).unwrap();
+        config::load(&store).config
+    };
+    let config = load(
+        r#"{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u","startupSql":"SET search_path = app"}"#,
+    )
+    .unwrap();
+    let definition = &config.connections[0].definition;
+    assert_eq!(
+        definition.startup_sql.as_deref(),
+        Some("SET search_path = app")
+    );
+    assert_eq!(
+        config::to_entry("p", definition).startup_sql.as_deref(),
+        Some("SET search_path = app")
+    );
+    assert_eq!(
+        definition
+            .settings(&Default::default())
+            .startup_sql
+            .as_deref(),
+        Some("SET search_path = app")
+    );
+    let redis = load(r#"{"id":"r","name":"r","kind":"redis","host":"db","startupSql":"PING"}"#)
+        .unwrap_err();
+    assert!(
+        redis.message.contains("Startup SQL applies"),
+        "{}",
+        redis.message
+    );
+    let guarded = load(
+        r#"{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u","readOnly":true,"startupSql":"SET search_path = app; DELETE FROM t"}"#,
+    )
+    .unwrap_err();
+    assert!(guarded.message.contains("read-only"), "{}", guarded.message);
+    let settings = load(
+        r#"{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u","production":true,"startupSql":"SET search_path = app"}"#,
+    );
+    assert!(
+        settings.is_ok(),
+        "a production connection keeps a session setting"
+    );
+}

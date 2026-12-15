@@ -168,6 +168,7 @@ MongoDB reads the certificate and the key from one PEM file. Give that file in b
 | **Read only** | Off | All except Kafka | SQLN refuses writes. Use database permissions for real protection. |
 | **Production** | Off | All | Marks the connection. A run that can change data asks first. |
 | **Hide columns** | Empty | All | Names of result columns, with commas and `*`, such as `email, card_*`. Their values show as `********` in the grid, the copy, the export, and the agent. `NULL` stays. A table with a hidden column cannot be edited in the grid. It also hides a column that the statement renames or computes from a hidden column, such as `email AS contact` or `upper(email)`, by reading the select lists of the SQL. A connection with hidden columns refuses `COPY ... TO STDOUT`, because its one `data` column cannot apply the names of the hidden columns. This is best effort, and a view still shows the value: use database permissions for real protection. The summary of a result shows `N columns hidden`, and saving the connection warns when a pattern matches no loaded column. |
+| **Startup SQL** | Empty | PostgreSQL, MySQL, SQLite, DuckDB | Statements separated by `;`, such as `SET search_path = app; SET TIME ZONE 'UTC'`. Each session that the pool hands out runs them first: a new session, and one that returns from the idle list, because the cleanup after a run removes its settings. They run before the read-only mode and the schema of the console, which therefore win. A pinned session runs them once. A failure names the statement (`Startup statement 2 failed: …`) and closes the session. A read-only or production connection accepts only `SET`, `RESET`, and `USE` of the session (not `SET GLOBAL`, `SET PERSIST`, or `SET PASSWORD`), because the startup runs before the session turns read-only. The statements show in Messages. Press `Ctrl+O` in the field to edit it on several lines; `Ctrl+S` keeps the text and `Esc` leaves the field as it was. Changing the field opens a new pool. |
 | **Connect limit (seconds)** | 30 | Network types | 1 or more. |
 | **Password command** | Empty | PostgreSQL, MySQL | A command whose output is the password of each new session, such as a token of Amazon RDS IAM. See [Password command](SECURITY.md#password-command). |
 | **Run before connecting** | Empty | PostgreSQL, MySQL, Redis, ClickHouse, Trino, libSQL, Elasticsearch, Databricks | See below. |
@@ -226,6 +227,7 @@ See [Settings](SETTINGS.md#files-and-folders) for the file location.
 | `foreignKeys`, `busyTimeoutMillis` | SQLite. |
 | `theme`, `icon`, `folder`, `schemas` | Appearance and explorer. |
 | `maskColumns` | List of the column names to hide. |
+| `startupSql` | Statements that each session runs before it is used. PostgreSQL, MySQL, SQLite, and DuckDB only. |
 | `sasl`, `schemaRegistry`, `consumerGroup`, `topics`, `maxScan` | Kafka only. |
 | `warehouse` | Databricks only, and required there. |
 | `srv`, `mongodbOptions` | MongoDB only. Options: `authSource`, `authMechanism`, `replicaSet`, `readPreference`, `retryWrites`, `retryReads`, `w`, `appName`, `directConnection`. |

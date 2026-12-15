@@ -186,9 +186,10 @@ pub struct Vocabulary {
     pub query_end: &'static [&'static str],
 }
 
-/// The features of one dialect. It has no default methods, so a new dialect must decide
-/// each item. The optional groups, `commands`, `catalog_sql`, and `time_range`, are one
-/// decision each.
+/// The features of one dialect. The required items have no default, so a new dialect
+/// must decide each one. The optional groups, `commands`, `catalog_sql`, and
+/// `time_range`, are one decision each. The import items after `import` default to a
+/// source without that feature.
 pub trait Features: Sync {
     fn vocabulary(&self) -> &'static Vocabulary;
     /// The completion of command lines, or `None` when the source has no line commands.

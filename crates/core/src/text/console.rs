@@ -34,6 +34,8 @@ pub const PIN_NO_CONSOLE: &str = "The pin needs the console of a connection on s
 pub const PIN_BUSY: &str = "The pin changes only when the console is idle, outside a transaction.";
 pub const PINNED: &str = "The session of this console stays open between runs.";
 pub const UNPINNED: &str = "The session of this console is released.";
+pub const SESSION_STATE_HINT: &str = "This session does not stay between runs. Pin it with Toggle session pin, turn on Pin sessions, or add Startup SQL to the connection.";
+pub const PIN_DEFAULT_FULL: &str = "Session not pinned: the pool keeps one place free. Raise the pool size or unpin another console.";
 
 pub fn subquery_question(line: usize, sql: &str, warning: Option<&str>) -> String {
     let warning = warning

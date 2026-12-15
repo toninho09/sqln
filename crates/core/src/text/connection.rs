@@ -482,3 +482,17 @@ pub fn fix_hint(fix: crate::failure::Fix) -> String {
     };
     format!("Hint: {advice}")
 }
+
+pub const STARTUP_SQL_UNSUPPORTED: &str = "This source does not run startup SQL.";
+pub const FIELD_STARTUP_SQL: &str = "Startup SQL";
+pub const STARTUP_SQL_HINT: &str = "Ctrl+S keep · Esc cancel";
+pub const STARTUP_SQL_SOURCE: &str =
+    "Startup SQL applies to PostgreSQL, MySQL, SQLite, and DuckDB connections.";
+pub const STARTUP_SQL_LONG: &str =
+    "Startup SQL takes at most 4096 characters, without control characters.";
+pub const STARTUP_SQL_GUARDED: &str = "A read-only or production connection runs only SET, RESET, and USE of the session as startup SQL, because the startup runs before the session turns read-only.";
+
+/// The failure of a statement of the startup SQL of a connection, numbered from 1.
+pub fn startup_sql_failed(index: usize, error: &str) -> String {
+    format!("Startup statement {index} failed: {error}")
+}

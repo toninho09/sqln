@@ -44,6 +44,7 @@ mod picker;
 mod rename;
 mod runs;
 mod settings;
+mod startup;
 mod transfer;
 
 /// How a window over the screen behaves. The AI prompts have their own routing and are
@@ -104,7 +105,7 @@ impl std::ops::Deref for Modal {
 
 impl Modal {
     /// The windows from the top to the bottom. The first open window gets the input.
-    pub(super) const ALL: [Modal; 19] = [
+    pub(super) const ALL: [Modal; 20] = [
         Modal(&dialog::VIEW),
         Modal(&password::VIEW),
         Modal(&conflicts::VIEW),
@@ -115,6 +116,7 @@ impl Modal {
         Modal(&diagram_save::VIEW),
         Modal(&browser::VIEW),
         Modal(&settings::VIEW),
+        Modal(&startup::VIEW),
         Modal(&export::VIEW),
         Modal(&edit::VIEW),
         Modal(&import::VIEW),
@@ -157,6 +159,8 @@ pub(super) struct Modals {
     pub(super) help: Option<Help>,
     pub(super) overlay: Option<Overlay>,
     pub(super) form: Option<ConnectionForm>,
+    /// The editor of the startup SQL of the connection form, over the form.
+    pub(super) startup: Option<Box<crate::editor::SqlEditor>>,
 }
 
 impl App {

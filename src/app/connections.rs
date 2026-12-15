@@ -190,6 +190,7 @@ impl App {
         }
         self.agent.rekey_console(previous, id);
         self.rekey_saves(previous, id);
+        self.pin_by_default(index);
         self.refresh_tree_consoles();
     }
 
@@ -469,6 +470,17 @@ impl App {
         connection
             .requested_columns
             .retain(|requested| requested != relation);
+        self.fill_key_list(
+            id,
+            relation,
+            columns
+                .as_ref()
+                .map(|(names, _)| names.as_slice())
+                .map_err(String::as_str),
+        );
+        let Some(connection) = self.connection_mut(id) else {
+            return;
+        };
         match columns {
             Ok(columns) => {
                 if let Some(catalog) = connection.catalog_mut() {
@@ -672,7 +684,8 @@ impl App {
                 manager.replace_connection(id, connector, settings);
             }
         }
-        // The disconnect releases the pinned session, so its consoles keep no pin.
+        // The disconnect releases the pinned session, so its consoles keep no pin. The
+        // `pinSessions` preference pins them again for the next run.
         for console in self
             .tabs
             .consoles
@@ -680,6 +693,11 @@ impl App {
             .filter(|console| console.connection == Some(id))
         {
             console.pinned = false;
+        }
+        for index in 0..self.tabs.consoles.len() {
+            if self.tabs.consoles[index].connection == Some(id) {
+                self.pin_by_default(index);
+            }
         }
         self.status = Some(text::DISCONNECTED.to_owned());
         self.pending

@@ -61,6 +61,7 @@ impl App {
                     .ran_parameters
                     .clone_from(&options.parameters);
                 options.skip_audit |= explain.is_some();
+                let manual = options.manual;
                 let execution = manager.run(console, statements, options);
                 self.tabs.consoles[index].begin_execution(execution, &plan, &self.runtime.budget);
                 self.tabs.consoles[index].explain = explain;
@@ -68,6 +69,10 @@ impl App {
                     self.tabs.consoles[index]
                         .editor
                         .set_marks_at_revision(&plan, revision);
+                }
+                // One status line shows one note; the session note waits for a later run.
+                if !self.note_missed_pin(index) {
+                    self.note_lost_session(index, &plan.statements, manual);
                 }
             }
             Use::Page {

@@ -149,12 +149,15 @@ pub(super) struct ScreenLayout {
     /// The grid of the transfer tab on screen.
     pub(super) transfer: Rect,
     pub(super) compare_form: CompareLayout,
+    pub(super) transfer_form: crate::ui::transfer::TransferLayout,
     pub(super) overlay: Rect,
     pub(super) form: FormLayout,
     pub(super) settings: SettingsLayout,
     pub(super) export: ExportLayout,
     pub(super) import: ImportLayout,
     pub(super) edit: crate::ui::data_edit::EditLayout,
+    /// The area of the startup SQL window of the connection form.
+    pub(super) startup: ratatui::layout::Rect,
     pub(super) conflicts: ConflictLayout,
     pub(super) password: Vec<(usize, Rect)>,
     /// The options of the open dialog, with the row of those options and the
@@ -180,6 +183,7 @@ pub(super) struct Preferences {
     pub(super) suggestion_keys: SuggestionKeys,
     pub(super) explorer_side: ExplorerSide,
     pub(super) show_system_commands: bool,
+    pub(super) pin_sessions: bool,
 }
 
 /// The state of the message on the clock and of the bell.

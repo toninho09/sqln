@@ -168,6 +168,7 @@ impl Connector for PostgresConnector {
             namespace: Namespace::Schema,
             transactions: true,
             parameters: true,
+            startup_sql: true,
             ..Capabilities::default()
         }
     }

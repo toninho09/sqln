@@ -72,6 +72,9 @@ pub struct Capabilities {
     /// one place and never closes an idle session. An in-memory SQLite database needs
     /// this, because a new session starts empty.
     pub single_session: bool,
+    /// True when the connection accepts startup SQL, which runs on each session that the
+    /// pool hands out. A source needs SQL and a session state for it.
+    pub startup_sql: bool,
 }
 
 impl Default for Capabilities {
@@ -83,6 +86,7 @@ impl Default for Capabilities {
             data_edit: true,
             parameters: false,
             single_session: false,
+            startup_sql: false,
         }
     }
 }
@@ -418,6 +422,11 @@ pub trait Session: CatalogRead {
             ErrorKind::Unsupported,
             crate::text::NO_TRANSACTIONS,
         ))
+    }
+    /// Runs one statement of the startup SQL of the connection, without a result. A source
+    /// without `Capabilities::startup_sql` keeps this default, which refuses.
+    async fn run_setup(&mut self, _sql: &str) -> Result<(), ExecError> {
+        Err(ExecError::new(crate::text::STARTUP_SQL_UNSUPPORTED))
     }
     async fn reset(&mut self) -> ResetOutcome;
     /// Returns false when the connection of an idle session stopped.

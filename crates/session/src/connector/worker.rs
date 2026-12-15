@@ -28,6 +28,10 @@ pub trait Blocking {
         parameters: &[Parameter],
         sink: ResultSink,
     ) -> Result<StatementEnd, ExecError>;
+    /// Runs one statement of the startup SQL without a result.
+    fn run_setup(&mut self, _sql: &str, _trace: &Option<TraceContext>) -> Result<(), ExecError> {
+        Err(ExecError::new(crate::text::STARTUP_SQL_UNSUPPORTED))
+    }
     fn transaction_state(&mut self) -> TransactionState;
     fn control(
         &mut self,
@@ -74,6 +78,7 @@ enum Request {
     Trace(Option<TraceContext>),
     Context(SessionContext, Reply<()>),
     Run(String, Vec<Parameter>, Box<ResultSink>, Reply<StatementEnd>),
+    Setup(String, Reply<()>),
     TransactionState(oneshot::Sender<TransactionState>),
     Control(TransactionCommand, Reply<()>),
     Catalog(Reply<Catalog>),
@@ -112,6 +117,9 @@ impl Inbox {
                     let _ = reply.send(trace::observe_blocking(&trace, command, || {
                         connection.run(&sql, &parameters, *sink)
                     }));
+                }
+                Request::Setup(sql, reply) => {
+                    let _ = reply.send(connection.run_setup(&sql, &trace));
                 }
                 Request::TransactionState(reply) => {
                     let _ = reply.send(connection.transaction_state());
@@ -162,6 +170,11 @@ impl Worker {
         sink: ResultSink,
     ) -> Result<StatementEnd, ExecError> {
         self.ask(|reply| Request::Run(sql.to_owned(), parameters.to_vec(), Box::new(sink), reply))
+            .await
+    }
+
+    pub async fn run_setup(&self, sql: &str) -> Result<(), ExecError> {
+        self.ask(|reply| Request::Setup(sql.to_owned(), reply))
             .await
     }
 

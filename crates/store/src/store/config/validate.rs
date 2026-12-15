@@ -99,6 +99,7 @@ fn non_empty(value: Option<&String>) -> bool {
 fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
     validate_common(entry, scope)?;
     validate_mask_columns(entry)?;
+    validate_startup_sql(entry)?;
     match entry.kind.engine() {
         None => validate_file_entry(entry),
         Some(engine) => validate_network_entry(entry, engine),
@@ -200,6 +201,20 @@ fn validate_mask_columns(entry: &ConnectionEntry) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// Checks the statements that each session runs.
+fn validate_startup_sql(entry: &ConnectionEntry) -> Result<(), String> {
+    let Some(sql) = &entry.startup_sql else {
+        return Ok(());
+    };
+    match entry
+        .kind
+        .startup_sql_refusal(sql, entry.read_only || entry.production)
+    {
+        Some(reason) => Err(reason.to_owned()),
+        None => Ok(()),
+    }
 }
 
 /// Checks a network connection.

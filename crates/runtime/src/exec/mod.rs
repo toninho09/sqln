@@ -210,10 +210,12 @@ impl Manager {
     ) -> Binding {
         let serial = self.next_pool;
         self.next_pool += 1;
-        let pool = Pool::new(
+        let startup = startup_statements(settings.startup_sql.as_deref(), connector.dialect());
+        let pool = Pool::with_startup(
             connector,
             settings.max_connections,
             settings.connect_timeout,
+            startup,
         );
         if let Some(limit) = settings.idle_timeout {
             self.close_idle_sessions(connection, &pool, limit);
@@ -888,4 +890,16 @@ async fn within_limit<T>(
         }),
         None => Ok(read.await),
     }
+}
+
+/// Splits the statements that each session of a pool runs, without the empty ones.
+fn startup_statements(sql: Option<&str>, dialect: crate::sql::Dialect) -> Arc<[String]> {
+    let Some(sql) = sql else {
+        return Arc::from(Vec::new());
+    };
+    sqln_sql::sql::split(sql, dialect)
+        .into_iter()
+        .map(|statement| sql[statement.start..statement.end].trim().to_owned())
+        .filter(|text| !text.is_empty())
+        .collect()
 }

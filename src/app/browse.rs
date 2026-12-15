@@ -14,6 +14,15 @@ impl App {
             .modals
             .form
             .as_ref()
+            .is_some_and(|form| form.focus == Field::StartupSql)
+        {
+            self.open_startup_window();
+            return;
+        }
+        if self
+            .modals
+            .form
+            .as_ref()
             .is_some_and(|form| form.focus == Field::Schemas)
         {
             self.open_schema_list();
