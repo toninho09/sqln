@@ -59,6 +59,10 @@ struct Inner {
     released: AtomicUsize,
     /// The statements that reached the sessions, in order.
     statements: Mutex<Vec<String>>,
+    /// The count of the contexts that the sessions applied.
+    contexts: AtomicUsize,
+    /// The transaction commands that reached the sessions, in order.
+    controls: Mutex<Vec<TransactionCommand>>,
     capabilities: Capabilities,
     catalog: Mutex<Catalog>,
     /// The columns of each relation, with a note for each column, by relation name.
@@ -98,6 +102,8 @@ impl MockConnector {
             opened: AtomicUsize::new(0),
             released: AtomicUsize::new(0),
             statements: Mutex::new(Vec::new()),
+            contexts: AtomicUsize::new(0),
+            controls: Mutex::new(Vec::new()),
             capabilities,
             catalog: Mutex::new(Catalog::default()),
             columns: Mutex::new(Vec::new()),
@@ -177,6 +183,16 @@ impl MockConnector {
     pub fn statements(&self) -> Vec<String> {
         self.0.statements.lock().unwrap().clone()
     }
+
+    /// The count of the contexts that the sessions applied.
+    pub fn contexts(&self) -> usize {
+        self.0.contexts.load(Ordering::SeqCst)
+    }
+
+    /// The transaction commands that reached the sessions, in order.
+    pub fn controls(&self) -> Vec<TransactionCommand> {
+        self.0.controls.lock().unwrap().clone()
+    }
 }
 
 #[async_trait]
@@ -240,6 +256,7 @@ impl Session for MockSession {
     }
 
     async fn apply_context(&mut self, _: &SessionContext) -> Result<(), ExecError> {
+        self.inner.contexts.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -256,6 +273,7 @@ impl Session for MockSession {
     }
 
     async fn control(&mut self, command: TransactionCommand) -> Result<(), ExecError> {
+        self.inner.controls.lock().unwrap().push(command);
         self.transaction = match command {
             TransactionCommand::Begin => TransactionState::Open,
             TransactionCommand::Commit | TransactionCommand::Rollback => TransactionState::None,

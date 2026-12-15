@@ -95,6 +95,37 @@ pub fn load_last(root: &Root) -> HashMap<(String, String), Last> {
     last
 }
 
+/// Returns up to the newest `limit` entries of one connection, in file order.
+pub fn load_runs(root: &Root, connection: &str, limit: usize) -> Vec<Entry> {
+    let mut entries = Vec::new();
+    let Ok(mut file) = fs::File::open(root.profile_file()) else {
+        return entries;
+    };
+    let size = file.metadata().map_or(0, |metadata| metadata.len());
+    if file
+        .seek(SeekFrom::Start(size.saturating_sub(READ_LIMIT)))
+        .is_err()
+    {
+        return entries;
+    }
+    let mut bytes = Vec::new();
+    if file.read_to_end(&mut bytes).is_err() {
+        return entries;
+    }
+    for line in String::from_utf8_lossy(&bytes).lines() {
+        let Ok(entry) = serde_json::from_str::<Entry>(line) else {
+            continue;
+        };
+        if entry.connection == connection {
+            entries.push(entry);
+        }
+    }
+    if entries.len() > limit {
+        entries.drain(..entries.len() - limit);
+    }
+    entries
+}
+
 /// The last runs of one statement.
 #[derive(Clone, Debug, Default)]
 pub struct Last {

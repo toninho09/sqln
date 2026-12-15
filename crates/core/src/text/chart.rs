@@ -33,6 +33,8 @@ pub fn chart_kind(kind: crate::chart::ChartKind) -> &'static str {
 pub const CHART_READING: &str = "Reading the rows of the chart…";
 pub const CHART_SMALL: &str =
     "The chart needs a larger area. Enlarge the window, or go back to the grid.";
+pub const CHART_EXPORT_EMPTY: &str = "The chart has no data to export.";
+pub const CHART_EXPORT_HIDDEN: &str = "No series of the chart is visible.";
 
 /// The count of series, bars, or levels of a chart.
 pub fn chart_count(kind: crate::chart::ChartKind, count: usize) -> String {

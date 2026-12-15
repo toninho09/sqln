@@ -180,7 +180,10 @@ impl ConsoleTask {
             }
             job => job,
         };
-        if self.held.is_some() {
+        if matches!(
+            self.transaction,
+            TransactionState::Open | TransactionState::Failed
+        ) {
             self.emit(ExecEvent::EditFinished {
                 console,
                 execution,
@@ -229,7 +232,11 @@ impl ConsoleTask {
             if let Some(mut active) = lease
                 && active.session().transaction_state().await == TransactionState::None
             {
-                active.release().await;
+                if self.pinned {
+                    self.held = Some(active);
+                } else {
+                    active.release().await;
+                }
             }
             let end = if result.is_ok() {
                 ExecutionEnd::Completed

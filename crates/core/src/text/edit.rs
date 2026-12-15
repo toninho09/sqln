@@ -32,6 +32,26 @@ pub const EDIT_ENGINE: &str =
 pub const EDIT_BUDGET: &str =
     "The changes exceed the data budget. Free another result or discard changes.";
 pub const EDIT_NO_CHANGES: &str = "No changes can be applied. Edit a value first.";
+pub const EDIT_CELL_UNCHANGED: &str = "This cell has no pending change to revert.";
+pub const EDIT_CELL_REVERTED: &str = "Cell restored to its original value.";
+pub const EDIT_PASTE_OUT_OF_RANGE: &str =
+    "The pasted block does not fit in the loaded rows and columns.";
+pub const EDIT_PASTE_UNCHANGED: &str = "The pasted values match the grid. Nothing changed.";
+pub const EDIT_PASTE_EMPTY: &str = "The clipboard has no text to paste.";
+pub const EDIT_PASTE_TOO_LARGE: &str = "The clipboard block is too large to paste.";
+pub const EDIT_PASTE_BAD_QUOTE: &str = "The clipboard has an open quote and cannot be read as TSV.";
+
+pub fn catalog_cache_failed(reason: &str) -> String {
+    format!("The catalog cache did not write: {reason}")
+}
+
+pub fn edit_pasted(cells: usize) -> String {
+    let unit = if cells == 1 { "cell" } else { "cells" };
+    format!(
+        "Pasted {} {unit}. Review and apply the changes.",
+        count(cells)
+    )
+}
 pub const EDIT_STOPPED: &str =
     "The operation stops before a confirmed commit. Check the connection and retry.";
 pub const EDIT_COMMIT_UNKNOWN: &str = "The commit result is unknown. Verify the database before any new write. Do not repeat this operation.";

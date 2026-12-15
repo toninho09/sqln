@@ -382,6 +382,12 @@ impl SqlEditor {
         self.state.cursor
     }
 
+    /// The byte offset of the cursor in the text.
+    pub fn cursor_offset(&mut self) -> usize {
+        let cursor = self.state.cursor;
+        self.snapshot().offset(cursor)
+    }
+
     /// Returns a number that changes with each change of the text.
     pub fn revision(&self) -> u64 {
         self.revision

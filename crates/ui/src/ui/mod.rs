@@ -21,6 +21,7 @@ pub mod palette;
 pub mod parameters;
 pub mod prompt;
 pub mod review;
+pub mod runs;
 pub mod schemes;
 pub mod searchbar;
 pub mod settings;

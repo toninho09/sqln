@@ -3,8 +3,14 @@
 use super::BUTTON_RELOAD;
 
 pub const TITLE_HISTORY: &str = "Query history";
+pub const TITLE_STATEMENT_RUNS: &str = "Statement runs";
+pub const NO_RUNS: &str = "No statement run was recorded for this connection.";
+pub const NO_RUNS_MATCH: &str = "No recorded run matches the filter.";
 pub const NO_HISTORY: &str = "This connection has no history.";
 pub const NO_HISTORY_MATCH: &str = "No statement has this text.";
+pub const HISTORY_NOT_SAVED: &str = "This connection is not saved, so it keeps no statements.";
+pub const HISTORY_NO_STORE: &str = "SQLN has no store, so it saves no statements.";
+pub const HISTORY_OFF: &str = "The query history setting is off, so SQLN saves no statements.";
 
 pub fn history_failed(message: &str) -> String {
     format!("The query history did not save: {message}")

@@ -308,6 +308,7 @@ impl App {
         // The trim only protects the disk, so a failure stays out of the way of the start.
         let _ = history::trim(&persist.store.global);
         let _ = crate::store::profile::trim(&persist.store.global);
+        crate::store::catalog::trim(&persist.store.global);
         self.restore_layout();
         self.reopen_tabs();
         if let Some(folder) = offer {

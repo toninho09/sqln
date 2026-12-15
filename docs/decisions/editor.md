@@ -2,6 +2,17 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Open object under the cursor — 2026-12-15
+
+The owner approved `openObject` (`Ctrl+W O`) in the editor of a SQL console.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Resolution | The identifier under the cursor resolves in the loaded catalog: relation, column, or object | Running a catalog query when the name is missing | The command never waits for the database to look up a name |
+| Opening | A relation or a column opens its table tab with `open_relation`; an object opens its DDL in a new console without executing SQL | Any execution of the editor SQL | Keeps the run keys separate from navigation |
+| Refusals | Cursor outside a name, unknown or ambiguous name, non-SQL console, and no connection each give a reason | Silent no-op | The user needs to know why nothing opened |
+| Catalog | A catalog still loading stores the request in `pending.open_object` and resolves it on `CatalogLoaded` | Refusing while the catalog loads | The first key commonly starts the catalog read |
+
 ## Join candidates and user functions in autocomplete — 2026-12-12
 
 The owner asked for smarter completion. This amends the `JOIN` row of "Tree filter, database notices, bell, transaction age, SQL generation, and `JOIN`" of 2026-11-01 in [results-and-grid.md](results-and-grid.md) (scope "Only right after `ON`"), and the line of `docs/UI.md` that left user functions out of scope.

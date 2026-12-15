@@ -673,7 +673,7 @@ fn names_only_boxes_show_no_column() {
 #[test]
 fn the_svg_holds_a_box_per_table_and_a_line_per_link() {
     let model = sqlite_model(SETUP, &Focus::Schema("main".to_owned()));
-    let svg = to_svg(&model, Detail::Full);
+    let svg = to_svg(&model, Detail::Full, 1);
     assert!(svg.starts_with("<svg "), "{svg}");
     assert!(svg.trim_end().ends_with("</svg>"));
     // One bordered rectangle per box, and the text of each table and of its columns.
@@ -693,10 +693,25 @@ fn the_svg_holds_a_box_per_table_and_a_line_per_link() {
 }
 
 #[test]
+fn the_svg_scale_multiplies_the_size_and_keeps_the_view_box() {
+    let model = sqlite_model(SETUP, &Focus::Table(relation("main", "pairs")));
+    let one = to_svg(&model, Detail::Full, 1);
+    let two = to_svg(&model, Detail::Full, 2);
+    let view = one
+        .split("viewBox=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap()
+        .to_owned();
+    assert!(two.contains(&format!("viewBox=\"{view}\"")), "{two}");
+    assert_ne!(one.lines().next(), two.lines().next());
+}
+
+#[test]
 fn the_svg_hides_the_columns_of_a_smaller_detail() {
     let model = sqlite_model(SETUP, &Focus::Schema("main".to_owned()));
-    let full = to_svg(&model, Detail::Full);
-    let names = to_svg(&model, Detail::Names);
+    let full = to_svg(&model, Detail::Full, 1);
+    let names = to_svg(&model, Detail::Names, 1);
     assert!(full.contains(">email<"));
     assert!(!names.contains(">email<"));
     assert!(names.contains(">users<"));
@@ -708,7 +723,7 @@ fn the_svg_places_the_boxes_for_its_own_marks() {
     // one column, so each type lost its last column to the `PK` and `FK` of two.
     let columns = vec![column("t", "id", Some(1)), column("t", "boss", None)];
     let model = Model::build(columns, Vec::new(), &Focus::Schema("app".to_owned()));
-    let svg = to_svg(&model, Detail::Full);
+    let svg = to_svg(&model, Detail::Full, 1);
     assert_eq!(svg.matches(">integer<").count(), 2, "{svg}");
     assert!(svg.contains(">PK</text>"), "{svg}");
     assert!(!svg.contains("…"), "{svg}");
@@ -718,7 +733,7 @@ fn the_svg_places_the_boxes_for_its_own_marks() {
 fn the_svg_escapes_names_and_drops_control_characters() {
     let columns = vec![column("a<&\"b\u{1b}[31m", "id\u{7}", Some(1))];
     let model = Model::build(columns, Vec::new(), &Focus::Schema("app".to_owned()));
-    let svg = to_svg(&model, Detail::Full);
+    let svg = to_svg(&model, Detail::Full, 1);
     assert!(svg.contains("a&lt;&amp;&quot;b"), "{svg}");
     assert!(!svg.chars().any(|c| c.is_control() && c != '\n'), "{svg:?}");
     assert!(!svg.contains("a<&"));
@@ -727,7 +742,7 @@ fn the_svg_escapes_names_and_drops_control_characters() {
 #[test]
 fn the_svg_of_an_empty_model_is_still_a_picture() {
     let model = Model::default();
-    let svg = to_svg(&model, Detail::Full);
+    let svg = to_svg(&model, Detail::Full, 1);
     assert!(svg.starts_with("<svg "));
     assert!(svg.trim_end().ends_with("</svg>"));
 }

@@ -78,6 +78,8 @@ enum Command {
     /// The connection changed. The application sends this only to an idle console
     /// without a reserved session.
     Rebind(Binding),
+    Pin(bool),
+    Release,
     Close,
 }
 
@@ -328,6 +330,11 @@ impl Manager {
             },
         );
         Some(console)
+    }
+
+    /// Pins or releases the session of a console between executions.
+    pub fn set_pinned(&self, console: ConsoleId, pinned: bool) {
+        self.send(console, Command::Pin(pinned));
     }
 
     pub fn set_console_history(&mut self, console: ConsoleId, target: u64, name: String) {
@@ -710,6 +717,11 @@ impl Manager {
         let limit = binding.settings().stop_grace;
         let serial = binding.serial;
         let events = self.events.clone();
+        for entry in self.consoles.values() {
+            if entry.connection == connection {
+                let _ = entry.commands.send(Command::Release);
+            }
+        }
         self.runtime.spawn(async move {
             let deadline = tokio::time::Instant::now() + limit;
             loop {

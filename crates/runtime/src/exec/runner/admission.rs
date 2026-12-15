@@ -71,7 +71,7 @@ impl ConsoleTask {
             }
         };
         self.cancellation = agent.cancel;
-        if self.held.is_some() || self.transaction != TransactionState::None {
+        if self.transaction != TransactionState::None {
             self.finish(
                 execution,
                 ExecutionEnd::Refused,
@@ -146,6 +146,8 @@ impl ConsoleTask {
             }
             // The execution keeps the pool and the dialect that it started with.
             Command::Rebind(binding) => self.rebind = Some(binding),
+            Command::Pin(pinned) => self.pinned = pinned,
+            Command::Release => self.pinned = false,
             Command::Stop | Command::ConfirmClose(_) | Command::Close => {}
         }
     }

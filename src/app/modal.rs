@@ -20,6 +20,7 @@ use crate::history::HistoryList;
 use crate::import_form::ImportForm;
 use crate::palette::Palette;
 use crate::prompt::NamePrompt;
+use crate::runs::RunsWindow;
 use crate::settings::SettingsForm;
 use crate::ui::text::HintPart;
 
@@ -28,7 +29,7 @@ mod compare;
 mod conflicts;
 mod diagram_save;
 mod dialog;
-pub(super) use self::diagram_save::DiagramSave;
+pub(super) use self::diagram_save::{DiagramSave, ImageKind};
 mod edit;
 mod export;
 mod form;
@@ -40,6 +41,7 @@ mod palette;
 mod password;
 mod picker;
 mod rename;
+mod runs;
 mod settings;
 
 /// How a window over the screen behaves. The AI prompts have their own routing and are
@@ -100,12 +102,13 @@ impl std::ops::Deref for Modal {
 
 impl Modal {
     /// The windows from the top to the bottom. The first open window gets the input.
-    pub(super) const ALL: [Modal; 17] = [
+    pub(super) const ALL: [Modal; 18] = [
         Modal(&dialog::VIEW),
         Modal(&password::VIEW),
         Modal(&conflicts::VIEW),
         Modal(&palette::VIEW),
         Modal(&history::VIEW),
+        Modal(&runs::VIEW),
         Modal(&rename::VIEW),
         Modal(&diagram_save::VIEW),
         Modal(&browser::VIEW),
@@ -132,6 +135,7 @@ pub(super) struct Modals {
     pub(super) conflicts: Option<super::conflicts::Conflicts>,
     pub(super) palette: Option<Palette>,
     pub(super) history: Option<HistoryList>,
+    pub(super) runs: Option<RunsWindow>,
     /// The request for a new name of a console.
     pub(super) rename: Option<NamePrompt>,
     /// The request for the file name of a diagram saved as SVG.

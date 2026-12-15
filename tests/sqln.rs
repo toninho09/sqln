@@ -42,6 +42,7 @@ mod mcp;
 mod modals;
 mod no_answer;
 mod notices;
+mod open_object;
 mod operation;
 mod persist;
 mod plan;

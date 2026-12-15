@@ -115,6 +115,18 @@ pub const GUIDE: &[GuideText] = &[
                 "Open the scripts without a connection",
             ),
             (Action::OpenSqlFile, "Open a SQL file as a console"),
+            (
+                Action::ToggleSessionPin,
+                "Pin the session of the console between runs",
+            ),
+            (
+                Action::OpenObject,
+                "Open the table or object under the cursor",
+            ),
+            (
+                Action::OpenStatementRuns,
+                "Open the recorded statement runs",
+            ),
             (Action::OpenPalette, "Find and run a command"),
             (
                 Action::GlobalSearch,
@@ -177,6 +189,8 @@ pub const GUIDE: &[GuideText] = &[
             (Action::GridSetNull, "In a table tab, set the cell to NULL"),
             (Action::GridNewRow, "In a table tab, add a row"),
             (Action::GridDeleteRow, "In a table tab, delete the row"),
+            (Action::GridRevertCell, "In a table tab, revert the cell"),
+            (Action::GridPaste, "In a table tab, paste a TSV block"),
             (Action::GridReviewEdits, "Review the changes"),
             (Action::GridSaveEdits, "Save the changes"),
             (Action::GridDiscardEdits, "Discard the changes"),

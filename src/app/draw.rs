@@ -388,6 +388,7 @@ impl App {
                 position,
                 agent,
                 auto: None,
+                pinned: false,
             };
             draw_statusline(frame, area, &status, &self.view.theme);
             return;
@@ -414,6 +415,7 @@ impl App {
                 position: None,
                 agent,
                 auto: None,
+                pinned: false,
             };
             draw_statusline(frame, area, &status, &self.view.theme);
             return;
@@ -443,6 +445,7 @@ impl App {
                 position,
                 agent,
                 auto: tab.auto_refresh.map(|auto| auto.every.as_secs()),
+                pinned: false,
             };
             draw_statusline(frame, area, &status, &self.view.theme);
             return;
@@ -464,6 +467,7 @@ impl App {
                 position: None,
                 agent,
                 auto: None,
+                pinned: false,
             };
             draw_statusline(frame, area, &status, &self.view.theme);
             return;
@@ -511,6 +515,7 @@ impl App {
             position,
             agent,
             auto: console.auto_refresh.map(|auto| auto.every.as_secs()),
+            pinned: console.pinned,
         };
         draw_statusline(frame, area, &status, &self.view.theme);
     }

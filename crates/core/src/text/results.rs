@@ -99,8 +99,12 @@ pub const DIAGRAM_ZOOM_MAX: &str = "The boxes already show all the columns.";
 pub const DIAGRAM_ZOOM_MIN: &str = "The boxes already show only the names.";
 pub const DIAGRAM_EMPTY_EXPORT: &str = "The diagram has no tables to export.";
 pub const DIAGRAM_SAVE_TITLE: &str = "Save the diagram as SVG";
+pub const CHART_SAVE_TITLE: &str = "Save the chart as SVG";
 pub const DIAGRAM_SAVE_LABEL: &str = "File";
 pub const DIAGRAM_SAVE_NOTE: &str = "A new file. The path can start with ~/.";
+pub fn chart_saved(path: &str) -> String {
+    format!("Chart saved as SVG: {path}")
+}
 pub const DIAGRAM_SAVE_EXISTS: &str = "The file exists. Choose another name.";
 pub const DIAGRAM_SAVE_EMPTY: &str = "Type a file name.";
 

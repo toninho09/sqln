@@ -180,6 +180,7 @@ For an unbound task, `→` after the palette shortcut means to choose the named 
 | Format the SQL | `Ctrl+W f` | Command palette |
 | Comment or uncomment the lines | `Ctrl+W /` | `Ctrl+/` or command palette |
 | Query history | `Ctrl+W H` | Command palette |
+| Open the table or object under the cursor | `Ctrl+W O` | Command palette |
 | Help | `F1` | `Ctrl+W ?` |
 | Command palette | `Ctrl+P` | `Ctrl+W :` |
 | Search every connection | `Ctrl+W G` | Command palette |
@@ -511,7 +512,9 @@ In analysis reports, the value window, and the row window, the keys are the same
 | Close | `Esc` or `Enter` |
 
 Grid editing requires a writable table with a primary key. Key, identity, generated, and binary columns remain protected.
-The action names are `gridEditCell`, `gridSetNull`, `gridNewRow`, `gridDeleteRow`, `gridReviewEdits`, `gridSaveEdits`, and `gridDiscardEdits`.
+The action names are `gridEditCell`, `gridSetNull`, `gridNewRow`, `gridDeleteRow`, `gridRevertCell`, `gridPaste`, `gridReviewEdits`, `gridSaveEdits`, and `gridDiscardEdits`.
+`u` restores the cell of the cursor to its original value, or clears one column of a pending insert row.
+`Ctrl+V` and a terminal paste read a TSV block and apply it as pending changes at the cursor or the top left of the selection, without writing to the database.
 The palette and panel menu show their effective shortcuts.
 Pending changes disable copy, export, import, filters, sorting, reload, key navigation, and page changes.
 A new pending row shows `+` beside its number, a row marked for delete shows `-`, and an empty cell of a pending row uses the table default.

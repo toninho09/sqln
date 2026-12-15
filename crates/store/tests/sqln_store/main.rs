@@ -3,6 +3,7 @@
 // folder is a mod below; scripts/check-test-files.sh enforces it.
 
 mod audit;
+mod catalog_cache;
 mod config_file;
 mod connection_options;
 mod credentials;

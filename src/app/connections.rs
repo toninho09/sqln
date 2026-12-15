@@ -234,20 +234,136 @@ impl App {
         Some(id)
     }
 
-    pub(super) fn ensure_active_catalog(&mut self) {
-        if let Some(id) = self.console().connection {
-            self.ensure_catalog(id);
-        }
+    pub(super) fn ensure_active_catalog(&mut self) -> bool {
+        let Some(id) = self.console().connection else {
+            return false;
+        };
+        self.ensure_catalog(id)
     }
 
-    /// Reads the catalog at its first use, so the start opens no connection.
-    pub(super) fn ensure_catalog(&mut self, id: ConnectionId) {
-        let not_loaded = self
-            .connection(id)
-            .is_some_and(|connection| connection.catalog_state() == CatalogState::NotLoaded);
-        if not_loaded {
-            self.reload_catalog(id);
+    /// Reads the catalog at its first use, so the start opens no connection. A saved
+    /// connection uses its cached catalog first. Returns true while a read is on its way:
+    /// a request that waits for the catalog ends when it is false.
+    pub(super) fn ensure_catalog(&mut self, id: ConnectionId) -> bool {
+        let Some(connection) = self.connection(id) else {
+            return false;
+        };
+        if connection.catalog_state() != CatalogState::NotLoaded {
+            return connection.catalog_state() == CatalogState::Loading;
         }
+        if self.read_cached_catalog(id) {
+            return true;
+        }
+        self.reload_catalog(id);
+        self.connection(id)
+            .is_some_and(|connection| connection.catalog_state() == CatalogState::Loading)
+    }
+
+    /// Reads the cached catalog of a saved connection out of the interface thread, as the
+    /// file can hold megabytes of JSON. Returns false when the connection has no cache to
+    /// read; the answer comes to `poll_cached_catalogs`.
+    fn read_cached_catalog(&mut self, id: ConnectionId) -> bool {
+        let Some(connection) = self.connection(id) else {
+            return false;
+        };
+        let (Some(key), Some(definition)) = (connection.key(), connection.definition()) else {
+            return false;
+        };
+        if crate::store::catalog::key_of(definition).is_none() {
+            return false;
+        }
+        let (Some(persist), Some(manager)) =
+            (self.config.persist.as_ref(), self.runtime.manager.as_ref())
+        else {
+            return false;
+        };
+        let root = persist.store.global.clone();
+        let (scope, key) = (key.scope, key.id.clone());
+        let definition = definition.clone();
+        let sender = self.background.cached_catalogs.sender.clone();
+        self.counters.catalog_reads += 1;
+        let read = self.counters.catalog_reads;
+        manager.spawn_blocking(move || {
+            let catalog = crate::store::catalog::load(&root, scope, &key, &definition);
+            let _ = sender.send((id, read, catalog));
+        });
+        if let Some(connection) = self.connection_mut(id) {
+            connection.begin_catalog_read(read);
+        }
+        true
+    }
+
+    /// Takes the answers of the cache reads. A hit gives the catalog without a connection;
+    /// a miss reads the server. A newer read, such as `r`, makes the answer out of date.
+    /// It returns true for a change.
+    pub(super) fn poll_cached_catalogs(&mut self) -> bool {
+        let mut changed = false;
+        while let Ok((id, read, catalog)) = self.background.cached_catalogs.receiver.try_recv() {
+            if self.connection(id).is_none_or(|connection| {
+                !connection.is_current_read(read)
+                    || connection.catalog_state() != CatalogState::Loading
+            }) {
+                continue;
+            }
+            changed = true;
+            let Some(catalog) = catalog else {
+                self.reload_catalog(id);
+                // A blocked configuration starts no read, which must not stay loading.
+                if let Some(connection) = self
+                    .connection_mut(id)
+                    .filter(|connection| connection.is_current_read(read))
+                {
+                    connection.catalog_failed();
+                }
+                continue;
+            };
+            let schemas: Vec<String> = catalog
+                .schemas
+                .iter()
+                .map(|item| item.name.clone())
+                .collect();
+            if let Some(connection) = self.connection_mut(id) {
+                connection.set_catalog(catalog);
+            }
+            self.refresh_consoles(id);
+            self.open_pending_diagram(id, true);
+            self.finish_open_object(id, true);
+            self.update_picker(id, Some(schemas));
+            self.sync_compare_form();
+        }
+        changed
+    }
+
+    /// Saves the catalog cache out of the interface thread. A failed write gives a warning.
+    fn persist_catalog(&mut self, id: ConnectionId) {
+        let Some(connection) = self.connection(id) else {
+            return;
+        };
+        let Some(key) = connection.key() else {
+            return;
+        };
+        let Some(definition) = connection.definition() else {
+            return;
+        };
+        let Some(catalog) = connection.catalog() else {
+            return;
+        };
+        let Some(persist) = self.config.persist.as_ref() else {
+            return;
+        };
+        let Some(manager) = self.runtime.manager.as_ref() else {
+            return;
+        };
+        let sender = self.background.writes.sender.clone();
+        let root = persist.store.global.clone();
+        let scope = key.scope;
+        let key = key.id.clone();
+        let (definition, catalog) = (definition.clone(), catalog.clone());
+        manager.spawn_blocking(move || {
+            let result = crate::store::catalog::save(&root, scope, &key, &definition, &catalog)
+                .map_err(|reason| crate::ui::text::catalog_cache_failed(&reason));
+            let _ = sender.send(result);
+        });
     }
 
     pub(super) fn reload_catalog(&mut self, id: ConnectionId) {
@@ -331,7 +447,11 @@ impl App {
         if schemas.is_some() {
             self.refresh_ai_schema(id);
         }
+        if schemas.is_some() {
+            self.persist_catalog(id);
+        }
         self.open_pending_diagram(id, schemas.is_some());
+        self.finish_open_object(id, schemas.is_some());
         self.update_picker(id, schemas);
         self.sync_compare_form();
     }
@@ -355,6 +475,7 @@ impl App {
                     catalog.set_columns(relation, columns, foreign_keys, referencing);
                 }
                 self.refresh_consoles(id);
+                self.persist_catalog(id);
             }
             Err(message) => {
                 self.status = Some(message);
@@ -551,6 +672,15 @@ impl App {
                 manager.replace_connection(id, connector, settings);
             }
         }
+        // The disconnect releases the pinned session, so its consoles keep no pin.
+        for console in self
+            .tabs
+            .consoles
+            .iter_mut()
+            .filter(|console| console.connection == Some(id))
+        {
+            console.pinned = false;
+        }
         self.status = Some(text::DISCONNECTED.to_owned());
         self.pending
             .dialect_failures
@@ -691,6 +821,7 @@ impl App {
         console.schema = None;
         // The last run belongs to this connection, so it cannot repeat on another one.
         console.auto_refresh = None;
+        console.pinned = false;
         console.auto_snapshot = None;
         console.auto_ordinals.clear();
         console.auto_execution = None;
@@ -699,13 +830,28 @@ impl App {
     }
 }
 
-/// The answers of the vault writes of Schema Registry passwords.
-pub(super) struct VaultWrites {
+/// The answers of the cache reads: the connection, the number of the read, and the
+/// catalog of a hit.
+pub(super) struct CachedCatalogs {
+    sender: Sender<(ConnectionId, u64, Option<Catalog>)>,
+    receiver: Receiver<(ConnectionId, u64, Option<Catalog>)>,
+}
+
+impl Default for CachedCatalogs {
+    fn default() -> Self {
+        let (sender, receiver) = channel();
+        Self { sender, receiver }
+    }
+}
+
+/// The answers of the blocking writes: a password of a Schema Registry to the vault,
+/// and the catalog cache to its file.
+pub(super) struct WriteAnswers {
     sender: Sender<Result<(), String>>,
     receiver: Receiver<Result<(), String>>,
 }
 
-impl Default for VaultWrites {
+impl Default for WriteAnswers {
     fn default() -> Self {
         let (sender, receiver) = channel();
         Self { sender, receiver }
@@ -735,7 +881,7 @@ impl App {
         let (Some(manager), vault) = (&self.runtime.manager, self.ai_vault()) else {
             return;
         };
-        let sender = self.background.registry_writes.sender.clone();
+        let sender = self.background.writes.sender.clone();
         manager.spawn_blocking(move || {
             let result = vault
                 .write_api_key(&account, &password)
@@ -744,10 +890,10 @@ impl App {
         });
     }
 
-    /// Shows a failed vault write of a registry password. It returns true for a change.
-    pub(super) fn poll_registry_writes(&mut self) -> bool {
+    /// Shows a failed write of the vault or of the catalog cache. It returns true for a change.
+    pub(super) fn poll_writes(&mut self) -> bool {
         let mut changed = false;
-        while let Ok(result) = self.background.registry_writes.receiver.try_recv() {
+        while let Ok(result) = self.background.writes.receiver.try_recv() {
             if let Err(message) = result {
                 self.status = Some(message);
                 changed = true;

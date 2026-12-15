@@ -75,11 +75,15 @@ impl ConsoleTask {
             .then(|| with_row_limit(sql, self.binding.pool.dialect(), rows))
             .flatten();
         // A Kafka read without `SCAN` would examine the whole topic. An export and a batch
-        // read everything on purpose, as they also skip the row cap.
+        // read everything on purpose, as they also skip the row cap. Only one rewrite runs,
+        // so the scan bound is computed only when the row cap added none.
         let scan = self.settings.max_scan;
-        let scanned = (!stream && capture.is_none() && export.is_none() && !live)
-            .then(|| crate::dialect::features(self.binding.pool.dialect()).default_bound(sql, scan))
-            .flatten();
+        let scanned =
+            (limited.is_none() && !stream && capture.is_none() && export.is_none() && !live)
+                .then(|| {
+                    crate::dialect::features(self.binding.pool.dialect()).default_bound(sql, scan)
+                })
+                .flatten();
         if let Some(capture) = capture {
             sink.capture_to(capture);
         }
@@ -285,6 +289,7 @@ impl ConsoleTask {
         let state = lease.session().transaction_state().await;
         self.observe_transaction(state).await;
         match state {
+            TransactionState::None if self.pinned => self.held = Some(lease),
             TransactionState::None => lease.release().await,
             TransactionState::Open | TransactionState::Failed => self.held = Some(lease),
             TransactionState::Unknown => drop(lease),

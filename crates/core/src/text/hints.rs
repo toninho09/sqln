@@ -239,6 +239,12 @@ pub const HINT_HISTORY: &[HintPart] = &[
     ("Enter", "insert"),
     ("Esc", "cancel"),
 ];
+pub const HINT_RUNS: &[HintPart] = &[
+    ("", "Write to filter"),
+    ("Up/Down", "move"),
+    ("Enter", "open"),
+    ("Esc", "back"),
+];
 pub const TITLE_KEYS: &str = "Help";
 
 pub const FILTER_KEYS: &[(&str, &str)] = &[

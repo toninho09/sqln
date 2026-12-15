@@ -78,6 +78,19 @@ fn a_line_that_does_not_read_and_a_missing_file_leave_no_error() {
 }
 
 #[test]
+fn load_runs_filters_the_connection_and_keeps_the_newest_limit() {
+    let root = root("profile-runs");
+    let mut lines = Vec::new();
+    for (connection, ms) in [("a", 1), ("b", 2), ("a", 3), ("a", 4)] {
+        profile::push_line(&mut lines, &entry(connection, "f1", ms, None));
+    }
+    profile::append(&root, &lines).unwrap();
+    let runs = profile::load_runs(&root, "a", 2);
+    assert_eq!(runs.iter().map(|run| run.ms).collect::<Vec<_>>(), [3, 4]);
+    assert!(profile::load_runs(&root, "missing", 10).is_empty());
+}
+
+#[test]
 fn a_large_file_goes_down_to_whole_newest_lines() {
     let root = root("profile-trim");
     let mut lines = Vec::new();

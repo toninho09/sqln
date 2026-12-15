@@ -4,6 +4,32 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Statement runs window — 2026-12-15
+
+The owner approved a window that shows the recorded profile of each statement.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Source | The window reads `profiles.jsonl` for the connection of the console, up to 5,000 entries | A new file or a database | The profile already records the runs without values |
+| Views | The list groups by fingerprint; `Enter` shows the runs, the relative speed against the previous run, and the first changed plan step | A grid tab per statement | The modal list reuses the history window and the same filters |
+| Navigation | `statementRuns` has no default key; it is a palette command with the history rules | A new default key | Keys stay with the most frequent commands |
+| Limits | Values never appear; a secret keeps out as the profile writer already enforces; the query history option gates the window | A new setting | The profile already follows `queryHistory` |
+
+## Catalog cache on disk — 2026-12-15
+
+The owner approved storing the loaded catalog in the global folder.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Place and format | `catalog/<scope>-<id>.json` under the global folder, private `0600`, atomic writes, versioned JSON with a key of the connection identity | A project file or a database | The cache is local state outside Git and holds no credentials |
+| Key | Engine, normalized source, user, database, TLS, and visible schemas; a local SQLite or DuckDB file adds its size and change time, so a change by another program reads the file again (its write-ahead log stays out, as it comes and goes with each connection); the password and other secrets stay out | The connection ID alone | An edited destination must not reuse another catalog |
+| Read | The catalog loads out of the interface thread without opening a connection or asking credentials, and a miss reads the server; `r` and DDL/import refresh still read the server | Reading from the server on each start | The cache makes large catalogs appear at once |
+| Writes | After a catalog read and after a column read, the write runs out of the interface thread; a failed write gives a warning and never stops work | A cache error that blocks the explorer | The cache is disposable |
+| Exclusions | Redis/Valkey, memory databases, and partial catalogs are not cached; corrupted or oversized files are ignored and removed | Caching data keys or truncated lists | Keys are data and partial lists mislead |
+| Option | The cache is always on for eligible saved connections; `catalog::trim` runs at start | A separate setting in this first version | Metadata only, with no values |
+
+## COPY TO STDOUT refuses hidden columns — 2026-12-14
+
 ## The profile of the statements — 2026-12-13
 
 The owner wanted to know that a statement became slower, or that its plan changed, without keeping the values of the queries.

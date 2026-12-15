@@ -5,6 +5,7 @@
 
 pub mod ai;
 pub mod audit;
+pub mod catalog;
 pub mod choices;
 pub mod config;
 pub mod connection;

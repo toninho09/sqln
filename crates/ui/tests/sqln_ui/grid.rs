@@ -1037,3 +1037,36 @@ fn a_sink_sends_the_column_types_only_when_the_connector_gives_them() {
     );
     assert_eq!(types(&mut inbox), [Some("int4".to_owned()), None]);
 }
+
+#[test]
+fn a_table_tab_keeps_the_hidden_columns_of_its_pages() {
+    let budget = Budget::new(1 << 20);
+    let relation = sqln_core::catalog::RelationRef {
+        schema: "main".to_owned(),
+        relation: "items".to_owned(),
+    };
+    let mut tab =
+        sqln_ui::table::TableTab::new(7, 1, relation, false, sqln_sql::sql::Dialect::Sqlite, 50);
+    let columns = |execution, masked| {
+        ExecEvent::Sink(SinkEvent::Columns {
+            key: StatementKey {
+                console: 7,
+                execution,
+                index: 0,
+            },
+            columns: vec!["id".to_owned(), "secret".to_owned()],
+            types: Vec::new(),
+            live: None,
+            progress: None,
+            chart: None,
+            masked,
+        })
+    };
+    tab.started(1, true, None);
+    tab.on_event(columns(1, 1), &budget);
+    assert_eq!(tab.result.masked, 1, "the first page records its mask");
+    // A later page read without the mask keeps the hidden values of the first page.
+    tab.started(2, false, None);
+    tab.on_event(columns(2, 0), &budget);
+    assert_eq!(tab.result.masked, 1);
+}

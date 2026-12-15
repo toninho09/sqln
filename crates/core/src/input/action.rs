@@ -33,6 +33,10 @@ pub enum Action {
     SqlDiagnostics,
     ToggleComment,
     OpenHistory,
+    /// Opens the table, column, or object under the cursor of the editor.
+    OpenObject,
+    /// Opens the recorded runs of the statements of the connection.
+    OpenStatementRuns,
     /// Opens an external `.sql` file as a console: a copy, or a link that saves to it.
     OpenSqlFile,
     OpenSessions,
@@ -71,6 +75,7 @@ pub enum Action {
     EditorPaste,
     Stop,
     ToggleMode,
+    ToggleSessionPin,
     Commit,
     Rollback,
     Help,
@@ -168,6 +173,8 @@ pub enum Action {
     GridSetNull,
     GridNewRow,
     GridDeleteRow,
+    GridRevertCell,
+    GridPaste,
     GridReviewEdits,
     GridSaveEdits,
     GridDiscardEdits,

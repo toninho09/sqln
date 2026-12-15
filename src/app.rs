@@ -34,10 +34,13 @@ mod menus;
 mod modal;
 use modal::Modals;
 mod mouse;
+mod objects;
 mod persist;
+mod pin;
 mod profile;
 mod review;
 mod run_sql;
+mod runs;
 mod scripts;
 mod search;
 mod session;
@@ -477,6 +480,7 @@ impl App {
                 import: None,
                 dialects: Vec::new(),
                 dialect_failures: Vec::new(),
+                open_object: None,
             },
             background: Background::default(),
             url_file: None,

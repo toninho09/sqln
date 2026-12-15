@@ -19,6 +19,21 @@ pub const SESSION_STATE_LOST: &str = "SQLN cannot read the state of the session,
 pub const NO_SUBQUERY: &str =
     "No complete SELECT or WITH subquery at the cursor. Move the cursor inside a subquery.";
 pub const SUBQUERY_UNAVAILABLE: &str = "Focus an idle SQL console to run a subquery.";
+pub const OBJECT_UNAVAILABLE: &str =
+    "Open an object from the editor of a SQL console with a connection.";
+pub const OBJECT_NOT_NAME: &str = "The cursor is not on a table, view, or object name.";
+pub const OBJECT_NOT_FOUND: &str =
+    "No table, view, column, or object of the loaded catalog has this name.";
+pub const OBJECT_AMBIGUOUS: &str =
+    "More than one object matches this name. Qualify it with its schema.";
+pub const OBJECT_TOO_QUALIFIED: &str = "This name has too many parts to open.";
+pub const STATUS_PINNED: &str = "pinned";
+pub const PIN_LIMIT: &str =
+    "This connection has one session in the pool. A pinned session would block the other tabs.";
+pub const PIN_NO_CONSOLE: &str = "The pin needs the console of a connection on screen.";
+pub const PIN_BUSY: &str = "The pin changes only when the console is idle, outside a transaction.";
+pub const PINNED: &str = "The session of this console stays open between runs.";
+pub const UNPINNED: &str = "The session of this console is released.";
 
 pub fn subquery_question(line: usize, sql: &str, warning: Option<&str>) -> String {
     let warning = warning

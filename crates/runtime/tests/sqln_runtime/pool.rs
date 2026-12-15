@@ -500,6 +500,22 @@ fn an_unknown_session_state_stops_the_script_with_a_message() {
 }
 
 #[test]
+fn a_run_after_an_unknown_state_opens_a_transaction_on_the_new_session() {
+    let fake = works();
+    fake.lose_transaction_state();
+    let mut w = Watched::with(fake.clone(), None);
+    w.run(true);
+    w.run(true);
+    assert_eq!(fake.contexts(), 2, "each new session applies the context");
+    assert_eq!(
+        fake.controls(),
+        vec![TransactionCommand::Begin, TransactionCommand::Begin],
+        "an unknown state does not hold the transaction of the next run"
+    );
+    w.manager.shutdown();
+}
+
+#[test]
 fn a_disconnect_and_a_removal_release_the_connector() {
     let fake = works();
     let mut w = Watched::with(fake.clone(), None);

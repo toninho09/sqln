@@ -46,6 +46,20 @@ pub(super) const DEFAULTS: &[Item] = &[
         &["ctrl+w H"],
         &[],
     ),
+    both(
+        Action::OpenObject,
+        Region::Global,
+        "openObject",
+        &["ctrl+w O"],
+        &[],
+    ),
+    both(
+        Action::OpenStatementRuns,
+        Region::Global,
+        "statementRuns",
+        &[],
+        &[],
+    ),
     both(Action::OpenSqlFile, Region::Global, "openSqlFile", &[], &[]),
     both(
         Action::OpenSessions,
@@ -289,6 +303,13 @@ pub(super) const DEFAULTS: &[Item] = &[
         Region::Global,
         "toggleMode",
         &["ctrl+w m"],
+        &[],
+    ),
+    both(
+        Action::ToggleSessionPin,
+        Region::Global,
+        "pinSession",
+        &[],
         &[],
     ),
     both(Action::Commit, Region::Global, "commit", &["ctrl+w C"], &[]),
@@ -838,6 +859,22 @@ pub(super) const DEFAULTS: &[Item] = &[
         Region::Grid,
         "gridDeleteRow",
         &["d"],
+        &[],
+    )
+    .only(Grids::TABLE),
+    both(
+        Action::GridRevertCell,
+        Region::Grid,
+        "gridRevertCell",
+        &["u"],
+        &[],
+    )
+    .only(Grids::TABLE),
+    both(
+        Action::GridPaste,
+        Region::Grid,
+        "gridPaste",
+        &["ctrl+v"],
         &[],
     )
     .only(Grids::TABLE),

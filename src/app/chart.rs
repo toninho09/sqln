@@ -106,6 +106,79 @@ impl App {
         }
     }
 
+    pub(super) fn chart_shown(&self) -> bool {
+        self.chart_result()
+            .is_some_and(|result| result.chart.is_some())
+    }
+
+    pub(super) fn open_chart_save(&mut self) {
+        let Some(result) = self.chart_result() else {
+            return;
+        };
+        let Some(chart) = result.chart.as_ref() else {
+            return;
+        };
+        match chart.data() {
+            None => {
+                self.status = Some(text::CHART_READING.to_owned());
+                return;
+            }
+            Some(Err(reason)) => {
+                self.status = Some((*reason).to_owned());
+                return;
+            }
+            Some(Ok(data)) if data.is_empty() => {
+                self.status = Some(text::CHART_EMPTY.to_owned());
+                return;
+            }
+            Some(Ok(_)) => {}
+        }
+        let name: String = self
+            .console()
+            .name
+            .chars()
+            .map(|c| {
+                if matches!(c, '/' | '\\' | ':') || c.is_control() {
+                    '-'
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let id = self.console().id;
+        self.modals.diagram_save = Some(super::modal::DiagramSave::chart(
+            id,
+            &format!("{name}-chart.svg"),
+        ));
+    }
+
+    pub(super) fn chart_svg(
+        &self,
+        id: crate::exec::ConsoleId,
+        scale: u32,
+    ) -> Result<String, String> {
+        let console = self
+            .tabs
+            .consoles
+            .iter()
+            .find(|console| console.id == id)
+            .ok_or_else(|| text::CHART_UNAVAILABLE.to_owned())?;
+        let result = console
+            .results
+            .get(console.active)
+            .ok_or_else(|| text::CHART_UNAVAILABLE.to_owned())?;
+        let chart = result
+            .chart
+            .as_ref()
+            .ok_or_else(|| text::CHART_UNAVAILABLE.to_owned())?;
+        let data = match chart.data() {
+            Some(Ok(data)) => data,
+            Some(Err(reason)) => return Err((*reason).to_owned()),
+            None => return Err(text::CHART_READING.to_owned()),
+        };
+        crate::chart::svg::to_svg(data, &chart.hidden, scale).map_err(str::to_owned)
+    }
+
     pub(super) fn perform_chart(&mut self, action: Action) {
         if !self.chart_available(action) {
             let reason = match action {

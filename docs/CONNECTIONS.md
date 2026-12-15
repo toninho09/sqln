@@ -205,7 +205,7 @@ Use `m` to move a connection, and `Alt+Up` or `Alt+Down` to change the order.
 | A client certificate needs its file and its key. | Fill both fields, or clear both. |
 | TLS files need the value "Verify the certificate". | Set **TLS** to that value. |
 | The registry URL must start with http:// or https://. | Correct **Registry URL**. |
-| This connection is connected. | Disconnect it, then change access, TLS, or the pool. |
+| This connection is connected. | Disconnect it or release its pinned console, then change access, TLS, or the pool. |
 
 ## Connections in `config.json`
 

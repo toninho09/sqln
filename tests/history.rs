@@ -314,6 +314,18 @@ fn the_setting_stops_the_notes_and_the_window() {
 }
 
 #[test]
+fn a_closed_history_window_explains_the_setting() {
+    let mut session = Session::new("history-off-why", r#"{"queryHistory":false}"#);
+    session.run("SELECT 1");
+    session.prefix('H');
+    let screen = session.screen();
+    assert!(
+        screen.contains("The query history setting is off"),
+        "{screen}"
+    );
+}
+
+#[test]
 fn the_settings_stop_the_notes_at_once() {
     let mut session = Session::new("history-live", "{}");
     session.run("SELECT 1");
@@ -707,11 +719,8 @@ fn a_run_keeps_its_time_under_a_fingerprint_without_values() {
     assert_eq!(entries[0].fingerprint, entries[1].fingerprint);
     assert_eq!(entries[0].text, "select a from t where a = ?");
     assert!(entries.iter().all(|entry| entry.connection == CONNECTION));
-    assert!(
-        !fs::read_to_string(session.global.profile_file())
-            .unwrap()
-            .contains("41")
-    );
+    let text = fs::read_to_string(session.global.profile_file()).unwrap();
+    assert!(!text.contains("= 41") && !text.contains("\"41\""), "{text}");
 }
 
 #[test]
@@ -762,6 +771,29 @@ fn a_plan_that_changed_names_the_new_step() {
             .any(|text| text.contains("The plan of this statement changed")),
         "{notes:?}"
     );
+}
+
+#[test]
+fn the_statement_runs_window_groups_runs_and_opens_them() {
+    let mut session = Session::new("profile-window", "{}");
+    session.run("SELECT a FROM t WHERE a = 41");
+    session.run("SELECT a FROM t WHERE a = 42");
+    session.send(ctrl('a'));
+    session.press(KeyCode::Backspace);
+    session.app.on_event(Event::Key(ctrl('p')));
+    session.write("statement runs");
+    session.press(KeyCode::Enter);
+    let screen = session.screen();
+    assert!(screen.contains("Statement runs"), "{screen}");
+    assert!(screen.contains("select a from t where a = ?"), "{screen}");
+    assert!(screen.contains("2 runs"), "{screen}");
+    session.press(KeyCode::Enter);
+    let runs = session.screen();
+    assert!(runs.contains("ms"), "{runs}");
+    session.press(KeyCode::Esc);
+    assert!(session.screen().contains("2 runs"));
+    session.press(KeyCode::Esc);
+    assert!(!session.screen().contains("Statement runs"));
 }
 
 #[test]

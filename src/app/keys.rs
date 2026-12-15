@@ -389,7 +389,10 @@ impl App {
             Action::FocusParameters => self.focus_parameters(),
             Action::ToggleParameters => self.toggle_parameters(),
             Action::ToggleComment => self.comment_console(),
+            Action::ToggleSessionPin => self.toggle_pin(),
             Action::OpenHistory => self.open_history(),
+            Action::OpenObject => self.open_object(),
+            Action::OpenStatementRuns => self.open_statement_runs(),
             Action::OpenSessions => self.open_sessions(),
             Action::OpenLocks => self.open_locks(),
             Action::OpenQueries => self.open_monitor(crate::structure::Scope::Queries),
@@ -428,7 +431,13 @@ impl App {
             Action::RenameConsole => self.start_rename(),
             Action::ChangeConnection => self.start_connection_change(),
             Action::OpenSettings => self.open_settings(),
-            Action::GridExport => self.open_export(),
+            Action::GridExport => {
+                if self.chart_shown() {
+                    self.open_chart_save();
+                } else {
+                    self.open_export();
+                }
+            }
             Action::GridImport => self.open_import(),
             Action::GridCopyAs => self.open_copy_as(),
             // A table tab takes the value before this match.

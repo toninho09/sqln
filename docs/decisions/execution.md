@@ -4,6 +4,22 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Pinned session per console — 2026-12-15
+
+The owner approved an optional pin that keeps one console's session open between executions.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Scope | `pinSession` toggles the pin of the console on screen, for the session of the application only | A connection field or every console of a connection | Pinning is the exception; table tabs must not hold pool places |
+| Pool | The pinned lease counts in the pool limit; the command refuses when the limit is 1 | Opening a connection outside the pool | Keeps the pool budget invariant and the single-session sources safe |
+| Lifecycle | Turning the pin off releases with the normal cleanup; an open transaction releases after commit or rollback; close, rebind, unknown state, and disconnect end the pinned session | Cleaning between pinned executions | Cleanup would remove the session state the pin exists to keep |
+| Context | A pinned session with no open transaction applies the context again when it runs | Skipping `apply_context` as an open transaction does | Schema and read-only changes must still apply |
+| Other work | Grid edit and agent runs may reuse an idle pinned session | Refusing every other operation | The console would become a read-only script tab |
+| Unknown state | An unknown transaction state ends the pinned session and keeps the pin; the next run pins a new session and applies the context again | Clearing the pin | The pin is the choice of the console, and the next session serves it |
+| Connection screens | An idle console pinned to a connection counts as a session in use: changing the definition, the password, or the DuckDB source refuses with a message that names the pinned console | Silently releasing the pin | Explains every refusal; the user releases the pin when ready |
+
+The `docs/plan/07-pool-and-concurrent-execution.md` rule against reserving an idle session stays for the default pooled mode; this decision adds the explicit per-console mode.
+
 ## Import by `COPY` on PostgreSQL — 2026-12-13
 
 The owner approved the speed gain of `COPY ... FROM STDIN` for the import of PostgreSQL.

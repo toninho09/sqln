@@ -116,6 +116,25 @@ impl App {
         }
     }
 
+    pub(in crate::app) fn on_runs_mouse(&mut self, mouse: MouseEvent) {
+        let (area, first) = self.view.layout.runs;
+        let inside = area.contains(Position::new(mouse.column, mouse.row));
+        let Some(window) = &mut self.modals.runs else {
+            return;
+        };
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) if inside => {
+                let index = first + usize::from(mouse.row - area.y);
+                if index < window.shown_len() {
+                    self.on_runs_request(crate::runs::RunsRequest::Choose(index));
+                }
+            }
+            MouseEventKind::ScrollUp => window.move_by(-1),
+            MouseEventKind::ScrollDown => window.move_by(1),
+            _ => {}
+        }
+    }
+
     pub(in crate::app) fn on_form_mouse(&mut self, mouse: MouseEvent) {
         if self
             .modals

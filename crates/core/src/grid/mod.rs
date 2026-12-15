@@ -3,6 +3,7 @@
 mod binary;
 mod budget;
 pub mod json;
+pub mod paste;
 mod row;
 mod search;
 mod tsv;

@@ -104,6 +104,7 @@ pub struct ConsoleTask {
     budget: Arc<Budget>,
     events: Sender<ExecEvent>,
     held: Option<Lease>,
+    pinned: bool,
     transaction: TransactionState,
     trace: Option<TraceContext>,
     cancellation: tokio_util::sync::CancellationToken,
@@ -129,6 +130,7 @@ impl ConsoleTask {
             events,
             stream_stopped,
             held: None,
+            pinned: false,
             transaction: TransactionState::None,
             trace: None,
             cancellation: tokio_util::sync::CancellationToken::new(),
@@ -168,6 +170,21 @@ impl ConsoleTask {
                     self.control(command).await;
                 }
                 Command::Rebind(binding) => self.binding = binding,
+                Command::Pin(pinned) => {
+                    self.pinned = pinned;
+                    if !pinned
+                        && self.transaction == TransactionState::None
+                        && let Some(lease) = self.held.take()
+                    {
+                        lease.release().await;
+                    }
+                }
+                Command::Release => {
+                    self.pinned = false;
+                    if self.transaction == TransactionState::None {
+                        self.held = None;
+                    }
+                }
                 Command::Stop | Command::ConfirmClose(_) => {}
                 Command::Close => break,
             }
@@ -230,8 +247,12 @@ impl ConsoleTask {
         self.trace = trace;
         let console = self.console;
         self.emit(ExecEvent::Queued { console, execution }).await;
-        // The state of a closed session does not apply to the next session.
-        let reserved = self.held.is_some();
+        // The state of a closed session does not apply to the next session: an unknown
+        // state ends the session, so the next run opens another one.
+        let reserved = matches!(
+            self.transaction,
+            TransactionState::Open | TransactionState::Failed
+        );
         if !reserved {
             // The interface leaves an unknown state only after an event.
             self.set_transaction(TransactionState::None).await;

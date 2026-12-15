@@ -3,6 +3,20 @@
 <!-- Agents: newest first. List the headings with scripts/doc-section.sh --toc docs/decisions/interface.md, then read one: scripts/doc-section.sh docs/decisions/interface.md 'heading'. -->
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
+
+## Chart SVG and diagram scale — 2026-12-15
+
+The chart view exports SVG and the diagram SVG gains a scale.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Chart export | `e` (`GridExport`) with the chart on screen opens the SVG save prompt and writes the visible series, bars, axes, and legend | Exporting the hidden grid instead | The user sees the chart and expects its picture |
+| Shared prompt | The diagram and chart use `DiagramSave` with an image kind, a path, and an `Up`/`Down` scale from 1 to 8 | A second dialog | The path, overwrite refusal, and messages stay the same |
+| Scale | The scale multiplies the SVG width and height while the view box keeps the logical coordinates | Multiplying every coordinate | Vector scaling keeps the layout and the file smaller |
+| PNG | Remains out of scope, requiring a rasterizer dependency | Adding a new dependency | The 2026-12-13 decision keeps SVG only |
+| Empty chart | Reading, failed, or empty charts refuse with a reason and write no file | Writing an empty picture | The user would not see that the chart had no data |
+| Bars | Each bar starts at the zero line, clamped to the edge of the range when zero is outside it | Growing the bar from the bottom axis | A negative value below zero must read against zero |
+| Legend | Each name stops at 24 columns with an ellipsis, and the entries that do not fit give their place to a `+N` count | Drawing names past the right edge | The legend stays inside the picture and still shows that more series exist |
 The decisions of this area are in 3 files, newest first: part 1 · [part 2](interface-2.md) · [part 3](interface-3.md).
 
 ## Global search — 2026-12-13

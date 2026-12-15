@@ -186,8 +186,8 @@ impl App {
             Explain | ExplainAnalyze | FormatSql | ToggleComment => {
                 in_editor && available && !console.editor.is_blank()
             }
-            OpenHistory => in_editor && available,
-            RenameConsole | ToggleMode | ChooseSchema => in_console && available,
+            OpenHistory | OpenObject | OpenStatementRuns => in_editor && available,
+            RenameConsole | ToggleMode | ChooseSchema | ToggleSessionPin => in_console && available,
             ChangeConnection => {
                 in_console
                     && available
@@ -247,6 +247,8 @@ impl App {
                     (&[SqlDiagnostics], text::SYNTAX_TITLE),
                     (&[ToggleComment], text::MENU_COMMENT),
                     (&[OpenHistory], text::MENU_HISTORY),
+                    (&[OpenObject], text::MENU_OPEN_OBJECT),
+                    (&[OpenStatementRuns], text::MENU_STATEMENT_RUNS),
                 ],
             ),
             (
@@ -397,6 +399,7 @@ impl App {
                 }
             },
             Action::ToggleMode => !in_table && idle && transactions && !self.agent.owns(console.id),
+            Action::ToggleSessionPin => self.pin_available(),
             Action::Commit => {
                 !in_table
                     && idle
@@ -434,6 +437,15 @@ impl App {
             Action::FormatSql => !in_table && !console.editor.dialect().is_command_line(),
             Action::ToggleComment => !in_table,
             Action::OpenHistory => !in_table && self.history_is_open_to(connection),
+            Action::OpenStatementRuns => !in_table && self.history_is_open_to(connection),
+            Action::OpenObject => {
+                self.editor_has_focus()
+                    && !in_table
+                    && connection.is_some()
+                    && !self.association_pending(console.id)
+                    && !console.editor.dialect().is_command_line()
+                    && !console.editor.is_blank()
+            }
             Action::FocusLeft | Action::FocusRight if action == self.explorer_entry() => {
                 !self.workspace.navigator.collapsed && !self.workspace.navigator_focused
             }

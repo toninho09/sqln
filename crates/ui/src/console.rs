@@ -228,6 +228,8 @@ pub struct Console {
     /// True when a range result of PromQL or LogQL opens as a chart. The application
     /// gives it from the settings before each event.
     pub chart_auto_open: bool,
+    /// True when the session stays open between executions of this console.
+    pub pinned: bool,
     /// The number of a result tab that opens as a chart whatever the setting says: the
     /// count of lines that the chart asked the server for.
     pub chart_number: Option<usize>,
@@ -293,6 +295,7 @@ impl Console {
             auto_refresh: None,
             auto_snapshot: None,
             chart_auto_open: true,
+            pinned: false,
             chart_number: None,
             auto_ordinals: Vec::new(),
             auto_execution: None,

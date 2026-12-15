@@ -69,15 +69,18 @@ fn y_of(row: u32) -> u32 {
 /// Writes the diagram as an SVG document. The boxes show the detail that `detail` asks, and
 /// the picture places them for its own marks of two columns, so a type never loses a column
 /// to a font of the terminal that draws a mark in one.
-pub fn to_svg(model: &Model, detail: Detail) -> String {
+pub fn to_svg(model: &Model, detail: Detail, scale: u32) -> String {
     let layout = Layout::new(model, detail, MARK_WIDTH);
     let width = layout.width * CELL_WIDTH + 2 * MARGIN;
     let height = layout.height * CELL_HEIGHT + 2 * MARGIN;
+    let scale = scale.clamp(1, 8);
     let mut svg = String::new();
     let _ = writeln!(
         svg,
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" \
-         viewBox=\"0 0 {width} {height}\" font-family=\"monospace\" font-size=\"13\">"
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" \
+         viewBox=\"0 0 {width} {height}\" font-family=\"monospace\" font-size=\"13\">",
+        width * scale,
+        height * scale,
     );
     let _ = writeln!(
         svg,

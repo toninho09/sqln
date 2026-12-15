@@ -85,7 +85,7 @@ struct Load {
 }
 
 /// What the application does when the metadata read of an edit ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditAfter {
     /// Opens the cell editor.
     Cell { row: usize, col: usize, null: bool },
@@ -93,6 +93,12 @@ pub enum EditAfter {
     NewRow,
     /// Toggles the delete mark of the row.
     Delete { row: usize },
+    /// Applies a TSV block at the given cell.
+    Paste {
+        row: usize,
+        col: usize,
+        block: Vec<Vec<String>>,
+    },
 }
 
 pub struct TableTab {
@@ -660,6 +666,7 @@ impl TableTab {
                 columns,
                 types,
                 progress,
+                masked,
                 ..
             }) if self.is_current(key.execution)
                 && self.load.as_ref().is_some_and(|load| load.first) =>
@@ -667,6 +674,13 @@ impl TableTab {
                 self.result = ResultTab::new(0, columns);
                 self.result.column_types = types;
                 self.result.progress = progress.map(ReadMeter::new);
+                self.result.masked = masked;
+            }
+            // A later page can come with another mask: the grid then holds both.
+            ExecEvent::Sink(SinkEvent::Columns { key, masked, .. })
+                if self.is_current(key.execution) =>
+            {
+                self.result.masked = self.result.masked.max(masked);
             }
             ExecEvent::Sink(SinkEvent::Rows { key, rows, bytes }) => {
                 self.on_rows(key.execution, rows, bytes, budget)

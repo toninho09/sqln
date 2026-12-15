@@ -263,13 +263,15 @@ Files: `crates/ui/src/table.rs`, `crates/exec/src/table_sql.rs`, `src/app/tables
 
 ## 26. Grid editing
 
-Files: `crates/exec/src/data_edit.rs`, `crates/ui/src/edit_form.rs`, `src/app/data_edit/mod.rs`, `crates/runtime/src/exec/runner/data_edit.rs`, `crates/ui/src/ui/data_edit.rs`, `crates/ui/src/ui/console.rs` (with `crates/ui/src/ui/console/grid.rs` and `crates/ui/src/ui/console/dialogs.rs`).
+Files: `crates/exec/src/data_edit.rs`, `crates/core/src/grid/paste.rs`, `crates/ui/src/edit_form.rs`, `src/app/data_edit/mod.rs`, `crates/runtime/src/exec/runner/data_edit.rs`, `crates/ui/src/ui/data_edit.rs`, `crates/ui/src/ui/console.rs` (with `crates/ui/src/ui/console/grid.rs` and `crates/ui/src/ui/console/dialogs.rs`).
 
 Table tabs offer local updates, inserts, and deletes through `Action`, gated by connector capabilities and table metadata.
 The compare column reader supplies the primary key and protected-column information.
 `Edits` keeps three sets: cell updates with budgeted original and submitted snapshots, rows marked for delete with the original row that the executor verifies, and appended pending rows with the columns the user provided; an empty cell of a pending row uses the table default and stays out of the `INSERT`.
 The grid marks a pending row with `+` or `-` beside its number, and the summary counts updates, deletes, and inserts.
 `d` on a row with cell changes restores the original values, because the delete wins; a second `d` on a pending row removes it.
+`u` reverts the cell of the cursor, or clears one column of a pending insert row; a cell without a pending change refuses with a reason.
+A TSV block from the clipboard (`gridPaste` or bracketed paste) is parsed by `grid::paste` and applied atomically by `Edits::paste_block` at the cursor or the top left of the selection; the block must fit the loaded rows and columns, unchanged cells are skipped, and a changed protected or deleted cell refuses the whole block.
 The modal editor reuses conventional and Vim editing. A separate read-only review shows values and SQL.
 Review formatting runs off the interface thread, without database access.
 Apply uses one reserved session and a short transaction, with row locks and original-value checks, in the order updates, deletes, inserts.

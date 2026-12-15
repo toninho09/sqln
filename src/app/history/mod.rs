@@ -57,12 +57,21 @@ impl App {
     /// Returns true when the history works for this connection. A connection without
     /// a saved definition lasts for one session, so it leaves no notes.
     pub(super) fn history_is_open_to(&self, connection: Option<&Connection>) -> bool {
-        connection.is_some_and(|item| item.key().is_some())
-            && self
-                .config
-                .persist
-                .as_ref()
-                .is_some_and(|persist| persist.query_history)
+        self.history_refusal(connection).is_none()
+    }
+
+    /// The reason for which SQLN saves no statement for this connection, or none.
+    pub(super) fn history_refusal(&self, connection: Option<&Connection>) -> Option<&'static str> {
+        let Some(connection) = connection else {
+            return Some(text::NO_CONNECTION);
+        };
+        if connection.key().is_none() {
+            return Some(text::HISTORY_NOT_SAVED);
+        }
+        let Some(persist) = self.config.persist.as_ref() else {
+            return Some(text::HISTORY_NO_STORE);
+        };
+        (!persist.query_history).then_some(text::HISTORY_OFF)
     }
 
     /// Notes a statement that reached the database.
@@ -127,7 +136,11 @@ impl App {
 
     pub(super) fn open_history(&mut self) {
         let connection = self.active_connection();
-        if !self.console_on_screen() || !self.history_is_open_to(connection) {
+        if !self.console_on_screen() {
+            return;
+        }
+        if let Some(reason) = self.history_refusal(connection) {
+            self.status = Some(reason.to_owned());
             return;
         }
         let Some(id) = connection.and_then(|item| item.key()) else {

@@ -18,6 +18,7 @@ pub mod palette;
 pub mod parameters;
 pub mod prompt;
 pub mod result;
+pub mod runs;
 pub mod settings;
 pub mod tab_item;
 pub mod table;

@@ -63,6 +63,8 @@ pub struct StatusData<'a> {
     pub agent: Option<&'a str>,
     /// The seconds of the auto-refresh of the tab, when it is armed.
     pub auto: Option<u64>,
+    /// True when the console keeps its session between executions.
+    pub pinned: bool,
 }
 
 fn panel_label(panel: StatusPanel, theme: &Theme) -> (&'static str, Style) {
@@ -145,6 +147,9 @@ fn state_parts(data: &StatusData, theme: &Theme) -> Vec<(String, Style)> {
     parts.push((phase, style));
     if let Some(seconds) = data.auto {
         parts.push((text::auto_refresh_label(seconds), theme.status_detail));
+    }
+    if data.pinned {
+        parts.push((text::STATUS_PINNED.to_owned(), theme.status_detail));
     }
     parts
 }

@@ -68,8 +68,10 @@ impl App {
             use Action::*;
             let title = match action {
                 Run | RunScript | RunSubquery | Explain | ExplainAnalyze | Stop | FormatSql
-                | SqlDiagnostics | ToggleComment | OpenHistory => text::GROUP_RUN,
-                ToggleMode | Commit | Rollback => text::GROUP_TRANSACTION,
+                | SqlDiagnostics | ToggleComment | OpenHistory | OpenObject | OpenStatementRuns => {
+                    text::GROUP_RUN
+                }
+                ToggleMode | ToggleSessionPin | Commit | Rollback => text::GROUP_TRANSACTION,
                 ChooseSchema | ChangeConnection | OpenSessions | OpenLocks | OpenQueries
                 | OpenTableSizes | OpenUnusedIndexes | OpenStatements | OpenDiagram
                 | OpenCompare | FollowKey => text::GROUP_CONNECTION,

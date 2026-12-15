@@ -4,6 +4,20 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Revert a cell and paste a TSV block — 2026-12-15
+
+The owner approved two grid editing commands: revert one changed cell, and paste a TSV block as pending changes.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Revert cell | `gridRevertCell` (`u`) restores the cell of the cursor to its original value; on a pending insert row it clears that column back to the table default | Removing a whole insert row or discarding all changes | The existing `d` and `Ctrl+D` already cover whole-row and whole-table actions |
+| Revert refusals | A cell without a pending change and a row marked for delete refuse with a reason | Silent no-op | The user needs to know why the key changed nothing |
+| Paste source | `gridPaste` (`Ctrl+V`) and bracketed paste read TSV in the dialect of `grid::tsv::encode` | CSV detection or a separate dialog | The grid already copies this TSV, and spreadsheets paste TSV |
+| Paste target | The top left of the selection, or the cursor cell; the block must fit the loaded rows and columns | Extending the table with new pending rows | Keep the first version small and predictable |
+| Paste atomicity | All cells validate and reserve memory before the grid changes; unchanged cells are skipped; a changed protected cell, a deleted row, or a missing budget refuses the whole block | Partial paste or silent skipping | A silent loss of part of a spreadsheet block is worse than a clear refusal |
+| Paste values | Empty text stays empty text; `NULL` remains only by `Ctrl+N`; a number follows the column when the cell is `NULL` or the row is an insert, and the shape of the cell otherwise | Reading the text `NULL` as `NULL` | Keeps the existing distinction of `NULL`, empty text, and the text `NULL` |
+| Paste focus | With the search or a filter field focused, a paste stays text in that field | Always treating paste as a block | The focused text field keeps its meaning |
+
 ## COPY TO STDOUT refuses hidden columns — 2026-12-14
 
 The `COPY ... TO STDOUT` result has one column, `data`, so the mask cannot tell which values it carries. The owner approved refusing it on a connection with **Hide columns**.

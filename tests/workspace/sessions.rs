@@ -99,7 +99,7 @@ fn a_session_that_stays_in_use_keeps_the_message_true() {
     let (mut f, sessions) = kept_sessions_with(KeyboardMode::Conventional, settings);
     hold_a_session_in_a_catalog_read(&mut f, &sessions);
     f.code(KeyCode::Char('D'));
-    f.pump_sees("A session is still in use.");
+    f.pump_sees("A session is still in use:");
     f.assert_not_sees("Disconnected.");
 
     sessions.catalog_release.notify_one();

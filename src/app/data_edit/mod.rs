@@ -8,16 +8,25 @@ mod rules;
 use super::auth::Use;
 use super::{App, DialogAction};
 use crate::console::Phase;
-use crate::data_edit::{DeleteToggle, Job, Outcome, Restore, SavedRow};
+use crate::data_edit::{DeleteToggle, Job, Outcome, Restore, SavedRow, keeps_number};
 use crate::edit_form::{Body, EditForm};
-use crate::exec::{ConsoleId, ExecEvent, ExecutionEnd};
+use crate::exec::{ConnectionId, ConsoleId, ExecEvent, ExecutionEnd};
 use crate::grid::Value;
+use crate::grid::paste::{PasteError, parse as parse_tsv};
 use crate::input::{Action, Chord, Lookup, Region};
 use crate::mask::ColumnMask;
 use crate::sql::literal::is_number;
-use crate::table::EditAfter;
+use crate::table::{EditAfter, TableFocus};
 use crate::ui::text;
 use crate::ui::wrap::WrappedText;
+
+fn paste_error_text(error: PasteError) -> &'static str {
+    match error {
+        PasteError::Empty => text::EDIT_PASTE_EMPTY,
+        PasteError::TooLarge => text::EDIT_PASTE_TOO_LARGE,
+        PasteError::BadQuote => text::EDIT_PASTE_BAD_QUOTE,
+    }
+}
 
 impl App {
     /// True when the connection of the table tab is not read only and its source edits
@@ -32,20 +41,24 @@ impl App {
     }
 
     /// The reason that blocks every edit of a table that has a hidden column: the grid
-    /// holds `********`, so a write or a key of a `WHERE` would use the wrong value.
+    /// holds `********`, so a write or a key of a `WHERE` would use the wrong value. The
+    /// mask that produced the rows counts, as Hide columns can change while the grid is
+    /// open, and so does the current one, which hides the column at the next read.
     fn masked_refusal(&self) -> Option<String> {
         let tab = self.table()?;
-        let mask = self
-            .connection(tab.connection)?
-            .definition()
-            .and_then(|definition| ColumnMask::new(&definition.mask_columns))?;
-        let hidden = tab
-            .result
-            .table
-            .columns
-            .iter()
-            .any(|column| mask.hides(column));
-        hidden.then(|| text::EDIT_MASKED.to_owned())
+        let hidden_now = || {
+            self.connection(tab.connection)
+                .and_then(|connection| connection.definition())
+                .and_then(|definition| ColumnMask::new(&definition.mask_columns))
+                .is_some_and(|mask| {
+                    tab.result
+                        .table
+                        .columns
+                        .iter()
+                        .any(|column| mask.hides(column))
+                })
+        };
+        (tab.result.masked > 0 || hidden_now()).then(|| text::EDIT_MASKED.to_owned())
     }
 
     /// The reasons that block a new pending insert row.
@@ -108,6 +121,149 @@ impl App {
             self.authorize(connection, Use::Edit { console: id, job });
         } else {
             self.open_cell_editor(id, row, col, null);
+        }
+    }
+
+    pub(super) fn revert_cell(&mut self) {
+        if self.config_blocked() {
+            return;
+        }
+        if let Some(reason) = self.edit_refusal() {
+            self.status = Some(reason.to_owned());
+            return;
+        }
+        let Some(tab) = self.table() else {
+            self.status = Some(text::EDIT_UNAVAILABLE.to_owned());
+            return;
+        };
+        let (id, row, col) = (tab.id, tab.result.view.row, tab.result.view.col);
+        let budget = &self.runtime.budget;
+        let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        let tab = &mut self.tabs.tables[index];
+        match tab
+            .result
+            .edits
+            .revert_cell(&mut tab.result.table, row, col, budget)
+        {
+            Ok(()) => {
+                self.reset_table_search(index);
+                self.status = Some(text::EDIT_CELL_REVERTED.to_owned());
+            }
+            Err(reason) => self.status = Some(reason.to_string()),
+        }
+    }
+
+    pub(super) fn paste_grid_from_clipboard(&mut self) {
+        let Some(place) = self.paste_place() else {
+            return;
+        };
+        let Some(text) = self.clipboard.borrow_mut().paste() else {
+            self.status = Some(text::EDIT_PASTE_EMPTY.to_owned());
+            return;
+        };
+        self.paste_grid_at(place, &text);
+    }
+
+    pub(super) fn paste_grid(&mut self, text: &str) {
+        let Some(place) = self.paste_place() else {
+            return;
+        };
+        self.paste_grid_at(place, text);
+    }
+
+    /// The console, connection, and top-left cell of the block, or none after a refusal.
+    fn paste_place(&mut self) -> Option<(ConsoleId, ConnectionId, (usize, usize))> {
+        if self.config_blocked() {
+            return None;
+        }
+        if let Some(reason) = self.edit_refusal() {
+            self.status = Some(reason.to_owned());
+            return None;
+        }
+        let Some(tab) = self.table() else {
+            self.status = Some(text::EDIT_UNAVAILABLE.to_owned());
+            return None;
+        };
+        if tab.focus != TableFocus::Grid || tab.result.search.is_some() {
+            return None;
+        }
+        let anchor = tab
+            .result
+            .view
+            .selection()
+            .map_or((tab.result.view.row, tab.result.view.col), |range| {
+                (range.top, range.left)
+            });
+        Some((tab.id, tab.connection, anchor))
+    }
+
+    fn paste_grid_at(
+        &mut self,
+        (id, connection, (row, col)): (ConsoleId, ConnectionId, (usize, usize)),
+        text: &str,
+    ) {
+        let block = match parse_tsv(text) {
+            Ok(block) => block,
+            Err(reason) => {
+                self.status = Some(paste_error_text(reason).to_owned());
+                return;
+            }
+        };
+        let Some(tab) = self.tabs.tables.iter().find(|tab| tab.id == id) else {
+            return;
+        };
+        if tab.edit_metadata.is_none() {
+            let Some(dialect) = self.connection(connection).map(|item| item.dialect) else {
+                return;
+            };
+            let job = Job::Inspect {
+                relation: tab.relation.clone(),
+                dialect,
+            };
+            if let Some(tab) = self.tabs.tables.iter_mut().find(|tab| tab.id == id) {
+                tab.edit_after = Some(EditAfter::Paste { row, col, block });
+            }
+            self.authorize(connection, Use::Edit { console: id, job });
+        } else {
+            self.apply_paste_grid(id, row, col, &block);
+        }
+    }
+
+    fn apply_paste_grid(&mut self, id: ConsoleId, row: usize, col: usize, block: &[Vec<String>]) {
+        let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        let Some(metadata) = self.tabs.tables[index].edit_metadata.clone() else {
+            self.status = Some(text::EDIT_UNAVAILABLE.to_owned());
+            return;
+        };
+        let budget = &self.runtime.budget;
+        let result = {
+            let tab = &mut self.tabs.tables[index];
+            tab.result
+                .edits
+                .paste_block(&mut tab.result.table, &metadata, row, col, block, budget)
+        };
+        match result {
+            Ok(0) => self.status = Some(text::EDIT_PASTE_UNCHANGED.to_owned()),
+            Ok(cells) => {
+                let height = block.len();
+                let width = block.iter().map(Vec::len).max().unwrap_or(1);
+                if let Some(tab) = self.tabs.tables.get_mut(index) {
+                    tab.result.view.move_to(
+                        row + height - 1,
+                        col + width - 1,
+                        &tab.result.table,
+                        false,
+                    );
+                    tab.result.view.anchor = Some((row, col));
+                }
+                self.reset_table_search(index);
+                self.status = Some(text::edit_pasted(cells));
+            }
+            Err(reason) => self.status = Some(reason.to_string()),
         }
     }
 
@@ -319,23 +475,25 @@ impl App {
             return false;
         }
         let tab = &mut self.tabs.tables[index];
-        let insert = tab.result.edits.is_insert(row);
+        // A number follows the column in a NULL cell or a pending insert row, and
+        // the shape of the cell otherwise.
+        let number_column = if insert {
+            tab.edit_metadata
+                .as_ref()
+                .is_some_and(|metadata| metadata.numeric(col))
+        } else {
+            keeps_number(
+                tab.edit_metadata.as_ref(),
+                tab.result.table.rows[row].get(col).as_ref(),
+                col,
+            )
+        };
         let value = match value {
             None => Value::Null,
-            Some(value)
-                if (if insert {
-                    tab.edit_metadata
-                        .as_ref()
-                        .is_some_and(|metadata| metadata.numeric(col))
-                } else {
-                    matches!(tab.result.table.rows[row].get(col), Some(Value::Number(_)))
-                }) && is_number(value) =>
-            {
-                Value::Number(value)
-            }
+            Some(value) if number_column && is_number(value) => Value::Number(value),
             Some(value) => Value::Text(value),
         };
-        let result = if insert {
+        let result = if tab.result.edits.is_insert(row) {
             tab.result
                 .edits
                 .set_insert(&mut tab.result.table, row, col, value, budget)
@@ -543,6 +701,9 @@ impl App {
                             Some(EditAfter::NewRow) => self.append_new_row(id),
                             Some(EditAfter::Delete { row }) => {
                                 self.toggle_delete_row_at(id, row);
+                            }
+                            Some(EditAfter::Paste { row, col, block }) => {
+                                self.apply_paste_grid(id, row, col, &block);
                             }
                             None => {}
                         }

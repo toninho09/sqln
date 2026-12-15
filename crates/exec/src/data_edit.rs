@@ -8,7 +8,7 @@ use crate::compare::schema::{self, Table};
 use crate::dialect::{Family, family};
 use crate::grid::{Budget, Reservation, ResultTable, Row, RowWriter, Value, printable, row_cost};
 use crate::sql::from_clause;
-use crate::sql::literal::value_literal;
+use crate::sql::literal::{is_number, value_literal};
 use crate::sql::{Dialect, quote_identifier};
 use crate::text;
 
@@ -32,6 +32,10 @@ pub enum EditError {
     NotNull,
     NoChanges,
     NoCell,
+    /// The cell has no pending change to revert.
+    Unchanged,
+    /// The pasted block does not fit in the loaded rows and columns.
+    OutOfRange,
     /// A pending insert lacks a value for the named column.
     InsertNeeds(String),
 }
@@ -49,6 +53,8 @@ impl std::fmt::Display for EditError {
             Self::NotNull => text::EDIT_NOT_NULL,
             Self::NoChanges => text::EDIT_NO_CHANGES,
             Self::NoCell => text::EDIT_NO_CELL,
+            Self::Unchanged => text::EDIT_CELL_UNCHANGED,
+            Self::OutOfRange => text::EDIT_PASTE_OUT_OF_RANGE,
             Self::InsertNeeds(name) => return f.write_str(&text::edit_insert_needs(name)),
         };
         f.write_str(message)
@@ -234,6 +240,281 @@ impl Edits {
         Ok(())
     }
 
+    /// Applies a TSV block as pending changes, anchored at `(row, col)`. All cells
+    /// validate and reserve memory before the grid changes, so a refusal leaves it
+    /// unchanged. It returns the number of cells that changed.
+    pub fn paste_block(
+        &mut self,
+        table: &mut ResultTable,
+        metadata: &Metadata,
+        row: usize,
+        col: usize,
+        block: &[Vec<String>],
+        budget: &Arc<Budget>,
+    ) -> Result<usize, EditError> {
+        if !metadata.matches(&table.columns) {
+            return Err(EditError::SchemaChanged);
+        }
+        struct Op {
+            row: usize,
+            col: usize,
+            text: String,
+            number: bool,
+        }
+        let mut ops = Vec::new();
+        for (offset, cells) in block.iter().enumerate() {
+            let target_row = row.checked_add(offset).ok_or(EditError::OutOfRange)?;
+            if target_row >= table.rows.len() {
+                return Err(EditError::OutOfRange);
+            }
+            let insert = self.inserts.contains_key(&target_row);
+            for (at, text) in cells.iter().enumerate() {
+                let target_col = col.checked_add(at).ok_or(EditError::OutOfRange)?;
+                let current = table.rows[target_row]
+                    .get(target_col)
+                    .ok_or(EditError::OutOfRange)?;
+                // A number follows the column in a NULL cell or a pending insert row,
+                // and the shape of the cell otherwise.
+                let numeric = if insert {
+                    metadata.numeric(target_col)
+                } else {
+                    keeps_number(Some(metadata), Some(&current), target_col)
+                };
+                let number = numeric && is_number(text);
+                let value = if number {
+                    Value::Number(text)
+                } else {
+                    Value::Text(text)
+                };
+                if value == current {
+                    continue;
+                }
+                if self.deletes.contains_key(&target_row) {
+                    return Err(EditError::RowDeleted);
+                }
+                if insert {
+                    metadata.editable_insert(&table.columns, target_col)?;
+                } else {
+                    metadata.editable(&table.columns, &table.rows[target_row], target_col)?;
+                }
+                ops.push(Op {
+                    row: target_row,
+                    col: target_col,
+                    text: text.clone(),
+                    number,
+                });
+            }
+        }
+        if ops.is_empty() {
+            return Ok(0);
+        }
+        struct Plan {
+            row: usize,
+            old_bytes: usize,
+            next: Row,
+            new_bytes: usize,
+            snapshot: Arc<SavedRow>,
+            insert: bool,
+            columns: BTreeSet<usize>,
+            cells: usize,
+        }
+        let mut reserved_rows = Vec::new();
+        let planned = (|| -> Result<Vec<Plan>, EditError> {
+            let mut plans = Vec::new();
+            let mut start = 0usize;
+            while start < ops.len() {
+                let target = ops[start].row;
+                let end = ops[start..]
+                    .iter()
+                    .position(|op| op.row != target)
+                    .map_or(ops.len(), |at| start + at);
+                let group = &ops[start..end];
+                let old = table.rows.get(target).ok_or(EditError::OutOfRange)?;
+                let old_bytes = row_cost(old);
+                let next: Row = {
+                    let mut at = 0usize;
+                    old.cells()
+                        .enumerate()
+                        .map(|(index, value)| {
+                            if let Some(op) = group.get(at).filter(|op| op.col == index) {
+                                at += 1;
+                                if op.number {
+                                    Value::Number(op.text.as_str())
+                                } else {
+                                    Value::Text(op.text.as_str())
+                                }
+                            } else {
+                                value
+                            }
+                        })
+                        .collect()
+                };
+                let insert = self.inserts.contains_key(&target);
+                let columns: BTreeSet<usize> = if insert {
+                    let mut columns = self
+                        .inserts
+                        .get(&target)
+                        .map_or_else(BTreeSet::new, |pending| pending.columns.clone());
+                    for op in group {
+                        if op.number || !op.text.is_empty() {
+                            columns.insert(op.col);
+                        } else {
+                            columns.remove(&op.col);
+                        }
+                    }
+                    columns
+                } else {
+                    let original = self
+                        .rows
+                        .get(&target)
+                        .map_or(old, |pending| &pending.original.row);
+                    original
+                        .cells()
+                        .zip(next.cells())
+                        .enumerate()
+                        .filter(|(_, (before, after))| before != after)
+                        .map(|(index, _)| index)
+                        .collect()
+                };
+                let snapshot =
+                    SavedRow::reserve(next.clone(), budget).map_err(|_| EditError::Budget)?;
+                let Reservation::Accepted(new_bytes) = budget.reserve(&next) else {
+                    return Err(EditError::Budget);
+                };
+                reserved_rows.push(new_bytes);
+                plans.push(Plan {
+                    row: target,
+                    old_bytes,
+                    next,
+                    new_bytes,
+                    snapshot,
+                    insert,
+                    columns,
+                    cells: group.len(),
+                });
+                start = end;
+            }
+            Ok(plans)
+        })();
+        let plans = match planned {
+            Ok(plans) => plans,
+            Err(error) => {
+                for bytes in reserved_rows {
+                    budget.release(bytes);
+                }
+                return Err(error);
+            }
+        };
+        reserved_rows.clear();
+        let mut changed = 0usize;
+        for plan in plans {
+            let Plan {
+                row: target,
+                old_bytes,
+                next,
+                new_bytes,
+                snapshot,
+                insert,
+                columns,
+                cells,
+            } = plan;
+            let old = std::mem::replace(&mut table.rows[target], next);
+            table.bytes = table.bytes - old_bytes + new_bytes;
+            budget.release(old_bytes);
+            if insert {
+                drop(old);
+                if let Some(pending) = self.inserts.get_mut(&target) {
+                    pending.current = snapshot;
+                    pending.columns = columns;
+                }
+            } else if let std::collections::btree_map::Entry::Vacant(entry) =
+                self.rows.entry(target)
+            {
+                entry.insert(PendingRow {
+                    original: SavedRow::adopt(old, old_bytes, budget),
+                    current: snapshot,
+                    columns,
+                });
+            } else {
+                drop(old);
+                let mut empty = false;
+                if let Some(pending) = self.rows.get_mut(&target) {
+                    pending.current = snapshot;
+                    pending.columns = columns;
+                    empty = pending.columns.is_empty();
+                }
+                if empty {
+                    self.rows.remove(&target);
+                }
+            }
+            table.refresh_row_width(target);
+            changed += cells;
+        }
+        Ok(changed)
+    }
+
+    /// Restores one cell to its original value, or clears one column of a pending
+    /// insert row. A cell without a pending change keeps the table unchanged.
+    pub fn revert_cell(
+        &mut self,
+        table: &mut ResultTable,
+        row: usize,
+        col: usize,
+        budget: &Arc<Budget>,
+    ) -> Result<(), EditError> {
+        if self.deletes.contains_key(&row) {
+            return Err(EditError::RowDeleted);
+        }
+        table
+            .rows
+            .get(row)
+            .ok_or(EditError::NoCell)?
+            .get(col)
+            .ok_or(EditError::NoCell)?;
+        if self.inserts.contains_key(&row) {
+            let provided = self
+                .inserts
+                .get(&row)
+                .is_some_and(|pending| pending.columns.contains(&col));
+            if !provided {
+                return Err(EditError::Unchanged);
+            }
+            return self.set_insert(table, row, col, Value::Text(""), budget);
+        }
+        let next = {
+            let pending = self.rows.get(&row).ok_or(EditError::Unchanged)?;
+            if !pending.columns.contains(&col) {
+                return Err(EditError::Unchanged);
+            }
+            let original = pending.original.row.get(col).ok_or(EditError::NoCell)?;
+            let old = table.rows.get(row).ok_or(EditError::NoCell)?;
+            old.cells()
+                .enumerate()
+                .map(|(i, value)| if i == col { original } else { value })
+                .collect::<Row>()
+        };
+        let snapshot = SavedRow::reserve(next.clone(), budget).map_err(|_| EditError::Budget)?;
+        let Reservation::Accepted(bytes) = budget.reserve(&next) else {
+            return Err(EditError::Budget);
+        };
+        let old_bytes = row_cost(&table.rows[row]);
+        table.rows[row] = next;
+        table.bytes = table.bytes - old_bytes + bytes;
+        budget.release(old_bytes);
+        let empty = if let Some(pending) = self.rows.get_mut(&row) {
+            pending.current = snapshot;
+            pending.columns.remove(&col);
+            pending.columns.is_empty()
+        } else {
+            false
+        };
+        if empty {
+            self.rows.remove(&row);
+        }
+        table.refresh_row_width(row);
+        Ok(())
+    }
+
     /// Replaces one value of a pending insert row. An empty text leaves the provided
     /// set, so the column uses the default of the table.
     pub fn set_insert(
@@ -400,6 +681,17 @@ pub struct Metadata {
     pub relation: RelationRef,
     pub dialect: Dialect,
     pub table: Table,
+}
+
+/// Returns true when a number written in a cell keeps the number shape: a cell
+/// holding a number keeps it, a NULL cell follows the column, and any other cell
+/// keeps its text shape.
+pub fn keeps_number(metadata: Option<&Metadata>, current: Option<&Value>, col: usize) -> bool {
+    match current {
+        Some(Value::Number(_)) => true,
+        Some(Value::Null) | None => metadata.is_some_and(|metadata| metadata.numeric(col)),
+        _ => false,
+    }
 }
 
 impl Metadata {

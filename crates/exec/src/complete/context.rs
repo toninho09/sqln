@@ -137,7 +137,7 @@ pub(super) fn is_identifier(text: &str, token: Token) -> bool {
 }
 
 /// Returns the name in a token, without quotes.
-fn identifier(text: &str, token: Token) -> String {
+pub(super) fn identifier(text: &str, token: Token) -> String {
     let value = raw(text, token);
     if token.kind != TokenKind::QuotedIdentifier {
         return value.to_owned();
@@ -411,7 +411,7 @@ struct Group {
 
 /// Returns the references that the cursor can see. A group is the text in one
 /// pair of parentheses, and the cursor sees its own group and the outer groups.
-fn visible_references(
+pub(super) fn visible_references(
     tokens: &[Token],
     text: &str,
     boundary: usize,

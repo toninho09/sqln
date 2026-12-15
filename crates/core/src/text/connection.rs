@@ -8,7 +8,8 @@ pub const FORM_CREDENTIALS: &str = "Credentials";
 pub const FORM_SECURITY: &str = "Security";
 pub const FORM_OPTIONS: &str = "Options";
 pub const DISCONNECTED: &str = "Disconnected.";
-pub const SESSION_IN_USE: &str = "A session is still in use. It closes at its end.";
+pub const SESSION_IN_USE: &str =
+    "A session is still in use: a running statement, an open transaction, or a pinned console.";
 pub const NOT_CONNECTED: &str = "This connection has no open session.";
 pub const FORM_TESTING: &str = "Testing the connection.";
 pub const FORM_TEST_EXTENSION: &str = "The test waits for the DuckDB extension.";
@@ -30,8 +31,7 @@ pub const FORM_POOL_ZERO: &str = "The pool limit must be 1 or more.";
 pub const FORM_CLIENT_PAIR: &str = "A client certificate needs its file and its key.";
 pub const FORM_TLS_FILES: &str = "TLS files need a connection with TLS.";
 pub const FORM_TLS_FILES_AUTO: &str = "TLS files need the value \"Verify the certificate\".";
-pub const FORM_CONNECTED: &str =
-    "This connection is connected. Disconnect it to change access, TLS, or the pool.";
+pub const FORM_CONNECTED: &str = "This connection is connected. Disconnect it or release its pinned console to change access, TLS, or the pool.";
 pub const FIELD_KIND: &str = "Type";
 pub const FIELD_NAME: &str = "Name";
 pub const FIELD_FOLDER: &str = "Folder";

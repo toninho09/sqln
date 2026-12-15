@@ -495,7 +495,12 @@ impl DiagramTab {
 
     /// Returns the SVG picture of the boxes, with the level of detail on screen.
     pub fn svg(&self) -> String {
-        svg::to_svg(&self.model, self.detail)
+        svg::to_svg(&self.model, self.detail, 1)
+    }
+
+    /// Returns the SVG picture at the chosen scale.
+    pub fn svg_scaled(&self, scale: u32) -> String {
+        svg::to_svg(&self.model, self.detail, scale)
     }
 
     /// Returns true when the boxes show only the key columns.

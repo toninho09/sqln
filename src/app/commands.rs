@@ -176,6 +176,13 @@ impl App {
             GridEditCell | GridSetNull => self.can_edit_cell(),
             GridNewRow => self.new_row_refusal().is_none(),
             GridDeleteRow => self.delete_row_refusal().is_none(),
+            GridRevertCell => self.can_edit_cell(),
+            GridPaste => {
+                self.can_edit_cell()
+                    && self.table().is_some_and(|tab| {
+                        tab.focus == crate::table::TableFocus::Grid && tab.result.search.is_none()
+                    })
+            }
             AutoRefresh => self.auto_refresh_available(),
             GridReviewEdits | GridSaveEdits => {
                 pending && tab.is_some_and(|tab| !tab.is_busy() && !tab.edit_uncertain)
@@ -505,7 +512,7 @@ fn command_priority(action: Action) -> u8 {
         NavigatorClearFilter | GridClearSelection => 3,
         Run | NavigatorOpen | DiagramOpen | CompareScript => 4,
         RunScript | RunSubquery | NavigatorNewConsole | DiagramStructure | CompareCopy => 5,
-        GridEditCell | GridNewRow | GridDeleteRow => 5,
+        GridEditCell | GridNewRow | GridDeleteRow | GridRevertCell | GridPaste => 5,
         GridSaveEdits | GridReviewEdits | GridDiscardEdits => 3,
         GridCopy | GridCopyAs => 6,
         GridOpenValue => 7,

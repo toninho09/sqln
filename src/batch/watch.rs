@@ -454,8 +454,11 @@ fn stop_child(child: &mut Child) {
         }
         let deadline = Instant::now() + Duration::from_millis(200);
         while Instant::now() < deadline {
-            if !matches!(child.try_wait(), Ok(None)) {
-                return;
+            // An error of `try_wait` does not prove the end: go on to the KILL.
+            match child.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => {}
+                Err(_) => break,
             }
             std::thread::sleep(Duration::from_millis(10));
         }

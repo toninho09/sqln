@@ -164,6 +164,8 @@ pub(super) struct ScreenLayout {
     pub(super) palette: (Rect, usize),
     /// The list of the query history, with the index of its first row.
     pub(super) history: (Rect, usize),
+    /// The list of the statement runs, with the index of its first row.
+    pub(super) runs: (Rect, usize),
     /// The list of the file browser, with the index of its first row.
     pub(super) browser: (Rect, usize),
 }
@@ -209,9 +211,11 @@ pub(super) struct Pending {
     /// The reason of the last failed read of the server mode of each connection, until
     /// an agent request takes it.
     pub(super) dialect_failures: Vec<(ConnectionId, String)>,
+    /// A console that opens the object under its cursor when the catalog arrives.
+    pub(super) open_object: Option<(ConsoleId, String, usize)>,
 }
 
-/// The reads, exports, imports, and vault writes in progress.
+/// The reads, exports, imports, and writes in progress.
 #[derive(Default)]
 pub(super) struct Background {
     pub(super) analysis: Option<crate::analysis::Job>,
@@ -224,8 +228,10 @@ pub(super) struct Background {
     pub(super) definitions: Vec<definition::DefinitionRead>,
     /// The answers of the file reads of the import dialog.
     pub(super) import_probes: import::ProbeChannel,
-    /// The answers of the vault writes of Schema Registry passwords.
-    pub(super) registry_writes: connections::VaultWrites,
+    /// The answers of the writes out of the interface thread.
+    pub(super) writes: connections::WriteAnswers,
+    /// The answers of the catalog cache reads.
+    pub(super) cached_catalogs: connections::CachedCatalogs,
     /// The answers of the downloads of a DuckDB extension.
     pub(super) installs: connections::Installs,
     /// The slices of rows that the global search reads from the files.

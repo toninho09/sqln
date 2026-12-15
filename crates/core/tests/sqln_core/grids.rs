@@ -24,6 +24,8 @@ const LIMITED: &[(Action, [bool; 3])] = &[
     (Action::GridSetNull, [false, true, false]),
     (Action::GridNewRow, [false, true, false]),
     (Action::GridDeleteRow, [false, true, false]),
+    (Action::GridRevertCell, [false, true, false]),
+    (Action::GridPaste, [false, true, false]),
     (Action::GridReviewEdits, [false, true, false]),
     (Action::GridSaveEdits, [false, true, false]),
     (Action::GridDiscardEdits, [false, true, false]),

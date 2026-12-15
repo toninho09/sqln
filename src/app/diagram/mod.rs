@@ -8,7 +8,7 @@ mod rules;
 use self::rules::Target;
 use super::App;
 use super::auth::Use;
-use super::modal::DiagramSave;
+use super::modal::{DiagramSave, ImageKind};
 use super::mouse::Drag;
 use super::tables::{Screen, Tab};
 use crate::console::Phase;
@@ -149,7 +149,9 @@ impl App {
                 if !self.pending.diagrams.contains(&connection) {
                     self.pending.diagrams.push(connection);
                 }
-                self.ensure_catalog(connection);
+                if !self.ensure_catalog(connection) {
+                    self.pending.diagrams.retain(|id| *id != connection);
+                }
             }
             Err(reason) => self.status = Some(reason.to_owned()),
         }
@@ -414,7 +416,7 @@ impl App {
         let Some(window) = &self.modals.diagram_save else {
             return;
         };
-        let id = window.tab;
+        let (id, kind, scale) = (window.tab, window.kind, window.scale);
         let refuse = |app: &mut App, reason: String| {
             if let Some(window) = &mut app.modals.diagram_save {
                 window.note = Some(reason);
@@ -424,15 +426,27 @@ impl App {
             Ok(path) => path,
             Err(reason) => return refuse(self, reason),
         };
-        let Some(tab) = self.tabs.diagrams.iter().find(|tab| tab.id == id) else {
-            self.modals.diagram_save = None;
-            return;
+        let svg = match kind {
+            ImageKind::Diagram => {
+                let Some(tab) = self.tabs.diagrams.iter().find(|tab| tab.id == id) else {
+                    self.modals.diagram_save = None;
+                    return;
+                };
+                tab.svg_scaled(scale)
+            }
+            ImageKind::Chart => match self.chart_svg(id, scale) {
+                Ok(svg) => svg,
+                Err(reason) => return refuse(self, reason),
+            },
         };
-        let svg = tab.svg();
         match file::write_atomic(&path, svg.as_bytes(), Expect::Missing) {
             Ok(_) => {
                 self.modals.diagram_save = None;
-                self.status = Some(text::diagram_saved(&printable(&path.display().to_string())));
+                let shown = printable(&path.display().to_string());
+                self.status = Some(match kind {
+                    ImageKind::Diagram => text::diagram_saved(&shown),
+                    ImageKind::Chart => text::chart_saved(&shown),
+                });
             }
             Err(WriteError::Changed) => refuse(self, text::DIAGRAM_SAVE_EXISTS.to_owned()),
             Err(error) => refuse(self, text::export_failed(&error.to_string())),

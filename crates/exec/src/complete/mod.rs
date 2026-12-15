@@ -8,6 +8,7 @@ mod items;
 pub(crate) mod kafka;
 pub mod keywords;
 pub(crate) mod loki;
+pub mod lookup;
 pub(crate) mod mongodb;
 pub(crate) mod prometheus;
 mod scan;

@@ -174,11 +174,21 @@ impl App {
             tab.result.paste_in_search(text);
             return;
         }
-        if let Some(tab) = self.table_mut() {
-            if tab.focus == TableFocus::Grid {
-                tab.result.paste_in_search(text);
-            } else {
-                tab.paste_in_field(text);
+        if self.table().is_some() {
+            let handled = self.table_mut().is_some_and(|tab| {
+                if tab.focus == TableFocus::Grid {
+                    tab.result.paste_in_search(text)
+                } else {
+                    tab.paste_in_field(text);
+                    true
+                }
+            });
+            if !handled
+                && self
+                    .table()
+                    .is_some_and(|tab| tab.focus == TableFocus::Grid)
+            {
+                self.paste_grid(text);
             }
             return;
         }
@@ -292,9 +302,10 @@ impl App {
         let ticked = self.tick();
         let authorized = self.poll_auth();
         let probed = self.poll_probes()
-            | self.poll_registry_writes()
+            | self.poll_writes()
             | self.poll_installs()
-            | self.poll_search();
+            | self.poll_search()
+            | self.poll_cached_catalogs();
         let changed =
             self.has_work() || ticked || authorized || probed || agent_changed || ai_changed;
         if changed {

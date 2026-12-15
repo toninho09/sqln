@@ -380,6 +380,8 @@ impl App {
             Action::GridSetNull => self.edit_cell(true),
             Action::GridNewRow => self.new_row(),
             Action::GridDeleteRow => self.toggle_delete_row(),
+            Action::GridRevertCell => self.revert_cell(),
+            Action::GridPaste => self.paste_grid_from_clipboard(),
             Action::GridReviewEdits | Action::GridSaveEdits => self.review_edits(),
             Action::GridDiscardEdits => self.confirm_discard_edits(),
             Action::GridApply => self.apply_table(),
