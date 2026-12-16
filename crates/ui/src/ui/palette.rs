@@ -6,7 +6,7 @@ use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
-use super::kit::list::{ListWindow, draw_list_window};
+use super::kit::list::{ListPlace, ListWindow, draw_list_window};
 use super::kit::style::{self, ListRow};
 use super::text;
 use super::theme::Theme;
@@ -51,7 +51,7 @@ fn draw_command(frame: &mut Frame, row: Rect, command: &Command, selected: bool,
 }
 
 /// Draws the window. It returns the area of the list and the index of its first row.
-pub fn draw_palette(frame: &mut Frame, palette: &Palette, theme: &Theme) -> (Rect, usize) {
+pub fn draw_palette(frame: &mut Frame, palette: &Palette, theme: &Theme) -> ListPlace {
     let (title, empty) = match (palette.is_search(), palette.indexing()) {
         (false, _) => (text::TITLE_PALETTE, text::NO_COMMANDS),
         (true, false) => (text::TITLE_SEARCH, text::NO_RESULTS),

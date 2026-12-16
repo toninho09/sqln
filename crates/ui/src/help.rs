@@ -49,6 +49,10 @@ pub struct Help {
     pub visible_rows: usize,
     /// The drawn rows of the sidebar, with their page, for the mouse.
     pub page_rows: Vec<(usize, Rect)>,
+    /// The drawn row of the filter, for the mouse.
+    pub prompt: Rect,
+    /// The drawn window with its borders, for a click outside it.
+    pub window: Rect,
 }
 
 fn rows(keys: &[(String, &'static str)]) -> String {
@@ -73,6 +77,8 @@ impl Help {
             scroll: 0,
             visible_rows: 1,
             page_rows: Vec::new(),
+            prompt: Rect::default(),
+            window: Rect::default(),
         }
     }
 
@@ -203,7 +209,16 @@ impl Help {
     }
 
     /// Opens the page of a sidebar row under the mouse. Returns true for a row.
-    pub fn click(&mut self, column: u16, row: u16) -> bool {
+    /// A click on the filter puts its cursor under the pointer; a click on a page title
+    /// opens the page. Returns true when the click hit one of them.
+    pub fn click(&mut self, column: u16, row: u16, theme: &crate::ui::theme::Theme) -> bool {
+        let position = (column, row).into();
+        if let Some(chars) =
+            crate::ui::kit::list::prompt_char_in(&self.input, self.prompt, position, theme)
+        {
+            self.input.set_cursor(chars);
+            return true;
+        }
         let page = self
             .page_rows
             .iter()

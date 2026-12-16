@@ -148,6 +148,11 @@ impl FileBrowser {
         &self.filter
     }
 
+    /// Moves the cursor of the filter to the character `chars`, as a click on it.
+    pub fn set_filter_cursor(&mut self, chars: usize) {
+        self.filter.set_cursor(chars);
+    }
+
     pub fn cursor(&self) -> usize {
         self.cursor
     }

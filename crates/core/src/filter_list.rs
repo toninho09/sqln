@@ -69,6 +69,11 @@ impl<T> FilterList<T> {
         &self.input
     }
 
+    /// Moves the cursor of the filter to the character `chars`, as a click on it.
+    pub fn set_input_cursor(&mut self, chars: usize) {
+        self.input.set_cursor(chars);
+    }
+
     pub fn cursor(&self) -> usize {
         self.cursor
     }

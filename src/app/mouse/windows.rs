@@ -1,6 +1,7 @@
 //! The mouse in the windows over the screen: dialogs, lists, forms, and settings.
 
 use super::*;
+use crate::ui::kit::list::prompt_char_at;
 
 impl App {
     pub(in crate::app) fn on_dialog_mouse(&mut self, mouse: MouseEvent) {
@@ -28,12 +29,17 @@ impl App {
     }
 
     pub(in crate::app) fn on_picker_mouse(&mut self, mouse: MouseEvent) {
-        let (area, first) = self.view.layout.picker;
-        let inside = area.contains(Position::new(mouse.column, mouse.row));
+        let place = self.view.layout.picker;
+        let (area, first) = place.list();
+        let position = Position::new(mouse.column, mouse.row);
+        let inside = area.contains(position);
         let Some(picker) = &mut self.modals.picker else {
             return;
         };
         match mouse.kind {
+            MouseEventKind::Down(_) if !place.window.contains(position) => {
+                self.modals.picker = None;
+            }
             MouseEventKind::Down(MouseButton::Left) if inside => {
                 let index = first + usize::from(mouse.row - area.y);
                 if index < picker.items.len() {
@@ -53,10 +59,19 @@ impl App {
     /// second click of a habit would act on a row of the next folder.
     pub(in crate::app) fn on_browser_mouse(&mut self, mouse: MouseEvent) {
         let (area, first) = self.view.layout.browser;
+        let position = Position::new(mouse.column, mouse.row);
+        // The filter is the row above the list, as in the windows of a list.
+        let on_filter =
+            self.modals.browser.as_ref().and_then(|browser| {
+                prompt_char_at(browser.filter(), area, position, &self.view.theme)
+            });
         match mouse.kind {
-            MouseEventKind::Down(MouseButton::Left)
-                if area.contains(Position::new(mouse.column, mouse.row)) =>
-            {
+            MouseEventKind::Down(MouseButton::Left) if let Some(chars) = on_filter => {
+                if let Some(browser) = &mut self.modals.browser {
+                    browser.set_filter_cursor(chars);
+                }
+            }
+            MouseEventKind::Down(MouseButton::Left) if area.contains(position) => {
                 let index = first + usize::from(mouse.row - area.y);
                 let double = self.is_double_click(mouse);
                 let Some(browser) = &mut self.modals.browser else {
@@ -81,12 +96,21 @@ impl App {
     }
 
     pub(in crate::app) fn on_palette_mouse(&mut self, mouse: MouseEvent) {
-        let (area, first) = self.view.layout.palette;
-        let inside = area.contains(Position::new(mouse.column, mouse.row));
+        let place = self.view.layout.palette;
+        let (area, first) = place.list();
+        let position = Position::new(mouse.column, mouse.row);
+        let inside = area.contains(position);
         let Some(palette) = &mut self.modals.palette else {
             return;
         };
+        let on_filter = prompt_char_at(palette.input(), area, position, &self.view.theme);
         match mouse.kind {
+            MouseEventKind::Down(_) if !place.window.contains(position) => {
+                self.modals.palette = None;
+            }
+            MouseEventKind::Down(MouseButton::Left) if let Some(chars) = on_filter => {
+                palette.set_input_cursor(chars);
+            }
             MouseEventKind::Down(MouseButton::Left) if inside => {
                 let request = palette.choose(first + usize::from(mouse.row - area.y));
                 self.on_palette_request(request);
@@ -98,12 +122,21 @@ impl App {
     }
 
     pub(in crate::app) fn on_history_mouse(&mut self, mouse: MouseEvent) {
-        let (area, first) = self.view.layout.history;
-        let inside = area.contains(Position::new(mouse.column, mouse.row));
+        let place = self.view.layout.history;
+        let (area, first) = place.list();
+        let position = Position::new(mouse.column, mouse.row);
+        let inside = area.contains(position);
         let Some(list) = &mut self.modals.history else {
             return;
         };
+        let on_filter = prompt_char_at(list.input(), area, position, &self.view.theme);
         match mouse.kind {
+            MouseEventKind::Down(_) if !place.window.contains(position) => {
+                self.on_history_request(ListRequest::Cancel);
+            }
+            MouseEventKind::Down(MouseButton::Left) if let Some(chars) = on_filter => {
+                list.set_input_cursor(chars);
+            }
             MouseEventKind::Down(MouseButton::Left) if inside => {
                 let index = first + usize::from(mouse.row - area.y);
                 if index < list.shown().len() {
@@ -117,12 +150,21 @@ impl App {
     }
 
     pub(in crate::app) fn on_runs_mouse(&mut self, mouse: MouseEvent) {
-        let (area, first) = self.view.layout.runs;
-        let inside = area.contains(Position::new(mouse.column, mouse.row));
+        let place = self.view.layout.runs;
+        let (area, first) = place.list();
+        let position = Position::new(mouse.column, mouse.row);
+        let inside = area.contains(position);
         let Some(window) = &mut self.modals.runs else {
             return;
         };
+        let on_filter = prompt_char_at(window.input(), area, position, &self.view.theme);
         match mouse.kind {
+            MouseEventKind::Down(_) if !place.window.contains(position) => {
+                self.on_runs_request(crate::runs::RunsRequest::Cancel);
+            }
+            MouseEventKind::Down(MouseButton::Left) if let Some(chars) = on_filter => {
+                window.set_input_cursor(chars);
+            }
             MouseEventKind::Down(MouseButton::Left) if inside => {
                 let index = first + usize::from(mouse.row - area.y);
                 if index < window.shown_len() {
@@ -232,6 +274,10 @@ impl App {
             let inside_colors = settings.fields.iter().any(|(field, area)| {
                 *field == SettingsField::ThemeColors && area.contains(position)
             });
+            let inside_themes = settings
+                .fields
+                .iter()
+                .any(|(field, area)| *field == SettingsField::Themes && area.contains(position));
             if let Some(form) = &mut self.modals.settings_form {
                 let delta = if mouse.kind == MouseEventKind::ScrollUp {
                     -WHEEL_ROWS
@@ -242,6 +288,8 @@ impl App {
                     form.move_shortcut_command(delta);
                 } else if inside_colors {
                     form.scroll_theme_color(delta);
+                } else if inside_themes {
+                    form.scroll_theme_list(delta.signum());
                 }
             }
             return;

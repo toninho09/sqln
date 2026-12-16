@@ -4,6 +4,27 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Command entries by mouse — 2026-12-16
+
+Every command is reachable with the mouse, through the palette or through the menu of a panel.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Menu button | `[Menu]` stands before `[Quit]` at the right end of the tab row, also on the home screen, and opens the palette as `Ctrl+P` | A menu bar; a clickable status line | User choice (option B). One button reaches every command, and the text button works without colors and Nerd Fonts |
+| Right button | It places the cursor as the left button (tree row, grid cell, editor, diagram box), without a drag or a double click, then opens the commands of the focused panel in a list | Only `Ctrl+W Space` | The mouse alone reaches the commands of the place under the pointer |
+| Editor selection | A right click inside the selection keeps it; outside it, the cursor moves there | Moving the cursor always | "Copy", "Run selection" and "Format" act on the selected text |
+| Menu rows | The commands of `context_commands`, also those without a key, with the key when one runs it. A running task puts `Stop` first in any panel. The editor lists its SQL commands first (run, script, plan, format, comment) | Only the commands with a key, as `Ctrl+W Space` | The mouse needs no key |
+| Bars of a panel | The buttons of a console open the commands of its editor and keep the cursor; the WHERE and ORDER BY fields, the buttons, the sections and the pager of a table open the commands of the table and keep the cursor of the grid | The palette | The bar acts on that panel |
+| Parameters | A right click on the parameters selects the row under the pointer and opens their commands: Stop while running, Run statement, Run script, and Collapse or expand. A left click on the name of a parameter selects its row and keeps the field in focus; the status line shows `PARAMETERS` | The palette | The panel has its own commands, and the text of its fields stays |
+| Outside a panel | The tab row, the explorer filter and a panel without commands open the palette | Doing nothing | Each right click leads to commands |
+| Stale command | The choice checks the panel and the availability again; a command that no longer applies shows a refusal and does nothing | Running it anyway | The state can change while the list is open |
+| Modals | A right click in a modal does nothing; a click outside a modal does not close it, except in the lists below | Closing on an outside click | The typed text of a form stays |
+| Menu of the right button | The menu opens at the pointer, below and to the right, or above and to the left at the edge of the screen; it is as wide as its longest command, each key stands at the right edge in the hint style, and past 16 rows it scrolls with a scrollbar | A centered list with the key after the label | A menu next to the click reads as the menu of that place, and aligned keys read at a glance |
+| Command lists | A left or right click outside the menu of the right button, another list of choices, the command palette, the query history, the statement runs, or the help closes it, as `Esc`; a click on its border keeps it | A close button | These lists hold no typed value, so the mouse needs a way out without the keyboard |
+| Double click | On a connection it opens the console, as `Enter`; on a grid cell it opens the value window (`GridOpenValue`), as `Enter`. The header and the row number keep their single click | Editing the cell | `Enter` is the meaning users know; the edit stays in the menu and on `F2` |
+| List filters | A click on the filter of the palette, history, statement runs, file browser and help puts the cursor under the pointer, by display width | Focus only | The same rule as the fields of a form |
+| Theme list | The wheel on the list of themes in the settings moves the selection, as `Up` and `Down` | Scrolling without selecting | The list shows the selected row in its middle |
+
 ## Chart SVG and diagram scale — 2026-12-15
 
 The chart view exports SVG and the diagram SVG gains a scale.

@@ -415,6 +415,16 @@ enum PickerKind {
         connection: ConnectionId,
         choices: Vec<folders::FolderChoice>,
     },
+    /// The commands of a panel, opened by the right button. `None` is the panel of the
+    /// query parameters.
+    Commands {
+        region: Option<Region>,
+        actions: Vec<crate::input::Action>,
+        /// The key of each command, empty without a key.
+        keys: Vec<String>,
+        /// The cell of the right click: the menu opens next to it.
+        at: ratatui::layout::Position,
+    },
     /// The templates of a relation, then the DDL entry of a relation or an object.
     Generate {
         request: Option<SqlRequest>,

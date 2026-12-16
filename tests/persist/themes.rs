@@ -630,6 +630,28 @@ fn the_themes_work_with_the_mouse() {
 }
 
 #[test]
+fn the_wheel_moves_the_selected_theme_of_the_list() {
+    let (store, _) = reopening_store("p-theme-wheel", "{}");
+    save_theme_file(&store, "first", "First");
+    save_theme_file(&store, "second", "Second");
+    let mut session = Session::start(&store);
+    session.open_theme_settings();
+    let selected = |session: &Session| {
+        session
+            .app
+            .settings_form()
+            .expect("the settings are open")
+            .theme_selected()
+    };
+    let before = selected(&session);
+    let (column, row) = session.locate("First");
+    session.mouse(MouseEventKind::ScrollDown, column, row);
+    assert_eq!(selected(&session), before + 1);
+    session.mouse(MouseEventKind::ScrollUp, column, row);
+    assert_eq!(selected(&session), before);
+}
+
+#[test]
 fn an_edit_of_a_custom_theme_keeps_its_id_and_writes_at_the_save() {
     if ColorEnv::read().no_color {
         return;

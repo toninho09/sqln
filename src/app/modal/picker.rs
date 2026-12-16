@@ -5,6 +5,8 @@ use ratatui::Frame;
 
 use super::ModalView;
 use crate::app::App;
+use crate::app::PickerKind;
+use crate::ui::console::{MenuRow, draw_command_menu};
 use crate::ui::{draw_picker, text};
 
 pub(super) const VIEW: ModalView = ModalView {
@@ -45,6 +47,23 @@ fn on_key(app: &mut App, key: KeyEvent) {
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(picker) = &app.modals.picker {
+        if let PickerKind::Commands { keys, at, .. } = &picker.kind {
+            let rows: Vec<MenuRow> = picker
+                .items
+                .iter()
+                .zip(keys)
+                .map(|(label, key)| MenuRow { label, key })
+                .collect();
+            app.view.layout.picker = draw_command_menu(
+                frame,
+                &picker.title,
+                &rows,
+                picker.cursor,
+                *at,
+                &app.view.theme,
+            );
+            return;
+        }
         let items: Vec<&str> = picker.items.iter().map(String::as_str).collect();
         app.view.layout.picker = draw_picker(
             frame,

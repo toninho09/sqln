@@ -42,6 +42,21 @@ impl RunsWindow {
         }
     }
 
+    /// The filter of the list on screen: the runs of a statement, or the statements.
+    pub fn input(&self) -> &crate::line_input::LineInput {
+        match &self.runs {
+            Some(runs) => runs.input(),
+            None => self.statements.input(),
+        }
+    }
+
+    pub fn set_input_cursor(&mut self, chars: usize) {
+        match &mut self.runs {
+            Some(runs) => runs.set_input_cursor(chars),
+            None => self.statements.set_input_cursor(chars),
+        }
+    }
+
     pub fn show_runs(&mut self, rows: Vec<RunRow>) {
         self.runs = Some(FilterList::new(rows, |row| {
             format!("{} {} {} {}", row.age, row.ms, row.delta, row.note)

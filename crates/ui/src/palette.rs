@@ -174,6 +174,10 @@ impl Palette {
         self.list.input()
     }
 
+    pub fn set_input_cursor(&mut self, chars: usize) {
+        self.list.set_input_cursor(chars);
+    }
+
     pub fn cursor(&self) -> usize {
         self.list.cursor()
     }

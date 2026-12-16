@@ -90,6 +90,27 @@ impl SqlEditor {
         }
     }
 
+    /// Places the cursor for the menu of the right button. A pointer inside the selection
+    /// keeps it, so the commands of the menu act on the selected text.
+    pub fn point_for_menu(&mut self, column: u16, row: u16) {
+        let mouse = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: crossterm::event::KeyModifiers::NONE,
+        };
+        let Some(position) = self.pointer_position(mouse) else {
+            return;
+        };
+        let inside = self.selection_range().is_some_and(|(start, end)| {
+            let at = (position.row, position.col);
+            (start.row, start.col) <= at && at <= (end.row, end.col)
+        });
+        if !inside {
+            self.on_mouse(mouse);
+        }
+    }
+
     pub(super) fn point_conventional(&mut self, mouse: MouseEvent, position: Index2) {
         if matches!(mouse.kind, MouseEventKind::Down(_)) {
             self.anchor = None;

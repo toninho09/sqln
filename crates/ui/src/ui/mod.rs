@@ -47,9 +47,9 @@ use ratatui::widgets::{
 
 pub use self::conflicts::{ConflictLayout, ConflictRowView, draw_conflicts};
 pub use self::console::{
-    ConsoleLayout, MainTab, TabView, column_edge_at, draw_console, draw_dialog, draw_main_tabs,
-    draw_overlay, draw_picker, draw_small_terminal, grid_cell_at, grid_row_number_at,
-    header_column_at, main_tab_at, main_tab_label, run_badge, tab_at,
+    ConsoleLayout, MainTab, TabButtons, TabView, column_edge_at, draw_console, draw_dialog,
+    draw_main_tabs, draw_overlay, draw_picker, draw_small_terminal, grid_cell_at,
+    grid_row_number_at, header_column_at, main_tab_at, main_tab_label, run_badge, tab_at,
 };
 use self::kit::list::viewport;
 use self::kit::style::{self, ListRow};

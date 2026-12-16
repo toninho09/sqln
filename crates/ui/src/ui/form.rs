@@ -473,4 +473,5 @@ fn draw_schema_list(
             frame.render_widget(Paragraph::new(line), area);
         },
     )
+    .list()
 }

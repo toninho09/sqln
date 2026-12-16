@@ -56,8 +56,11 @@ impl App {
         .areas(area);
         self.view.layout.body = body;
         let views = self.tab_views();
-        (self.view.layout.main_tabs, self.view.layout.quit) =
+        let buttons;
+        (self.view.layout.main_tabs, buttons) =
             draw_main_tabs(frame, tabs, views, self.active_tab(), &self.view.theme);
+        self.view.layout.menu = buttons.menu;
+        self.view.layout.quit = buttons.quit;
         if tall {
             draw_rule(frame, rule, &self.view.theme);
         }
@@ -317,7 +320,7 @@ impl App {
             return StatusPanel::Results;
         }
         if console.focus == Focus::Parameters {
-            return StatusPanel::Filter;
+            return StatusPanel::Parameters;
         }
         if !self.vim() {
             return StatusPanel::Editor;

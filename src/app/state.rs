@@ -135,6 +135,8 @@ pub(super) struct ScreenLayout {
     pub(super) main_tabs: Vec<MainTab>,
     /// The **Quit** button at the right end of the main tabs.
     pub(super) quit: Rect,
+    /// The **Menu** button before **Quit**. It opens the command palette.
+    pub(super) menu: Rect,
     pub(super) agent_bar: crate::ui::agent::BarTargets,
     pub(super) agent_card: crate::ui::agent::CardTargets,
     /// The item of the card in the last frame. A click acts on this item.
@@ -166,13 +168,13 @@ pub(super) struct ScreenLayout {
     /// serial of the dialog that the frame drew.
     pub(super) dialog: (Vec<(u16, u16, usize)>, u16, u64),
     /// The area of the open list, with the index of its first row.
-    pub(super) picker: (Rect, usize),
+    pub(super) picker: crate::ui::kit::list::ListPlace,
     /// The list of the command palette, with the index of its first row.
-    pub(super) palette: (Rect, usize),
+    pub(super) palette: crate::ui::kit::list::ListPlace,
     /// The list of the query history, with the index of its first row.
-    pub(super) history: (Rect, usize),
+    pub(super) history: crate::ui::kit::list::ListPlace,
     /// The list of the statement runs, with the index of its first row.
-    pub(super) runs: (Rect, usize),
+    pub(super) runs: crate::ui::kit::list::ListPlace,
     /// The list of the file browser, with the index of its first row.
     pub(super) browser: (Rect, usize),
 }

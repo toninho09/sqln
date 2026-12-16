@@ -1,6 +1,7 @@
 // The table view: tabs, pages, the filter bar, sorting, the budget, and the pool.
 // The queries come from a recording connector. The data tests use real SQLite files.
 
+mod context_menu;
 mod copy_as;
 mod count;
 mod filter;

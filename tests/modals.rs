@@ -370,7 +370,7 @@ fn the_mouse_gets_all_rows_of_a_long_list() {
     let mut area = (Rect::default(), usize::MAX);
     terminal
         .draw(|frame| {
-            area = draw_picker(frame, "Choose", &items, 29, false, &Theme::plain());
+            area = draw_picker(frame, "Choose", &items, 29, false, &Theme::plain()).list();
         })
         .unwrap();
     // With a cursor on the last row, a list that needs no scroll starts at its first row.

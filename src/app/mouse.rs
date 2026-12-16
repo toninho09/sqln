@@ -13,7 +13,7 @@ use crate::export_form::Field;
 use crate::filter_list::ListRequest;
 use crate::form::FormRequest;
 use crate::input::Action;
-use crate::navigator::{MIN_MAIN_WIDTH, MIN_WIDTH, Navigator, RowKind};
+use crate::navigator::{MIN_MAIN_WIDTH, MIN_WIDTH, Navigator, Row, RowKind};
 use crate::result::ResultTab;
 use crate::settings::{Field as SettingsField, SettingsRequest};
 use crate::store::Scope;
@@ -28,6 +28,7 @@ use crate::ui::{
     section_at, tab_at,
 };
 
+mod context;
 mod windows;
 
 const WHEEL_ROWS: isize = 3;
@@ -128,6 +129,7 @@ impl App {
                 self.on_agent_card(position);
             }
             MouseEventKind::Down(MouseButton::Left) => self.on_press(mouse, position),
+            MouseEventKind::Down(MouseButton::Right) => self.on_context_press(mouse, position),
             MouseEventKind::Drag(MouseButton::Left) if self.input.drag.is_some() => {
                 self.on_drag(mouse)
             }
@@ -187,6 +189,10 @@ impl App {
             self.input.drag = Some(Drag::Navigator);
         } else if layout.quit.contains(position) {
             self.request_exit();
+        } else if layout.menu.contains(position) {
+            self.input.pending_key = None;
+            self.input.command_page = None;
+            self.perform(Action::OpenPalette, false);
         } else if layout.agent_bar.review.contains(position) {
             self.input.pending_key = None;
             self.input.command_page = None;
@@ -235,6 +241,22 @@ impl App {
             .contains(position)
         {
             self.perform(Action::ToggleParameters, false);
+        } else if let Some(index) = self
+            .view
+            .layout
+            .console
+            .parameters
+            .names
+            .iter()
+            .find(|(_, area)| area.contains(position))
+            .map(|(index, _)| *index)
+        {
+            // The name selects the row and keeps the field in focus and its text.
+            self.workspace.navigator_focused = false;
+            let console = self.console_mut();
+            console.focus = Focus::Parameters;
+            console.editor.close_suggestions();
+            console.parameters.selected = index;
         } else if let Some((index, column, rect)) = self
             .view
             .layout
@@ -323,7 +345,7 @@ impl App {
                 bar.focus = crate::result::RangeFocus::None;
             }
             if !self.on_chart_press(position) && !self.start_column_drag(mouse) {
-                self.point_at_cell(mouse, false);
+                self.press_cell(mouse);
             }
         } else if in_editor {
             self.workspace.navigator_focused = false;
@@ -382,7 +404,7 @@ impl App {
                 .and_then(|tab| header_column_at(&tab.result, area, mouse.column, mouse.row));
             match header {
                 Some(column) => self.sort_table(column),
-                None => self.point_at_cell(mouse, false),
+                None => self.press_cell(mouse),
             }
         }
     }
@@ -398,7 +420,7 @@ impl App {
         }
         self.workspace.navigator_focused = false;
         if !self.start_column_drag(mouse) {
-            self.point_at_cell(mouse, false);
+            self.press_cell(mouse);
         }
     }
 
@@ -441,17 +463,25 @@ impl App {
         }
     }
 
-    fn on_navigator_press(&mut self, mouse: MouseEvent) {
+    /// Focuses the explorer and selects the row under the pointer. It returns the index
+    /// and the row, or `None` below the last row.
+    fn select_navigator_row(&mut self, mouse: MouseEvent) -> Option<(usize, Row)> {
         self.workspace.navigator_focused = true;
         let area = self.view.layout.navigator;
         let index = self.workspace.navigator.top + usize::from(mouse.row - area.y);
         let rows = self.workspace.navigator.rows(&self.workspace.connections);
-        let Some(row) = rows.get(index).copied() else {
-            return;
-        };
+        let row = rows.get(index).copied()?;
         self.workspace
             .navigator
             .select_index(index, &self.workspace.connections);
+        Some((index, row))
+    }
+
+    fn on_navigator_press(&mut self, mouse: MouseEvent) {
+        let area = self.view.layout.navigator;
+        let Some((index, row)) = self.select_navigator_row(mouse) else {
+            return;
+        };
         // The mark of a branch stands after the indent of its row.
         let mark = usize::from(area.x + TREE_PAD) + row.indent() * 2;
         if usize::from(mouse.column) == mark && Navigator::is_branch(&row) {
@@ -471,6 +501,8 @@ impl App {
                 RowKind::Table | RowKind::View => self.open_table(&row),
                 RowKind::Console => self.open_tree_console(&row),
                 RowKind::Object(_) => self.open_row_definition(&row),
+                // As `Enter`: the console of the connection opens.
+                RowKind::Connection => self.perform(Action::NavigatorOpen, false),
                 _ => {}
             }
         }
@@ -744,6 +776,19 @@ impl App {
             result.view.select_row(row, &result.table);
         } else if let Some((row, col)) = grid_cell_at(result, area, mouse.column, mouse.row) {
             result.view.move_to(row, col, &result.table, extend);
+        }
+    }
+
+    /// A click on a cell of the grid: it moves the cursor, and a second click on the same
+    /// cell opens the value as `Enter`.
+    fn press_cell(&mut self, mouse: MouseEvent) {
+        let on_cell = self.active_grid().is_some_and(|(result, area)| {
+            grid_row_number_at(result, area, mouse.column, mouse.row).is_none()
+                && grid_cell_at(result, area, mouse.column, mouse.row).is_some()
+        });
+        self.point_at_cell(mouse, false);
+        if on_cell && self.is_double_click(mouse) && self.command_available(Action::GridOpenValue) {
+            self.perform(Action::GridOpenValue, false);
         }
     }
 }

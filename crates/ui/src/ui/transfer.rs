@@ -196,6 +196,7 @@ fn draw_key_list(frame: &mut Frame, open: &KeyList, theme: &Theme) -> (Rect, usi
             frame.render_widget(Paragraph::new(line), area);
         },
     )
+    .list()
 }
 
 fn label(field: Field) -> &'static str {

@@ -145,16 +145,18 @@ fn a_console_runs_commands_and_ignores_the_manual_mode() {
 }
 
 /// Reads the catalog through a command before the connection. Nothing but the command
-/// reaches `server`.
-fn connect_through(definition: &mut Definition, server: u16) {
+/// reaches `server`. `plain` is true when `server` has no TLS.
+fn connect_through(definition: &mut Definition, server: u16, plain: bool) {
     definition.pre_connect = Some(sqln_testkit::forwarding_command(server));
     let connector = sqln::connector::open(definition);
     runtime().block_on(async {
         // A command before the connection counts as remote, so the test server without
         // TLS needs the acceptance of a connection without TLS.
-        let refusal = connector.connect().await.err().unwrap();
-        assert_eq!(refusal.fix, Some(sqln::connector::Fix::PlainFallback));
-        connector.allow_plain_tls();
+        if plain {
+            let refusal = connector.connect().await.err().unwrap();
+            assert_eq!(refusal.fix, Some(sqln::connector::Fix::PlainFallback));
+            connector.allow_plain_tls();
+        }
         let mut session = connector.connect().await.unwrap();
         session.read_catalog().await.unwrap();
     });
@@ -175,6 +177,7 @@ fn a_command_before_the_connection_carries_the_session() {
         connect_through(
             &mut Definition::new("tunnel", Source::Network(target)),
             server,
+            true,
         );
     }
 }
@@ -195,6 +198,7 @@ fn a_command_before_the_connection_keeps_the_host_name_for_tls() {
     connect_through(
         &mut Definition::new("tunnel", Source::Network(target)),
         port.parse().unwrap(),
+        false,
     );
 }
 

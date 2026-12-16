@@ -313,6 +313,47 @@ fn an_unset_value_prevents_execution_and_empty_text_requires_enter() {
 }
 
 #[test]
+fn the_right_button_on_the_parameters_selects_the_row_and_lists_their_commands() {
+    let mut screen = Screen::new("parameters-right", KeyboardMode::Conventional);
+    screen.paste("SELECT :a, :b;");
+    screen.wait(|app| app.console().parameters.fields.len() == 2);
+    let shown = screen.screen(100, 30);
+    let (y, row) = shown
+        .lines()
+        .enumerate()
+        .filter(|(_, row)| row.contains(":b") && !row.contains("SELECT"))
+        .last()
+        .unwrap_or_else(|| panic!("{shown}"));
+    let x = row[..row.find(":b").unwrap()].chars().count();
+    screen.app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Right),
+        x as u16,
+        y as u16,
+    ));
+    assert_eq!(screen.app.console().focus, Focus::Parameters);
+    assert_eq!(screen.app.console().parameters.selected, 1);
+    let shown = screen.screen(100, 30);
+    assert!(shown.contains("╭ Parameters"), "{shown}");
+    assert!(
+        shown.contains("│ Collapse or expand query parameters"),
+        "{shown}"
+    );
+    // The command runs from the menu and the panel collapses.
+    let (y, row) = shown
+        .lines()
+        .enumerate()
+        .find(|(_, row)| row.contains("│ Collapse or expand query parameters"))
+        .unwrap();
+    let x = row[..row.find("│ Collapse").unwrap()].chars().count() + 1;
+    screen.app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        x as u16,
+        y as u16,
+    ));
+    assert!(screen.app.console().parameters.collapsed);
+}
+
+#[test]
 fn panel_scroll_resize_and_mouse_keep_fields_accessible() {
     let mut screen = Screen::new("parameters-scroll", KeyboardMode::Conventional);
     screen.paste("SELECT :a, :b, :c, :d, :e, :f, :g;");
@@ -595,4 +636,29 @@ impl crate::common::Drive for Screen {
     fn app_mut(&mut self) -> &mut App {
         &mut self.app
     }
+}
+
+#[test]
+fn a_click_on_the_name_of_a_parameter_selects_its_row_and_the_status_names_the_panel() {
+    let mut screen = Screen::new("parameters-name", KeyboardMode::Conventional);
+    screen.paste("SELECT :a, :b;");
+    screen.wait(|app| app.console().parameters.fields.len() == 2);
+    let shown = screen.screen(100, 30);
+    let (y, row) = shown
+        .lines()
+        .enumerate()
+        .filter(|(_, row)| row.contains(":b") && !row.contains("SELECT"))
+        .last()
+        .unwrap_or_else(|| panic!("{shown}"));
+    let x = row[..row.find(":b").unwrap()].chars().count() + 1;
+    screen.app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        x as u16,
+        y as u16,
+    ));
+    assert_eq!(screen.app.console().focus, Focus::Parameters);
+    assert_eq!(screen.app.console().parameters.selected, 1);
+    let shown = screen.screen(80, 24);
+    let status = shown.lines().rev().nth(1).unwrap();
+    assert!(status.starts_with(" PARAMETERS "), "{shown}");
 }

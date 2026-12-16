@@ -48,7 +48,7 @@ When the row is full, it scrolls as usual, and agent tabs stay after the other t
 The close of the last agent tab of a session with access asks **Close the agent tab**, with **Cancel** (initial focus) and **Revoke and close**.
 
 ```text
- console-1 X  console-2 X                      MCP · claude [3f2a9c1e] X  [Quit]
+ console-1 X  console-2 X              MCP · claude [3f2a9c1e] X  [Menu]  [Quit]
 ```
 
 Tab labels use `MCP ·` for agent consoles and analyses, `MCP off ·` without access, `Direct ·` for direct edits, and `SQL ·` for SQL that the agent placed and the user did not open yet.

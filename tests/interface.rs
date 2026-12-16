@@ -225,9 +225,9 @@ fn screen_with_connection(name: &str, theme: Theme) -> String {
     screen.screen(100, 30)
 }
 
-/// The columns of the **Quit** button at the right end of the row: one column before it,
-/// the label, and one column after it.
-const QUIT: u16 = 8;
+/// The columns of the **Menu** and **Quit** buttons at the right end of the row: one
+/// column before each button, its label, and one column after it.
+const QUIT: u16 = 16;
 
 /// Draws the main tabs on one row, and returns the part of the row with the tabs and the
 /// places of the tabs. `width` is the part of the tabs, without the button.

@@ -741,6 +741,17 @@ The initial focus always stays on the option with no effect on the database or t
 | Click on `<` or `>` in the result tab row | Select the nearest hidden tab on that side |
 | Click on the `×` of a tab | Close the tab, with the questions of `Ctrl+W c` |
 | Click on **Quit** | Quit, with the questions of `Ctrl+W q` |
+| Click on **Menu** | Open the command palette, as `Ctrl+P`. The button is also on the home screen |
+| Right click on a panel | Place the cursor as a click (tree row, grid cell, editor, diagram box), then open the commands of the panel in a menu at the pointer, also those without a key. In the editor, a right click inside the selection keeps it. A command that no longer applies when chosen is refused with a message |
+| Right click on the buttons of a console, or on the fields, buttons, or pager of a table | Open the commands of the editor or of the table, and keep the cursor. A running task puts Stop first |
+| Click on the name of a query parameter | Select its row and keep the field in focus |
+| Right click on the query parameters | Select the row under the pointer and open the commands of the panel: Stop while running, Run statement, Run script, Collapse or expand |
+| Right click outside a panel | Open the command palette: tab row, explorer filter, and a panel without commands |
+| Click outside a command menu, a list of choices, the palette, the history, the statement runs, or the help | Close it, as `Esc` |
+| Double click on a connection | Open its console, as `Enter` |
+| Double click on a grid cell | Open the value window, as `Enter`. The header and the row number keep their single click |
+| Click on the filter of the palette, history, statement runs, file browser, or help | Put the cursor under the pointer |
+| Wheel on the list of themes in the settings | Move the selected theme, as `Up` and `Down` |
 | Click on the `EXPLORER` title | Give focus to the explorer |
 | Click on the table header | Apply sorting: ascending, descending, and no order |
 | Click on a row number in a result or table grid | Select all columns of that loaded row, including hidden columns |

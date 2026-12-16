@@ -56,7 +56,7 @@ The Emacs mode of a library does not automatically equal the conventional shortc
 
 ## Mouse and panel sizes
 
-Mouse support must complement the keyboard navigation.
+Every command is reachable with the mouse: the **Menu** button opens the palette, and the right button opens the commands of the panel under the pointer (decision "Command entries by mouse" in `docs/decisions/interface.md`).
 Crossterm captures the needed events; the application needs to map them to the interface actions.
 
 **Defined:** allow dragging dividers to resize the panels and collapsing the side navigator.

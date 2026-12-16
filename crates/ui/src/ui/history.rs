@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::kit::list::{ListWindow, draw_list_window};
+use super::kit::list::{ListPlace, ListWindow, draw_list_window};
 use super::kit::style::{self, ListRow};
 use super::text;
 use super::theme::Theme;
@@ -45,7 +45,7 @@ fn draw_row(frame: &mut Frame, area: Rect, row: &HistoryRow, selected: bool, the
 }
 
 /// Draws the window. It returns the area of the list and the index of its first row.
-pub fn draw_history(frame: &mut Frame, list: &HistoryList, theme: &Theme) -> (Rect, usize) {
+pub fn draw_history(frame: &mut Frame, list: &HistoryList, theme: &Theme) -> ListPlace {
     let window = ListWindow {
         title: text::TITLE_HISTORY,
         empty: text::NO_HISTORY_MATCH,

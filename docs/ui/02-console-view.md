@@ -59,6 +59,8 @@ Closing another tab does not change the tab on screen. Closing the last tab show
 A tab cut by the line does not show `×`. A click on it opens the whole tab.
 **Quit:** the right end of the tab row holds the `Quit` button, in the style of the console buttons (`[Quit]` without color). A click quits as `Ctrl+W q`: a running statement, an export of a table or compare tab, or an open transaction asks first. The button is also on the home screen, and the tabs stop one column before it.
 
+**Menu:** the `Menu` button stands before `Quit`, in the same style (`[Menu]  [Quit]`). A click opens the command palette, as `Ctrl+P`, also on the home screen. The tabs stop one column before it.
+
 **Loki range bar:** a LogQL result shows three fields above the grid:
 
 ```text
@@ -160,7 +162,7 @@ The credential wait stays on the line while the wait lasts, and ends with it.
 A write that keeps failing repeats the alert on each new attempt.
 The invalid configuration hint stays until `Ctrl+W r` loads a valid file.
 
-**Focus:** the status bar label names the place of the keys: `EDITOR`, `RESULTS`, `EXPLORER`, `FILTER`, or `TABLE`.
+**Focus:** the status bar label names the place of the keys: `EDITOR`, `RESULTS`, `EXPLORER`, `FILTER`, `PARAMETERS`, or `TABLE`.
 In the Vim mode, the editor shows `NORMAL`, `INSERT`, or `VISUAL`.
 The title of the focused panel uses the highlight color.
 The current line of the editor and the grid appears only in the focused panel.

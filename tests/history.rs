@@ -440,8 +440,6 @@ fn a_click_on_a_row_inserts_its_statement_and_does_not_run_it() {
     let column = line[..line.find("SELECT 1").unwrap()].chars().count();
     let left = MouseEventKind::Down(MouseButton::Left);
 
-    session.mouse(left, 0, 0);
-    assert!(session.screen().contains("Query history"), "outside");
     session.mouse(left, column as u16, y as u16);
     session.idle();
     assert!(!session.screen().contains("Query history"));
@@ -801,4 +799,22 @@ fn a_secret_stays_out_of_the_profile() {
     let mut session = Session::new("profile-secret", "{}");
     session.run("SELECT password FROM t");
     assert_eq!(profiles(&session), []);
+}
+
+#[test]
+fn a_click_outside_the_history_and_the_statement_runs_closes_them() {
+    let mut session = Session::new("history-outside", "{}");
+    session.run("SELECT a FROM t WHERE a = 41");
+    session.open_window();
+    assert!(session.screen().contains("Query history"));
+    session.mouse(MouseEventKind::Down(MouseButton::Left), 0, 29);
+    let screen = session.screen();
+    assert!(!screen.contains("Query history"), "{screen}");
+    session.app.on_event(Event::Key(ctrl('p')));
+    session.write("statement runs");
+    session.press(KeyCode::Enter);
+    assert!(session.screen().contains("Statement runs"));
+    session.mouse(MouseEventKind::Down(MouseButton::Right), 0, 29);
+    let screen = session.screen();
+    assert!(!screen.contains("Statement runs"), "{screen}");
 }

@@ -19,6 +19,8 @@ use crate::sql::parameters::Kind;
 pub struct ParameterLayout {
     pub header: Rect,
     pub rows: Vec<(usize, [Rect; 3])>,
+    /// The name of each row, before its fields. A click on it selects the row.
+    pub names: Vec<(usize, Rect)>,
     pub area: Rect,
 }
 
@@ -100,6 +102,7 @@ pub fn draw(
     let mut layout = ParameterLayout {
         header,
         rows: Vec::new(),
+        names: Vec::new(),
         area,
     };
     if panel.collapsed {
@@ -139,7 +142,7 @@ pub fn draw(
             height: 1,
             ..area
         };
-        let [label, kind, value, set, _scroll] = Layout::horizontal([
+        let [name, kind, value, set, _scroll] = Layout::horizontal([
             Constraint::Length(names),
             Constraint::Length(9),
             Constraint::Min(1),
@@ -157,12 +160,12 @@ pub fn draw(
             Paragraph::new(
                 fit(
                     &format!("{}:{}", if field.invalid { "!" } else { " " }, field.name),
-                    label.width.into(),
+                    name.width.into(),
                 )
                 .0,
             )
             .style(style),
-            label,
+            name,
         );
         let kind_index = match field.kind {
             Kind::Text => 0,
@@ -209,6 +212,7 @@ pub fn draw(
         };
         frame.render_widget(Paragraph::new(format!("[{label}]")).style(set_style), set);
         layout.rows.push((index, [kind, value, set]));
+        layout.names.push((index, name));
     }
     draw_scrollbar(
         frame.buffer_mut(),

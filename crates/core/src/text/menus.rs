@@ -23,6 +23,7 @@ pub const STATUS_VISUAL: &str = "VISUAL";
 pub const STATUS_RESULTS: &str = "RESULTS";
 pub const STATUS_EXPLORER: &str = "EXPLORER";
 pub const STATUS_FILTER: &str = "FILTER";
+pub const STATUS_PARAMETERS: &str = "PARAMETERS";
 pub const STATUS_TABLE: &str = "TABLE";
 pub const STATUS_DIAGRAM: &str = "DIAGRAM";
 pub const STATUS_HOME: &str = "HOME";
@@ -226,6 +227,15 @@ pub const CONTROL_SCRIPT: &str = MENU_SCRIPT;
 pub const CONTROL_STOP: &str = "Stop";
 /// The button at the right end of the main tabs. It quits as `Ctrl+W q`.
 pub const CONTROL_QUIT: &str = "Quit";
+/// The button before **Quit**. It opens the command palette, so the mouse reaches every
+/// command.
+pub const CONTROL_MENU: &str = "Menu";
+
+/// The refusal of a command of the menu of the right button that no longer applies,
+/// because the focus or the state changed after the menu opened.
+pub fn menu_command_gone(command: &str) -> String {
+    format!("{command} no longer applies here. Open the menu again.")
+}
 pub const CONTROL_COMMIT: &str = "Commit";
 pub const CONTROL_ROLLBACK: &str = "Rollback";
 pub const REGION_EDITOR: &str = "Editor";

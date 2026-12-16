@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::kit::list::{ListWindow, draw_list_window};
+use super::kit::list::{ListPlace, ListWindow, draw_list_window};
 use super::kit::style::{self, ListRow};
 use super::text;
 use super::theme::Theme;
@@ -59,7 +59,7 @@ fn draw_run(frame: &mut Frame, area: Rect, row: &RunRow, selected: bool, theme: 
     frame.render_widget(Paragraph::new(line), area);
 }
 
-pub fn draw_runs(frame: &mut Frame, window: &RunsWindow, theme: &Theme) -> (Rect, usize) {
+pub fn draw_runs(frame: &mut Frame, window: &RunsWindow, theme: &Theme) -> ListPlace {
     let list_window = ListWindow {
         title: text::TITLE_STATEMENT_RUNS,
         empty: text::NO_RUNS_MATCH,

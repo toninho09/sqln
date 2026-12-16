@@ -188,6 +188,13 @@ impl App {
                     self.picked_sql_file_connection(connection, path);
                 }
             }
+            PickerKind::Commands {
+                region, actions, ..
+            } => {
+                if let Some(action) = actions.get(cursor) {
+                    self.choose_menu_command(region, *action);
+                }
+            }
             PickerKind::CopyAs { formats } => {
                 if let Some(format) = formats.get(cursor) {
                     self.copy_as(*format);
