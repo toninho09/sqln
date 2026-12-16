@@ -1,6 +1,6 @@
 //! The connection form, credentials, trust, and connection changes.
 
-use super::{HintPart, count, plural};
+use super::{HintPart, OPTION_CONNECT_WITHOUT_TLS, count, plural};
 
 pub const FORM_GENERAL: &str = "General";
 pub const FORM_ADDRESS: &str = "Address";
@@ -433,6 +433,9 @@ pub fn fix_hint(fix: crate::failure::Fix) -> String {
     let advice = match fix {
         Fix::TlsOff => format!(
             "the server has no TLS. In the connection, set {FIELD_TLS} to {VALUE_TLS_AUTO} or {VALUE_TLS_OFF}."
+        ),
+        Fix::PlainFallback => format!(
+            "the remote server has no TLS, so the password and the data would travel without encryption. In the interface, answer \"{OPTION_CONNECT_WITHOUT_TLS}\"; with --execute, describe, or watch, use --yes; or in the connection set {FIELD_TLS} to {VALUE_TLS_OFF}."
         ),
         Fix::TlsOn => format!(
             "the server needs TLS. In the connection, set {FIELD_TLS} to {VALUE_TLS_AUTO} or \"{VALUE_TLS_VERIFY}\"."

@@ -72,6 +72,18 @@ pub fn answer_too_large(source: &str, limit: usize) -> String {
 }
 pub const TLS_FALLBACK_NOTICE: &str =
     "The server does not support TLS. SQLN connected without TLS.";
+pub const TLS_PLAIN_REFUSED: &str =
+    "The remote server does not support TLS, and SQLN did not connect without TLS.";
+pub const TITLE_PLAIN_TLS: &str = "Connection without TLS";
+pub const OPTION_CONNECT_WITHOUT_TLS: &str = "Connect without TLS";
+pub const PLAIN_TLS_ALLOWED: &str =
+    "SQLN connects without TLS until the disconnect. Repeat the action that failed.";
+pub const PLAIN_TLS_CANCELED: &str = "SQLN did not connect without TLS.";
+pub fn plain_tls_question(connection: &str) -> String {
+    format!(
+        "The server of {connection} does not support TLS. Without TLS, the password and the data travel without encryption, and anyone on the network can read or change them. Connect without TLS until the disconnect?"
+    )
+}
 pub const REDIS_SERVER_HAS_NO_TLS: &str = "The server answered without TLS.";
 pub const REDIS_SERVER_NEEDS_TLS: &str = "The server did not answer without TLS.";
 pub const REDIS_SOCKET_TLS: &str = "A Unix socket does not use TLS. Turn off TLS.";

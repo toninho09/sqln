@@ -47,7 +47,7 @@ The HTTP or HTTPS copy option writes the data to a temporary folder. **Stop** re
 
 Without a TLS choice, SQLN uses the automatic mode:
 
-- A remote address uses TLS with certificate and hostname verification. When the server answers that it has no TLS, SQLN connects without TLS and writes a notice in **Messages** (stderr in batch mode).
+- A remote address uses TLS with certificate and hostname verification. When the server answers that it has no TLS, SQLN asks before it connects without TLS; the acceptance lasts until the disconnect. In batch mode, `--execute --yes` accepts it, and without `--yes` the connection fails. After the acceptance, a notice in **Messages** (stderr in batch mode) records the connection without TLS.
 - `localhost`, loopback IP addresses, and Unix sockets start without TLS. When the server refuses a connection without TLS, SQLN connects with verified TLS.
 - A connection with a command before the connection, such as `ssh -L`, counts as a remote address, also when its host is `localhost`.
 - A certificate or hostname error never causes a connection without TLS.

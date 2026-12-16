@@ -323,6 +323,9 @@ pub trait Connector: Send + Sync {
     /// Stops what the connector keeps for its sessions, such as the command before a
     /// connection. The application calls it after a disconnect.
     async fn release(&self) {}
+    /// Accepts a connection without TLS to a remote server that answers that it has no
+    /// TLS, until the next `release`. A connector without automatic TLS ignores it.
+    fn allow_plain_tls(&self) {}
 }
 
 /// The reads of the catalog: schemas, relations, columns, and keys. Each session

@@ -388,6 +388,9 @@ impl App {
             }
             ExecEvent::Disconnected { connection, pool } => self.on_disconnected(connection, pool),
             ExecEvent::IdleClosed { connection } => self.on_idle_closed(connection),
+            ExecEvent::PlainTlsOffered { connection, pool } => {
+                self.on_plain_tls_offered(connection, pool);
+            }
             ExecEvent::PasswordRefused { connection, pool } => {
                 crate::log::event("password refused");
                 self.on_password_refused(connection, pool);

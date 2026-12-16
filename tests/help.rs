@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::common::{alt, ctrl, key};
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+use crate::common::{alt, ctrl, key, mouse};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
@@ -420,12 +420,7 @@ fn help_captures_typing_paste_command_keys_and_mouse_events() {
     assert!(!app.console().is_busy());
     app.on_event(Event::Key(ctrl('u')));
     let first = app_screen(&mut app);
-    app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::ScrollDown,
-        column: 10,
-        row: 10,
-        modifiers: KeyModifiers::NONE,
-    }));
+    app.on_event(mouse(MouseEventKind::ScrollDown, 10, 10));
     assert_ne!(app_screen(&mut app), first);
     assert_eq!(app.console().editor.text(), before);
     app.on_event(Event::Key(key(KeyCode::Esc)));

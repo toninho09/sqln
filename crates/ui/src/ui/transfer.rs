@@ -1,16 +1,17 @@
 //! The transfer dialog.
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use unicode_width::UnicodeWidthStr;
 
 use super::console::draw_grid;
 use super::kit::buttons::{self, RowOptions};
 use super::kit::feedback::message_style;
 use super::kit::form::{browse_width, draw_browse_button};
-use super::kit::input::{self, FieldMode, FieldText};
+use super::kit::input::{self, FieldMode, FieldText, TextSpot};
 use super::kit::list::{ListWindow, draw_list_window};
 use super::kit::modal::open_modal;
 use super::kit::panel::draw_panel_title;
@@ -32,6 +33,8 @@ pub struct TransferLayout {
     pub key_button: Option<Rect>,
     /// The rows of the open column list and the index of its first row.
     pub list: (Rect, usize),
+    /// The text values on screen. A click puts the cursor under the pointer.
+    pub texts: Vec<(Field, TextSpot)>,
 }
 
 pub fn draw_transfer(frame: &mut Frame, form: &TransferForm, theme: &Theme) -> TransferLayout {
@@ -86,7 +89,10 @@ pub fn draw_transfer(frame: &mut Frame, form: &TransferForm, theme: &Theme) -> T
                 {
                     spans.push(Span::styled(text::TRANSFER_KEY_HINT, theme.hint));
                 } else if let Some(input) = input {
-                    let line = input::line(
+                    let prefix = format!("{}: ", label(field));
+                    let offset = u16::try_from(prefix.width()).unwrap_or(u16::MAX);
+                    let start = Position::new(fields_area.x.saturating_add(offset), row);
+                    let (line, spot) = input::line_spot(
                         FieldText {
                             text: input.text(),
                             cursor: input.cursor(),
@@ -98,8 +104,12 @@ pub fn draw_transfer(frame: &mut Frame, form: &TransferForm, theme: &Theme) -> T
                             focused,
                             mode: FieldMode::Text,
                         },
+                        start,
                         theme,
                     );
+                    if row < fields_area.bottom() {
+                        layout.texts.extend(spot.map(|spot| (field, spot)));
+                    }
                     spans.extend(line.spans);
                 }
                 Line::from(spans)

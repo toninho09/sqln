@@ -4,6 +4,18 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Mouse on the chart — 2026-12-15
+
+The owner approved mouse gestures on the chart view of a result, and that the mouse leaves the grid under a chart.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Hidden grid | With a chart on screen, a click, a drag, and the wheel do not reach the grid under it: no cursor move, selection, or column width change | Acting on the hidden cells | The user cannot see what the gesture changes |
+| Legend | A click on a legend item selects its series, as `Up` and `Down` | Hiding the series on a click | Hiding stays on `Enter`, so a click never removes data from view |
+| Bars and plot | A click on a bar puts the cursor on it; a click on the plot of a line chart puts it on the point of the selected series nearest to that column | No click on the plot | The cursor shows the value of the point in text |
+| Wheel | Down and right move the cursor one point forward, up and left one point back | The vertical wheel changes the series | It works on a terminal without a horizontal wheel, and the legend click chooses the series |
+| Geometry | The drawing and the hit test share the areas, the legend items, and the first bar. The plot of the lines repeats the layout of the ratatui `Chart`, and a test clicks the drawn cursor column | A second copy of the layout | A change of the drawing or of ratatui fails a test instead of moving the clicks |
+
 ## Revert a cell and paste a TSV block — 2026-12-15
 
 The owner approved two grid editing commands: revert one changed cell, and paste a TSV block as pending changes.

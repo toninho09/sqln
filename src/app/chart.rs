@@ -49,6 +49,44 @@ impl App {
             .filter(|result| !result.plan && !result.diff && !result.table.columns.is_empty())
     }
 
+    /// A click on the chart of the active result: a legend item selects its series, a bar
+    /// or a column of the plot moves the cursor. Returns false without a chart on screen.
+    pub(super) fn on_chart_press(&mut self, position: ratatui::layout::Position) -> bool {
+        let area = self.view.layout.console.results;
+        let Some(chart) = self
+            .chart_result_mut()
+            .and_then(|result| result.chart.as_mut())
+        else {
+            return false;
+        };
+        match crate::ui::chart::chart_hit(area, chart, position) {
+            Some(crate::ui::chart::ChartHit::Series(index)) => chart.click_series(index),
+            Some(crate::ui::chart::ChartHit::Bar(index)) => chart.click_bar(index),
+            Some(crate::ui::chart::ChartHit::Point(x)) => chart.click_point(x),
+            None => {}
+        }
+        true
+    }
+
+    /// The wheel over the chart moves its cursor one point: down and right go forward.
+    /// Returns false without a chart on screen.
+    pub(super) fn on_chart_wheel(&mut self, forward: bool) -> bool {
+        let vim = self.vim();
+        let Some(result) = self
+            .chart_result_mut()
+            .filter(|result| result.chart.is_some())
+        else {
+            return false;
+        };
+        let action = if forward {
+            Action::GridRight
+        } else {
+            Action::GridLeft
+        };
+        result.on_action(action, false, vim);
+        true
+    }
+
     fn chart_result_mut(&mut self) -> Option<&mut ResultTab> {
         self.chart_result()?;
         let console = self.console_mut();

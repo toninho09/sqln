@@ -82,6 +82,38 @@ fn open_mode(target: NetworkTarget) -> Arc<dyn Connector> {
     })
 }
 
+/// A driver of a remote server without TLS: it connects only after the acceptance of a
+/// connection without TLS.
+struct PlainDriver {
+    driver: Driver,
+    allowed: AtomicBool,
+}
+
+#[async_trait]
+impl Connector for PlainDriver {
+    fn dialect(&self) -> Dialect {
+        Dialect::Postgres
+    }
+
+    async fn connect(&self) -> Result<Box<dyn Session>, ConnectError> {
+        if !self.allowed.load(Ordering::SeqCst) {
+            return Err(ConnectError::new("no TLS").fix(Some(Fix::PlainFallback)));
+        }
+        self.driver.connect().await
+    }
+
+    fn allow_plain_tls(&self) {
+        self.allowed.store(true, Ordering::SeqCst);
+    }
+}
+
+fn open_plain(target: NetworkTarget) -> Arc<dyn Connector> {
+    Arc::new(PlainDriver {
+        driver: Driver(target),
+        allowed: AtomicBool::new(false),
+    })
+}
+
 fn connector(command: String) -> TunnelConnector {
     let mut target = parse_uri("postgres://u@db.internal").unwrap();
     target.tls = Tls::Disabled;
@@ -335,4 +367,27 @@ async fn an_http_source_sends_the_name_of_its_server_to_the_local_port() {
         request.contains("\r\nhost: db.invalid:8123\r\n"),
         "{request}"
     );
+}
+
+#[tokio::test]
+async fn an_acceptance_while_the_command_starts_reaches_its_driver() {
+    // Regression: the acceptance of a connection without TLS that came while the command
+    // started was lost, so the connect failed and the user had to repeat it.
+    let path = report("plain");
+    let mut target = parse_uri("postgres://u@db.internal").unwrap();
+    target.tls = Tls::Disabled;
+    let connector = Arc::new(TunnelConnector::new(target, waiting(&path), open_plain));
+    let connect = tokio::spawn({
+        let connector = connector.clone();
+        async move { connector.connect().await.map(|_| ()) }
+    });
+    // The command runs, and its port does not answer yet.
+    while lines(&path).is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    connector.allow_plain_tls();
+    listen(path.clone());
+    connect.await.unwrap().unwrap();
+    connector.release().await;
+    assert_stopped(&lines(&path)[0]);
 }

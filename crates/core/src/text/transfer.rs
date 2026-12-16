@@ -29,6 +29,12 @@ pub const TRANSFER_KEY_HINT: &str = "primary key";
 pub fn transfer_key_unknown(name: &str) -> String {
     format!("The key column {name} is not one column of the target table.")
 }
+pub fn transfer_key_ambiguous(name: &str, matches: &[&str]) -> String {
+    format!(
+        "The key column {name} matches {} of the target table in another case. Write the name in the case of the table.",
+        matches.join(" and ")
+    )
+}
 pub fn transfer_key_not_unique(key: &str) -> String {
     format!(
         "The key ({key}) is not the primary key or one unique index of the target table; create the index or choose its columns."

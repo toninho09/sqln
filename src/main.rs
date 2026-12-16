@@ -335,7 +335,6 @@ fn check(cli: &mut Cli, mut words: Vec<String>) -> Result<(), String> {
     let writes = cli.script.is_some()
         || cli.dialect.is_some()
         || cli.execute.is_some()
-        || cli.yes
         || cli.single_transaction
         || cli.continue_on_error;
     match cli.mode {
@@ -347,7 +346,7 @@ fn check(cli: &mut Cli, mut words: Vec<String>) -> Result<(), String> {
         }
         Mode::Describe => {
             if writes {
-                return Err("sqln describe takes no --execute, --script, --dialect, --yes, --single-transaction, or --continue-on-error.".into());
+                return Err("sqln describe takes no --execute, --script, --dialect, --single-transaction, or --continue-on-error.".into());
             }
             read_options(cli, "describe")?;
             let mut words = words.into_iter();
@@ -367,11 +366,10 @@ fn check(cli: &mut Cli, mut words: Vec<String>) -> Result<(), String> {
             if cli.script.is_some()
                 || cli.dialect.is_some()
                 || cli.output.is_some()
-                || cli.yes
                 || cli.single_transaction
                 || cli.continue_on_error
             {
-                return Err("sqln watch takes no --script, --dialect, --output, --yes, --single-transaction, or --continue-on-error.".into());
+                return Err("sqln watch takes no --script, --dialect, --output, --single-transaction, or --continue-on-error.".into());
             }
             if cli.execute.is_none() {
                 return Err("sqln watch needs --execute <SQL>.".into());
@@ -391,6 +389,7 @@ fn check(cli: &mut Cli, mut words: Vec<String>) -> Result<(), String> {
         }
         Mode::Test => {
             let others = writes
+                || cli.yes
                 || cli.connection.is_some()
                 || cli.output.is_some()
                 || cli.schema.is_some()
@@ -694,6 +693,7 @@ fn without_interface(cli: Cli) -> ExitCode {
                 schema: cli.schema,
                 ddl: cli.ddl,
                 output: cli.output,
+                yes: cli.yes,
             },
         ),
         Mode::Watch => {
@@ -712,6 +712,7 @@ fn without_interface(cli: Cli) -> ExitCode {
                     when: cli.when.unwrap_or(batch::Condition::Rows),
                     exec: cli.exec,
                     exit_on_match: cli.exit_on_match,
+                    yes: cli.yes,
                 })
             })
         }

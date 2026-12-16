@@ -8,8 +8,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::common::Drive as _;
-use crate::common::{ctrl, temp_dir};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crate::common::{cell_in_row, ctrl, mouse, temp_dir};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
@@ -799,15 +799,69 @@ fn a_click_on_a_row_of_the_list_chooses_it() {
     // The list starts below the value, and its first row is `source`.
     let below: String = lines[y + 1].chars().skip(x).take(8).collect();
     assert_eq!(below, "source  ", "{screen}");
-    f.app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: u16::try_from(x).unwrap(),
-        row: u16::try_from(y + 1).unwrap(),
-        modifiers: KeyModifiers::NONE,
-    }));
+    f.app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        u16::try_from(x).unwrap(),
+        u16::try_from(y + 1).unwrap(),
+    ));
     let form = f.app.compare_form().unwrap();
     assert_eq!(form.choice(1).unwrap().name, "source");
     assert_eq!(form.focus, Field::TargetSchema);
+}
+
+#[test]
+fn a_click_on_the_text_of_a_table_puts_the_cursor_under_the_pointer() {
+    let mut f = Fixture::new("compare-text-click", LIST_SOURCE, TARGET);
+    f.dialog(&[RowKind::Connection], "source");
+    f.focus(Field::TargetTable);
+    f.app.on_event(Event::Paste("orders".to_owned()));
+    f.focus(Field::Removals);
+    let (x, y) = cell_in_row(&f.screen(), text::FIELD_COMPARE_TARGET_TABLE, "orders");
+    f.app
+        .on_event(mouse(MouseEventKind::Down(MouseButton::Left), x + 3, y));
+    assert_eq!(f.app.compare_form().unwrap().focus, Field::TargetTable);
+    f.app.on_event(Event::Paste("X".to_owned()));
+    assert_eq!(
+        f.app.compare_form().unwrap().sides[1].table.text(),
+        "ordXers"
+    );
+}
+
+#[test]
+fn a_click_on_the_search_of_the_focused_list_keeps_it_and_moves_the_cursor() {
+    let mut f = Fixture::new("compare-search-click", LIST_SOURCE, TARGET);
+    f.dialog(&[RowKind::Connection], "source");
+    f.focus(Field::TargetConnection);
+    f.app.on_event(Event::Paste("tar".to_owned()));
+    let (x, y) = cell_in_row(&f.screen(), text::FIELD_COMPARE_TARGET, "tar");
+    f.app
+        .on_event(mouse(MouseEventKind::Down(MouseButton::Left), x + 1, y));
+    let form = f.app.compare_form().unwrap();
+    assert!(form.list_shown(), "the list stays open");
+    assert_eq!(form.search.text(), "tar");
+    f.app.on_event(Event::Paste("X".to_owned()));
+    assert_eq!(f.app.compare_form().unwrap().search.text(), "tXar");
+}
+
+#[test]
+fn the_wheel_moves_the_mark_of_the_list() {
+    let mut f = Fixture::new("compare-list-wheel", LIST_SOURCE, TARGET);
+    f.dialog(&[RowKind::Connection], "source");
+    let (names, first) = list(&f);
+    assert!(names.len() > 1, "the list has rows to move through");
+    let wheel = |f: &mut Fixture, kind| {
+        f.app.on_event(mouse(kind, 0, 0));
+    };
+    wheel(&mut f, MouseEventKind::ScrollDown);
+    let (_, moved) = list(&f);
+    assert_ne!(moved, first, "the wheel moves the mark");
+    wheel(&mut f, MouseEventKind::ScrollUp);
+    assert_eq!(list(&f).1, first, "the wheel up moves the mark back");
+    assert_eq!(
+        f.app.compare_form().unwrap().focus,
+        Field::TargetConnection,
+        "the wheel keeps the field"
+    );
 }
 
 #[test]

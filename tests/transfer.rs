@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
@@ -15,7 +15,7 @@ use sqln::connector::sqlite::SqliteTarget;
 use sqln::editor::KeyboardMode;
 use sqln::ui::theme::Theme;
 
-use crate::common::{ctrl, key, open_table, temp_db};
+use crate::common::{cell_in_row, cell_of, ctrl, key, mouse, open_table, temp_db};
 
 struct Fixture {
     app: App,
@@ -163,6 +163,40 @@ fn transfer_runs_the_preview_script_in_one_transaction() {
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
     assert_eq!(names, vec!["one", "two"]);
+}
+
+#[test]
+fn a_click_on_the_finished_transfer_moves_the_cursor_of_its_grid() {
+    let mut f = Fixture::new("click");
+    open_table(&mut f.app, 0, "items");
+    f.pump_until(|f| {
+        f.app
+            .table()
+            .is_some_and(|tab| !tab.is_busy() && !tab.pending)
+    });
+    f.send(Event::Key(ctrl('p')));
+    f.send(Event::Paste("transfer".to_owned()));
+    f.press(KeyCode::Enter);
+    f.press(KeyCode::Tab);
+    f.press(KeyCode::Tab);
+    f.send(Event::Paste("dest".to_owned()));
+    f.press(KeyCode::Tab);
+    f.press(KeyCode::Tab);
+    f.press(KeyCode::Enter);
+    f.wait_transfer();
+    let grid = &f.app.transfer().unwrap().result;
+    let rows = grid.table.rows.len();
+    assert_eq!(rows, 2, "the grid has the two source rows");
+    let last = "two";
+    assert_eq!(grid.view.row, 0);
+    let screen = f.screen();
+    let (x, y) = cell_of(&screen, last);
+    f.send(mouse(MouseEventKind::Down(MouseButton::Left), x, y));
+    assert_eq!(
+        f.app.transfer().unwrap().result.view.row,
+        rows - 1,
+        "{screen}"
+    );
 }
 
 #[test]
@@ -383,29 +417,35 @@ fn an_upsert_by_a_unique_index_shows_its_form_and_writes_by_that_key() {
 impl Fixture {
     /// Clicks the first place on the screen where `needle` follows `row` on the same line.
     fn click_after(&mut self, row: &str, needle: &str) {
-        let screen = self.screen();
-        let (y, line) = screen
-            .lines()
-            .enumerate()
-            .find(|(_, line)| {
-                line.contains(row) && line[line.find(row).unwrap()..].contains(needle)
-            })
-            .unwrap_or_else(|| panic!("no {row:?} … {needle:?} on the screen:\n{screen}"));
-        let start = line.find(row).unwrap();
-        let byte = start + line[start..].find(needle).unwrap();
-        let x = line[..byte].chars().count();
+        let (x, y) = cell_in_row(&self.screen(), row, needle);
         for kind in [
             MouseEventKind::Down(MouseButton::Left),
             MouseEventKind::Up(MouseButton::Left),
         ] {
-            self.send(Event::Mouse(MouseEvent {
-                kind,
-                column: u16::try_from(x).unwrap(),
-                row: u16::try_from(y).unwrap(),
-                modifiers: KeyModifiers::NONE,
-            }));
+            self.send(mouse(kind, x, y));
         }
     }
+}
+
+#[test]
+fn a_click_on_the_text_of_a_field_puts_the_cursor_under_the_pointer() {
+    let mut f = Fixture::new("text-click");
+    open_table(&mut f.app, 0, "items");
+    f.pump_until(|f| {
+        f.app
+            .table()
+            .is_some_and(|tab| !tab.is_busy() && !tab.pending)
+    });
+    f.send(Event::Key(ctrl('p')));
+    f.send(Event::Paste("transfer".to_owned()));
+    f.press(KeyCode::Enter);
+    f.click_after("Table:", "Table:");
+    f.send(Event::Paste("dest".to_owned()));
+    // The schema has the focus, so the click also moves the focus to the table.
+    f.click_after("Schema:", "Schema:");
+    f.click_after("Table:", "st");
+    f.send(Event::Paste("X".to_owned()));
+    assert!(f.screen().contains("Table: deXst"), "{}", f.screen());
 }
 
 #[test]

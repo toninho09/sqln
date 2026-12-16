@@ -124,8 +124,11 @@ Options:
   --continue-on-error   Keep running after a failed instruction and report
                          every failure. The exit code still marks a failure.
   --yes                 Authorize protected execution, database creation,
-                        and DuckDB extension downloads and file copies.
-                         Without it, SQLN asks on the terminal. Trust stays separate.
+                         DuckDB extension downloads and file copies, and a
+                         connection without TLS to a remote server without
+                         TLS. Execute takes it for all of them; describe and
+                         watch take it for the last two. Without it, SQLN
+                         asks on the terminal. Trust stays separate.
   --password-file <file> Read the password of a command without the interface.
                          Otherwise use SQLN_PASSWORD, then a saved credential,
                          then a terminal question.

@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::common::Drive as _;
-use crate::common::{ctrl, select_row, shift, temp_db, temp_dir};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crate::common::{cell_in_row, ctrl, mouse, select_row, shift, temp_db, temp_dir};
+use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::connection::Definition;
@@ -134,12 +134,11 @@ impl Fixture {
             .find(|(_, row)| row.contains(text))
             .unwrap_or_else(|| panic!("{text:?} is not on the screen:\n{screen}"));
         let byte = row.find(text).unwrap();
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: row[..byte].chars().count() as u16,
-            row: y as u16,
-            modifiers: KeyModifiers::NONE,
-        }));
+        self.app.on_event(mouse(
+            MouseEventKind::Down(MouseButton::Left),
+            row[..byte].chars().count() as u16,
+            y as u16,
+        ));
     }
 
     fn query(&self, sql: &str) -> Vec<String> {
@@ -232,6 +231,21 @@ fn the_dialog_reads_the_file_and_finds_the_mapping() {
     assert!(screen.contains("Ana"), "{screen}");
     assert!(screen.contains("Rui"), "{screen}");
     assert!(!screen.contains(" x "), "{screen}");
+}
+
+#[test]
+fn a_click_on_the_text_of_a_field_puts_the_cursor_under_the_pointer() {
+    let mut f = Fixture::new("dialog-text-click");
+    f.open_dialog();
+    f.click_text("Options");
+    // A click on the second zero of `100` puts the cursor before it.
+    let (x, y) = cell_in_row(&f.screen(), "Rows per batch", "100");
+    f.app
+        .on_event(mouse(MouseEventKind::Down(MouseButton::Left), x + 2, y));
+    f.app
+        .on_event(crossterm::event::Event::Paste("5".to_owned()));
+    let screen = f.screen();
+    assert!(screen.contains("Rows per batch   1050"), "{screen}");
 }
 
 #[test]

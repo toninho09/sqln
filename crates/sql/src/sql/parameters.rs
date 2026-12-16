@@ -5,6 +5,7 @@ use std::ops::Range;
 use super::Dialect;
 use super::dialect::Language;
 use super::lexer::{TokenKind, tokenize};
+use sqln_core::text;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
@@ -134,17 +135,13 @@ pub fn is_number(text: &str) -> bool {
 pub(crate) fn mysql_number(text: &str) -> Result<(String, usize, usize), String> {
     let (negative, unsigned) = text.strip_prefix('-').map_or((false, text), |t| (true, t));
     let (mantissa, exponent) = unsigned.split_once(['e', 'E']).unwrap_or((unsigned, "0"));
-    let exponent: i32 = exponent
-        .parse()
-        .map_err(|_| "The number exceeds the MySQL decimal range.")?;
+    let exponent: i32 = exponent.parse().map_err(|_| text::PARAMETER_MYSQL_RANGE)?;
     let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     let digits = format!("{integer}{fraction}");
     let point = i64::try_from(integer.len()).unwrap_or(i64::MAX) + i64::from(exponent);
     let length = i64::try_from(digits.len()).unwrap_or(i64::MAX);
     if point > 65 || length - point > 30 || point < -30 {
-        return Err(
-            "The number exceeds the MySQL decimal range (65 digits, 30 decimal places).".to_owned(),
-        );
+        return Err(text::PARAMETER_MYSQL_DIGITS.to_owned());
     }
     let mut value = if point <= 0 {
         format!("0.{}{digits}", "0".repeat((-point) as usize))
@@ -158,7 +155,7 @@ pub(crate) fn mysql_number(text: &str) -> Result<(String, usize, usize), String>
     let scale = fractional.len();
     let precision = (whole.trim_start_matches('0').len() + scale).max(1);
     if precision > 65 {
-        return Err("The number exceeds the MySQL decimal range.".to_owned());
+        return Err(text::PARAMETER_MYSQL_RANGE.to_owned());
     }
     if negative {
         value.insert(0, '-');
@@ -201,24 +198,13 @@ pub fn bind(sql: &str, dialect: Dialect, values: &[Parameter]) -> Result<BoundSq
             .iter()
             .find(|value| value.name == occurrence.name)
             .cloned()
-            .ok_or_else(|| {
-                format!(
-                    "Set parameter :{} in the Parameters panel.",
-                    occurrence.name
-                )
-            })?;
+            .ok_or_else(|| text::parameter_missing(&occurrence.name))?;
         match parameter.kind {
             Kind::Number if !is_number(&parameter.value) => {
-                return Err(format!(
-                    "Parameter :{} needs a valid number.",
-                    parameter.name
-                ));
+                return Err(text::parameter_needs_number(&parameter.name));
             }
             Kind::Boolean if !matches!(parameter.value.as_str(), "true" | "false") => {
-                return Err(format!(
-                    "Parameter :{} needs true or false.",
-                    parameter.name
-                ));
+                return Err(text::parameter_needs_boolean(&parameter.name));
             }
             _ => {}
         }
@@ -259,7 +245,7 @@ pub fn bind(sql: &str, dialect: Dialect, values: &[Parameter]) -> Result<BoundSq
                     _ => false,
                 }
         }) {
-            return Err("Do not mix :name parameters with native parameter markers. Use :name for each value.".to_owned());
+            return Err(text::PARAMETER_MIXED_MARKERS.to_owned());
         }
     }
     Ok(result)

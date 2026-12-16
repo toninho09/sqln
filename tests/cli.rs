@@ -235,7 +235,14 @@ fn a_usage_error_names_the_help_and_does_not_print_it() {
         (&["--nothing"], "Unknown option: --nothing"),
         (&["describe"], "needs a target or --connection"),
         (&["describe", "a.db", "items", "more"], "takes one object."),
-        (&["describe", "a.db", "--yes"], "takes no --execute"),
+        (
+            &["describe", "a.db", "--single-transaction"],
+            "takes no --execute",
+        ),
+        (
+            &["connections", "test", "a", "--yes"],
+            "Use sqln connections test",
+        ),
         (&["describe", "a.db", "--ddl"], "--ddl needs an object."),
         (
             &["describe", "a.db", "items", "--ddl", "--output", "csv"],

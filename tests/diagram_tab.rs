@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::common::Drive as _;
 use crate::common::{ctrl, key, shift, temp_db};
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
@@ -57,15 +57,6 @@ impl Fixture {
             clipboard,
             path,
         }
-    }
-
-    fn mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) {
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind,
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        }));
     }
 
     /// Presses `d` on a row of the navigator and waits for the end of the read.

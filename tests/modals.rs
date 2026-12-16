@@ -1,6 +1,6 @@
 // The size of each modal: it grows with the screen, up to a limit.
 
-use crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::backend::TestBackend;
 use ratatui::layout::Rect;
 use ratatui::{Frame, Terminal};
@@ -33,6 +33,7 @@ fn drawn(width: u16, height: u16, mut draw: impl FnMut(&mut Frame, &Theme)) -> S
         .collect::<Vec<_>>()
         .join("\n")
 }
+use crate::common::mouse;
 
 /// Returns the columns of the window on the screen, from its top border.
 fn window_width(screen: &str) -> usize {
@@ -188,7 +189,9 @@ fn the_conflicts_grow_to_their_limit() {
 #[test]
 fn the_name_prompt_grows_to_its_limit() {
     let prompt = NamePrompt::new(NameTarget::Console(1), "name");
-    check_widths(100, |frame, theme| draw_name(frame, &prompt, theme));
+    check_widths(100, |frame, theme| {
+        draw_name(frame, &prompt, theme);
+    });
 }
 
 #[test]
@@ -334,12 +337,11 @@ fn click_text(app: &mut App, rows: &[String], label: &str) {
         .find(|(_, row)| row.contains(label))
         .unwrap_or_else(|| panic!("{label:?} is not on the screen:\n{}", rows.join("\n")));
     let byte = row.find(label).unwrap();
-    app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: row[..byte].chars().count() as u16,
-        row: y as u16,
-        modifiers: KeyModifiers::NONE,
-    }));
+    app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        row[..byte].chars().count() as u16,
+        y as u16,
+    ));
 }
 
 #[test]

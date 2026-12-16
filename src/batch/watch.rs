@@ -31,6 +31,9 @@ pub struct Watch {
     /// The command that runs when the condition goes from false to true.
     pub exec: Option<String>,
     pub exit_on_match: bool,
+    /// Authorizes the download of a DuckDB extension and a connection without TLS to a
+    /// remote server without TLS.
+    pub yes: bool,
 }
 
 /// A comparison of a number.
@@ -251,10 +254,18 @@ pub fn watch(request: Watch) -> Result<(), Error> {
     let dialect = dialect_of(&definition);
     let statement = single(&request.sql, dialect)?;
     auth::authenticate(&mut definition, stored.as_ref(), &request.access)?;
-    let _copy = super::url::prepare(&mut definition, stored.as_ref(), &request.access, false)?;
+    let _copy = super::url::prepare(
+        &mut definition,
+        stored.as_ref(),
+        &request.access,
+        request.yes,
+    )?;
     let mut executor = Executor::new()?;
     executor.audit(&request.access.store, AuditSource::Watch);
     let connection = executor.add(&definition, true);
+    if request.yes {
+        executor.manager.allow_plain_tls(connection);
+    }
     crate::log::event("watch started");
     let result = repeat(
         &mut executor,

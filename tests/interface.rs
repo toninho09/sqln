@@ -14,6 +14,7 @@ mod symbols;
 mod tabs;
 mod themes;
 
+use crate::common::mouse;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
@@ -23,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use crate::common::Drive as _;
 use crate::common::{ctrl, palette_offers_command, shift, temp_db, temp_dir};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -112,12 +113,7 @@ impl Screen {
 
     fn click(&mut self, column: u16, row: u16) {
         let kind = MouseEventKind::Down(MouseButton::Left);
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind,
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        }));
+        self.app.on_event(mouse(kind, column, row));
     }
 
     fn locate(&mut self, text: &str) -> (u16, u16) {

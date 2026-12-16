@@ -63,7 +63,16 @@ impl App {
     }
 
     pub(super) fn on_conflicts_mouse(&mut self, mouse: MouseEvent) {
-        if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+        let scroll = match mouse.kind {
+            MouseEventKind::ScrollUp => Some(false),
+            MouseEventKind::ScrollDown => Some(true),
+            MouseEventKind::Down(MouseButton::Left) => None,
+            _ => return,
+        };
+        if let Some(forward) = scroll {
+            if let Some(conflicts) = &mut self.modals.conflicts {
+                conflicts.scroll(forward);
+            }
             return;
         }
         let position = Position::new(mouse.column, mouse.row);

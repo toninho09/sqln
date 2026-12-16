@@ -407,6 +407,10 @@ pub fn run(options: Options) -> Result<(), Error> {
     let mut executor = Executor::new()?;
     executor.audit(&options.access.store, AuditSource::Batch);
     let connection = executor.add(&definition, false);
+    // `--yes` also accepts a connection without TLS to a remote server without TLS.
+    if options.yes {
+        executor.manager.allow_plain_tls(connection);
+    }
     let statements = match executor.server_dialect(connection) {
         Ok(None) => statements,
         Ok(Some(server)) => {

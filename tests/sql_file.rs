@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use super::common::{ctrl, screen, temp_db, temp_dir};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::console::Focus;
@@ -20,6 +20,7 @@ struct Fixture {
     app: App,
     sql: PathBuf,
 }
+use crate::common::mouse;
 
 impl Fixture {
     /// Starts the application with a database and a `.sql` file that asks to open.
@@ -377,12 +378,11 @@ fn a_second_click_before_the_next_frame_does_not_answer_the_next_question() {
         + 1;
     // A double click: the second click comes before a frame draws the next question.
     for _ in 0..2 {
-        f.app.on_event(Event::Mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: column as u16,
-            row: row as u16,
-            modifiers: KeyModifiers::NONE,
-        }));
+        f.app.on_event(mouse(
+            MouseEventKind::Down(MouseButton::Left),
+            column as u16,
+            row as u16,
+        ));
     }
     f.assert_sees("File changed outside SQLN");
     assert_eq!(f.app.console().editor.text(), "SELECT 2;\n");

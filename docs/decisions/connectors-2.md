@@ -131,6 +131,8 @@ The user asked that a failure caused by a configuration tells how to correct it.
 
 ## Automatic TLS — 2026-11-26
 
+Partly replaced by [A connection without TLS to a remote server — 2026-12-15](connectors.md#a-connection-without-tls-to-a-remote-server--2026-12-15).
+
 The user asked that a first connection does not fail with a TLS error, in the interface and in the command line. This entry replaces the rule "local without TLS, remote verifies" of the connection text, the form, and `config.json`.
 
 | Point | Decision | Rejected | Reason |

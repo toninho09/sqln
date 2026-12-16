@@ -1,6 +1,6 @@
 //! The prompt of a new console name.
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Frame;
 
 use super::ModalView;
@@ -18,6 +18,7 @@ pub(super) const VIEW: ModalView = ModalView {
             window.paste(text);
         }
     },
+    mouse: on_mouse,
     draw,
     hint: |_| Some(text::HINT_NAME),
     ..ModalView::BASE
@@ -25,7 +26,19 @@ pub(super) const VIEW: ModalView = ModalView {
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(window) = &app.modals.rename {
-        draw_name(frame, window, &app.view.theme);
+        app.view.layout.text_prompt = draw_name(frame, window, &app.view.theme);
+    }
+}
+
+/// A click on the input moves the cursor.
+fn on_mouse(app: &mut App, mouse: MouseEvent) {
+    if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+        && let Some(prompt) = &mut app.modals.rename
+    {
+        app.view
+            .layout
+            .text_prompt
+            .click(prompt.text_input(), (mouse.column, mouse.row).into());
     }
 }
 

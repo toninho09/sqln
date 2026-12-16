@@ -187,8 +187,19 @@ impl App {
     }
 
     pub(super) fn on_compare_mouse(&mut self, mouse: MouseEvent) {
-        if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
-            self.on_compare_click(Position::new(mouse.column, mouse.row));
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.on_compare_click(Position::new(mouse.column, mouse.row));
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                let forward = mouse.kind == MouseEventKind::ScrollDown;
+                if let Some(form) = &mut self.modals.compare_form
+                    && form.move_list_mark(forward)
+                {
+                    self.sync_compare_form();
+                }
+            }
+            _ => {}
         }
     }
 
@@ -204,6 +215,8 @@ impl App {
             .iter()
             .find(|(_, area)| area.contains(position))
             .map(|(field, _)| *field);
+        let cursor = field
+            .and_then(|field| crate::ui::kit::input::click_char(&layout.texts, &field, position));
         let Some(form) = &mut self.modals.compare_form else {
             return;
         };
@@ -213,7 +226,13 @@ impl App {
                 CompareRequest::None
             }
             (None, Some(field)) => {
-                form.focus_on(field);
+                // A click on the focused field keeps its search: it only moves the cursor.
+                if form.focus != field || cursor.is_none() {
+                    form.focus_on(field);
+                }
+                if let Some(cursor) = cursor {
+                    form.set_cursor(cursor);
+                }
                 form.press()
             }
             (None, None) => return,

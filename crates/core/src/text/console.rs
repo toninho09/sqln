@@ -166,6 +166,30 @@ pub const PARAMETERS_TOGGLE: &str = "Collapse or expand parameters";
 pub const PARAMETER_SET: &str = "Set";
 pub const PARAMETER_UNSET: &str = "Unset";
 pub const PARAMETER_TYPES: [&str; 4] = ["Text", "Number", "Boolean", "NULL"];
+pub const PARAMETER_FIELD_UNSET: &str = "Set the value. Press Enter to use empty text.";
+pub const PARAMETER_FIELD_NUMBER: &str = "Enter a valid number.";
+pub const PARAMETER_FIELD_BOOLEAN: &str = "Enter true or false.";
+pub const PARAMETER_MIXED_MARKERS: &str =
+    "Do not mix :name parameters with native parameter markers. Use :name for each value.";
+pub const PARAMETER_MYSQL_RANGE: &str = "The number exceeds the MySQL decimal range.";
+pub const PARAMETER_MYSQL_DIGITS: &str =
+    "The number exceeds the MySQL decimal range (65 digits, 30 decimal places).";
+
+pub fn parameter_missing(name: &str) -> String {
+    format!("Set parameter :{name} in the Parameters panel.")
+}
+
+pub fn parameter_needs_number(name: &str) -> String {
+    format!("Parameter :{name} needs a valid number.")
+}
+
+pub fn parameter_needs_boolean(name: &str) -> String {
+    format!("Parameter :{name} needs true or false.")
+}
+
+pub fn parameter_field_reason(name: &str, reason: &str) -> String {
+    format!(":{name}: {reason}")
+}
 
 pub fn console_name(number: usize) -> String {
     format!("console-{number}")

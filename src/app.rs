@@ -253,6 +253,9 @@ enum DialogAction {
     /// The interval of the auto-refresh of the tab on screen. `None` turns it off.
     AutoRefresh(Option<u64>),
     RemoveConnection(ConnectionId),
+    /// Accepts a connection without TLS to the remote server of a connection of this pool.
+    AllowPlainTls(ConnectionId, u64),
+    CancelPlainTls,
     /// Removes a folder of the explorer. Its connections stay.
     Ungroup(crate::store::config::FolderRef),
     CreateProject,

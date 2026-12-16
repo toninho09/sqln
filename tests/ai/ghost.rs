@@ -164,12 +164,11 @@ fn click_nth(app: &mut App, label: &str, nth: usize) {
         .get(nth)
         .unwrap_or_else(|| panic!("Missing {label} #{nth}:\n{shown}"));
     let x = UnicodeWidthStr::width(&shown.lines().nth(y).unwrap()[..byte]) + 1;
-    app.on_event(Event::Mouse(crossterm::event::MouseEvent {
-        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
-        column: x as u16,
-        row: y as u16,
-        modifiers: KeyModifiers::NONE,
-    }));
+    app.on_event(mouse(
+        crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        x as u16,
+        y as u16,
+    ));
 }
 
 #[test]

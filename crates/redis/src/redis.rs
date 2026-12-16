@@ -84,6 +84,10 @@ impl Connector for RedisConnector {
         self.auto_tls.forget();
     }
 
+    fn allow_plain_tls(&self) {
+        self.auto_tls.allow_plain();
+    }
+
     async fn connect_traced(
         &self,
         trace: Option<crate::trace::TraceContext>,

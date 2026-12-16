@@ -182,6 +182,10 @@ impl Connector for PostgresConnector {
     async fn release(&self) {
         self.auto_tls.forget();
     }
+
+    fn allow_plain_tls(&self) {
+        self.auto_tls.allow_plain();
+    }
 }
 
 struct PostgresCanceller {

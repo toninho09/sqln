@@ -58,6 +58,11 @@ impl LineInput {
         }
     }
 
+    /// Moves the cursor to a character. A position past the end gives the end.
+    pub fn set_cursor(&mut self, chars: usize) {
+        self.cursor = chars.min(self.len());
+    }
+
     fn byte_at(&self, chars: usize) -> usize {
         self.text
             .char_indices()

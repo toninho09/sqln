@@ -19,6 +19,11 @@ impl ConnectionForm {
         self.cursor = self.focused_len();
     }
 
+    /// Puts the cursor of the focused text at a character. The mouse uses this.
+    pub fn set_cursor(&mut self, chars: usize) {
+        self.cursor = chars.min(self.focused_len());
+    }
+
     /// Opens one section and puts the focus on the sidebar. The mouse uses this.
     pub fn select_section(&mut self, section: Group) {
         self.section = section;

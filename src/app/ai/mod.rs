@@ -820,7 +820,8 @@ impl App {
     /// Draws the dialogs of the AI runs: the vault key prompt and the request input.
     pub(super) fn draw_ai_prompts(&mut self, frame: &mut Frame) {
         if let Some(prompt) = &self.ai.request {
-            crate::ui::prompt::draw_request(frame, prompt, &self.view.theme);
+            self.view.layout.text_prompt =
+                crate::ui::prompt::draw_request(frame, prompt, &self.view.theme);
         }
         if let Some(prompt) = &self.ai.prompt {
             self.view.layout.password =

@@ -3,8 +3,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::common::{ctrl, key, select_row, temp_db};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crate::common::{ctrl, key, mouse, select_row, temp_db};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
@@ -104,12 +104,8 @@ impl Tree {
     }
 
     fn click(&mut self, column: u16, row: u16) {
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        }));
+        self.app
+            .on_event(mouse(MouseEventKind::Down(MouseButton::Left), column, row));
     }
 
     fn row_of(&mut self, text: &str) -> u16 {

@@ -9,7 +9,7 @@ use unicode_width::UnicodeWidthStr;
 use super::console::{BUTTON_GAP, draw_grid, draw_tabs, label_at};
 use super::kit::buttons::{self, RowOptions};
 use super::kit::feedback::message_style;
-use super::kit::input::{self, FieldMode, FieldText};
+use super::kit::input::{self, FieldMode, FieldText, TextSpot};
 use super::kit::panel::draw_panel_title;
 use super::searchbar::search_line;
 use super::theme::Theme;
@@ -57,6 +57,9 @@ pub struct TableLayout {
     /// The row under the grid, with the buttons of the pages.
     pub summary: Rect,
     pub pager: Vec<(TableControl, Rect)>,
+    /// The texts of the two fields. A click puts the cursor under the pointer.
+    pub filter_text: Option<TextSpot>,
+    pub order_text: Option<TextSpot>,
 }
 
 pub struct TableBar<'a> {
@@ -146,8 +149,8 @@ fn control_items(
     items
 }
 
-/// Draws a field between brackets. It returns the area of the text and the index
-/// of its first visible character.
+/// Draws a field between brackets. It returns the area of the text, the index of its
+/// first visible character, and its spot for a click.
 fn draw_field(
     frame: &mut Frame,
     area: Rect,
@@ -155,22 +158,22 @@ fn draw_field(
     input: &LineInput,
     focused: bool,
     theme: &Theme,
-) -> (Rect, usize) {
+) -> (Rect, usize, Option<TextSpot>) {
     let [name, field] =
         Layout::horizontal([Constraint::Length(LABEL_WIDTH), Constraint::Min(0)]).areas(area);
     frame.render_widget(Paragraph::new(format!(" {label}")), name);
     let width = usize::from(field.width).saturating_sub(2).max(1);
     let text = printable(input.text());
-    let view = input::view(
-        FieldText {
-            text: &text,
-            cursor: input.cursor(),
-            width,
-            focused,
-            mode: FieldMode::Text,
-        },
-        theme,
-    );
+    let shown = FieldText {
+        text: &text,
+        cursor: input.cursor(),
+        width,
+        focused,
+        mode: FieldMode::Text,
+    };
+    let view = input::view(shown, theme);
+    let spot = TextSpot::new(shown, view.first, Position::new(field.x + 1, field.y))
+        .filter(|_| field.height > 0);
     let mut line = vec![Span::raw(theme.button_marks.0)];
     line.extend(view.spans);
     line.push(Span::raw(" ".repeat(width.saturating_sub(view.used))));
@@ -183,6 +186,7 @@ fn draw_field(
             ..field
         },
         view.first,
+        spot,
     )
 }
 
@@ -351,7 +355,7 @@ pub fn draw_table(
         draw_panel_title(frame, title, &printable(&heading), focused, theme);
     }
 
-    let (filter_text, filter_first) = draw_field(
+    let (filter_text, filter_first, filter_spot) = draw_field(
         frame,
         filter,
         text::LABEL_WHERE,
@@ -359,7 +363,7 @@ pub fn draw_table(
         focused && tab.focus == TableFocus::Filter,
         theme,
     );
-    let (order_text, order_first) = draw_field(
+    let (order_text, order_first, order_spot) = draw_field(
         frame,
         order,
         text::LABEL_ORDER_BY,
@@ -451,6 +455,8 @@ pub fn draw_table(
     TableLayout {
         filter,
         order,
+        filter_text: filter_spot,
+        order_text: order_spot,
         controls,
         buttons,
         sections,

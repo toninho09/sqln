@@ -34,7 +34,7 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use sqln_core::catalog::{Catalog, Columns, Relation, RelationKind, Schema};
 
 /// Gives `sqln-sql` the rules of the languages that live in their own crates. It calls the
@@ -109,6 +109,48 @@ pub fn alt(code: KeyCode) -> KeyEvent {
 
 pub fn ctrl(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+}
+
+/// A mouse event without modifiers at a terminal cell.
+pub fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Event {
+    Event::Mouse(MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    })
+}
+
+/// The cell of the start of `needle` on the last row of a drawn screen that holds it.
+/// The screen text has one symbol per cell, so a wide character comes with a space
+/// after it, and the column counts characters. The last row skips an echo of the same
+/// text in the editor above a result.
+pub fn cell_of(screen: &str, needle: &str) -> (u16, u16) {
+    screen
+        .lines()
+        .enumerate()
+        .filter_map(|(row, line)| {
+            let at = line.find(needle)?;
+            let column = line[..at].chars().count();
+            Some((u16::try_from(column).unwrap(), u16::try_from(row).unwrap()))
+        })
+        .last()
+        .unwrap_or_else(|| panic!("{needle:?} is on the screen:\n{screen}"))
+}
+
+/// Returns the column and the row of `needle` on the first row of a screen text where it
+/// follows `label`, as `cell_of` counts them. Forms use it to find a value by its label.
+pub fn cell_in_row(screen: &str, label: &str, needle: &str) -> (u16, u16) {
+    screen
+        .lines()
+        .enumerate()
+        .find_map(|(row, line)| {
+            let start = line.find(label)?;
+            let at = start + line[start..].find(needle)?;
+            let column = line[..at].chars().count();
+            Some((u16::try_from(column).unwrap(), u16::try_from(row).unwrap()))
+        })
+        .unwrap_or_else(|| panic!("no {label:?} … {needle:?} on the screen:\n{screen}"))
 }
 
 /// Returns the rows of a drawn buffer, each without its trailing spaces.

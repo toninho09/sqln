@@ -12,6 +12,7 @@ mod panels;
 mod schemas;
 mod sessions;
 
+use crate::common::mouse;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -23,9 +24,7 @@ use crate::common::Drive as _;
 use crate::common::sample_catalog;
 use crate::common::{ctrl, temp_db};
 use async_trait::async_trait;
-use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -258,15 +257,6 @@ fn rows(buffer: &Buffer) -> Vec<String> {
                 .collect()
         })
         .collect()
-}
-
-fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Event {
-    Event::Mouse(MouseEvent {
-        kind,
-        column,
-        row,
-        modifiers: KeyModifiers::NONE,
-    })
 }
 
 const NEW_TABLE: &str = "new_table";

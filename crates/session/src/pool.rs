@@ -306,6 +306,12 @@ impl Pool {
         self.inner.connector.release().await;
     }
 
+    /// Accepts a connection without TLS to a remote server without TLS, until the
+    /// next `release`.
+    pub fn allow_plain_tls(&self) {
+        self.inner.connector.allow_plain_tls();
+    }
+
     /// Waits for a place without a time limit. A drop of this future cancels the wait.
     pub async fn acquire(&self) -> Result<Lease, ConnectError> {
         self.acquire_traced(None).await

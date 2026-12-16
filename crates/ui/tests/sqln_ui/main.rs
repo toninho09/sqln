@@ -26,6 +26,7 @@ mod loki;
 mod messages;
 mod mongodb;
 mod palette;
+mod parameters;
 mod prometheus;
 mod result_numbers;
 mod run_preview;

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::connection::{Definition, Source};
@@ -51,6 +51,7 @@ fn server() -> HttpServer {
         Duration::ZERO,
     )
 }
+use crate::common::mouse;
 
 fn app(server: &HttpServer) -> App {
     let target = parse_uri(&format!("prometheus://127.0.0.1:{}", server.port)).unwrap();
@@ -211,12 +212,11 @@ fn a_long_range_leaves_step_visible_and_clickable_in_a_narrow_terminal() {
                 .map(|start| (row, line[..start].chars().count() + 7))
         })
         .unwrap();
-    app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: column.try_into().unwrap(),
-        row: row.try_into().unwrap(),
-        modifiers: KeyModifiers::NONE,
-    }));
+    app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        column.try_into().unwrap(),
+        row.try_into().unwrap(),
+    ));
     let bar = app.console().results[0].range.as_ref().unwrap();
     assert_eq!(bar.focus, RangeFocus::Step);
     assert!(screen_at(&mut app, 80, 24).contains("Step: 1m_"));
@@ -261,12 +261,11 @@ fn clicking_the_editor_returns_keys_and_paste_to_the_editor() {
         .0
         .chars()
         .count();
-    app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: column.try_into().unwrap(),
-        row: row.try_into().unwrap(),
-        modifiers: KeyModifiers::NONE,
-    }));
+    app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        column.try_into().unwrap(),
+        row.try_into().unwrap(),
+    ));
     assert!(app.console().focus == sqln::console::Focus::Editor);
     assert!(!app.console().range_focused());
     press(&mut app, KeyCode::Char('x'));
@@ -300,12 +299,11 @@ fn clicking_the_grid_returns_keys_to_the_grid() {
                 .map(|start| (row + 1, line[..start].chars().count()))
         })
         .unwrap();
-    app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: column.try_into().unwrap(),
-        row: row.try_into().unwrap(),
-        modifiers: KeyModifiers::NONE,
-    }));
+    app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        column.try_into().unwrap(),
+        row.try_into().unwrap(),
+    ));
     assert!(!app.console().range_focused());
     press(&mut app, KeyCode::Enter);
     assert!(!app.console().is_busy());
@@ -329,12 +327,11 @@ fn clicking_the_range_field_sends_paste_to_it_even_with_grid_search_open() {
                 .map(|start| (row, line[..start].chars().count() + 7))
         })
         .unwrap();
-    app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: column.try_into().unwrap(),
-        row: row.try_into().unwrap(),
-        modifiers: KeyModifiers::NONE,
-    }));
+    app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        column.try_into().unwrap(),
+        row.try_into().unwrap(),
+    ));
     assert!(app.console().range_focused());
     app.on_event(Event::Paste("30m".to_owned()));
     let result = &app.console().results[0];

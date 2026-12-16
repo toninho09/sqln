@@ -741,6 +741,20 @@ fn the_mouse_changes_the_format_and_presses_the_buttons() {
 }
 
 #[test]
+fn a_click_on_the_text_of_a_field_puts_the_cursor_under_the_pointer() {
+    let mut f = Fixture::new("export-text-click");
+    f.run_script("SELECT 1 AS a;");
+    f.open_export();
+    // The path without the focus can show its end only, so the first click gives the
+    // focus and the second one puts the cursor.
+    f.click_text("console-1-");
+    f.click_text("console-1-");
+    f.app
+        .on_event(crossterm::event::Event::Paste("X".to_owned()));
+    f.assert_sees("./Xconsole-1-");
+}
+
+#[test]
 fn a_stopped_read_offers_all_rows() {
     let mut f = Fixture::with(
         "export-stopped-read",

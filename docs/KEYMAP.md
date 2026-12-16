@@ -748,9 +748,10 @@ The initial focus always stays on the option with no effect on the database or t
 | Drag a connection or a folder in the explorer | Move it. A folder row takes a connection at its end. The row of its own folder takes a connection out, at the place of the folder. The empty area below the tree shows `> End of global` or `> End of project` and takes the item to the end of its scope, out of its folder. Another row gives the item its place. The target row shows `>`, and the status line says what the release does |
 | Double click on a console row | Open the console, or select its tab |
 | Click on a bar field or button | Give focus to the field, or press the button |
+| Click on the text of a form field (connection, export, import, transfer, compare, settings, password, table filter) | Give focus to the field and put the cursor under the pointer. A path that shows its end without the focus (the URI of a connection, the file of an export, the file and log of an import) gets the focus only; the next click puts the cursor |
 | Click on **Previous** or **Next** | Change page in the table grid |
 | Click on a row of the script question | Change the action of the row, or press the button |
-| Wheel | Scroll lists, editor, and grid |
+| Wheel | Scroll lists, including the list of a compare and the window of file conflicts, the editor, and the grid. The editor scrolls under the pointer without the focus, and the focus stays |
 | Horizontal wheel or touchpad on the grid | Move the cursor one column for each event. The terminal must send horizontal wheel events |
 | Horizontal wheel or touchpad on the editor | Move the view one character for each event. Keep the cursor inside the view |
 | Click on an editor scrollbar track | Move the editor view to that position |
@@ -761,6 +762,11 @@ The initial focus always stays on the option with no effect on the database or t
 | Click on a diagram box | Select the table |
 | Drag on a diagram | Move the view |
 | Wheel on a diagram | Move the view up and down, or to the side with a horizontal wheel |
+| Click on a chart legend item | Select its series |
+| Click on a chart bar, or on the plot of a line chart | Put the chart cursor on that bar, or on the point of the selected series nearest to that column |
+| Wheel on a chart | Move the chart cursor one point: down and right go forward, up and left go back. The hidden grid does not move |
+| Click on the input of a text prompt | Move the cursor there: rename, the file of a picture, and the AI request |
+| Wheel on the prompt of a picture file | Change the scale, as `Up` and `Down` |
 
 A click also answers a dialog and presses the console bar buttons.
 A click anywhere also removes the hint line message.

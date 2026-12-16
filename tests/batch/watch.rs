@@ -237,7 +237,7 @@ fn the_options_of_watch_belong_to_it_and_are_checked() {
             "--when needs",
         ),
         (
-            &["watch", target, "--execute", "SELECT 1", "--yes"],
+            &["watch", target, "--execute", "SELECT 1", "--output", "csv"],
             "takes no",
         ),
         (

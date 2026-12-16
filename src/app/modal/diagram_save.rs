@@ -1,6 +1,6 @@
 //! The prompt of the file name of a diagram saved as SVG.
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Frame;
 
 use super::ModalView;
@@ -39,6 +39,12 @@ impl DiagramSave {
         Self::with_kind(ImageKind::Chart, tab, name)
     }
 
+    /// Changes the scale of the picture by `delta`, between 1 and 8.
+    fn change_scale(&mut self, delta: i32) {
+        self.scale = (self.scale as i32 + delta).clamp(1, 8) as u32;
+        self.note = None;
+    }
+
     fn with_kind(kind: ImageKind, tab: ConsoleId, name: &str) -> Self {
         let mut input = TextPrompt::new(PATH_LIMIT);
         input.set(name);
@@ -62,6 +68,7 @@ pub(super) const VIEW: ModalView = ModalView {
             window.note = None;
         }
     },
+    mouse: on_mouse,
     draw,
     hint: |_| Some(text::HINT_NAME),
     ..ModalView::BASE
@@ -80,7 +87,7 @@ fn draw(app: &mut App, frame: &mut Frame) {
                 window.scale
             )
         });
-        draw_text_prompt(
+        app.view.layout.text_prompt = draw_text_prompt(
             frame,
             &window.input,
             title,
@@ -92,6 +99,24 @@ fn draw(app: &mut App, frame: &mut Frame) {
     }
 }
 
+/// A click on the input moves the cursor; the wheel changes the scale as Up and Down.
+fn on_mouse(app: &mut App, mouse: MouseEvent) {
+    let Some(window) = &mut app.modals.diagram_save else {
+        return;
+    };
+    match mouse.kind {
+        MouseEventKind::Down(MouseButton::Left) => {
+            app.view
+                .layout
+                .text_prompt
+                .click(&mut window.input, (mouse.column, mouse.row).into());
+        }
+        MouseEventKind::ScrollUp => window.change_scale(-1),
+        MouseEventKind::ScrollDown => window.change_scale(1),
+        _ => {}
+    }
+}
+
 fn on_key(app: &mut App, key: KeyEvent) {
     let Some(window) = &mut app.modals.diagram_save else {
         return;
@@ -100,13 +125,11 @@ fn on_key(app: &mut App, key: KeyEvent) {
         key.code,
         crossterm::event::KeyCode::Up | crossterm::event::KeyCode::Down
     ) {
-        let delta: i32 = if key.code == crossterm::event::KeyCode::Up {
+        window.change_scale(if key.code == crossterm::event::KeyCode::Up {
             -1
         } else {
             1
-        };
-        window.scale = (window.scale as i32 + delta).clamp(1, 8) as u32;
-        window.note = None;
+        });
         return;
     }
     match window.input.on_key(key) {

@@ -27,6 +27,9 @@ pub struct Describe {
     pub ddl: bool,
     /// `None` writes TSV.
     pub output: Option<ExportFormat>,
+    /// Authorizes the download of a DuckDB extension and a connection without TLS to a
+    /// remote server without TLS.
+    pub yes: bool,
 }
 
 /// Reads in a read-only session, and creates no database.
@@ -37,9 +40,12 @@ pub fn describe(access: Access, request: Describe) -> Result<(), Error> {
         return Err(Error::usage(text::DESCRIBE_NO_STRUCTURE));
     }
     auth::authenticate(&mut definition, stored.as_ref(), &access)?;
-    let _copy = super::url::prepare(&mut definition, stored.as_ref(), &access, false)?;
+    let _copy = super::url::prepare(&mut definition, stored.as_ref(), &access, request.yes)?;
     let mut executor = Executor::new()?;
     let connection = executor.add(&definition, true);
+    if request.yes {
+        executor.manager.allow_plain_tls(connection);
+    }
     crate::log::event("describe started");
     let result = read(&mut executor, connection, &definition, &request);
     executor.manager.remove_connection(connection);

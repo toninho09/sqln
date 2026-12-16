@@ -150,6 +150,11 @@ fn connect_through(definition: &mut Definition, server: u16) {
     definition.pre_connect = Some(sqln_testkit::forwarding_command(server));
     let connector = sqln::connector::open(definition);
     runtime().block_on(async {
+        // A command before the connection counts as remote, so the test server without
+        // TLS needs the acceptance of a connection without TLS.
+        let refusal = connector.connect().await.err().unwrap();
+        assert_eq!(refusal.fix, Some(sqln::connector::Fix::PlainFallback));
+        connector.allow_plain_tls();
         let mut session = connector.connect().await.unwrap();
         session.read_catalog().await.unwrap();
     });

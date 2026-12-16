@@ -187,6 +187,8 @@ impl App {
             .iter()
             .find(|(_, area)| area.contains(position))
             .map(|(button, _)| *button);
+        let cursor = field
+            .and_then(|field| crate::ui::kit::input::click_char(&layout.texts, &field, position));
         let Some(form) = &mut self.modals.transfer_form else {
             return;
         };
@@ -213,6 +215,11 @@ impl App {
             Request::KeyList
         } else if let Some(field) = field {
             form.focus_on(field);
+            if let Some(cursor) = cursor
+                && form.focus == field
+            {
+                form.set_cursor(cursor);
+            }
             form.press()
         } else if let Some(button) = button {
             form.focus_on(if button == 0 {

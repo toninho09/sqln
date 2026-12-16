@@ -1,6 +1,7 @@
 //! Per-console parameter fields. Values stay in memory and never change editor text.
 
 use sqln_core::cycle::step;
+use sqln_core::text;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
@@ -26,16 +27,18 @@ impl Field {
     pub fn parameter(&self) -> Result<Parameter, String> {
         let value = self.input.text();
         let reason = if !self.set {
-            Some("Set the value. Press Enter to use empty text.")
+            Some(text::PARAMETER_FIELD_UNSET)
         } else {
             match self.kind {
-                Kind::Number if !parameters::is_number(value) => Some("Enter a valid number."),
-                Kind::Boolean if !matches!(value, "true" | "false") => Some("Enter true or false."),
+                Kind::Number if !parameters::is_number(value) => Some(text::PARAMETER_FIELD_NUMBER),
+                Kind::Boolean if !matches!(value, "true" | "false") => {
+                    Some(text::PARAMETER_FIELD_BOOLEAN)
+                }
                 _ => None,
             }
         };
         if let Some(reason) = reason {
-            return Err(format!(":{}: {reason}", self.name));
+            return Err(text::parameter_field_reason(&self.name, reason));
         }
         Ok(Parameter {
             name: self.name.clone(),
@@ -185,7 +188,13 @@ impl Panel {
                     continue;
                 }
                 let Some(index) = self.fields.iter().position(|field| field.name == name) else {
-                    return Err(format!("Set parameter :{name} in the Parameters panel."));
+                    // The detection has not reached this name yet, so no field shows it.
+                    // The panel opens with the reason, as for a field that fails.
+                    let reason = text::parameter_missing(&name);
+                    if failure.is_none() {
+                        failure = Some(reason);
+                    }
+                    continue;
                 };
                 match self.fields[index].parameter() {
                     Ok(value) => values.push(value),
@@ -249,8 +258,8 @@ impl Panel {
             KeyCode::Enter => {
                 let field = &mut self.fields[self.selected];
                 field.set = true;
-                field.invalid = field.parameter().is_err();
                 self.error = field.parameter().err();
+                field.invalid = self.error.is_some();
             }
             _ if self.column == 1 => {
                 let field = &mut self.fields[self.selected];

@@ -19,6 +19,7 @@ mod structure;
 mod tabs;
 mod value_filter;
 
+use crate::common::mouse;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -30,9 +31,7 @@ use crate::common::Drive as _;
 use crate::common::sample_catalog;
 use crate::common::{ctrl, shift, temp_db};
 use async_trait::async_trait;
-use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
@@ -306,15 +305,6 @@ impl CatalogRead for RecordingSession {
 struct Fixture {
     app: App,
     clipboard: Rc<RefCell<MemoryClipboard>>,
-}
-
-fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Event {
-    Event::Mouse(MouseEvent {
-        kind,
-        column,
-        row,
-        modifiers: KeyModifiers::NONE,
-    })
 }
 
 impl Fixture {

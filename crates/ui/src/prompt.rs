@@ -56,6 +56,16 @@ impl TextPrompt {
         self.input.cursor()
     }
 
+    /// Puts the cursor before the character `chars`, or at the end.
+    pub fn set_cursor(&mut self, chars: usize) {
+        let text = self.input.text();
+        let byte = text
+            .char_indices()
+            .nth(chars)
+            .map_or(text.len(), |(byte, _)| byte);
+        self.input.set_byte_cursor(byte);
+    }
+
     pub fn paste(&mut self, value: &str) {
         self.input.insert(value.lines().next().unwrap_or(""));
         self.truncate();
@@ -110,6 +120,10 @@ impl NamePrompt {
             note: None,
             input,
         }
+    }
+
+    pub fn text_input(&mut self) -> &mut TextPrompt {
+        &mut self.input
     }
 
     pub fn paste(&mut self, value: &str) {
@@ -197,6 +211,11 @@ impl PasswordPrompt {
             _ => {}
         }
         PasswordAction::None
+    }
+
+    /// Moves the cursor of the password to a character. The mouse uses this.
+    pub fn set_cursor(&mut self, chars: usize) {
+        self.input.set_cursor(chars);
     }
 
     pub fn click(&mut self, field: usize) -> PasswordAction {

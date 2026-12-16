@@ -88,6 +88,11 @@ pub fn value_width(row: Rect, label_width: u16) -> usize {
     usize::from(row.width.saturating_sub(LEFT + label_width + RIGHT + 2))
 }
 
+/// The column of the first character of the value of a row that `draw_row` draws.
+pub fn value_start(row: Rect, label_width: u16) -> u16 {
+    row.x + LEFT + label_width + 1
+}
+
 /// Draws one row: the focus mark, the label, and the value.
 pub fn draw_row(
     frame: &mut Frame,
@@ -128,7 +133,7 @@ pub fn draw_row(
         .buffer_mut()
         .set_style(value_area, style::field_style(focused, theme));
     let text_area = Rect {
-        x: value_area.x + 1,
+        x: value_start(area, label_width),
         width: value_area.width.saturating_sub(2),
         ..value_area
     };

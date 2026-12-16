@@ -200,6 +200,21 @@ fn the_settings_work_with_the_mouse() {
 }
 
 #[test]
+fn a_click_on_the_text_of_a_field_puts_the_cursor_under_the_pointer() {
+    let (store, _) = two_connections("p-settings-text-click");
+    let mut session = Session::start(&store);
+    session.prefix(',');
+    session.code(KeyCode::Down);
+    session.click_text("Undo (MiB)");
+    session.app.on_event(Event::Paste("123".to_owned()));
+    session.click_text("Autocomplete     <");
+    let (column, row) = session.locate("123");
+    session.click(column + 1, row);
+    session.app.on_event(Event::Paste("9".to_owned()));
+    session.assert_sees("1923");
+}
+
+#[test]
 fn the_sidebar_shows_the_fields_of_one_section() {
     let (store, _) = two_connections("p-settings-sections");
     let mut session = Session::start(&store);

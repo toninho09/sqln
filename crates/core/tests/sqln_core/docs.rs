@@ -128,3 +128,31 @@ fn the_cli_document_lists_each_option_and_topic() {
     }
     assert!(missing.is_empty(), "CLI.md lacks:\n{}", missing.join("\n"));
 }
+
+/// Each line of an option description that continues on the next line starts at the
+/// column of the description, in `sqln --help` and in each topic.
+#[test]
+fn the_cli_help_keeps_the_option_descriptions_aligned() {
+    for (name, help) in [
+        ("--help", text::HELP),
+        ("describe", text::CLI_TOPIC_DESCRIBE),
+        ("execute", text::CLI_TOPIC_EXECUTE),
+        ("watch", text::CLI_TOPIC_WATCH),
+        ("connections", text::CLI_TOPIC_CONNECTIONS),
+        ("completions", text::CLI_TOPIC_COMPLETIONS),
+        ("mcp", text::CLI_TOPIC_MCP),
+    ] {
+        let options = help
+            .lines()
+            .skip_while(|line| *line != "Options:")
+            .skip(1)
+            .take_while(|line| line.starts_with(' '));
+        for line in options {
+            let indent = line.len() - line.trim_start_matches(' ').len();
+            assert!(
+                indent == 2 || indent == 25,
+                "sqln help {name}: a line with {indent} spaces: {line:?}"
+            );
+        }
+    }
+}

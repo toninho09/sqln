@@ -1,14 +1,16 @@
 //! The export dialog.
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::text::Line;
 
 use super::kit::buttons::{self, RowOptions};
 use super::kit::feedback::draw_note;
-use super::kit::form::{browse_width, choice_line, draw_browse_button, draw_row, value_width};
+use super::kit::form::{
+    browse_width, choice_line, draw_browse_button, draw_row, value_start, value_width,
+};
 use super::kit::geometry::modal_width;
-use super::kit::input::{self, FieldMode, FieldText};
+use super::kit::input::{self, FieldMode, FieldText, TextSpot};
 use super::kit::modal::{Modal, SidebarSpec};
 use super::settings::WIDTH;
 use super::text;
@@ -30,6 +32,8 @@ pub struct ExportLayout {
     pub fields: Vec<(Field, Rect)>,
     /// The button of the path.
     pub browse: Option<Rect>,
+    /// The text values on screen. A click puts the cursor under the pointer.
+    pub texts: Vec<(Field, TextSpot)>,
 }
 
 fn label(field: Field) -> &'static str {
@@ -69,7 +73,15 @@ fn choice(form: &ExportForm, field: Field) -> String {
     }
 }
 
-fn value(form: &ExportForm, field: Field, width: usize, theme: &Theme) -> Line<'static> {
+/// The value of a field, with the spot of a text. `start` is the cell of its first
+/// character.
+fn value(
+    form: &ExportForm,
+    field: Field,
+    width: usize,
+    start: Position,
+    theme: &Theme,
+) -> (Line<'static>, Option<TextSpot>) {
     let focused = form.focus == field;
     if let Some(input) = form.input(field) {
         let mode = if field == Field::File {
@@ -77,7 +89,7 @@ fn value(form: &ExportForm, field: Field, width: usize, theme: &Theme) -> Line<'
         } else {
             FieldMode::Text
         };
-        return input::line(
+        return input::line_spot(
             FieldText {
                 text: input.text(),
                 cursor: input.cursor(),
@@ -85,10 +97,11 @@ fn value(form: &ExportForm, field: Field, width: usize, theme: &Theme) -> Line<'
                 focused,
                 mode,
             },
+            start,
             theme,
         );
     }
-    choice_line(&choice(form, field), focused, theme)
+    (choice_line(&choice(form, field), focused, theme), None)
 }
 
 pub fn draw_export(frame: &mut Frame, form: &ExportForm, theme: &Theme) -> ExportLayout {
@@ -119,6 +132,7 @@ pub fn draw_export(frame: &mut Frame, form: &ExportForm, theme: &Theme) -> Expor
         formats: modal.sidebar_rows,
         fields: Vec::new(),
         browse: None,
+        texts: Vec::new(),
     };
 
     for (y, field) in (pane.y + FIRST_FIELD_ROW..).zip(form.fields()) {
@@ -130,7 +144,9 @@ pub fn draw_export(frame: &mut Frame, form: &ExportForm, theme: &Theme) -> Expor
         let is_path = field == Field::File;
         let button = if is_path { browse_width(theme) } else { 0 };
         let width = value_width(row, LABEL_WIDTH).saturating_sub(usize::from(button));
-        let line = value(form, field, width, theme);
+        let start = Position::new(value_start(row, LABEL_WIDTH), row.y);
+        let (line, spot) = value(form, field, width, start, theme);
+        layout.texts.extend(spot.map(|spot| (field, spot)));
         draw_row(
             frame,
             row,

@@ -106,9 +106,9 @@ fn mouse_selection_stays_above_json_colors_and_copies_only_selected_text() {
     let buffer = f.buffer();
     let area = sqln::ui::console::overlay_area(buffer.area).inner(Margin::new(1, 1));
     let (x, y) = find(&buffer, area, "text");
-    f.wheel(MouseEventKind::Down(MouseButton::Left), x, y);
-    f.wheel(MouseEventKind::Drag(MouseButton::Left), x + 4, y);
-    f.wheel(MouseEventKind::Up(MouseButton::Left), x + 4, y);
+    f.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    f.mouse(MouseEventKind::Drag(MouseButton::Left), x + 4, y);
+    f.mouse(MouseEventKind::Up(MouseButton::Left), x + 4, y);
     let buffer = f.buffer();
     assert_eq!(buffer[(x, y)].bg, theme.selection.bg.unwrap());
     assert_eq!(buffer[(x, y)].fg, theme.string.fg.unwrap());
@@ -248,7 +248,7 @@ fn json_format_is_explicit_local_and_one_undo_step_in_both_modes() {
         open_editor(&mut f);
         let buffer = buffer_at(&mut f, 80, 24);
         let (x, y) = find(&buffer, buffer.area, "Format JSON");
-        f.wheel(MouseEventKind::Down(MouseButton::Left), x, y);
+        f.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
         f.assert_sees("\"z\": 1,");
         f.assert_sees("12345678901234567890123.50");
         assert!(f.app.table().unwrap().result.edits.is_empty());

@@ -27,6 +27,7 @@ use crate::ui::text;
 
 mod form;
 mod navigator;
+mod plain_tls;
 mod url_file;
 
 pub(in crate::app) use url_file::{Installs, UrlFile};

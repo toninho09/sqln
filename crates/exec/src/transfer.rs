@@ -127,26 +127,44 @@ pub fn plan(
 fn chosen_key(key: &[String], target: &Table) -> Result<Vec<String>, String> {
     let mut columns: Vec<String> = Vec::with_capacity(key.len());
     for name in key {
-        let found = if target.column(name).is_some() {
-            name.clone()
-        } else {
-            let lower = name.to_lowercase();
-            let matches: Vec<&String> = target
-                .columns
-                .iter()
-                .map(|column| &column.name)
-                .filter(|column| column.to_lowercase() == lower)
-                .collect();
-            match matches.as_slice() {
-                [one] => (*one).clone(),
-                _ => return Err(text::transfer_key_unknown(name)),
-            }
+        let found = match target_column(name, target) {
+            Match::One(found) => found,
+            Match::None => return Err(text::transfer_key_unknown(name)),
+            Match::Many(many) => return Err(text::transfer_key_ambiguous(name, &many)),
         };
         if !columns.contains(&found) {
             columns.push(found);
         }
     }
     Ok(columns)
+}
+
+/// The target column of a name.
+enum Match<'a> {
+    One(String),
+    None,
+    /// The columns with the same name in another case.
+    Many(Vec<&'a str>),
+}
+
+/// Finds the target column of a name: the exact name, or else the one column with the
+/// same name in another case.
+fn target_column<'a>(name: &str, target: &'a Table) -> Match<'a> {
+    if target.column(name).is_some() {
+        return Match::One(name.to_owned());
+    }
+    let lower = name.to_lowercase();
+    let matches: Vec<&str> = target
+        .columns
+        .iter()
+        .map(|column| column.name.as_str())
+        .filter(|column| column.to_lowercase() == lower)
+        .collect();
+    match matches.as_slice() {
+        [] => Match::None,
+        [one] => Match::One((*one).to_owned()),
+        _ => Match::Many(matches),
+    }
 }
 
 /// Returns the unique keys of a target table from the rows of `transfer_columns_sql`:
@@ -219,21 +237,10 @@ pub fn reads_row_alias(version: &str) -> bool {
 fn target_names(source: &[String], target: &Table) -> Result<Vec<String>, String> {
     let mut names: Vec<String> = Vec::with_capacity(source.len());
     for (place, name) in source.iter().enumerate() {
-        let found = if target.column(name).is_some() {
-            name.clone()
-        } else {
-            let lower = name.to_lowercase();
-            let matches: Vec<&str> = target
-                .columns
-                .iter()
-                .map(|column| column.name.as_str())
-                .filter(|column| column.to_lowercase() == lower)
-                .collect();
-            match matches.as_slice() {
-                [] => return Err(text::transfer_missing_column(name)),
-                [one] => (*one).to_owned(),
-                many => return Err(text::transfer_ambiguous_column(name, many)),
-            }
+        let found = match target_column(name, target) {
+            Match::One(found) => found,
+            Match::None => return Err(text::transfer_missing_column(name)),
+            Match::Many(many) => return Err(text::transfer_ambiguous_column(name, &many)),
         };
         if let Some(first) = names.iter().position(|other| *other == found) {
             return Err(text::transfer_same_column(

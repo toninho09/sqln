@@ -20,6 +20,7 @@ use crate::store::Scope;
 use crate::store::config::ExplorerSide;
 use crate::table::TableFocus;
 use crate::ui::console::Control;
+use crate::ui::kit::input::click_char;
 use crate::ui::navigator::TREE_PAD;
 use crate::ui::text;
 use crate::ui::{
@@ -172,7 +173,12 @@ impl App {
         let area = self.view.layout.console.results;
         let console = &mut self.tabs.consoles[self.tabs.active];
         let active = console.active;
-        console.results.get_mut(active).map(|result| (result, area))
+        // A chart covers the grid, so the mouse must not move the hidden cells.
+        console
+            .results
+            .get_mut(active)
+            .filter(|result| result.chart.is_none())
+            .map(|result| (result, area))
     }
 
     fn on_press(&mut self, mouse: MouseEvent, position: Position) {
@@ -207,8 +213,7 @@ impl App {
         } else {
             match self.tabs.screen {
                 Screen::Diagram(_) => self.on_diagram_press(mouse, position),
-                Screen::Compare(_) => self.on_compare_press(mouse, position),
-                Screen::Transfer(_) => {}
+                Screen::Compare(_) | Screen::Transfer(_) => self.on_result_press(mouse, position),
                 Screen::Table(_) => self.on_table_press(mouse, position),
                 Screen::Console => self.on_console_press(mouse, position),
             }
@@ -317,7 +322,7 @@ impl App {
             {
                 bar.focus = crate::result::RangeFocus::None;
             }
-            if !self.start_column_drag(mouse) {
+            if !self.on_chart_press(position) && !self.start_column_drag(mouse) {
                 self.point_at_cell(mouse, false);
             }
         } else if in_editor {
@@ -354,10 +359,19 @@ impl App {
             }
         } else if layout.summary.contains(position) {
             self.on_pager_press(mouse.column);
-        } else if layout.filter.contains(position) {
-            self.focus_table(TableFocus::Filter);
-        } else if layout.order.contains(position) {
-            self.focus_table(TableFocus::Order);
+        } else if layout.filter.contains(position) || layout.order.contains(position) {
+            let (focus, spot) = if layout.filter.contains(position) {
+                (TableFocus::Filter, &layout.filter_text)
+            } else {
+                (TableFocus::Order, &layout.order_text)
+            };
+            let cursor = spot.as_ref().and_then(|spot| spot.char_under(position));
+            self.focus_table(focus);
+            if let Some(cursor) = cursor
+                && let Some(field) = self.table_mut().and_then(|tab| tab.focused_field())
+            {
+                field.set_cursor(cursor);
+            }
         } else if area.contains(position) {
             self.focus_table(TableFocus::Grid);
             if self.start_column_drag(mouse) {
@@ -373,10 +387,13 @@ impl App {
         }
     }
 
-    /// Puts the focus on the grid of the compare and the cursor on the cell under the
-    /// pointer. A drag of a column edge changes its width.
-    fn on_compare_press(&mut self, mouse: MouseEvent, position: Position) {
-        if !self.view.layout.compare.contains(position) {
+    /// A click on the grid of a finished compare or transfer: a column border starts a
+    /// width drag, and a cell or a row number moves the cursor.
+    fn on_result_press(&mut self, mouse: MouseEvent, position: Position) {
+        if !self
+            .active_grid()
+            .is_some_and(|(_, area)| area.contains(position))
+        {
             return;
         }
         self.workspace.navigator_focused = false;
@@ -518,11 +535,16 @@ impl App {
             && self.view.layout.console.results.contains(position)
         {
             self.console_mut().scroll_messages(rows);
+        } else if self.console_on_screen()
+            && self.view.layout.console.results.contains(position)
+            && self.on_chart_wheel(rows > 0 || columns > 0)
+        {
         } else if let Some((result, area)) = self.active_grid()
             && area.contains(position)
         {
             result.view.move_by(rows, columns, &result.table, false);
-        } else if self.view.layout.console.editor.contains(position) && self.editor_has_focus() {
+        } else if self.console_on_screen() && self.view.layout.console.editor.contains(position) {
+            // The wheel scrolls the editor under the pointer and keeps the focus, as on the grid.
             self.console_mut().editor.on_mouse(mouse);
         }
     }
@@ -743,6 +765,7 @@ impl App {
             .iter()
             .find(|(_, area)| area.contains(position))
             .map(|(field, _)| *field);
+        let cursor = field.and_then(|field| click_char(&layout.texts, &field, position));
         let Some(form) = &mut self.modals.export_form else {
             return;
         };
@@ -753,6 +776,11 @@ impl App {
             form.open_format(format);
         } else if let Some(field) = field {
             form.focus_on(field);
+            if let Some(cursor) = cursor
+                && form.focus == field
+            {
+                form.set_cursor(cursor);
+            }
             let request = form.press();
             self.on_export_request(request);
         }
@@ -781,6 +809,7 @@ impl App {
             .iter()
             .find(|(_, area)| area.contains(position))
             .map(|(field, _)| *field);
+        let cursor = field.and_then(|field| click_char(&layout.texts, &field, position));
         let Some(form) = &mut self.modals.import_form else {
             return;
         };
@@ -793,6 +822,11 @@ impl App {
             form.select_column(column);
         } else if let Some(field) = field {
             form.focus_on(field);
+            if let Some(cursor) = cursor
+                && form.focus == field
+            {
+                form.set_cursor(cursor);
+            }
             let action = form.press();
             self.on_import_action(action);
         }

@@ -167,14 +167,7 @@ fn the_edge_of_a_header_accepts_each_column_of_the_gap() {
         // The text "one" is also in the editor, so the search uses the rule before the header.
         let (rule, row) = screen.locate("│ one");
         let edge = rule + 2 + 7 + offset;
-        let event = |kind, column| {
-            Event::Mouse(MouseEvent {
-                kind,
-                column,
-                row,
-                modifiers: KeyModifiers::NONE,
-            })
-        };
+        let event = |kind, column| mouse(kind, column, row);
         screen
             .app
             .on_event(event(MouseEventKind::Down(MouseButton::Left), edge));

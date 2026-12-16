@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::common::Drive as _;
-use crate::common::{ctrl, key, temp_db};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crate::common::{ctrl, key, mouse, temp_db};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::connector::sqlite::{SqliteConnector, SqliteTarget};
@@ -331,12 +331,11 @@ fn panel_scroll_resize_and_mouse_keep_fields_accessible() {
         .find(|(_, row)| row.contains(":g") && row.contains("[Text]"))
         .unwrap();
     let x = unicode_width::UnicodeWidthStr::width(&row[..row.find("[Text]").unwrap()]) + 9;
-    screen.app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: x as u16,
-        row: y as u16,
-        modifiers: KeyModifiers::NONE,
-    }));
+    screen.app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        x as u16,
+        y as u16,
+    ));
     screen.paste("最後");
     assert_eq!(
         screen.app.console().parameters.fields[6].input.text(),
@@ -348,12 +347,11 @@ fn panel_scroll_resize_and_mouse_keep_fields_accessible() {
         .find(|(_, row)| row.contains("Parameters (7)"))
         .unwrap();
     let x = unicode_width::UnicodeWidthStr::width(&row[..row.find("[-]").unwrap()]);
-    screen.app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: x as u16,
-        row: y as u16,
-        modifiers: KeyModifiers::NONE,
-    }));
+    screen.app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        x as u16,
+        y as u16,
+    ));
     assert!(screen.app.console().parameters.collapsed);
     assert_eq!(screen.app.console().focus, Focus::Editor);
     screen.prefix('P');

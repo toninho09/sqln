@@ -7,9 +7,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::common::{ctrl, key, temp_dir};
-use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::connection::Definition;
@@ -29,6 +27,10 @@ struct Session {
 }
 
 impl Session {
+    fn mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) {
+        self.app.on_event(crate::common::mouse(kind, column, row));
+    }
+
     /// Opens a saved SQLite connection, with `preferences` in its configuration.
     fn new(name: &str, preferences: &str) -> Self {
         Self::with_production(name, preferences, false)
@@ -68,15 +70,6 @@ impl Session {
     fn prefix(&mut self, c: char) {
         self.send(ctrl('w'));
         self.press(KeyCode::Char(c));
-    }
-
-    fn mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) {
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind,
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        }));
     }
 
     /// Clears the editor and opens the window of the history.

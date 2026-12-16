@@ -51,6 +51,12 @@ impl Binding {
                 pool: self.serial,
             });
         }
+        if error.fix == Some(Fix::PlainFallback) {
+            return Some(ExecEvent::PlainTlsOffered {
+                connection: self.connection,
+                pool: self.serial,
+            });
+        }
         error
             .extension_missing
             .as_ref()
@@ -839,6 +845,14 @@ impl Manager {
     /// Returns true while the connection has a temporary copy or is making one.
     pub fn has_copy(&self, connection: ConnectionId) -> bool {
         self.copies.contains(connection)
+    }
+
+    /// Accepts a connection without TLS to the remote server of a connection, which
+    /// answered that it has no TLS, until the disconnect.
+    pub fn allow_plain_tls(&self, connection: ConnectionId) {
+        if let Some(binding) = self.connections.get(&connection) {
+            binding.pool.allow_plain_tls();
+        }
     }
 
     /// Removes the temporary copy of the connection.

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::common::Drive as _;
-use crate::common::{ctrl, key, palette_offers_command, shift};
+use crate::common::{ctrl, key, mouse, palette_offers_command, shift};
 use crossterm::event::{Event, KeyCode, KeyModifiers};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -74,12 +74,11 @@ fn run_discovery_and_mouse_execution_use_the_selected_scope_in_both_modes() {
         let column = line[..line.find("[Run selection]").unwrap()]
             .chars()
             .count();
-        s.app.on_event(Event::Mouse(crossterm::event::MouseEvent {
-            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
-            column: column as u16,
-            row: row as u16,
-            modifiers: KeyModifiers::NONE,
-        }));
+        s.app.on_event(mouse(
+            crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column as u16,
+            row as u16,
+        ));
         s.wait(|app| !app.console().is_busy());
         assert_eq!(s.app.console().results.len(), 1);
         assert_eq!(s.app.console().results[0].table.columns[0], "first");

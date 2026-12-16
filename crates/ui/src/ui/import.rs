@@ -1,7 +1,7 @@
 //! The import dialog.
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
@@ -9,9 +9,11 @@ use unicode_width::UnicodeWidthStr;
 
 use super::kit::buttons::{self, RowOptions};
 use super::kit::feedback::draw_note;
-use super::kit::form::{browse_width, choice_line, draw_browse_button, draw_row, value_width};
+use super::kit::form::{
+    browse_width, choice_line, draw_browse_button, draw_row, value_start, value_width,
+};
 use super::kit::geometry::{FOOTER_ROWS, LEFT, RIGHT, modal_width};
-use super::kit::input::{self, FieldMode, FieldText};
+use super::kit::input::{self, FieldMode, FieldText, TextSpot};
 use super::kit::modal::{Modal, SidebarSpec};
 use super::text;
 use super::theme::Theme;
@@ -44,6 +46,8 @@ pub struct ImportLayout {
     pub browse: Option<(Field, Rect)>,
     /// The rows of the column list, with the index of each column.
     pub columns: Vec<(usize, Rect)>,
+    /// The text values on screen. A click puts the cursor under the pointer.
+    pub texts: Vec<(Field, TextSpot)>,
 }
 
 fn label(field: Field) -> &'static str {
@@ -98,7 +102,15 @@ fn choice(form: &ImportForm, field: Field) -> String {
     }
 }
 
-fn value(form: &ImportForm, field: Field, width: usize, theme: &Theme) -> Line<'static> {
+/// The value of a field, with the spot of a text. `start` is the cell of its first
+/// character.
+fn value(
+    form: &ImportForm,
+    field: Field,
+    width: usize,
+    start: Position,
+    theme: &Theme,
+) -> (Line<'static>, Option<TextSpot>) {
     let focused = form.focus == field;
     if let Some(input) = form.input(field) {
         let mode = if matches!(field, Field::File | Field::Log) {
@@ -106,7 +118,7 @@ fn value(form: &ImportForm, field: Field, width: usize, theme: &Theme) -> Line<'
         } else {
             FieldMode::Text
         };
-        return input::line(
+        return input::line_spot(
             FieldText {
                 text: input.text(),
                 cursor: input.cursor(),
@@ -114,10 +126,11 @@ fn value(form: &ImportForm, field: Field, width: usize, theme: &Theme) -> Line<'
                 focused,
                 mode,
             },
+            start,
             theme,
         );
     }
-    choice_line(&choice(form, field), focused, theme)
+    (choice_line(&choice(form, field), focused, theme), None)
 }
 
 /// Writes text in exactly `width` columns.
@@ -159,7 +172,9 @@ fn draw_fields(
         let is_path = field.is_path();
         let button = if is_path { browse_width(theme) } else { 0 };
         let width = value_width(row, LABEL_WIDTH).saturating_sub(usize::from(button));
-        let line = value(form, field, width, theme);
+        let start = Position::new(value_start(row, LABEL_WIDTH), row.y);
+        let (line, spot) = value(form, field, width, start, theme);
+        layout.texts.extend(spot.map(|spot| (field, spot)));
         draw_row(
             frame,
             row,

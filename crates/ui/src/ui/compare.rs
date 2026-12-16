@@ -11,9 +11,9 @@ use super::console::draw_grid;
 use super::kit::buttons::{self, RowOptions};
 use super::kit::feedback::draw_note;
 use super::kit::feedback::message_style;
-use super::kit::form::{choice_line, draw_row, flag_line, value_width};
+use super::kit::form::{choice_line, draw_row, flag_line, value_start, value_width};
 use super::kit::geometry::{LEFT, modal_width};
-use super::kit::input::{self, FieldMode, FieldText};
+use super::kit::input::{self, FieldMode, FieldText, TextSpot};
 use super::kit::modal::Modal;
 use super::kit::panel::draw_panel_title;
 use super::searchbar::search_line;
@@ -103,6 +103,8 @@ pub struct CompareLayout {
     pub fields: Vec<(Field, Rect)>,
     /// The area of the shown list and the index of its first row.
     pub list: Option<(Rect, usize)>,
+    /// The text values on screen. A click puts the cursor under the pointer.
+    pub texts: Vec<(Field, TextSpot)>,
 }
 
 fn label(field: Field) -> &'static str {
@@ -205,7 +207,35 @@ pub fn draw_compare_form(frame: &mut Frame, form: &CompareForm, theme: &Theme) -
             height: 1,
             ..pane
         };
-        let line = value(form, field, value_width(row, LABEL_WIDTH), theme);
+        let width = value_width(row, LABEL_WIDTH);
+        let focused = form.focus == field;
+        // A table, and the search of the focused list while it has text, are texts that a
+        // click can enter.
+        let text = match (field, field.side()) {
+            (Field::SourceTable | Field::TargetTable, Some(side)) => Some(&form.sides[side].table),
+            (_, Some(_)) if focused && !form.search.text().is_empty() => Some(&form.search),
+            _ => None,
+        };
+        let line = match text {
+            Some(input) => {
+                let text = printable(input.text());
+                let start = Position::new(value_start(row, LABEL_WIDTH), row.y);
+                let (line, spot) = input::line_spot(
+                    FieldText {
+                        text: &text,
+                        cursor: input.cursor(),
+                        width,
+                        focused,
+                        mode: FieldMode::Text,
+                    },
+                    start,
+                    theme,
+                );
+                layout.texts.extend(spot.map(|spot| (field, spot)));
+                line
+            }
+            _ => value(form, field, width, theme),
+        };
         draw_row(
             frame,
             row,

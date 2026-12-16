@@ -590,6 +590,13 @@ impl ImportForm {
         }
     }
 
+    /// Moves the cursor of the focused text to a character. The mouse uses this.
+    pub fn set_cursor(&mut self, chars: usize) {
+        if let Some(input) = self.input_mut() {
+            input.set_cursor(chars);
+        }
+    }
+
     /// Puts the focus on one field. The mouse uses this.
     pub fn focus_on(&mut self, field: Field) {
         self.focus = field;

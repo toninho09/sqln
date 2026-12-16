@@ -171,6 +171,17 @@ impl App {
             return;
         };
         form.focus_on(chosen);
+        if !browse
+            && form.focus == chosen
+            && matches!(
+                chosen.style(),
+                crate::form::FieldStyle::Text | crate::form::FieldStyle::Secret
+            )
+        {
+            // A click on a text puts the cursor under the pointer.
+            self.view.layout.form.click_text(form, chosen, position);
+            return;
+        }
         if browse {
             self.open_form_window();
             return;
@@ -272,8 +283,13 @@ impl App {
             .iter()
             .find(|(_, area)| area.contains(position))
         {
+            let role = *role;
+            let cursor = click_char(&self.view.layout.settings.color_texts, &role, position);
             if let Some(form) = &mut self.modals.settings_form {
-                form.focus_theme_color(*role);
+                form.focus_theme_color(role);
+                if let Some(cursor) = cursor {
+                    form.set_cursor(cursor);
+                }
             }
             return;
         }
@@ -293,10 +309,16 @@ impl App {
             .find(|(_, area)| area.contains(position));
         let Some((field, _)) = field else { return };
         let field = *field;
+        let cursor = click_char(&self.view.layout.settings.texts, &field, position);
         let Some(form) = &mut self.modals.settings_form else {
             return;
         };
         form.focus_on(field);
+        if let Some(cursor) = cursor
+            && form.focus == field
+        {
+            form.set_cursor(cursor);
+        }
         let request = form.press();
         match request {
             SettingsRequest::AiTest => self.test_ai_connection(),

@@ -221,6 +221,11 @@ pub trait Drive: Sized {
         self.app_mut().on_event(Event::Paste(text.to_owned()));
     }
 
+    /// Sends a mouse event without modifiers at a terminal cell.
+    fn mouse(&mut self, kind: crossterm::event::MouseEventKind, column: u16, row: u16) {
+        self.app_mut().on_event(mouse(kind, column, row));
+    }
+
     /// Draws the application at the default size of the tests, 100×30.
     fn screen(&mut self) -> String {
         screen(self.app_mut())

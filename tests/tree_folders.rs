@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::common::Drive as _;
-use crate::common::{alt, ctrl, select_row, shift, temp_dir};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crate::common::{alt, ctrl, mouse, select_row, shift, temp_dir};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::navigator::RowKind;
@@ -161,12 +161,7 @@ impl Tree {
     }
 
     fn mouse(&mut self, kind: MouseEventKind, (column, row): (u16, u16)) {
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind,
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        }));
+        self.app.on_event(mouse(kind, column, row));
     }
 
     /// Drags the row of one name to the row of another name.

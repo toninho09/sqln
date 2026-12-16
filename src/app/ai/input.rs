@@ -135,21 +135,29 @@ impl App {
     }
 
     pub(in crate::app) fn on_ai_mouse(&mut self, mouse: MouseEvent) -> bool {
-        if self.ai.request.is_some() {
-            // The request input is a dialog: clicks under it start nothing.
+        if let Some(request) = &mut self.ai.request {
+            // The request input is a dialog: a click moves its cursor and starts nothing under it.
+            if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
+                self.view
+                    .layout
+                    .text_prompt
+                    .click(request, (mouse.column, mouse.row).into());
+            }
             return true;
         }
         if self.ai.prompt.is_some() {
             if mouse.kind == MouseEventKind::Down(MouseButton::Left)
-                && let Some((field, _)) = self
+                && let Some((field, cursor)) = self
                     .view
                     .layout
                     .password
-                    .iter()
-                    .find(|(_, r)| r.contains((mouse.column, mouse.row).into()))
+                    .hit((mouse.column, mouse.row).into())
                 && let Some(prompt) = self.ai.prompt.as_mut()
             {
-                let action = prompt.click(*field);
+                let action = prompt.click(field);
+                if let Some(cursor) = cursor {
+                    prompt.set_cursor(cursor);
+                }
                 match action {
                     PasswordAction::Cancel => self.cancel_ai(),
                     PasswordAction::Submit { password, .. } => {

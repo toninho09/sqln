@@ -16,17 +16,18 @@ impl App {
         if mouse.kind != MouseEventKind::Down(MouseButton::Left) {
             return;
         }
-        let field = self
+        let hit = self
             .view
             .layout
             .password
-            .iter()
-            .find(|(_, area)| area.contains((mouse.column, mouse.row).into()))
-            .map(|(field, _)| *field);
-        if let Some(field) = field
+            .hit((mouse.column, mouse.row).into());
+        if let Some((field, cursor)) = hit
             && let Some(prompt) = &mut self.auth.prompt
         {
             let action = prompt.click(field);
+            if let Some(cursor) = cursor {
+                prompt.set_cursor(cursor);
+            }
             self.password_action(action);
         }
     }

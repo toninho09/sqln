@@ -148,6 +148,12 @@ pub enum ExecEvent {
         connection: ConnectionId,
         pool: u64,
     },
+    /// The remote server of the connection has no TLS, and the user has not accepted a
+    /// connection without TLS. Nothing went without TLS.
+    PlainTlsOffered {
+        connection: ConnectionId,
+        pool: u64,
+    },
     /// A session of the connection needs an extension of DuckDB that the computer did
     /// not install. Nothing downloaded it. `size` is the size of the file when the server
     /// of an `http` or `https` URL tells it.
@@ -246,6 +252,7 @@ impl ExecEvent {
             | ExecEvent::CommandLog { .. }
             | ExecEvent::CatalogLoaded { .. }
             | ExecEvent::PasswordRefused { .. }
+            | ExecEvent::PlainTlsOffered { .. }
             | ExecEvent::ExtensionMissing { .. }
             | ExecEvent::UrlCopyProgress { .. }
             | ExecEvent::UrlCopied { .. }

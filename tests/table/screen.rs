@@ -269,6 +269,23 @@ fn the_search_of_a_table_grid_finds_loaded_rows() {
 }
 
 #[test]
+fn a_click_on_the_text_of_a_field_puts_the_cursor_under_the_pointer() {
+    let (mut f, _) = Fixture::recorded(Recorder {
+        rows: 5,
+        ..Recorder::default()
+    });
+    f.open_table("users");
+    f.click_text("WHERE");
+    f.app.on_event(Event::Paste("b = 1".to_owned()));
+    f.grid();
+    // A click on `=` of the field without the focus.
+    f.click_text("= 1");
+    assert_eq!(f.app.table().unwrap().focus, TableFocus::Filter);
+    f.app.on_event(Event::Paste("X".to_owned()));
+    assert_eq!(f.app.table().unwrap().filter.text(), "b X= 1");
+}
+
+#[test]
 fn a_paste_goes_to_the_field_in_focus_and_not_to_the_hidden_search() {
     let (mut f, _) = Fixture::recorded(Recorder {
         rows: 5,

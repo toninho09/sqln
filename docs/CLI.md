@@ -57,7 +57,7 @@ Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `red
 | `--ddl` | Write the DDL of one object with `describe` |
 | `--single-transaction` | Run the whole script in one transaction that rolls back on any failure |
 | `--continue-on-error` | Keep running after a failed instruction and report every failure |
-| `--yes` | Authorize protected execution, missing database creation, and a DuckDB extension download or file copy. It does not authorize trust. |
+| `--yes` | Authorize protected execution, missing database creation, a DuckDB extension download or file copy, and a connection without TLS to a remote server that has no TLS (automatic TLS only). It does not authorize trust. |
 | `--storage-key <id>` | Set the access key for a DuckDB bucket URL. |
 | `--storage-key-file <file>` | Read the secret key from a file. |
 | `--storage-region <name>` | Set the region for S3 or Google Cloud Storage. |
@@ -97,7 +97,7 @@ Cassandra and ScyllaDB use port 9042, with `cassandra://` or `scylladb://`. A us
 
 Open a data URL with `sqln 'duckdb:https://example.com/sales.parquet'`. The `duckdb:` prefix is required. See [Data URLs](CONNECTIONS.md#data-urls) for the supported schemes and formats.
 
-In batch mode, SQLN asks before it downloads a missing extension. For HTTP and HTTPS, it asks before it copies the file if the download fails. Use `--yes` with `--execute` to authorize both. If the server reports a size, SQLN stops the copy above that size or 1 GiB, whichever is larger. For a bucket, give the access key with `--storage-key`. S3 and Google Cloud Storage also accept the access key before `@` in the URL. SQLN reads the secret from `--storage-key-file`, `--password-file`, `SQLN_PASSWORD`, a saved credential, or the terminal, in that order. An access key or endpoint override does not reuse a saved secret.
+In batch mode, SQLN asks before it downloads a missing extension. For HTTP and HTTPS, it asks before it copies the file if the download fails. Use `--yes` with `--execute`, `describe`, or `watch` to authorize both. If the server reports a size, SQLN stops the copy above that size or 1 GiB, whichever is larger. For a bucket, give the access key with `--storage-key`. S3 and Google Cloud Storage also accept the access key before `@` in the URL. SQLN reads the secret from `--storage-key-file`, `--password-file`, `SQLN_PASSWORD`, a saved credential, or the terminal, in that order. An access key or endpoint override does not reuse a saved secret.
 
 ## Options of a target
 
@@ -185,7 +185,7 @@ A source without a section leaves it out, and standard error names each section.
 
 The default output is TSV with a header. `--output csv|json|markdown|parquet` selects another format. Markdown writes one table per result set, and Parquet accepts one result set.
 `describe` opens a read-only session and creates no database. It uses the password and the trust rules of `--execute`, and it takes the same exit statuses.
-Of the connection options, `describe` takes `--read-only`, `--connect-timeout`, `--sql-timeout`, and `--registry-user`; it refuses the others, because they change nothing in a read.
+Of the connection options, `describe` takes `--read-only`, `--connect-timeout`, `--sql-timeout`, and `--registry-user`; it refuses the others, because they change nothing in a read. `describe` also takes `--yes`, which authorizes only a DuckDB extension download or file copy and a connection without TLS to a remote server without TLS.
 
 ## Execution without the terminal interface
 
@@ -228,7 +228,7 @@ An instruction outside `--single-transaction` that leaves a transaction open fai
 Without `--yes`, protected execution, database creation, extension downloads, and file copies need a terminal confirmation. The default answer is No.
 The question uses the controlling terminal, so redirected input and output stay separate.
 Without a terminal, SQLN refuses the operation and reports the required authorization.
-`--yes` does not remove read-only or TLS protection. Trust for a saved network connection remains a separate terminal confirmation.
+`--yes` does not remove read-only protection or certificate checks; it only accepts a remote server that answers that it has no TLS when the connection has no TLS choice. Trust for a saved network connection remains a separate terminal confirmation.
 For CI, first confirm the saved destination and project interactively on that machine.
 
 Password priority is `--password-file`, then `SQLN_PASSWORD`, then the saved credential or URI password, then a hidden terminal question.
@@ -267,4 +267,4 @@ Each run writes one line to standard output: the time in UTC, the number of rows
 
 `--exec` runs when the condition goes from false to true, not at each run that matches. The command goes through `sh -c` (`cmd /C` on Windows), with no standard input and with its standard output sent to standard error so it does not mix with the watch lines. The values reach it by the environment, never inside the text of the command: `SQLN_WATCH_CONNECTION`, `SQLN_WATCH_ROWS`, and `SQLN_WATCH_VALUE` (the first value of the first row). A command that fails is reported and does not stop the watch. `--exit-on-match` ends the command with exit code 0 at the first match, after `--exec`.
 A run that fails prints its reason on standard error. Three failures in a row end the command with exit code 1. SIGINT and SIGTERM end it, along with any running `--exec` command, with exit code 0. The audit log of a production connection records each run with the source `watch`.
-`watch` takes the connection options that `describe` takes, the password and trust rules of `--execute`, and refuses `--script`, `--dialect`, `--output`, `--yes`, `--single-transaction`, and `--continue-on-error`.
+`watch` takes the connection options that `describe` takes, the password and trust rules of `--execute`, and refuses `--script`, `--dialect`, `--output`, `--single-transaction`, and `--continue-on-error`. `--yes` authorizes only a DuckDB extension download or file copy and a connection without TLS to a remote server without TLS.

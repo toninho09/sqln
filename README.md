@@ -963,7 +963,7 @@ sqln help kafka
 | Theme colors look wrong | Choose `ansi`, or use `NO_COLOR=1 sqln` |
 | An error has a `Hint:` line | The failure comes from a setting of the connection or a rule of the server. The hint names the field to change, or the administrator to ask |
 | A remote connection fails TLS verification | Check the hostname, CA chain, system clock, and configured CA file. A certificate error never falls back to no TLS |
-| Messages shows "SQLN connected without TLS" | The server has no TLS. Turn on TLS on the server, or set TLS to **Off** (`sslmode=disable`) to make the choice explicit |
+| SQLN asks "Connection without TLS", or Messages shows "SQLN connected without TLS" | The remote server has no TLS. Turn on TLS on the server, or set TLS to **Off** (`sslmode=disable`) to make the choice explicit |
 | The Linux vault is unavailable | Check the session D-Bus and Secret Service; use session-only passwords if necessary |
 | SQLite cannot open a file | Check that the file exists and that its folder and file permissions allow access |
 | A result contains fewer rows than expected | Check the row cap, page controls, and result-memory budget |

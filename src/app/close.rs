@@ -312,6 +312,10 @@ impl App {
             DialogAction::SqlFileDiscardClose(console) => self.discard_close_external(console),
             DialogAction::Dismiss => {}
             DialogAction::CancelUrlFile => self.cancel_url_file(),
+            DialogAction::AllowPlainTls(connection, pool) => self.allow_plain_tls(connection, pool),
+            DialogAction::CancelPlainTls => {
+                self.status = Some(crate::ui::text::PLAIN_TLS_CANCELED.to_owned());
+            }
             DialogAction::CancelClose(id) => {
                 self.cancel_save_close(id);
                 self.exiting = false;

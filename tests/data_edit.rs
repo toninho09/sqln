@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::common::{ctrl, key, open_table, temp_db};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crate::common::{ctrl, key, mouse, open_table, temp_db};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::catalog::RelationRef;
 use sqln::clipboard::{Clipboard, MemoryClipboard};
@@ -293,12 +293,11 @@ impl Fixture {
             .enumerate()
             .find_map(|(row, line)| line.find(label).map(|column| (row, column)))
             .unwrap_or_else(|| panic!("{label} not in:\n{screen}"));
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: column as u16,
-            row: row as u16,
-            modifiers: KeyModifiers::NONE,
-        }));
+        self.app.on_event(mouse(
+            MouseEventKind::Down(MouseButton::Left),
+            column as u16,
+            row as u16,
+        ));
     }
     fn edit(&mut self, value: &str) {
         self.press(KeyCode::F(2));
@@ -825,7 +824,7 @@ fn a_table_with_a_hidden_column_shows_the_mask_and_refuses_every_edit() {
 
 #[test]
 fn the_cell_editor_keeps_global_shortcuts_local_and_supports_mouse_buttons() {
-    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use crossterm::event::{MouseButton, MouseEventKind};
     let mut f = Fixture::new("edit-modal", KeyboardMode::Conventional);
     f.open("items");
     f.press(KeyCode::Right);
@@ -850,12 +849,11 @@ fn the_cell_editor_keeps_global_shortcuts_local_and_supports_mouse_buttons() {
         .find(|(_, line)| line.contains(text::EDIT_KEEP))
         .unwrap();
     let x = line.find(text::EDIT_KEEP).unwrap();
-    f.app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: x as u16,
-        row: y as u16,
-        modifiers: crossterm::event::KeyModifiers::NONE,
-    }));
+    f.app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        x as u16,
+        y as u16,
+    ));
     assert_eq!(f.app.table().unwrap().result.edits.cells(), 1);
     assert_eq!(
         f.app.table().unwrap().result.table.rows[0]

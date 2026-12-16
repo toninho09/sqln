@@ -353,3 +353,23 @@ fn the_window_names_the_form_of_the_upsert() {
     .unwrap();
     assert_eq!(transfer::upsert_form(&insert, Dialect::Postgres), None);
 }
+
+#[test]
+fn a_chosen_key_that_matches_two_columns_in_another_case_is_ambiguous() {
+    // Regression: the key `id` with the target columns `ID` and `Id` was reported as a
+    // column that the target does not have.
+    let target = table(&[("ID", "integer"), ("Id", "integer")], &["ID"]);
+    let source = names(&["ID", "Id"]);
+    let error = transfer::plan(
+        &source,
+        &target,
+        transfer::Mode::Upsert,
+        &names(&["id"]),
+        Dialect::Postgres,
+    )
+    .unwrap_err();
+    assert_eq!(
+        error,
+        sqln_core::text::transfer_key_ambiguous("id", &["ID", "Id"])
+    );
+}

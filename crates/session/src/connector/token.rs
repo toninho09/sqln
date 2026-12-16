@@ -3,6 +3,7 @@
 //! output is the password. A session that is open stays valid after its token expires.
 
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -48,6 +49,9 @@ pub struct TokenConnector {
     current: Mutex<Arc<dyn Connector>>,
     /// Ends each connect in progress at a release.
     released: CancellationToken,
+    /// The user accepted a connection without TLS until the release. Each driver that
+    /// a new token opens receives it.
+    plain_allowed: AtomicBool,
 }
 
 impl TokenConnector {
@@ -58,6 +62,7 @@ impl TokenConnector {
             command,
             open,
             released: CancellationToken::new(),
+            plain_allowed: AtomicBool::new(false),
         }
     }
 
@@ -73,6 +78,9 @@ impl TokenConnector {
         let mut target = self.target.clone();
         target.password = Some(Secret::new(token));
         let connector = (self.open)(target);
+        if self.plain_allowed.load(Ordering::SeqCst) {
+            connector.allow_plain_tls();
+        }
         let session = connector.connect_traced(trace).await.map_err(|mut error| {
             if error.password_refused {
                 // The user cannot type a better password, so no question opens.
@@ -119,6 +127,11 @@ impl Connector for TokenConnector {
 
     async fn release(&self) {
         self.released.cancel();
+        self.plain_allowed.store(false, Ordering::SeqCst);
+    }
+
+    fn allow_plain_tls(&self) {
+        self.plain_allowed.store(true, Ordering::SeqCst);
     }
 }
 

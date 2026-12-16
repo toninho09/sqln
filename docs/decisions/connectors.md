@@ -5,6 +5,18 @@
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 The decisions of this area are in 3 files, newest first: part 1 · [part 2](connectors-2.md) · [part 3](connectors-3.md).
 
+## A connection without TLS to a remote server — 2026-12-15
+
+The owner changed the answer to a remote server without TLS: SQLN asks before the connection instead of connecting with a notice.
+
+| Point | Decision | Rejected | Reason |
+|---|---|---|---|
+| Automatic TLS on a remote address | When the server answers that it has no TLS, the attempt fails with `Fix::PlainFallback` and nothing travels without TLS. The interface asks with **Connection without TLS**; **Connect without TLS** accepts it until the disconnect and reads the catalog again. `--yes` with `--execute`, `describe`, or `watch` accepts it; without it the connection fails with the hint. A command before the connection or a password command passes the acceptance to each driver it opens, at its connect | Connect with the notice; refuse always | User choice. A machine on the way can forge the answer of the server, and the password would then travel without encryption |
+| Duration of the acceptance | Until the disconnect: `Connector::release` calls `AutoTls::forget`, which also forgets the acceptance, so the next connect asks again. Nothing is saved | Saved with the connection | User choice. "Ask before the first connection" |
+| A local address | Keeps the rule of "Automatic TLS — 2026-11-26": it tries without TLS first, without a question | Ask too | A local address does not leave the machine |
+
+Implementation notes: `AutoTls::allow_plain` sets the acceptance, and `Connector::allow_plain_tls` reaches it through `Pool::allow_plain_tls` and `Manager::allow_plain_tls`. `Binding::refusal` turns the error into `ExecEvent::PlainTlsOffered`; `src/app/connections/plain_tls.rs` asks once for each pool.
+
 ## Missing PostgreSQL functions on compatible servers — 2026-12-14
 
 The owner approved a clear message for the commands that CockroachDB cannot run, with no detection of the server.
@@ -159,7 +171,7 @@ Implementation notes: `Connector::dialect_known` is false until a session reads 
 
 ## Driver answers of the second project review — 2026-12-04
 
-Partly replaced by [The MySQL mode before the first check — 2026-12-04](#the-mysql-mode-before-the-first-check--2026-12-04).
+Partly replaced by [The MySQL mode before the first check — 2026-12-04](#the-mysql-mode-before-the-first-check--2026-12-04) and [A connection without TLS to a remote server — 2026-12-15](#a-connection-without-tls-to-a-remote-server--2026-12-15).
 
 A second review of the project found driver behavior that no decision covered. The owner chose each answer.
 

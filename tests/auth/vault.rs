@@ -272,7 +272,8 @@ fn a_typed_test_password_does_not_replace_a_saved_vault_password() {
 
 #[test]
 fn a_mouse_click_submits_only_the_masked_password_prompt() {
-    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use crate::common::mouse;
+    use crossterm::event::{MouseButton, MouseEventKind};
     let mut f = Fixture::new(CredentialName::Session, true);
     f.run();
     f.sees("Password · test-db");
@@ -285,12 +286,11 @@ fn a_mouse_click_submits_only_the_masked_password_prompt() {
         .find(|(_, line)| line.contains("[Connect]"))
         .unwrap();
     let column = line.find("[Connect]").unwrap();
-    f.app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: column as u16,
-        row: row as u16,
-        modifiers: KeyModifiers::NONE,
-    }));
+    f.app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        column as u16,
+        row as u16,
+    ));
     f.idle();
     assert_eq!(f.password(), Some(PASSWORD));
 }

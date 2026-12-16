@@ -148,6 +148,8 @@ pub(super) struct ScreenLayout {
     pub(super) compare: Rect,
     /// The grid of the transfer tab on screen.
     pub(super) transfer: Rect,
+    /// The input of the open text prompt: rename, the file of a picture, or an AI request.
+    pub(super) text_prompt: crate::ui::prompt::TextPromptLayout,
     pub(super) compare_form: CompareLayout,
     pub(super) transfer_form: crate::ui::transfer::TransferLayout,
     pub(super) overlay: Rect,
@@ -159,7 +161,7 @@ pub(super) struct ScreenLayout {
     /// The area of the startup SQL window of the connection form.
     pub(super) startup: ratatui::layout::Rect,
     pub(super) conflicts: ConflictLayout,
-    pub(super) password: Vec<(usize, Rect)>,
+    pub(super) password: crate::ui::prompt::PasswordLayout,
     /// The options of the open dialog, with the row of those options and the
     /// serial of the dialog that the frame drew.
     pub(super) dialog: (Vec<(u16, u16, usize)>, u16, u64),
