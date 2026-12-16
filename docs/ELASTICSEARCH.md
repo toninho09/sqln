@@ -187,7 +187,7 @@ An SQL statement shows the columns and the rows of the answer, which the `_sql` 
 - **Order** takes a list such as `created:desc,_id`.
 - The pages use `from` and `size`. The server refuses hits after `index.max_result_window` (10,000 by default); use a filter or an order to reach them.
 - The total uses `_count` with the filter.
-- A click on a column header does not sort, because the tab shows `_source` as one column. Write the order in **Order**.
+- A click on a column header orders the loaded rows, in each mode of **Header sort**, because the tab shows `_source` as one column. To order the read, write the order in **Order**.
 
 ## Import
 
@@ -230,7 +230,6 @@ Without the interface, `sqln help elasticsearch` prints the same guide, `sqln de
 | `The server answered with HTTP status 404.` | The path of a request is wrong. Use the Kibana console form, and check the endpoint against the version of the server. |
 | `This is the first page, and the answer has more rows.` | A `POST /_sql` request shows one page. Write the SQL without the request prefix to read all the rows with the cursor. |
 | `Use a filter or an order to reach the hits after the first 10,000.` | The pages stop at `index.max_result_window`. Add a filter or an order, or raise the setting. |
-| `Write the order in Order, such as created:desc,_id.` | A click on a column does not sort an index tab, which shows `_source` as one column. |
 
 ## Limits
 

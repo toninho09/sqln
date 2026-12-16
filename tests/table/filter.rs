@@ -357,7 +357,7 @@ fn control_space_opens_the_list_without_a_prefix() {
 
 #[test]
 fn a_header_click_sorts_at_once_and_keeps_the_applied_filter_not_the_draft() {
-    let (mut f, recorder) = Fixture::recorded(Recorder {
+    let (mut f, recorder) = Fixture::recorded_database_sort(Recorder {
         rows: 5,
         ..Recorder::default()
     });
@@ -388,21 +388,38 @@ fn a_header_click_sorts_at_once_and_keeps_the_applied_filter_not_the_draft() {
 
 #[test]
 fn clicking_the_same_header_again_reverses_and_then_removes_the_order() {
-    let (mut f, recorder) = Fixture::recorded(Recorder {
+    let (mut f, recorder) = Fixture::recorded_database_sort(Recorder {
         rows: 5,
         ..Recorder::default()
     });
     f.open_table("users");
-    for expected in ["ORDER BY name ASC", "ORDER BY name DESC"] {
-        let (column, row) = f.locate_below("[Apply filters]", "name");
-        f.click(column, row);
-        f.loaded();
-        assert!(
-            recorder.statements().last().unwrap().contains(expected),
-            "{:?}",
-            recorder.statements()
-        );
-    }
+    let (column, row) = f.locate_below("[Apply filters]", "name");
+    f.click(column, row);
+    f.loaded();
+    assert!(
+        recorder
+            .statements()
+            .last()
+            .unwrap()
+            .contains("ORDER BY name ASC"),
+        "{:?}",
+        recorder.statements()
+    );
+
+    // The next press goes to another cell of the header: two presses on one cell are
+    // a double click, which counts as one press.
+    f.click_header_again(column, row);
+    f.loaded();
+    assert!(
+        recorder
+            .statements()
+            .last()
+            .unwrap()
+            .contains("ORDER BY name DESC"),
+        "{:?}",
+        recorder.statements()
+    );
+
     let (column, row) = f.locate_below("[Apply filters]", "name");
     f.click(column, row);
     f.loaded();
@@ -411,8 +428,26 @@ fn clicking_the_same_header_again_reverses_and_then_removes_the_order() {
 }
 
 #[test]
-fn the_s_key_sorts_by_the_current_column() {
+fn a_memory_order_with_more_pages_tells_that_it_orders_the_loaded_rows() {
     let (mut f, recorder) = Fixture::recorded(Recorder {
+        rows: 250,
+        ..Recorder::default()
+    });
+    f.open_table("users");
+    f.grid();
+    let reads = recorder.statements().len();
+    f.code(KeyCode::Char('s'));
+    let tab = f.app.table().unwrap();
+    assert_eq!(recorder.statements().len(), reads, "no new read");
+    assert_eq!(
+        tab.message.as_ref().map(|message| message.text.as_str()),
+        Some(sqln::ui::text::SORT_LOADED_ROWS)
+    );
+}
+
+#[test]
+fn the_s_key_sorts_by_the_current_column() {
+    let (mut f, recorder) = Fixture::recorded_database_sort(Recorder {
         rows: 5,
         ..Recorder::default()
     });

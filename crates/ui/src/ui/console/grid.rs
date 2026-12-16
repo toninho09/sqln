@@ -102,19 +102,36 @@ pub fn draw_grid(
     if area.height == 0 || area.width == 0 {
         return;
     }
-    let rows = usize::from(area.height - 1);
+    let mut rows = usize::from(area.height - 1);
     let table = &result.table;
     let body = grid_body(area, table);
-    result
-        .view
-        .keep_visible(rows, table, usize::from(body.width));
+    let width = usize::from(body.width);
+    result.view.keep_visible(rows, table, width);
+    let fitting = result.view.fitting_columns(table, width);
+    // Columns out of view take the last row for the horizontal bar. A grid with only
+    // one row keeps that row for data.
+    let track = column_bar_track(result, area, rows);
+    if track.is_some() {
+        rows -= 1;
+        result.view.keep_visible(rows, table, width);
+    }
     let view = result.view;
     let columns = visible_columns(table, &view, body);
 
     buffer.set_style(Rect { height: 1, ..area }, theme.header);
     for (column, x, width) in &columns {
-        let (name, _) = fit(&printable(&table.columns[*column]), usize::from(*width));
-        buffer.set_stringn(*x, area.y, name, usize::from(*width), theme.header);
+        let width = usize::from(*width);
+        // The sorted column is wider by the arrow. A narrow width that the user sets
+        // keeps the arrow visible, and the name takes the remaining width.
+        let arrow = match result.sort() {
+            Some(sort) if sort.column == *column && width > crate::grid::SORT_ARROW_WIDTH => {
+                if sort.descending { " ↓" } else { " ↑" }
+            }
+            _ => "",
+        };
+        let (name, _) = fit(&printable(&table.columns[*column]), width - arrow.width());
+        let name = format!("{name}{arrow}");
+        buffer.set_stringn(*x, area.y, name, width, theme.header);
     }
     draw_rules(buffer, body, &columns, area.y, theme);
 
@@ -186,12 +203,46 @@ pub fn draw_grid(
             }
         }
     }
-    let track = Rect {
+    let rows_track = Rect {
         y: area.y + 1,
-        height: area.height - 1,
+        height: rows as u16,
         ..area
     };
-    draw_scrollbar(buffer, track, table.rows.len(), rows, view.top, theme);
+    draw_scrollbar(buffer, rows_track, table.rows.len(), rows, view.top, theme);
+    result.column_bar = track.and_then(|track| {
+        // The bar counts the positions from the first column to the start of the last
+        // window, which is where `scroll_columns_to` stops.
+        let total = result.view.last_window_start(table, width) + fitting;
+        crate::ui::draw_scrollbar_oriented(
+            buffer,
+            track,
+            total,
+            fitting,
+            view.left,
+            ratatui::widgets::ScrollbarOrientation::HorizontalBottom,
+            theme,
+        )
+    });
+}
+
+/// Returns the track of the horizontal bar of the columns, when the grid needs one:
+/// columns stay out of view, and at least two rows stay for the data.
+pub(super) fn column_bar_track(result: &ResultTab, area: Rect, rows: usize) -> Option<Rect> {
+    let body = grid_body(area, &result.table);
+    let last = result
+        .view
+        .last_window_start(&result.table, usize::from(body.width));
+    (last > 0 && rows > 1 && !body.is_empty()).then(|| Rect {
+        y: area.bottom() - 1,
+        height: 1,
+        ..body
+    })
+}
+
+/// Moves the first visible column of the grid to `left`, as its horizontal bar does.
+pub fn scroll_grid_columns(result: &mut ResultTab, area: Rect, left: usize) {
+    let width = usize::from(grid_body(area, &result.table).width);
+    result.view.scroll_columns_to(left, &result.table, width);
 }
 
 /// Returns the column that ends at a screen cell of the header row.
@@ -245,8 +296,15 @@ pub(super) fn column_at(
         .map(|(index, _, _)| index)
 }
 
+/// Returns the row at a screen row. The horizontal bar row holds no row.
 pub(super) fn grid_row_at(result: &ResultTab, area: Rect, row: u16) -> Option<usize> {
-    if row <= area.y || row >= area.bottom() {
+    // The bar comes from the layout of this area, not from the last draw, which can
+    // have another size.
+    let rows = usize::from(area.height.saturating_sub(1));
+    let bottom = area
+        .bottom()
+        .saturating_sub(u16::from(column_bar_track(result, area, rows).is_some()));
+    if row <= area.y || row >= bottom {
         return None;
     }
     let index = result.view.top + usize::from(row - area.y - 1);

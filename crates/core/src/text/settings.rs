@@ -86,6 +86,7 @@ pub const FIELD_CAP_IN_SQL: &str = "Limit in SQL";
 pub const FIELD_BUDGET: &str = "Data (MiB)";
 pub const FIELD_THEME: &str = "Default theme";
 pub const FIELD_EXPLORER_SIDE: &str = "Explorer side";
+pub const FIELD_HEADER_SORT: &str = "Header sort";
 pub const FIELD_CONNECTION_THEME: &str = "Theme";
 pub const FIELD_CONNECTION_ICON: &str = "Icon";
 pub const FIELD_THEMES: &str = "Custom themes";

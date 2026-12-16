@@ -81,6 +81,7 @@ pub fn label(field: Field) -> &'static str {
         Field::UndoLimit => text::FIELD_UNDO_LIMIT,
         Field::Theme => text::FIELD_THEME,
         Field::ExplorerSide => text::FIELD_EXPLORER_SIDE,
+        Field::HeaderSort => text::FIELD_HEADER_SORT,
         Field::Themes => text::FIELD_THEMES,
         Field::ThemeName => text::FIELD_THEME_NAME,
         Field::ThemeBase => text::FIELD_THEME_BASE,
@@ -180,6 +181,10 @@ fn choice(form: &SettingsForm, field: Field) -> String {
         Field::ExplorerSide => form.explorer_side().map_or_else(
             || form.inherited(field),
             |side| text::explorer_side_name(side).to_owned(),
+        ),
+        Field::HeaderSort => form.header_sort().map_or_else(
+            || form.inherited(field),
+            |sort| text::header_sort_name(sort).to_owned(),
         ),
         Field::Mcp => form.mcp().map_or_else(
             || form.inherited(field),

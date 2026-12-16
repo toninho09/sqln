@@ -617,7 +617,7 @@ In the table view, the grid also offers:
 |---|---|
 | Focus `WHERE` | `f` |
 | Focus `ORDER BY` | `o` |
-| Sort by the current column | `s` |
+| Sort by the current column, as a click on its header | `s` |
 | Load more | `m` |
 | Count the rows of the applied filter | `c` |
 | Follow a key of the current row | `F` |
@@ -753,7 +753,8 @@ The initial focus always stays on the option with no effect on the database or t
 | Click on the filter of the palette, history, statement runs, file browser, or help | Put the cursor under the pointer |
 | Wheel on the list of themes in the settings | Move the selected theme, as `Up` and `Down` |
 | Click on the `EXPLORER` title | Give focus to the explorer |
-| Click on the table header | Apply sorting: ascending, descending, and no order |
+| Click on a header of the console or table grid | Sort: ascending, descending, and the order of the read. **Header sort** in Settings chooses the loaded rows (default) or a new read with `ORDER BY`. A double click counts as one click |
+| Click on a header of a compare, transfer, or structure grid | Sort the loaded rows: ascending, descending, and the order of the read. A data compare keeps the order of the compare, because its rows come in pairs |
 | Click on a row number in a result or table grid | Select all columns of that loaded row, including hidden columns |
 | Double click on a table | Open the table view, with two clicks on the same cell within 400 ms |
 | Drag a connection or a folder in the explorer | Move it. A folder row takes a connection at its end. The row of its own folder takes a connection out, at the place of the folder. The empty area below the tree shows `> End of global` or `> End of project` and takes the item to the end of its scope, out of its folder. Another row gives the item its place. The target row shows `>`, and the status line says what the release does |
@@ -767,6 +768,8 @@ The initial focus always stays on the option with no effect on the database or t
 | Horizontal wheel or touchpad on the editor | Move the view one character for each event. Keep the cursor inside the view |
 | Click on an editor scrollbar track | Move the editor view to that position |
 | Drag an editor scrollbar thumb | Move the editor view, including outside the editor until release |
+| Click on the track of the grid horizontal bar | Move the columns of the grid to the window at that position |
+| Drag the thumb of the grid horizontal bar | Move the columns of the grid, including outside the grid until release |
 | Drag on a divider | Resize the panels |
 | Drag on a header border | Resize the column width |
 | Drag on the grid | Select cells |

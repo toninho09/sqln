@@ -15,6 +15,7 @@ use sqln_sql::sql::Dialect;
 use sqln_testkit::{Fixture, shift};
 use sqln_ui::console::Console;
 use sqln_ui::editor::{KeyboardMode, RunPlan, RunScope, SqlEditor};
+use sqln_ui::result::SortRun;
 
 const SCRIPT: &str = "SELECT 1;\nSELECT 2;\nSELECT 3;";
 
@@ -111,6 +112,36 @@ fn finish(console: &mut Console, budget: &Budget, execution: u64, end: Execution
         },
         budget,
     );
+}
+
+#[test]
+fn the_end_of_a_run_clears_the_order_that_a_header_click_sent() {
+    let budget = Budget::new(65536);
+    let mut console = console();
+    run_one(&mut console, &budget, 1, 0, "value");
+    console.sort_run = Some(SortRun {
+        sql: "SELECT 1 ORDER BY n DESC".to_owned(),
+        base: "SELECT 1".to_owned(),
+        sort: None,
+    });
+    console.begin_execution(2, &plan(&[1]), &budget);
+    assert!(console.sort_run.is_some(), "the run keeps the order");
+
+    finish(&mut console, &budget, 2, ExecutionEnd::Completed);
+    assert!(
+        console.sort_run.is_none(),
+        "the end of the run takes the order"
+    );
+
+    // A run that the application refuses takes the order too.
+    console.sort_run = Some(SortRun {
+        sql: "SELECT 1 ORDER BY n DESC".to_owned(),
+        base: "SELECT 1".to_owned(),
+        sort: None,
+    });
+    console.begin_execution(3, &plan(&[1]), &budget);
+    finish(&mut console, &budget, 3, ExecutionEnd::Refused);
+    assert!(console.sort_run.is_none());
 }
 
 /// Runs one statement at a place of the text that returns one grid.

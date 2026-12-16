@@ -371,6 +371,33 @@ fn system_commands_start_off_and_follow_the_preference_scope() {
 }
 
 #[test]
+fn header_sort_follows_the_preference_scope() {
+    use sqln::store::config::HeaderSort;
+
+    let (store, base) = store("p-header-sort-scopes");
+    let db = database(&base, "s", "").display().to_string();
+    let project = store.project.clone().unwrap();
+    let shown = |store: &Store| config::load(store).config.unwrap().header_sort;
+    write_config(&store.global, "{}", &[sqlite_entry("g1", "s", &db)]);
+    assert_eq!(shown(&store), HeaderSort::Memory);
+    write_config(
+        &store.global,
+        r#"{"headerSort":"database"}"#,
+        &[sqlite_entry("g1", "s", &db)],
+    );
+    assert_eq!(shown(&store), HeaderSort::Database);
+    write_config(&project, r#"{"headerSort":"memory"}"#, &[]);
+    assert_eq!(shown(&store), HeaderSort::Memory, "the project wins");
+    let (_, known) = config::preferences_and_hash(&project, Scope::Project).unwrap();
+    config::change_preferences(&project, Scope::Project, Preferences::default(), known).unwrap();
+    assert_eq!(
+        shown(&store),
+        HeaderSort::Database,
+        "the global value stays"
+    );
+}
+
+#[test]
 fn system_command_settings_show_and_hide_existing_records_without_removing_them() {
     let (store, _) = two_connections("p-system-command-live");
     let mut session = Session::start(&store);

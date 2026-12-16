@@ -16,7 +16,8 @@ use crate::store::config::{
     AgentAccess, AgentDefault, DEFAULT_AUDIT_PRODUCTION, DEFAULT_BELL_AFTER_SECONDS,
     DEFAULT_CAP_IN_SQL, DEFAULT_CHART_AUTO_OPEN, DEFAULT_FORMAT_JSON, DEFAULT_MCP,
     DEFAULT_MCP_REMEMBER_CLIENTS, DEFAULT_PIN_SESSIONS, DEFAULT_QUERY_HISTORY, DEFAULT_REOPEN_TABS,
-    DEFAULT_SHOW_SYSTEM_COMMANDS, ExplorerSide, KeyboardName, Keymaps, Preferences, ThemeName,
+    DEFAULT_SHOW_SYSTEM_COMMANDS, ExplorerSide, HeaderSort, KeyboardName, Keymaps, Preferences,
+    ThemeName,
 };
 use crate::ui::text;
 use crate::ui::theme::ThemeCatalog;
@@ -154,6 +155,10 @@ impl SettingsForm {
 
     pub fn explorer_side(&self) -> Option<ExplorerSide> {
         self.draft().explorer_side
+    }
+
+    pub fn header_sort(&self) -> Option<HeaderSort> {
+        self.draft().header_sort
     }
 
     pub fn theme(&self) -> Option<ThemeName> {
@@ -298,6 +303,9 @@ impl SettingsForm {
             Field::ExplorerSide => global
                 .explorer_side
                 .map(|side| text::explorer_side_name(side).to_owned()),
+            Field::HeaderSort => global
+                .header_sort
+                .map(|sort| text::header_sort_name(sort).to_owned()),
             Field::Mcp => global.mcp.map(|value| text::on_off(value).to_owned()),
             Field::McpDefault => global
                 .mcp_default_access
@@ -353,6 +361,9 @@ impl SettingsForm {
             }
             _ if field == Field::ExplorerSide => {
                 text::default_value(text::explorer_side_name(ExplorerSide::default()))
+            }
+            _ if field == Field::HeaderSort => {
+                text::default_value(text::header_sort_name(HeaderSort::default()))
             }
             _ if field == Field::Mcp => text::default_value(text::on_off(DEFAULT_MCP)),
             _ if field == Field::McpDefault => {
@@ -461,6 +472,11 @@ impl SettingsForm {
                 let order = [None, Some(ExplorerSide::Left), Some(ExplorerSide::Right)];
                 self.draft_mut().explorer_side =
                     next_choice(&order, self.draft().explorer_side, forward);
+            }
+            Field::HeaderSort => {
+                let order = [None, Some(HeaderSort::Memory), Some(HeaderSort::Database)];
+                self.draft_mut().header_sort =
+                    next_choice(&order, self.draft().header_sort, forward);
             }
             Field::Theme => {
                 let choices = self.themes.choices();
@@ -822,6 +838,7 @@ impl SettingsForm {
         preferences.suggestion_keys = draft.suggestion_keys;
         preferences.theme = draft.theme.clone();
         preferences.explorer_side = draft.explorer_side;
+        preferences.header_sort = draft.header_sort;
         preferences.mcp = draft.mcp;
         preferences.mcp_default_access = draft.mcp_default;
         preferences.mcp_max_access = draft.mcp_max;

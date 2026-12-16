@@ -38,7 +38,7 @@ Bar rules:
 - `[Apply filters]` has the same effect as `Enter`.
 - `[Clear filters]` clears the fields and applies the query without a filter or sorting.
 - With pending cell edits, the bar adds **Apply changes**, **Review**, and **Discard**. A narrow bar hides the last buttons; the keys still work.
-- A click on the header applies sorting at once, keeping the `WHERE` already applied.
+- In the database mode of **Header sort**, a click on the header applies sorting at once, keeping the `WHERE` already applied.
 - Do not apply a `WHERE` draft as an effect of the header click.
 - Invalid filter or sorting leave the grid empty, with the error and the fields available for correction.
 
@@ -74,6 +74,8 @@ The count uses the deadline, Stop, the pool queue, and the password of a page, a
 The warning line shows the risk of the unstable order, or the message of the last query.
 The error of a first page takes the grid area.
 A click on the header sorts in ascending order, then descending, and then removes the order.
+With **Header sort** set to **Memory** (default), the click orders the loaded rows, runs no SQL, and does not change the `ORDER BY` field. The rows of **Load more** take their place in the order. When more pages exist, the tab tells that the order applies to the loaded rows. With **Database**, the click reads the first page again with `ORDER BY`. A Kafka topic, a MongoDB collection, and an Elasticsearch index have no order of a click, so they always order the loaded rows.
+The header of the sorted column shows `↑` or `↓`. The sorted column is 2 cells wider for the arrow. In a column that the user made narrow, the arrow stays and the name is cut.
 
 Scrolling and navigation walk the already loaded data.
 More rows need **Load more** or **Next**.
@@ -154,7 +156,7 @@ The table tab and the structure tab stay open together.
 | Schema or connection | `schema`, `relation`, `name`, `type`, `nullable`, `default` |
 
 - The title of a connection shows `all schemas` in the place of the name.
-- The tab has no `WHERE` and `ORDER BY` fields, and a click on the header does not sort.
+- The tab has no `WHERE` and `ORDER BY` fields. A click on the header, or `s`, orders the loaded rows in each mode of **Header sort**.
 - `[` and `]`, or a click on the section name, switch the section. The switch rereads the grid.
 - On a schema or a connection, `[` and `]` change the page.
 - **Reload** rereads the grid. DDL does not update the tab on its own.

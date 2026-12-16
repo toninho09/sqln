@@ -188,6 +188,7 @@ pub(super) struct Preferences {
     pub(super) explorer_side: ExplorerSide,
     pub(super) show_system_commands: bool,
     pub(super) pin_sessions: bool,
+    pub(super) header_sort: HeaderSort,
 }
 
 /// The state of the message on the clock and of the bell.

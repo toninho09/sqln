@@ -129,6 +129,8 @@ Choose the output format, rows, file, and formatting options before writing an e
 ### Grid tools
 
 Search the loaded rows, follow a foreign key, or keep the rows that share the value of a cell.
+Click a column header to sort: ascending, descending, then the order of the read. **Header sort** in Settings orders the loaded rows (default) or runs the query again with `ORDER BY`.
+A grid with columns out of view shows a horizontal bar on its last row: click its track or drag its thumb to move the columns.
 
 ![The find bar of a results grid with its matches highlighted](docs/images/grid-find.png)
 

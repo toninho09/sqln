@@ -17,6 +17,7 @@ use crate::plan::PlanView;
 use crate::ui::kit::measure::fit;
 use crate::ui::text;
 use crate::ui::wrap::Content;
+use sqln_exec::analysis::sorted_rows;
 
 /// The longest name of a column in the row window.
 const ROW_NAME_WIDTH: usize = 32;
@@ -35,6 +36,22 @@ pub struct ResultSource {
     pub parameters: Vec<crate::sql::parameters::Parameter>,
     /// True when the execution of this result held one statement.
     pub alone: bool,
+}
+
+/// The column and the direction of the order that a click on a header gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GridSort {
+    pub column: usize,
+    pub descending: bool,
+}
+
+/// A run of a console query with the order of a click on a header.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SortRun {
+    /// The text that runs: `base` with the order, or `base` alone.
+    pub sql: String,
+    pub base: String,
+    pub sort: Option<GridSort>,
 }
 
 pub struct ResultTab {
@@ -69,6 +86,9 @@ pub struct ResultTab {
     /// True when the grid shows the differences of two results. The tab is a snapshot: a
     /// new run of its statement removes it.
     pub diff: bool,
+    /// True when the rows come in pairs: each row of the source stays before its row in
+    /// the target, as in a data compare. An order would separate the pairs.
+    pub paired: bool,
     /// The name of the connection that ran the statement of this result, when it is not
     /// the connection of the console. The tab is a snapshot: a new run of its statement
     /// removes it.
@@ -91,6 +111,17 @@ pub struct ResultTab {
     pub chart: Option<crate::chart_view::ChartView>,
     /// The chart columns that the user chose. A new chart of the tab uses them.
     pub chart_spec: Option<crate::chart::ChartSpec>,
+    /// The horizontal scroll bar of the last drawing of the grid. The grid shows it
+    /// only while columns are out of view.
+    pub column_bar: Option<crate::editor::Scrollbar>,
+    /// The order that a click on a header gave. `None` keeps the order of the read.
+    sort: Option<GridSort>,
+    /// The place in the read of each loaded row. Empty while the rows have the order of
+    /// the read.
+    read_order: Vec<usize>,
+    /// The statement without the `ORDER BY` of a sort in the database. The next click
+    /// orders this statement.
+    pub sort_base: Option<String>,
 }
 
 /// The fields of the range bar of a Prometheus or a Loki result. `Enter` runs the
@@ -221,6 +252,7 @@ impl ResultTab {
             plan: false,
             plan_nodes: Vec::new(),
             diff: false,
+            paired: false,
             remote: None,
             live: None,
             dropped: 0,
@@ -230,6 +262,121 @@ impl ResultTab {
             chart_hint: None,
             chart: None,
             chart_spec: None,
+            column_bar: None,
+            sort: None,
+            read_order: Vec::new(),
+            sort_base: None,
+        }
+    }
+
+    /// Returns the order of the next click on the header of `column`: ascending, then
+    /// descending, then the order of the read.
+    pub fn next_sort(&self, column: usize) -> Option<GridSort> {
+        match self.sort {
+            Some(sort) if sort.column == column && !sort.descending => Some(GridSort {
+                column,
+                descending: true,
+            }),
+            Some(sort) if sort.column == column => None,
+            _ => Some(GridSort {
+                column,
+                descending: false,
+            }),
+        }
+    }
+
+    /// Returns the reason that the loaded rows cannot change their order.
+    pub fn sort_refusal(&self) -> Option<&'static str> {
+        if self.plan {
+            Some(text::SORT_PLAN)
+        } else if self.diff {
+            Some(text::SORT_DIFF)
+        } else if self.paired {
+            Some(text::SORT_PAIRED_ROWS)
+        } else if self.live.is_some() {
+            Some(text::SORT_LIVE)
+        } else if !self.edits.is_empty() {
+            Some(text::EDIT_RESOLVE)
+        } else {
+            None
+        }
+    }
+
+    /// Orders the loaded rows as a click on the header of `column` does. The cursor and
+    /// the search stay on their rows. It returns the reason of a refusal.
+    pub fn sort_by_header(&mut self, column: usize) -> Result<(), &'static str> {
+        if let Some(reason) = self.sort_refusal() {
+            return Err(reason);
+        }
+        if column < self.table.columns.len() {
+            self.set_sort(self.next_sort(column));
+            self.apply_sort();
+        }
+        Ok(())
+    }
+
+    /// Orders the rows again after new rows came. Pending edits name rows by their
+    /// place, so the rows stay in place and the order stops.
+    pub fn sort_new_rows(&mut self) {
+        if self.sort.is_none() {
+            return;
+        }
+        if self.edits.is_empty() {
+            self.apply_sort();
+        } else {
+            self.set_sort(None);
+        }
+    }
+
+    /// Returns the order that a click on a header gave. `None` keeps the order of the read.
+    pub fn sort(&self) -> Option<GridSort> {
+        self.sort
+    }
+
+    /// Sets the order that the header shows. It does not move the rows.
+    pub fn set_sort(&mut self, sort: Option<GridSort>) {
+        self.sort = sort;
+        self.table.set_sorted(sort.map(|sort| sort.column));
+    }
+
+    fn apply_sort(&mut self) {
+        let count = self.table.rows.len();
+        // The rows after the last order came last in the read.
+        let mut tie = std::mem::take(&mut self.read_order);
+        let known = tie.len();
+        tie.extend(known..count);
+        let order = match self.sort {
+            Some(sort) => sorted_rows(&self.table, sort.column, sort.descending, &tie),
+            None => {
+                let mut order: Vec<usize> = (0..count).collect();
+                order.sort_unstable_by_key(|&row| tie[row]);
+                order
+            }
+        };
+        // The new place of each old row.
+        let mut place = vec![0; count];
+        for (new, &old) in order.iter().enumerate() {
+            place[old] = new;
+        }
+        let rows = std::mem::take(&mut self.table.rows);
+        let mut placed: Vec<(usize, Row)> = place.iter().copied().zip(rows).collect();
+        placed.sort_unstable_by_key(|(new, _)| *new);
+        self.table.rows = placed.into_iter().map(|(_, row)| row).collect();
+        self.table.invalidate();
+        // Without an order, the rows have the order of the read again.
+        self.read_order = match self.sort {
+            Some(_) => order.iter().map(|&old| tie[old]).collect(),
+            None => Vec::new(),
+        };
+        if let Some(&row) = place.get(self.view.row) {
+            self.view.row = row;
+        }
+        self.view.anchor = None;
+        if let Some(search) = &self.search {
+            let query = search.query().to_owned();
+            let mut search = RowSearch::new((self.view.row, self.view.col));
+            search.push_str(&query);
+            self.search = Some(search);
         }
     }
 

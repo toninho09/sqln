@@ -16,7 +16,9 @@ use crate::exec::{
 use crate::grid::{Budget, Row};
 use crate::input::Action;
 use crate::plan::{Explain, plan_view};
-pub use crate::result::{GridAction, RangeBar, RangeFocus, ResultSource, ResultTab};
+pub use crate::result::{
+    GridAction, GridSort, RangeBar, RangeFocus, ResultSource, ResultTab, SortRun,
+};
 use crate::script_file::ScriptFile;
 use crate::ui::text;
 
@@ -169,6 +171,8 @@ pub struct Console {
     pub parameters: crate::parameters::Panel,
     /// Immutable bindings of the last execution, for a full export reread.
     pub ran_parameters: Vec<crate::sql::parameters::Parameter>,
+    /// The query that a click on a header ran with an order. Its grid shows the order.
+    pub sort_run: Option<SortRun>,
     /// The files of the console. A console without a file keeps its text in memory.
     pub file: Option<ScriptFile>,
     /// The external `.sql` file that a linked console edits. The console writes it
@@ -270,6 +274,7 @@ impl Console {
             editor,
             parameters: crate::parameters::Panel::default(),
             ran_parameters: Vec::new(),
+            sort_run: None,
             file: None,
             // The external `.sql` file that a linked console edits.
             external: None,

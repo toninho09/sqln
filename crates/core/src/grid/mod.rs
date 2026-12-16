@@ -18,6 +18,8 @@ pub use self::tsv::{delimited_text, hex, push_cell};
 
 /// The limit of a width that the application calculates.
 const MAX_COLUMN_WIDTH: usize = 40;
+/// The cells of the arrow of an order after a header name: a space and the arrow.
+pub const SORT_ARROW_WIDTH: usize = 2;
 const MIN_COLUMN_WIDTH: usize = 4;
 /// The columns between two columns of a grid: a space, a rule, and a space.
 pub const COLUMN_GAP: usize = 3;
@@ -132,6 +134,9 @@ pub struct ResultTable {
     natural: Vec<usize>,
     /// The widths that the user sets. New rows do not change them.
     manual: Vec<Option<usize>>,
+    /// The column whose header shows the arrow of an order. It is two cells wider, so
+    /// the arrow does not cut its name.
+    sorted: Option<usize>,
 }
 
 static NEXT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -161,6 +166,7 @@ impl ResultTable {
             bytes: 0,
             natural,
             manual,
+            sorted: None,
         }
     }
 
@@ -212,7 +218,19 @@ impl ResultTable {
     }
 
     pub fn width(&self, column: usize) -> usize {
-        self.manual[column].unwrap_or(self.natural[column])
+        self.manual[column].unwrap_or_else(|| {
+            let natural = self.natural[column];
+            if self.sorted != Some(column) {
+                return natural;
+            }
+            let header = printable(&self.columns[column]).width() + SORT_ARROW_WIDTH;
+            natural.max(header.min(MAX_COLUMN_WIDTH))
+        })
+    }
+
+    /// Sets the column whose header shows the arrow of an order.
+    pub fn set_sorted(&mut self, column: Option<usize>) {
+        self.sorted = column;
     }
 
     pub fn set_width(&mut self, column: usize, width: usize) {
@@ -384,6 +402,57 @@ impl GridView {
                 used = with_previous;
             }
             self.left = left;
+        }
+    }
+
+    /// Returns the number of columns from `left` that fit whole in `width`, with the gap
+    /// after each one, as `keep_visible` counts them. A column wider than `width` counts
+    /// as one.
+    pub fn fitting_columns(&self, table: &ResultTable, width: usize) -> usize {
+        let mut used = 0;
+        let count = (self.left..table.columns.len())
+            .take_while(|column| {
+                used += table.width(*column) + COLUMN_GAP;
+                used <= width
+            })
+            .count();
+        count
+            .max(1)
+            .min(table.columns.len().saturating_sub(self.left))
+    }
+
+    /// Returns the first column of the window that ends at the last column. The window
+    /// stops there, so a horizontal scroll bar ends at this column. A grid where all the
+    /// columns fit returns 0.
+    pub fn last_window_start(&self, table: &ResultTable, width: usize) -> usize {
+        let Some(last) = table.columns.len().checked_sub(1) else {
+            return 0;
+        };
+        // One walk back from the last column finds the start of the window.
+        let (mut floor, mut used) = (last, table.width(last) + COLUMN_GAP);
+        while floor > 0 {
+            used += table.width(floor - 1) + COLUMN_GAP;
+            if used > width {
+                break;
+            }
+            floor -= 1;
+        }
+        floor
+    }
+
+    /// Moves the first visible column to `left`, as a horizontal scroll bar does. The
+    /// window stops where the last column fits. A cursor outside the window moves to its
+    /// nearest column and the selection clears.
+    pub fn scroll_columns_to(&mut self, left: usize, table: &ResultTable, width: usize) {
+        if table.columns.is_empty() {
+            return;
+        }
+        self.left = left.min(self.last_window_start(table, width));
+        let end = self.left + self.fitting_columns(table, width) - 1;
+        let col = self.col.clamp(self.left, end);
+        if col != self.col {
+            self.col = col;
+            self.anchor = None;
         }
     }
 }

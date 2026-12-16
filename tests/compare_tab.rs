@@ -449,6 +449,46 @@ fn a_data_compare_lists_the_rows_and_its_script_makes_the_target_equal() {
 }
 
 #[test]
+fn a_click_on_a_header_of_a_data_compare_keeps_the_order_of_the_compare() {
+    let mut f = Fixture::new("compare-data-sort", DATA_SOURCE, DATA_TARGET);
+    f.dialog(&[RowKind::Table], "prices");
+    f.compare();
+    let screen = f.screen();
+    let (x, y) = cell_in_row(&screen, "Change", "id");
+    // Each change of a row is a pair: the row of the source, then its row in the target.
+    let pairs = |f: &Fixture| {
+        f.app
+            .compare()
+            .unwrap()
+            .result
+            .table
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.text(0).unwrap_or_default(),
+                    row.text(1).unwrap_or_default(),
+                )
+            })
+            .collect::<Vec<(String, String)>>()
+    };
+    let before = pairs(&f);
+    assert!(
+        before
+            .windows(2)
+            .any(|pair| pair[1].0 == "  target" && pair[0].1 == pair[1].1),
+        "the grid holds a pair of rows: {before:?}"
+    );
+
+    f.app
+        .on_event(mouse(MouseEventKind::Down(MouseButton::Left), x, y));
+    assert_eq!(pairs(&f), before, "the order of the compare stays");
+    assert!(f.app.compare().unwrap().result.sort().is_none());
+    let screen = f.screen();
+    assert!(screen.contains(text::SORT_PAIRED_ROWS), "{screen}");
+}
+
+#[test]
 fn a_data_compare_exports_its_differences() {
     let mut f = Fixture::new("compare-export", DATA_SOURCE, DATA_TARGET);
     f.dialog(&[RowKind::Table], "prices");

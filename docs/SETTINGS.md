@@ -58,6 +58,7 @@ Settings writes nothing before **Save**. `Esc` cancels.
 | **Format JSON** | On, Off | On | `formatJson` | Opens JSON values formatted. |
 | **Time charts** | On, Off | On | `chartAutoOpen` | Opens a Prometheus or Loki range result as a chart. `V` switches to the grid. |
 | **System commands** | On, Off | Off | `showSystemCommands` | Shows internal and shared commands in **Messages**. |
+| **Header sort** | Memory, Database | Memory | `headerSort` (`memory`, `database`) | What a click on a column header of the console or table grid does. **Memory** orders the loaded rows and runs no SQL. **Database** reads the table again with `ORDER BY`, or runs the console query again inside `SELECT * FROM (…) sqln_sort ORDER BY …`. Two columns with the same name refuse the order. |
 
 ## Appearance
 

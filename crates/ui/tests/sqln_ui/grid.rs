@@ -1070,3 +1070,174 @@ fn a_table_tab_keeps_the_hidden_columns_of_its_pages() {
     tab.on_event(columns(2, 0), &budget);
     assert_eq!(tab.result.masked, 1);
 }
+
+#[test]
+fn columns_out_of_view_take_the_last_row_for_the_horizontal_bar() {
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use sqln_ui::ui::console::draw_grid;
+    use sqln_ui::ui::grid_cell_at;
+    use sqln_ui::ui::theme::Theme;
+
+    let names: Vec<String> = (0..10).map(|n| format!("c{n}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let rows = (0..10).map(|_| row(&["0123456789"; 10])).collect();
+    let mut result = result_of(&names, rows);
+    let area = Rect::new(0, 0, 40, 6);
+    let mut buffer = Buffer::empty(area);
+    draw_grid(&mut buffer, area, &mut result, true, &Theme::ansi());
+    let bar = result.column_bar.clone().expect("columns are out of view");
+    assert_eq!(bar.area().y, 5);
+    let symbols: String = (0..40).map(|x| buffer[(x, 5)].symbol()).collect();
+    assert!(symbols.contains('▄') && symbols.contains('─'), "{symbols}");
+    // The bar row holds no row, and the row above it holds the fourth row.
+    assert_eq!(grid_cell_at(&result, area, 10, 5), None);
+    assert_eq!(grid_cell_at(&result, area, 10, 4), Some((3, 0)));
+
+    // A grid with only one row keeps it for data.
+    let area = Rect { height: 2, ..area };
+    let mut buffer = Buffer::empty(area);
+    draw_grid(&mut buffer, area, &mut result, true, &Theme::ansi());
+    assert!(result.column_bar.is_none());
+    assert_eq!(grid_cell_at(&result, area, 10, 1), Some((0, 0)));
+
+    // Without columns out of view, the grid shows no bar.
+    let mut result = result_of(&["a"], vec![row(&["x"])]);
+    let area = Rect::new(0, 0, 40, 6);
+    let mut buffer = Buffer::empty(area);
+    draw_grid(&mut buffer, area, &mut result, true, &Theme::ansi());
+    assert!(result.column_bar.is_none());
+}
+
+#[test]
+fn the_horizontal_bar_reaches_its_end_when_the_last_window_starts_early() {
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use sqln_ui::ui::console::draw_grid;
+    use sqln_ui::ui::scroll_grid_columns;
+    use sqln_ui::ui::theme::Theme;
+
+    // The first column is wide. The window that holds the last column starts at the second
+    // column, before the start that the count of the columns suggests.
+    let values = ["012345678901234567890123456789", "a", "b", "c", "d", "e"];
+    let names: Vec<String> = values.iter().map(|value| (*value).to_owned()).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let rows = (0..3).map(|_| row(&values)).collect();
+    let mut result = result_of(&names, rows);
+    let area = Rect::new(0, 0, 40, 6);
+    let mut buffer = Buffer::empty(area);
+    draw_grid(&mut buffer, area, &mut result, true, &Theme::ansi());
+    let width = usize::from(result.column_bar.as_ref().map_or(0, |bar| bar.area().width));
+    assert!(width > 0, "columns are out of view");
+    let first_fitting = result.view.fitting_columns(&result.table, width);
+    let last_start = result.view.last_window_start(&result.table, width);
+    assert_eq!(result.view.left, 0);
+    assert!(
+        last_start < names.len() - first_fitting,
+        "the last window starts before the end: {last_start}, {first_fitting}"
+    );
+
+    // The thumb starts at the start of the track.
+    let bar = result.column_bar.clone().expect("the bar stays").area();
+    let symbols: String = (bar.x..bar.right())
+        .map(|x| buffer[(x, bar.y)].symbol())
+        .collect();
+    assert!(
+        symbols.starts_with('▄') && symbols.ends_with('─'),
+        "{symbols}"
+    );
+
+    // A move to the end of the columns shows the last window, and the thumb ends at the
+    // end of the track.
+    scroll_grid_columns(&mut result, area, usize::MAX);
+    assert_eq!(result.view.left, last_start);
+    assert_eq!(
+        result.view.fitting_columns(&result.table, width),
+        names.len() - last_start,
+        "the last window holds the columns to the end"
+    );
+    draw_grid(&mut buffer, area, &mut result, true, &Theme::ansi());
+    let bar = result.column_bar.clone().expect("the bar stays").area();
+    let symbols: String = (bar.x..bar.right())
+        .map(|x| buffer[(x, bar.y)].symbol())
+        .collect();
+    assert!(
+        symbols.starts_with('─') && symbols.ends_with('▄'),
+        "{symbols}"
+    );
+
+    // A move back to the start shows the first column.
+    scroll_grid_columns(&mut result, area, 0);
+    assert_eq!(result.view.left, 0);
+}
+
+fn numbers(values: &[Option<&str>]) -> ResultTab {
+    let mut result = ResultTab::new(1, vec!["n".to_owned()]);
+    let rows = values
+        .iter()
+        .map(|value| std::iter::once(value.map_or(Value::Null, Value::Number)).collect::<Row>())
+        .collect();
+    result.table.append(rows, 0);
+    result
+}
+
+fn column(result: &ResultTab) -> Vec<String> {
+    result
+        .table
+        .rows
+        .iter()
+        .map(|row| row.get(0).unwrap().full_text())
+        .collect()
+}
+
+#[test]
+fn a_memory_order_compares_numbers_by_value_and_puts_null_last() {
+    let mut result = numbers(&[Some("10"), None, Some("-2.5"), Some("2")]);
+    result.view.row = 3;
+    result.sort_by_header(0).unwrap();
+    assert_eq!(column(&result), ["-2.5", "2", "10", "NULL"]);
+    assert_eq!(result.view.row, 1, "the cursor stays on its row");
+    result.sort_by_header(0).unwrap();
+    assert_eq!(column(&result), ["NULL", "10", "2", "-2.5"]);
+    result.sort_by_header(0).unwrap();
+    assert_eq!(column(&result), ["10", "NULL", "-2.5", "2"]);
+    assert_eq!(result.sort(), None);
+    assert_eq!(result.view.row, 3);
+}
+
+#[test]
+fn new_rows_take_their_place_in_the_order_and_the_read_order_comes_back() {
+    let mut result = numbers(&[Some("3"), Some("1")]);
+    result.sort_by_header(0).unwrap();
+    let more = [Some("2"), Some("0")]
+        .iter()
+        .map(|value| std::iter::once(value.map_or(Value::Null, Value::Number)).collect::<Row>())
+        .collect();
+    result.table.append(more, 0);
+    result.sort_new_rows();
+    assert_eq!(column(&result), ["0", "1", "2", "3"]);
+    result.sort_by_header(0).unwrap();
+    result.sort_by_header(0).unwrap();
+    assert_eq!(column(&result), ["3", "1", "2", "0"]);
+}
+
+#[test]
+fn a_live_result_or_a_plan_refuses_a_memory_order() {
+    let mut result = numbers(&[Some("2"), Some("1")]);
+    result.live = Some(10);
+    assert!(result.sort_by_header(0).is_err());
+    result.live = None;
+    result.plan = true;
+    assert!(result.sort_by_header(0).is_err());
+    assert_eq!(column(&result), ["2", "1"]);
+}
+
+#[test]
+fn a_memory_order_keeps_the_search_query() {
+    let mut result = numbers(&[Some("20"), Some("10")]);
+    let mut search = RowSearch::new((0, 0));
+    search.push_str("10");
+    result.search = Some(search);
+    result.sort_by_header(0).unwrap();
+    assert_eq!(result.search.as_ref().unwrap().query(), "10");
+}

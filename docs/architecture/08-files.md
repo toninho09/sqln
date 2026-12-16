@@ -25,6 +25,7 @@ No scope receives `password`. The plain-text authorized password stays in `crede
     "auditProduction": false,
     "formatJson": true,
     "showSystemCommands": false,
+    "headerSort": "memory",
     "bellAfterSeconds": 10,
     "suggestionKeys": "tab",
     "mcp": true,

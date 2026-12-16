@@ -37,9 +37,9 @@ A MongoDB collection tab uses the shell subset:
 
 1. `table::page_sql` builds `db.getSiblingDB("<db>").getCollection("<name>").find(<filter>).sort(<order>).skip(<offset>).limit(<amount>)` per `sqln_lang::mongodb::collection_page`. **Filter** and **Order** must each be one document, and each one has its own lines, so a `//` comment cannot remove the rest.
 2. The count reads `countDocuments(<filter>)` per `sqln_lang::mongodb::collection_count`.
-3. The grid has one column, `document`, so a click on its header does not sort. The tab shows the reason.
+3. The grid has one column, `document`, so a click on its header orders the loaded rows (`TableTab::sorts_in_database` is false).
 
-An Elasticsearch index tab reads `GET /<index>/_search?from=<offset>&size=<amount>&q=<filter>&sort=<order>` per `sqln_lang::elasticsearch::index_page`, and the count reads `_count`. **Filter** is a Lucene query string. The grid has the columns `_index`, `_id`, and `_source`, so a click on a header explains **Order**. Its structure is one request without a page.
+An Elasticsearch index tab reads `GET /<index>/_search?from=<offset>&size=<amount>&q=<filter>&sort=<order>` per `sqln_lang::elasticsearch::index_page`, and the count reads `_count`. **Filter** is a Lucene query string. The grid has the columns `_index`, `_id`, and `_source`, so a click on a header orders the loaded rows. Its structure is one request without a page.
 
 ## Grid editing
 

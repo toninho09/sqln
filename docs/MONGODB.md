@@ -252,7 +252,7 @@ The Extended JSON forms also work, such as `{"$oid": "…"}`, `{"$date": "…"}`
 - The filter accepts the operators of a `find`, such as `{total: {$gt: 100}, status: {$in: ["paid", "shipped"]}}`.
 
 ![The collection tab of the orders with a filter of the total and the status in WHERE, and two `document` rows](images/mongodb-where.png)
-- A click on the column header does not sort, because the tab has one column. Write the sort document in **Order**.
+- A click on the column header orders the loaded rows by the document text, in each mode of **Header sort**, because the tab has one column. To order the read, write the sort document in **Order**.
 
 ![The collection tab of the orders with a WHERE and an ORDER BY filter, and four `document` rows](images/mongodb-table.png)
 
@@ -287,7 +287,6 @@ Without the interface, `sqln help mongodb` prints the same guide, and `sqln desc
 | `MongoDB reads the client certificate and its key from one PEM file.` | Put the certificate and its key in one PEM file, and give that file as both the certificate and the key. |
 | `SQLN found no system root certificates for MongoDB.` | The system has no root certificates. Give the **CA file** of the server. |
 | `The MongoDB database name needs 1 to 63 characters…` | Fix the name: no spaces, and none of `/ \ . " $ * < > : | ?`. |
-| `Write a sort document in Order, such as {age: -1}.` | A click on a column does not sort a collection tab. Write the sort document in **Order**. |
 
 ## Limits
 

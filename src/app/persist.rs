@@ -249,6 +249,7 @@ impl Persist {
         options.explorer_side = config.explorer_side;
         options.show_system_commands = config.show_system_commands;
         options.pin_sessions = config.pin_sessions;
+        options.header_sort = config.header_sort;
         options.agent = config.agent;
         options.ai_completion = config.ai_completion;
         options.export_choices = config.export;

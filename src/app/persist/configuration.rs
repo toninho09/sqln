@@ -74,6 +74,7 @@ impl App {
         self.config.preferences.explorer_side = config.explorer_side;
         self.config.preferences.show_system_commands = config.show_system_commands;
         self.config.preferences.pin_sessions = config.pin_sessions;
+        self.config.preferences.header_sort = config.header_sort;
         if let Some(persist) = &mut self.config.persist {
             persist.query_history = config.query_history;
             persist.set_audit(config.audit_production, &mut self.config.settings);

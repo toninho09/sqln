@@ -36,6 +36,7 @@ use sqln::clipboard::MemoryClipboard;
 use sqln::console::Focus;
 use sqln::editor::KeyboardMode;
 use sqln::exec::Settings;
+use sqln::store::config::HeaderSort;
 use sqln::ui::theme::Theme;
 
 const LONG: &str = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000000000) SELECT count(*) FROM c;";
@@ -186,6 +187,12 @@ fn quit_column(f: &mut Fixture) -> u16 {
 
 fn click(f: &mut Fixture, column: u16, row: u16) {
     f.mouse(MouseEventKind::Down(MouseButton::Left), column, row);
+}
+
+/// Clicks the same header again, on its next cell. Two presses on one cell in less than
+/// the time of a double click are one double click, which counts as one press.
+fn click_header_again(f: &mut Fixture, column: u16, row: u16) {
+    click(f, column + 1, row);
 }
 
 fn grid_of(f: &mut Fixture, sql: &str) {

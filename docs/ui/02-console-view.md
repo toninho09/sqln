@@ -184,11 +184,17 @@ An open transaction uses the warning color. A failed or unknown transaction uses
 Click a row number in a result or table grid to select the whole row, including hidden columns.
 Copy uses the selected row. A cell click replaces the selection; `Esc` clears it.
 The border of a header accepts the drag on the three columns between two grid columns.
+A click on a header name sorts the grid: ascending, descending, and then the order of the read. The header shows `↑` or `↓`. A double click counts as one click.
+With **Header sort** set to **Memory** (default), the loaded rows change their order and no SQL runs. The cursor and the search stay on their rows.
+With **Database**, the console runs the query of the result again as `SELECT * FROM (<query>) sqln_sort ORDER BY <column>`, with the same parameters. Only one SQL statement that reads accepts this. A statement that needs a question is refused, with the reason. Two columns with the same name refuse the order, with the reason.
+A plan, a compare of two results, a live result, pending edits, and a running console refuse the sort, with the reason. The grid of a transfer tab and of a structure always orders its loaded rows, with the same cycle. A data compare keeps the order of the compare, because its rows come in pairs: the row of the source and its row in the target. A click on its header explains this. When a limit or a stop cut the result, the memory order shows that it applies to the loaded rows.
 
 **Scroll bars:** the editor and the grid reserve the last column for the vertical bar.
 The editor shows a horizontal bar below the text when a line exceeds the visible width.
-Both editor bars accept clicks on the track and drags of the thumb.
-A click on the track moves the view to that position. A drag keeps the cursor visible.
+The grid shows a horizontal bar on its last row when columns are out of view. A grid with only one data row keeps that row for data.
+The bar counts the windows of columns from the first to the last, so its thumb reaches the end also when the last window starts before the end that the count of the columns suggests.
+Both editor bars and the grid horizontal bar accept clicks on the track and drags of the thumb.
+A click on the track moves the view to that position. A drag keeps the cursor visible, and it goes on outside the grid until the release.
 The console and the cell editor share these controls. Resizing cancels a scrollbar drag.
 Use the horizontal wheel or touchpad to move the view. Arrow keys keep their usual editor behavior.
 An editor with only one row keeps that row for text.

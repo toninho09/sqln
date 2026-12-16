@@ -46,6 +46,17 @@ pub fn subquery_question(line: usize, sql: &str, warning: Option<&str>) -> Strin
     )
 }
 pub const EXECUTION_ACTIVE: &str = "The console has an execution in progress.";
+pub const SORT_PLAN: &str = "A plan keeps the order of its steps.";
+pub const SORT_DIFF: &str = "The differences of two results keep the order of the compare.";
+pub const SORT_PAIRED_ROWS: &str =
+    "The rows of a data compare come in pairs, so the grid keeps the order of the compare.";
+pub const SORT_LIVE: &str = "A live result keeps the order of its rows.";
+pub const SORT_LOADED_ROWS: &str =
+    "The order applies to the loaded rows. Load more puts the next rows in their place.";
+pub const SORT_CUT_ROWS: &str =
+    "The order applies to the loaded rows. The read stopped before the last row.";
+pub const SORT_DATABASE_REFUSED: &str = "Only one SQL query that reads can run again with an order. Set Header sort to Memory in Settings to order the loaded rows.";
+pub const SORT_SAME_NAME: &str = "Two columns have the same name, so the database cannot order by one of them. Set Header sort to Memory in Settings to order the loaded rows.";
 /// The first run of a connection waits for the server mode, which changes how the text
 /// splits and which checks apply.
 pub const DIALECT_READING: &str = "Opening a session to read the server mode before the run.";

@@ -70,6 +70,12 @@ SQLN keeps that history in memory while the console is open.
 
 ![Console after a script whose second statement failed](images/run-error.png)
 
+### Order a result
+
+Click a column header to order a result: ascending, descending, then the order of the read. The header shows `↑` or `↓`. A double click counts as one click.
+**Header sort** in Settings chooses the order. **Memory** (default) orders the loaded rows and runs no SQL. **Database** runs the query again as `SELECT * FROM (<query>) sqln_sort ORDER BY <column>`, with the same parameters. Only one SQL statement that reads accepts the wrap, and two columns with the same name refuse it.
+A grid with columns out of view shows a horizontal bar on its last row. Click its track or drag its thumb to move the columns.
+
 ### COPY with the client
 
 On PostgreSQL, `COPY ... TO STDOUT` shows its text in a result with one column, `data`, and one row for each line. The row cap of the connection applies. The `FORMAT binary` option is refused, because the grid shows only text. A connection with **Hide columns** refuses `COPY ... TO STDOUT`, because SQLN cannot apply the hidden columns to the values of the one `data` column. A line that is not valid UTF-8 shows as binary.

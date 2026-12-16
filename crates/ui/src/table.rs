@@ -495,6 +495,13 @@ impl TableTab {
         self.apply(dialect, budget)
     }
 
+    /// Returns true when a click on a header can read again with `ORDER BY`. A structure,
+    /// a Kafka topic, a MongoDB collection, and an Elasticsearch index cannot, so their
+    /// click orders the loaded rows.
+    pub fn sorts_in_database(&self) -> bool {
+        self.filters && !self.filter_only && sort_click_refusal(self.dialect).is_none()
+    }
+
     /// Sorts by a column, as a click on its header does. The applied filter stays,
     /// and a draft in the filter field stays a draft.
     pub fn sort_by(
@@ -750,6 +757,7 @@ impl TableTab {
         }
         load.received += rows.len();
         self.result.table.append(rows, bytes);
+        self.result.sort_new_rows();
     }
 
     fn on_page_done(&mut self, limit: ReadLimit, budget: &Budget) {

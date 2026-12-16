@@ -253,15 +253,19 @@ fn numeric_cmp(a: Value<'_>, b: Value<'_>) -> Option<Ordering> {
     let (Value::Number(a), Value::Number(b)) = (a, b) else {
         return None;
     };
-    let (a, b) = (decimal(a)?, decimal(b)?);
+    Some(decimal_cmp(&decimal(a)?, &decimal(b)?))
+}
+
+/// Compares two numbers in the form of `decimal`.
+pub(crate) fn decimal_cmp(a: &str, b: &str) -> Ordering {
     let negative_a = a.starts_with('-');
     let negative_b = b.starts_with('-');
     if negative_a != negative_b {
-        return Some(if negative_a {
+        return if negative_a {
             Ordering::Less
         } else {
             Ordering::Greater
-        });
+        };
     }
     let (a, b) = (a.trim_start_matches('-'), b.trim_start_matches('-'));
     let (aw, af) = a.split_once('.').unwrap_or((a, ""));
@@ -281,5 +285,5 @@ fn numeric_cmp(a: Value<'_>, b: Value<'_>) -> Option<Ordering> {
         .cmp(&bw.len())
         .then_with(|| aw.cmp(bw))
         .then_with(fraction);
-    Some(if negative_a { order.reverse() } else { order })
+    if negative_a { order.reverse() } else { order }
 }

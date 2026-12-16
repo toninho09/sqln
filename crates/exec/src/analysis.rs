@@ -3,6 +3,7 @@
 mod chart;
 mod diff;
 mod profile;
+mod sort;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -11,6 +12,7 @@ use crate::grid::{Budget, ResultTable};
 
 pub use chart::ChartKind;
 pub use diff::changed_cell;
+pub use sort::sorted_rows;
 
 pub const MEMORY_ERROR: &str =
     "Analysis canceled: memory limit reached. Close a result and try again.";

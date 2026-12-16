@@ -1,6 +1,6 @@
 //! The window of columns that `GridView::keep_visible` keeps around the cursor.
 
-use sqln_core::grid::{COLUMN_GAP, GridView, ResultTable};
+use sqln_core::grid::{COLUMN_GAP, GridView, ResultTable, SORT_ARROW_WIDTH};
 
 /// The window search of the first versions: the range from the left column to the cursor
 /// is summed again for each column that leaves. It stays here as the oracle of the one
@@ -103,4 +103,71 @@ fn the_range_bar_refusal_gives_the_reason_of_the_question() {
         "prod is a production connection. Statements that can change data: 1 of 1. \
          The range bar does not ask. Run the statement from the console."
     );
+}
+
+#[test]
+fn the_fitting_columns_count_whole_columns_with_their_gap() {
+    let table = table(&[10, 10, 10, 10]);
+    let mut view = GridView::default();
+    assert_eq!(view.fitting_columns(&table, 26), 2);
+    assert_eq!(view.fitting_columns(&table, 25), 1);
+    // A column wider than the grid counts as one.
+    assert_eq!(view.fitting_columns(&table, 5), 1);
+    view.left = 3;
+    assert_eq!(view.fitting_columns(&table, 100), 1);
+    assert_eq!(
+        GridView::default().fitting_columns(&ResultTable::new(Vec::new()), 10),
+        0
+    );
+}
+
+#[test]
+fn a_scroll_of_the_columns_stops_at_the_last_window_and_keeps_the_cursor_in_it() {
+    let table = table(&[10; 8]);
+    let mut view = GridView {
+        col: 1,
+        anchor: Some((0, 0)),
+        ..GridView::default()
+    };
+    // Two columns fit, so the last window starts at column 6.
+    view.scroll_columns_to(100, &table, 26);
+    assert_eq!((view.left, view.col, view.anchor), (6, 6, None));
+    view.keep_visible(1, &table, 26);
+    assert_eq!(view.left, 6);
+
+    // A cursor that stays in the window keeps its place and the selection.
+    view.anchor = Some((0, 6));
+    view.col = 7;
+    view.scroll_columns_to(6, &table, 26);
+    assert_eq!((view.left, view.col, view.anchor), (6, 7, Some((0, 6))));
+
+    view.scroll_columns_to(0, &table, 26);
+    assert_eq!((view.left, view.col, view.anchor), (0, 1, None));
+    view.scroll_columns_to(3, &ResultTable::new(Vec::new()), 26);
+    assert_eq!(view.left, 0);
+}
+
+#[test]
+fn the_last_window_starts_where_the_last_columns_fit_the_width() {
+    let table = table(&[20, 4, 4, 4, 4, 4]);
+    let view = GridView::default();
+    // One column fits from the start, so the count of the columns suggests a start at 5.
+    assert_eq!(view.fitting_columns(&table, 26), 1);
+    // Three narrow columns and their gaps fit, with the wide column out of the window.
+    assert_eq!(view.last_window_start(&table, 26), 3);
+    assert_eq!(view.last_window_start(&ResultTable::new(Vec::new()), 26), 0);
+}
+
+#[test]
+fn the_sorted_column_is_wider_by_the_arrow_unless_the_user_set_its_width() {
+    let mut table = ResultTable::new(vec!["name".into()]);
+    let natural = table.width(0);
+    table.set_sorted(Some(0));
+    assert_eq!(table.width(0), natural + SORT_ARROW_WIDTH);
+    table.set_width(0, 6);
+    assert_eq!(table.width(0), 6, "a width that the user sets stays");
+    let mut table = ResultTable::new(vec!["name".into()]);
+    table.set_sorted(Some(0));
+    table.set_sorted(None);
+    assert_eq!(table.width(0), natural);
 }

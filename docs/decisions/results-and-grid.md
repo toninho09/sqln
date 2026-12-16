@@ -4,6 +4,52 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Sort by a click on a header — 2026-12-16
+
+The owner asked for a sort by a click on a header in the console grid, with a global setting. Before this change, only the table tab sorted, with `ORDER BY` on the database.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| 1. Setting | **Header sort** in the Results section of Settings, `headerSort` in `config.json`: **Memory** or **Database** | A key or a command for each mode | The owner asked for a global choice |
+| 2. Default | **Memory**: the grid orders the loaded rows and runs no SQL | **Database** as default | The owner asked for the order in memory by default |
+| 3. Place | The console grid and the table tab. In the table tab, **Database** keeps the old `ORDER BY` read. The grid of a compare, a transfer, a structure, a Kafka topic, a MongoDB collection, and an Elasticsearch index always orders its loaded rows | Only the console | One setting gives the same behavior in both grids. A new read cannot make the rows of a compare or a transfer again, and a structure has no `ORDER BY` |
+| 4. Cycle | Ascending, descending, then the order of the read | Ascending and descending only | The third click gives back the order of the query |
+| 5. Console in **Database** | The query runs again inside `SELECT * FROM (<query>) sqln_sort ORDER BY <column> ASC|DESC`, with the same parameters, in the tab of the same number | Edit the `ORDER BY` of the query text | A wrap works for each query that reads, and the editor text does not change |
+
+Implementation decisions:
+
+- The memory order puts numbers by value first, then text, then binary values, then `NULL`. Descending reverses this, so `NULL` comes first. Equal values keep the order of the read.
+- The cursor and the search stay on their rows. The selection clears.
+- The rows of **Load more** take their place in the memory order. With pending edits, the new rows keep their place and the order stops, because edits name rows by their place.
+- A plan, a compare of two results, a live result, pending edits, and a running console refuse the sort, with the reason.
+- In **Database**, only one SQL statement that reads (`is_plain_read`) accepts the wrap. A statement that needs a question is refused, because a click does not ask.
+- The header shows `↑` or `↓`. The sorted column is 2 cells wider, so the arrow does not cut the name. A width that the user sets stays, and then the arrow stays and the name is cut.
+- In the table tab, a memory order with more pages to load shows that the order applies to the loaded rows. In the console, a memory order of a result that a limit or a stop cut shows the same note.
+- The structure grid of a table tab has no `ORDER BY`, so it always orders its loaded rows, as a compare does. A Kafka topic, a MongoDB collection, and an Elasticsearch index do the same, because a click cannot give their order (`TableTab::sorts_in_database`). Before, the click on MongoDB and Elasticsearch explained **Order**, and on Kafka it did nothing.
+- A double click on a header counts as one click, as on a cell: the second press of a double click does not skip the descending order.
+- A data compare keeps the order of the compare. Its rows come in pairs (the row of the source and its row in the target), and an order separates them. A click on its header explains this.
+- In **Database**, two columns with the same name refuse the order, because the database cannot order by one name. The status line names **Memory**.
+- In **Database**, the order belongs to one run. The end of the run, also a refusal, clears it, so a result that comes later never takes the order of an old click.
+- A memory order of 1,000 rows, the default row cap, takes 0.5 ms in a release build. 100,000 rows take 60 ms.
+
+## Horizontal scroll bar of the grid — 2026-12-16
+
+The owner reported that a result with many columns shows no horizontal scroll bar. Before this change, the grid had only the vertical bar.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| 1. Display | The bar takes the last row of the grid only while columns are out of view | A row for the bar at all times | The same rule as the editor bar |
+| 2. Mouse | A click on the track moves the view to that place. A drag of the thumb moves the view. A cursor out of the new view moves to its nearest visible column | A bar that only shows the position | The same controls as the editor bars |
+| 3. Place | Each grid: the console, the table tab, a compare, and a transfer | Only the console | All grids use one drawing, and the horizontal wheel already works on them |
+| 4. Unit | Windows of columns: the bar counts the positions from the first column to the start of the last window, which is where the view stops | Columns of all the columns. Display width of all the columns | With columns of different widths, the last window starts before the end that the count of the columns suggests, so a bar by count leaves its thumb short of its end. The display width has no limit |
+
+Implementation decisions:
+
+- A grid with only one data row keeps that row for data and shows no bar, as the editor does.
+- A cursor that moves clears the selection, as the wheel does. A cursor that stays in the view keeps the selection.
+- The view stops at the window that ends at the last column, so the right side of the grid shows no empty space.
+- A new size of the grid ends a drag of the thumb. The bar does not run SQL and does not change a saved file.
+
 ## Mouse on the chart — 2026-12-15
 
 The owner approved mouse gestures on the chart view of a result, and that the mouse leaves the grid under a chart.

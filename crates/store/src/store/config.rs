@@ -144,6 +144,17 @@ impl Default for AgentSettings {
     }
 }
 
+/// What a click on a column header of a grid does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HeaderSort {
+    /// The grid orders the rows that it holds. The database does not run again.
+    #[default]
+    Memory,
+    /// The statement runs again with `ORDER BY`.
+    Database,
+}
+
 /// The side of the screen that shows the explorer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -331,6 +342,8 @@ pub struct Preferences {
     pub show_system_commands: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin_sessions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header_sort: Option<HeaderSort>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bell_after_seconds: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -623,6 +636,8 @@ pub struct Config {
     pub show_system_commands: bool,
     /// True when a console pins its session when it receives a connection.
     pub pin_sessions: bool,
+    /// What a click on a column header of a grid does.
+    pub header_sort: HeaderSort,
     /// A run of this time or more rings the bell at its end. The value 0 stops the bell.
     pub bell_after_seconds: u64,
     /// The keys that accept a suggestion.

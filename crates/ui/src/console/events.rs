@@ -242,6 +242,10 @@ impl Console {
             parameters: self.ran_parameters.clone(),
             alone: self.statements.len() == 1,
         };
+        if let Some(run) = self.sort_run.take_if(|run| run.sql == result.source.sql) {
+            result.set_sort(run.sort);
+            result.sort_base = Some(run.base);
+        }
         result.live = live;
         result.progress = progress;
         result.range = self.range_bar(&result.source.sql);
@@ -361,6 +365,8 @@ impl Console {
         budget: &Budget,
     ) -> Signal {
         let _ = budget;
+        // The run ended, so no more grid takes the order of a click on a header.
+        self.sort_run = None;
         let last = self.last_made.and_then(|place| self.index_of(place));
         if end == ExecutionEnd::Refused {
             // A refused execution started no statement. The console must not wait for

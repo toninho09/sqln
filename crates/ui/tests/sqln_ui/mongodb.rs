@@ -124,6 +124,15 @@ fn a_click_on_the_header_explains_the_sort_document() {
         tab.message.as_ref().map(|message| message.text.as_str()),
         Some(text::MONGODB_NO_SORT_CLICK)
     );
+    assert!(!tab.sorts_in_database(), "the click orders the loaded rows");
+    let sql = TableTab::new(8, 1, RelationRef::default(), false, Dialect::Postgres, 50);
+    assert!(sql.sorts_in_database());
+    let mut topic = TableTab::new(9, 1, RelationRef::default(), false, Dialect::Kafka, 50);
+    topic.filter_only = true;
+    assert!(!topic.sorts_in_database());
+    let mut structure = TableTab::new(10, 1, RelationRef::default(), false, Dialect::Postgres, 50);
+    structure.filters = false;
+    assert!(!structure.sorts_in_database());
 }
 
 #[test]

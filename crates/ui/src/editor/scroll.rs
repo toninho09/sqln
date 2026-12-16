@@ -40,7 +40,28 @@ impl Scrollbar {
         }
     }
 
-    fn target(&self, mouse: MouseEvent, grab: usize) -> usize {
+    pub fn area(&self) -> Rect {
+        self.area
+    }
+
+    pub fn contains(&self, position: Position) -> bool {
+        self.area.contains(position)
+    }
+
+    /// Returns the grab of a press on the bar: the place of the pointer in the thumb.
+    /// A press on the track out of the thumb grabs the middle of the thumb and also
+    /// returns the position to scroll to.
+    pub fn press(&self, mouse: MouseEvent) -> (usize, Option<usize>) {
+        let coordinate = self.coordinate(mouse);
+        if self.thumb.contains(&coordinate) {
+            return (coordinate - self.thumb.start, None);
+        }
+        let grab = self.thumb.len() / 2;
+        (grab, Some(self.target(mouse, grab)))
+    }
+
+    /// Returns the position to scroll to while a drag holds the thumb at `grab`.
+    pub fn target(&self, mouse: MouseEvent, grab: usize) -> usize {
         let length = usize::from(if self.horizontal {
             self.area.width
         } else {
@@ -97,15 +118,9 @@ impl SqlEditor {
                 else {
                     return false;
                 };
-                let coordinate = track.coordinate(mouse);
-                let on_thumb = track.thumb.contains(&coordinate);
-                let grab = if on_thumb {
-                    coordinate - track.thumb.start
-                } else {
-                    track.thumb.len() / 2
-                };
-                if !on_thumb {
-                    self.scroll_to(&track, track.target(mouse, grab));
+                let (grab, jump) = track.press(mouse);
+                if let Some(target) = jump {
+                    self.scroll_to(&track, target);
                 }
                 self.scroll_drag = Some(Drag { track, grab });
                 true

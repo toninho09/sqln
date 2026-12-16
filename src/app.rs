@@ -22,6 +22,7 @@ mod events;
 mod export;
 mod folders;
 mod guard;
+mod header_sort;
 mod hints;
 mod history;
 mod import;
@@ -78,7 +79,7 @@ use crate::import::ImportChoices;
 use crate::input::{Chord, Keymap, Region, SuggestionKeys};
 use crate::navigator::Navigator;
 use crate::sql::Dialect;
-use crate::store::config::{ExplorerSide, IconName, ThemeName};
+use crate::store::config::{ExplorerSide, HeaderSort, IconName, ThemeName};
 use crate::store::scripts::ScriptEntry;
 use crate::store::{Scope, Store};
 use crate::structure::SessionSignal;
@@ -173,6 +174,8 @@ pub struct Options {
     pub show_system_commands: bool,
     /// True when a console pins its session when it receives a connection.
     pub pin_sessions: bool,
+    /// What a click on a column header of a grid does.
+    pub header_sort: HeaderSort,
     /// The MCP preferences of the configuration.
     pub agent: crate::store::config::AgentSettings,
     pub export_choices: ExportChoices,
@@ -211,6 +214,7 @@ impl Default for Options {
             ai_vault: None,
             show_system_commands: crate::store::config::DEFAULT_SHOW_SYSTEM_COMMANDS,
             pin_sessions: crate::store::config::DEFAULT_PIN_SESSIONS,
+            header_sort: HeaderSort::default(),
             agent: crate::store::config::AgentSettings::default(),
             export_choices: ExportChoices::default(),
             import_choices: ImportChoices::default(),
@@ -558,6 +562,7 @@ impl App {
                     explorer_side: options.explorer_side,
                     show_system_commands: options.show_system_commands,
                     pin_sessions: options.pin_sessions,
+                    header_sort: options.header_sort,
                 },
                 keymap,
                 database: options.database,
