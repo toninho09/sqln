@@ -1,15 +1,15 @@
 //! The settings dialog.
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
 use super::kit::buttons::{self, RowOptions};
 use super::kit::feedback::draw_note;
-use super::kit::form::{choice_line, draw_row, value_width};
+use super::kit::form::{choice_line, draw_row, value_start, value_width};
 use super::kit::geometry::{BORDER_ROWS, FOOTER_ROWS, NOTE_ROWS, modal_width};
-use super::kit::input::{self, FieldMode, FieldText};
+use super::kit::input::{self, FieldMode, FieldText, TextSpot};
 use super::kit::list::viewport_centered;
 use super::kit::measure::fit;
 use super::kit::modal::{Modal, SidebarSpec};
@@ -44,6 +44,10 @@ pub struct SettingsLayout {
     pub theme_rows: Vec<(String, Rect)>,
     /// One area for each color of the editor.
     pub color_rows: Vec<(usize, Rect)>,
+    /// The text values on screen. A click puts the cursor under the pointer.
+    pub texts: Vec<(Field, TextSpot)>,
+    /// The hex text of each color row on screen.
+    pub color_texts: Vec<(usize, TextSpot)>,
 }
 
 /// The window has the height of the largest section, and all sections keep the same size.
@@ -67,10 +71,12 @@ pub fn label(field: Field) -> &'static str {
         Field::Budget => text::FIELD_BUDGET,
         Field::ReopenTabs => text::FIELD_REOPEN_TABS,
         Field::QueryHistory => text::FIELD_QUERY_HISTORY,
+        Field::AuditProduction => text::FIELD_AUDIT_PRODUCTION,
         Field::BellAfter => text::FIELD_BELL_AFTER,
         Field::FormatJson => text::FIELD_FORMAT_JSON,
         Field::ChartAutoOpen => text::FIELD_CHART_AUTO_OPEN,
         Field::ShowSystemCommands => text::FIELD_SHOW_SYSTEM_COMMANDS,
+        Field::PinSessions => text::FIELD_PIN_SESSIONS,
         Field::SuggestionKeys => text::FIELD_SUGGESTION_KEYS,
         Field::UndoLimit => text::FIELD_UNDO_LIMIT,
         Field::Theme => text::FIELD_THEME,
@@ -140,7 +146,15 @@ fn choice(form: &SettingsForm, field: Field) -> String {
             || form.inherited(field),
             |value| text::on_off(value).to_owned(),
         ),
+        Field::AuditProduction => form.audit_production().map_or_else(
+            || form.inherited(field),
+            |value| text::on_off(value).to_owned(),
+        ),
         Field::ShowSystemCommands => form.show_system_commands().map_or_else(
+            || form.inherited(field),
+            |value| text::on_off(value).to_owned(),
+        ),
+        Field::PinSessions => form.pin_sessions().map_or_else(
             || form.inherited(field),
             |value| text::on_off(value).to_owned(),
         ),
@@ -209,7 +223,15 @@ pub fn value_text(form: &SettingsForm, field: Field) -> Option<String> {
     Some(value).filter(|value| !value.is_empty())
 }
 
-fn value(form: &SettingsForm, field: Field, theme: &Theme, width: usize) -> Line<'static> {
+/// The value of a field, with the spot of a text. `start` is the cell of its first
+/// character.
+fn value(
+    form: &SettingsForm,
+    field: Field,
+    theme: &Theme,
+    width: usize,
+    start: Position,
+) -> (Line<'static>, Option<TextSpot>) {
     let focused = form.focus == field;
     if let Some(input) = form.input(field) {
         let mode = if field == Field::AiKey && !input.text().is_empty() {
@@ -229,7 +251,7 @@ fn value(form: &SettingsForm, field: Field, theme: &Theme, width: usize) -> Line
         } else {
             NUMBER_WIDTH
         };
-        let mut line = input::line(
+        let (mut line, spot) = input::line_spot(
             FieldText {
                 text: input.text(),
                 cursor: input.cursor(),
@@ -237,6 +259,7 @@ fn value(form: &SettingsForm, field: Field, theme: &Theme, width: usize) -> Line
                 focused,
                 mode,
             },
+            start,
             theme,
         );
         if input.text().is_empty() {
@@ -250,7 +273,7 @@ fn value(form: &SettingsForm, field: Field, theme: &Theme, width: usize) -> Line
                 line.spans.push(Span::styled(hint, theme.hint));
             }
         }
-        return line;
+        return (line, spot);
     }
     let name = choice(form, field);
     if matches!(
@@ -271,24 +294,35 @@ fn value(form: &SettingsForm, field: Field, theme: &Theme, width: usize) -> Line
         } else {
             theme.dialog_option
         };
-        return Line::from(Span::styled(theme.button(&name), style));
+        return (Line::from(Span::styled(theme.button(&name), style)), None);
     }
     // Without a project, the scope has one value, so it is not a choice.
     if field == Field::Scope && !form.has_project() {
-        return Line::raw(name);
+        return (Line::raw(name), None);
     }
-    choice_line(&name, focused, theme)
+    (choice_line(&name, focused, theme), None)
 }
 
-fn draw_field_row(frame: &mut Frame, area: Rect, form: &SettingsForm, field: Field, theme: &Theme) {
+/// Draws one row and keeps the spot of its text in `layout`.
+fn draw_field_row(
+    frame: &mut Frame,
+    area: Rect,
+    form: &SettingsForm,
+    field: Field,
+    theme: &Theme,
+    layout: &mut SettingsLayout,
+) {
+    let start = Position::new(value_start(area, LABEL_WIDTH), area.y);
+    let (line, spot) = value(form, field, theme, value_width(area, LABEL_WIDTH), start);
     draw_row(
         frame,
         area,
         (label(field), LABEL_WIDTH),
         form.focus == field,
-        value(form, field, theme, value_width(area, LABEL_WIDTH)),
+        line,
         theme,
     );
+    layout.texts.extend(spot.map(|spot| (field, spot)));
 }
 
 fn draw_command_list(
@@ -304,7 +338,7 @@ fn draw_command_list(
         height: 1,
         ..pane
     };
-    draw_field_row(frame, mode, form, Field::ShortcutMode, theme);
+    draw_field_row(frame, mode, form, Field::ShortcutMode, theme, layout);
     layout.fields.push((Field::ShortcutMode, mode));
     let header = Rect {
         y: mode.y + 2,
@@ -472,7 +506,7 @@ fn draw_theme_list(
         ..first
     };
     for (field, row) in [(Field::Theme, first), (Field::ExplorerSide, side)] {
-        draw_field_row(frame, row, form, field, theme);
+        draw_field_row(frame, row, form, field, theme, layout);
         layout.fields.push((field, row));
     }
     let header = Rect {
@@ -578,7 +612,7 @@ fn draw_theme_editor(
         height: 1,
         ..pane
     };
-    draw_field_row(frame, name, form, Field::ThemeName, theme);
+    draw_field_row(frame, name, form, Field::ThemeName, theme, layout);
     layout.fields.push((Field::ThemeName, name));
     let mut next = name.y + 1;
     if form.theme_is_new() {
@@ -587,7 +621,7 @@ fn draw_theme_editor(
             height: 1,
             ..pane
         };
-        draw_field_row(frame, base, form, Field::ThemeBase, theme);
+        draw_field_row(frame, base, form, Field::ThemeBase, theme, layout);
         layout.fields.push((Field::ThemeBase, base));
         next += 1;
     }
@@ -622,7 +656,8 @@ fn draw_theme_editor(
             continue;
         };
         let focused = form.focus == Field::ThemeColors && form.theme_cursor() == role;
-        let mut line = input::line(
+        let start = Position::new(value_start(row, LABEL_WIDTH), row.y);
+        let (mut line, spot) = input::line_spot(
             FieldText {
                 text: hex.text(),
                 cursor: hex.cursor(),
@@ -630,8 +665,10 @@ fn draw_theme_editor(
                 focused,
                 mode: FieldMode::Text,
             },
+            start,
             theme,
         );
+        layout.color_texts.extend(spot.map(|spot| (role, spot)));
         line.spans.push(Span::raw(" "));
         line.spans
             .push(Span::styled("  ", Style::new().bg(color).fg(color)));
@@ -650,7 +687,7 @@ fn draw_theme_editor(
             height: 1,
             ..pane
         };
-        draw_field_row(frame, row, form, field, theme);
+        draw_field_row(frame, row, form, field, theme, layout);
         layout.fields.push((field, row));
     }
 }
@@ -687,6 +724,8 @@ pub fn draw_settings(frame: &mut Frame, form: &SettingsForm, theme: &Theme) -> S
         command_rows: Vec::new(),
         theme_rows: Vec::new(),
         color_rows: Vec::new(),
+        texts: Vec::new(),
+        color_texts: Vec::new(),
     };
 
     let scope = Rect {
@@ -694,7 +733,7 @@ pub fn draw_settings(frame: &mut Frame, form: &SettingsForm, theme: &Theme) -> S
         height: 1,
         ..pane
     };
-    draw_field_row(frame, scope, form, Field::Scope, theme);
+    draw_field_row(frame, scope, form, Field::Scope, theme, &mut layout);
     if form.has_project() {
         layout.fields.push((Field::Scope, scope));
     }
@@ -756,7 +795,7 @@ pub fn draw_settings(frame: &mut Frame, form: &SettingsForm, theme: &Theme) -> S
                 height: 1,
                 ..pane
             };
-            draw_field_row(frame, row, form, *field, theme);
+            draw_field_row(frame, row, form, *field, theme, &mut layout);
             layout.fields.push((*field, row));
         }
     }

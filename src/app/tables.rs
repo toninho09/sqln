@@ -14,6 +14,7 @@ use crate::sql::Dialect;
 use crate::structure::SessionSignal;
 use crate::tab_item::{TabItem, item_view};
 use crate::table::{TableFocus, TableTab};
+use crate::transfer_tab::TransferTab;
 use crate::ui::{TabView, main_tab_label, run_badge};
 
 mod close;
@@ -28,6 +29,7 @@ pub(super) enum Tab {
     Table(usize),
     Diagram(usize),
     Compare(usize),
+    Transfer(usize),
 }
 
 /// The tab on screen. `Console` shows the active console.
@@ -38,6 +40,7 @@ pub(super) enum Screen {
     Table(usize),
     Diagram(usize),
     Compare(usize),
+    Transfer(usize),
 }
 
 /// The tabs and the tab on screen. The tab row mixes the kinds in the order of opening.
@@ -52,6 +55,8 @@ pub(super) struct Tabs {
     pub(super) diagrams: Vec<DiagramTab>,
     /// The compare tabs.
     pub(super) compares: Vec<CompareTab>,
+    /// The transfer tabs.
+    pub(super) transfers: Vec<TransferTab>,
     /// The tab on screen.
     pub(super) screen: Screen,
     /// The count of opened tabs.
@@ -59,6 +64,19 @@ pub(super) struct Tabs {
 }
 
 impl Tabs {
+    /// Returns the table tab on screen.
+    pub(super) fn table_mut(&mut self) -> Option<&mut TableTab> {
+        self.table_index().map(|index| &mut self.tables[index])
+    }
+
+    pub(super) fn console_index(&self, id: ConsoleId) -> Option<usize> {
+        self.consoles.iter().position(|console| console.id == id)
+    }
+
+    pub(super) fn console_by_id(&mut self, id: ConsoleId) -> Option<&mut Console> {
+        self.consoles.iter_mut().find(|console| console.id == id)
+    }
+
     /// Returns the next place in the order of opening.
     pub(super) fn next_place(&mut self) -> u64 {
         self.opened += 1;
@@ -89,12 +107,20 @@ impl Tabs {
         }
     }
 
+    pub(super) fn transfer_index(&self) -> Option<usize> {
+        match self.screen {
+            Screen::Transfer(index) => Some(index),
+            _ => None,
+        }
+    }
+
     /// Returns the tab on screen when it is not a console.
     pub(super) fn screen_item_mut(&mut self) -> Option<&mut dyn TabItem> {
         match self.screen {
             Screen::Table(index) => Some(&mut self.tables[index]),
             Screen::Diagram(index) => Some(&mut self.diagrams[index]),
             Screen::Compare(index) => Some(&mut self.compares[index]),
+            Screen::Transfer(index) => Some(&mut self.transfers[index]),
             Screen::Console => None,
         }
     }
@@ -111,6 +137,7 @@ impl Tabs {
             .chain(opened(&self.tables, Tab::Table))
             .chain(opened(&self.diagrams, Tab::Diagram))
             .chain(opened(&self.compares, Tab::Compare))
+            .chain(opened(&self.transfers, Tab::Transfer))
             .collect()
     }
 }
@@ -147,7 +174,7 @@ impl App {
     }
 
     pub(super) fn table_mut(&mut self) -> Option<&mut TableTab> {
-        self.table_index().map(|index| &mut self.tabs.tables[index])
+        self.tabs.table_mut()
     }
 
     pub(super) fn table_index(&self) -> Option<usize> {
@@ -196,17 +223,18 @@ impl App {
                     let name =
                         self.agent
                             .console_label(&self.tabs.consoles, console.id, &console.name);
-                    let label = main_tab_label(self.theme.icons.console, &name, unsaved);
+                    let label = main_tab_label(self.view.theme.icons.console, &name, unsaved);
                     (label, console.phase, &console.run)
                 }
-                Tab::Table(index) => item_view(&self.tabs.tables[index], &self.theme),
-                Tab::Diagram(index) => item_view(&self.tabs.diagrams[index], &self.theme),
-                Tab::Compare(index) => item_view(&self.tabs.compares[index], &self.theme),
+                Tab::Table(index) => item_view(&self.tabs.tables[index], &self.view.theme),
+                Tab::Diagram(index) => item_view(&self.tabs.diagrams[index], &self.view.theme),
+                Tab::Compare(index) => item_view(&self.tabs.compares[index], &self.view.theme),
+                Tab::Transfer(index) => item_view(&self.tabs.transfers[index], &self.view.theme),
             };
             let picture = self.time.run_frame / FRAMES_PER_PICTURE;
             TabView {
                 label,
-                badge: run_badge(phase, run, self.time.now, picture, &self.theme),
+                badge: run_badge(phase, run, self.time.now, picture, &self.view.theme),
                 right: self.agent_tab(tab),
             }
         };
@@ -217,6 +245,7 @@ impl App {
     pub(super) fn active_tab(&self) -> usize {
         let active = match self.tabs.screen {
             Screen::Compare(index) => Tab::Compare(index),
+            Screen::Transfer(index) => Tab::Transfer(index),
             Screen::Diagram(index) => Tab::Diagram(index),
             Screen::Table(index) => Tab::Table(index),
             Screen::Console => Tab::Console(self.tabs.active),
@@ -233,6 +262,7 @@ impl App {
             Some(Tab::Console(console)) => self.select_console(*console),
             Some(Tab::Diagram(diagram)) => self.select_diagram(*diagram),
             Some(Tab::Compare(compare)) => self.select_compare(*compare),
+            Some(Tab::Transfer(transfer)) => self.select_transfer(*transfer),
             None => {}
         }
     }
@@ -246,6 +276,7 @@ impl App {
             Some(Tab::Console(console)) => self.close_step(self.tabs.consoles[*console].id),
             Some(Tab::Diagram(diagram)) => self.close_diagram(*diagram),
             Some(Tab::Compare(compare)) => self.close_compare(*compare),
+            Some(Tab::Transfer(transfer)) => self.close_transfer(*transfer),
             None => {}
         }
     }
@@ -282,10 +313,10 @@ impl App {
         if self.config_blocked() {
             return;
         }
-        let Some(relation) = row.relation_ref(&self.connections) else {
+        let Some(relation) = row.relation_ref(&self.workspace.connections) else {
             return;
         };
-        let connection = self.connections[row.connection].id;
+        let connection = self.workspace.connections[row.connection].id;
         self.open_relation(connection, relation, row.kind == RowKind::View, None);
     }
 
@@ -313,7 +344,7 @@ impl App {
                 tab.focus = TableFocus::Grid;
             }
             self.select_table(index);
-            self.navigator_focused = false;
+            self.workspace.navigator_focused = false;
             let Some(filter) = filter.filter(|_| !first_read) else {
                 return;
             };
@@ -328,6 +359,7 @@ impl App {
             return;
         }
         let Some(id) = self
+            .runtime
             .manager
             .as_mut()
             .and_then(|manager| manager.open_console(connection))
@@ -341,7 +373,7 @@ impl App {
         self.tabs.tables.push(tab);
         let index = self.tabs.tables.len() - 1;
         self.select_table(index);
-        self.navigator_focused = false;
+        self.workspace.navigator_focused = false;
         self.apply_table();
     }
 
@@ -366,6 +398,8 @@ impl App {
             Action::GridSetNull => self.edit_cell(true),
             Action::GridNewRow => self.new_row(),
             Action::GridDeleteRow => self.toggle_delete_row(),
+            Action::GridRevertCell => self.revert_cell(),
+            Action::GridPaste => self.paste_grid_from_clipboard(),
             Action::GridReviewEdits | Action::GridSaveEdits => self.review_edits(),
             Action::GridDiscardEdits => self.confirm_discard_edits(),
             Action::GridApply => self.apply_table(),
@@ -407,7 +441,7 @@ impl App {
     }
 
     pub(super) fn focus_table(&mut self, focus: TableFocus) {
-        self.navigator_focused = false;
+        self.workspace.navigator_focused = false;
         if let Some(tab) = self.table_mut() {
             tab.list = None;
             tab.focus = match focus {
@@ -421,8 +455,8 @@ impl App {
     /// Handles a key for the open list of the filter bar. It returns false when other
     /// handlers must act.
     pub(super) fn on_table_list_key(&mut self, key: KeyEvent) -> bool {
-        let keys = self.preferences.suggestion_keys;
-        !self.navigator_focused
+        let keys = self.config.preferences.suggestion_keys;
+        !self.workspace.navigator_focused
             && self
                 .table_mut()
                 .is_some_and(|tab| tab.on_list_key(key, keys))
@@ -454,13 +488,8 @@ impl App {
         let Some(dialect) = self.dialect_of(connection) else {
             return;
         };
-        let App {
-            connections,
-            tabs: Tabs { tables, .. },
-            ..
-        } = self;
-        let catalog = App::catalog_of(connections, connection);
-        let tab = &mut tables[index];
+        let catalog = self.workspace.catalog(connection);
+        let tab = &mut self.tabs.tables[index];
         let missing = match key {
             Some(key) => tab.on_field_key(key, dialect, catalog),
             None => tab.open_list(dialect, catalog),
@@ -483,13 +512,8 @@ impl App {
             if self.tabs.tables[index].connection != connection {
                 continue;
             }
-            let App {
-                connections,
-                tabs: Tabs { tables, .. },
-                ..
-            } = self;
-            let catalog = App::catalog_of(connections, connection);
-            let missing = tables[index].refresh_list(dialect, catalog);
+            let catalog = self.workspace.catalog(connection);
+            let missing = self.tabs.tables[index].refresh_list(dialect, catalog);
             self.request_relation_columns(connection, missing);
         }
     }

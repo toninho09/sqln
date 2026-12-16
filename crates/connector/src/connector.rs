@@ -70,6 +70,11 @@ pub mod clickhouse {
     pub use sqln_http::clickhouse::*;
 }
 
+#[cfg(feature = "trino")]
+pub mod trino {
+    pub use sqln_http::trino::*;
+}
+
 #[cfg(feature = "libsql")]
 pub mod libsql {
     pub use sqln_http::libsql::*;
@@ -159,6 +164,8 @@ pub fn network_connector(target: NetworkTarget) -> Arc<dyn Connector> {
         Engine::Databricks => Arc::new(databricks::DatabricksConnector::new(target)),
         #[cfg(feature = "clickhouse")]
         Engine::ClickHouse => Arc::new(clickhouse::ClickHouseConnector::new(target)),
+        #[cfg(feature = "trino")]
+        Engine::Trino => Arc::new(trino::TrinoConnector::new(target)),
         #[cfg(feature = "libsql")]
         Engine::Libsql => Arc::new(libsql::LibsqlConnector::new(target)),
         #[cfg(feature = "mongodb")]
@@ -199,13 +206,18 @@ pub fn open(definition: &Definition) -> Arc<dyn Connector> {
         })),
         #[cfg(not(feature = "duckdb"))]
         Source::Duckdb(_) => Arc::new(Unavailable::new(Dialect::DuckDb, "DuckDB", "duckdb")),
-        Source::Network(target) => match &definition.pre_connect {
-            Some(command) => Arc::new(tunnel::TunnelConnector::new(
+        Source::Network(target) => match (&definition.pre_connect, &definition.password_command) {
+            (Some(command), _) => Arc::new(tunnel::TunnelConnector::new(
                 target,
                 command.clone(),
                 network_connector,
             )),
-            None => network_connector(target),
+            (None, Some(command)) => Arc::new(token::TokenConnector::new(
+                target,
+                command.clone(),
+                network_connector,
+            )),
+            (None, None) => network_connector(target),
         },
     }
 }

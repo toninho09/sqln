@@ -180,8 +180,8 @@ fn a_warmed_schema_stays_cached_until_refresh_then_contains_external_ddl() {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         app.drain_events();
-        if app.connections()[0].catalog_state == sqln::connection::CatalogState::Loaded
-            && app.connections()[0].catalog.as_ref().is_some_and(|c| {
+        if app.connections()[0].catalog_state() == sqln::connection::CatalogState::Loaded
+            && app.connections()[0].catalog().is_some_and(|c| {
                 c.schemas
                     .iter()
                     .any(|s| s.relations.iter().any(|r| r.name == "later_object"))
@@ -199,6 +199,6 @@ fn a_warmed_schema_stays_cached_until_refresh_then_contains_external_ddl() {
         requests.last().unwrap().contains("later_object"),
         "{} requests; fresh catalog: {:?}",
         requests.len(),
-        app.connections()[0].catalog_state
+        app.connections()[0].catalog_state()
     );
 }

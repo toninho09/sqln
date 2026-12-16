@@ -16,7 +16,7 @@ mod measure;
 
 use std::cell::{OnceCell, RefCell};
 use std::fs::{self, File};
-use std::io::{self, BufWriter};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -753,10 +753,36 @@ fn navigator(bench: &mut Bench) {
         |app| {
             app.on_event(Event::Key(key(KeyCode::Right)));
             let deadline = Instant::now() + Duration::from_secs(60);
-            while app.connections()[0].catalog.is_none() {
+            while app.connections()[0].catalog().is_none() {
                 app.drain_events();
                 assert!(Instant::now() < deadline, "the catalog did not arrive");
             }
+        },
+    );
+    // Each frame lists the tree again, so a filter reads each name of the catalog.
+    bench.key(
+        "navigator/key and frame, filter on 20,000 tables",
+        || {
+            let mut run = Run::new(database_options(path()), "");
+            let app = &mut run.app;
+            app.on_event(Event::Key(ctrl('w')));
+            app.on_event(Event::Key(key(KeyCode::Char('h'))));
+            app.on_event(Event::Key(key(KeyCode::Right)));
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while app.connections()[0].catalog().is_none() {
+                app.drain_events();
+                assert!(Instant::now() < deadline, "the catalog did not arrive");
+            }
+            for letter in "/table_1".chars() {
+                app.on_event(Event::Key(key(KeyCode::Char(letter))));
+            }
+            assert!(app.navigator().is_filtered());
+            run.frame();
+            run
+        },
+        |run| {
+            run.app.on_event(Event::Key(key(KeyCode::Down)));
+            run.frame();
         },
     );
 }
@@ -771,6 +797,7 @@ fn export_options(format: ExportFormat) -> ExportOptions {
         batch: 100,
         table: "orders".to_owned(),
         dialect: Dialect::Postgres,
+        types: Vec::new(),
     }
 }
 
@@ -791,7 +818,7 @@ fn export(bench: &mut Bench) {
         bench.rate(
             &format!("export/encode 200,000 rows as {name}"),
             (ROWS, "rows"),
-            || Encoder::new(BufWriter::new(io::sink()), export_options(format)),
+            || Encoder::new(io::Cursor::new(Vec::new()), export_options(format)),
             |encoder| {
                 encoder.start(&columns).unwrap();
                 for row in table() {

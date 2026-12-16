@@ -7,9 +7,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::common::{ctrl, key, temp_dir};
-use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::connection::Definition;
@@ -29,8 +27,17 @@ struct Session {
 }
 
 impl Session {
+    fn mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) {
+        self.app.on_event(crate::common::mouse(kind, column, row));
+    }
+
     /// Opens a saved SQLite connection, with `preferences` in its configuration.
     fn new(name: &str, preferences: &str) -> Self {
+        Self::with_production(name, preferences, false)
+    }
+
+    /// Like `new`, with the connection marked as production when `production` is true.
+    fn with_production(name: &str, preferences: &str, production: bool) -> Self {
         let base = temp_dir!(name);
         let global = Root::global(base.join("global"));
         fs::create_dir_all(&global.dir).unwrap();
@@ -40,7 +47,7 @@ impl Session {
             .execute_batch("CREATE TABLE t (a INT); INSERT INTO t VALUES (1);")
             .unwrap();
         let text = format!(
-            r#"{{"version":1,"preferences":{preferences},"connections":[{{"id":"{CONNECTION}","name":"one","kind":"sqlite","file":"{}"}}]}}"#,
+            r#"{{"version":1,"preferences":{preferences},"connections":[{{"id":"{CONNECTION}","name":"one","kind":"sqlite","file":"{}","production":{production}}}]}}"#,
             database.display()
         );
         fs::write(global.config_file(), text).unwrap();
@@ -63,15 +70,6 @@ impl Session {
     fn prefix(&mut self, c: char) {
         self.send(ctrl('w'));
         self.press(KeyCode::Char(c));
-    }
-
-    fn mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) {
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind,
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        }));
     }
 
     /// Clears the editor and opens the window of the history.
@@ -309,6 +307,18 @@ fn the_setting_stops_the_notes_and_the_window() {
 }
 
 #[test]
+fn a_closed_history_window_explains_the_setting() {
+    let mut session = Session::new("history-off-why", r#"{"queryHistory":false}"#);
+    session.run("SELECT 1");
+    session.prefix('H');
+    let screen = session.screen();
+    assert!(
+        screen.contains("The query history setting is off"),
+        "{screen}"
+    );
+}
+
+#[test]
 fn the_settings_stop_the_notes_at_once() {
     let mut session = Session::new("history-live", "{}");
     session.run("SELECT 1");
@@ -319,9 +329,10 @@ fn the_settings_stop_the_notes_at_once() {
     }
     session.press(KeyCode::Right);
     session.press(KeyCode::Right);
-    // Bell seconds, then Save.
-    session.press(KeyCode::Tab);
-    session.press(KeyCode::Tab);
+    // Audit log, Bell seconds, Pin sessions, then Save.
+    for _ in 0..4 {
+        session.press(KeyCode::Tab);
+    }
     session.press(KeyCode::Enter);
     let text = fs::read_to_string(session.global.config_file()).unwrap();
     assert!(text.contains("\"queryHistory\": false"), "{text}");
@@ -429,8 +440,6 @@ fn a_click_on_a_row_inserts_its_statement_and_does_not_run_it() {
     let column = line[..line.find("SELECT 1").unwrap()].chars().count();
     let left = MouseEventKind::Down(MouseButton::Left);
 
-    session.mouse(left, 0, 0);
-    assert!(session.screen().contains("Query history"), "outside");
     session.mouse(left, column as u16, y as u16);
     session.idle();
     assert!(!session.screen().contains("Query history"));
@@ -530,4 +539,282 @@ fn a_project_value_of_the_json_setting_wins_over_the_global_value() {
         Some(true),
         "the save keeps the value"
     );
+}
+
+#[test]
+fn the_interface_audits_a_production_connection_when_the_option_is_on() {
+    let mut session = Session::with_production("audit-on", r#"{"auditProduction":true}"#, true);
+    session.run("SELECT a FROM t");
+    let global = session.global.clone();
+    // Closing the application writes the queued records.
+    drop(session);
+    let records = sqln::store::audit::load(&global);
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].sql, "SELECT a FROM t");
+    assert_eq!(records[0].connection, "one");
+    assert_eq!(records[0].source, sqln::store::audit::Source::Interface);
+    assert_eq!(records[0].rows, Some(1));
+}
+
+#[test]
+fn the_interface_writes_no_audit_by_default_or_for_a_plain_connection() {
+    let mut off = Session::with_production("audit-off", "{}", true);
+    off.run("SELECT a FROM t");
+    let global = off.global.clone();
+    drop(off);
+    assert_eq!(sqln::store::audit::load(&global), []);
+    let mut plain = Session::with_production("audit-plain", r#"{"auditProduction":true}"#, false);
+    plain.run("SELECT a FROM t");
+    let global = plain.global.clone();
+    drop(plain);
+    assert_eq!(sqln::store::audit::load(&global), []);
+}
+
+#[test]
+fn the_interface_leaves_plans_out_of_the_audit() {
+    let mut session = Session::with_production("audit-plan", r#"{"auditProduction":true}"#, true);
+    session.send(ctrl('a'));
+    session.press(KeyCode::Backspace);
+    session.write("SELECT a FROM t");
+    session.prefix('E');
+    session.idle();
+    let global = session.global.clone();
+    drop(session);
+    assert_eq!(sqln::store::audit::load(&global), []);
+}
+
+#[test]
+fn the_interface_leaves_internal_catalog_reads_out_of_the_audit() {
+    let base = temp_dir!("audit-catalog");
+    let global = Root::global(base.join("global"));
+    fs::create_dir_all(&global.dir).unwrap();
+    let files = ["one", "two"].map(|name| {
+        let path = base.join(format!("{name}.db"));
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch("CREATE TABLE t (a INT PRIMARY KEY); INSERT INTO t VALUES (1);")
+            .unwrap();
+        path
+    });
+    let config = format!(
+        r#"{{"version":1,"preferences":{{"auditProduction":true}},"connections":[{{"id":"g1","name":"one","kind":"sqlite","file":"{}","production":true}},{{"id":"g2","name":"two","kind":"sqlite","file":"{}","production":true}}]}}"#,
+        files[0].display(),
+        files[1].display(),
+    );
+    fs::write(global.config_file(), config).unwrap();
+    let mut session = Session {
+        app: open(global.clone()),
+        global: global.clone(),
+    };
+    let wait = |app: &mut App, done: &dyn Fn(&App) -> bool, what: &str| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !done(app) {
+            app.drain_events();
+            assert!(Instant::now() < deadline, "{what} did not finish");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        app.drain_events();
+    };
+    // 1. DDL read from the navigator.
+    let before = session.app.consoles().len();
+    crate::common::select_row(&mut session.app, 0, &[sqln::navigator::RowKind::Table], "t");
+    session.press(KeyCode::Char('g'));
+    for _ in 0..5 {
+        session.press(KeyCode::Down);
+    }
+    session.press(KeyCode::Enter);
+    wait(
+        &mut session.app,
+        &|app| {
+            app.consoles().len() > before && app.console().editor.text().contains("CREATE TABLE t")
+        },
+        "DDL console",
+    );
+    // 2. ER diagram catalog read.
+    session.prefix('D');
+    wait(
+        &mut session.app,
+        &|app| app.diagram().is_some_and(|tab| !tab.is_busy()),
+        "diagram",
+    );
+    // 3. Schema compare metadata read.
+    crate::common::select_row(
+        &mut session.app,
+        0,
+        &[sqln::navigator::RowKind::Connection],
+        "one",
+    );
+    session.press(KeyCode::Char('c'));
+    wait(
+        &mut session.app,
+        &|app| {
+            app.compare_form()
+                .is_some_and(|form| form.sides.iter().all(|side| side.schemas.is_some()))
+        },
+        "compare schemas",
+    );
+    for _ in 0..sqln::compare::form::Field::ALL.len() {
+        if session
+            .app
+            .compare_form()
+            .is_some_and(|form| form.focus == sqln::compare::form::Field::Compare)
+        {
+            break;
+        }
+        session.press(KeyCode::Tab);
+    }
+    session.press(KeyCode::Enter);
+    wait(
+        &mut session.app,
+        &|app| app.compare().is_some_and(|tab| !tab.is_busy()),
+        "schema compare",
+    );
+
+    drop(session);
+    assert_eq!(sqln::store::audit::load(&global), []);
+}
+
+#[test]
+fn the_settings_show_the_audit_field_in_the_first_section() {
+    let form = SettingsForm::new(Preferences::default(), None);
+    let section = &sqln::settings::SECTIONS[0];
+    assert!(section.fields.contains(&Field::AuditProduction));
+    assert_eq!(form.audit_production(), None);
+    assert!(form.inherited(Field::AuditProduction).contains("Off"));
+}
+
+fn profiles(session: &Session) -> Vec<sqln::store::profile::Entry> {
+    let text = fs::read_to_string(session.global.profile_file()).unwrap_or_default();
+    text.lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect()
+}
+
+fn notes(session: &mut Session) -> Vec<String> {
+    session
+        .app
+        .console()
+        .messages
+        .iter()
+        .map(|message| message.text.clone())
+        .collect()
+}
+
+#[test]
+fn a_run_keeps_its_time_under_a_fingerprint_without_values() {
+    let mut session = Session::new("profile-run", "{}");
+    session.run("SELECT a FROM t WHERE a = 41");
+    session.run("SELECT a FROM t WHERE a = 42");
+    let entries = profiles(&session);
+    assert_eq!(entries.len(), 2, "{entries:?}");
+    assert_eq!(entries[0].fingerprint, entries[1].fingerprint);
+    assert_eq!(entries[0].text, "select a from t where a = ?");
+    assert!(entries.iter().all(|entry| entry.connection == CONNECTION));
+    let text = fs::read_to_string(session.global.profile_file()).unwrap();
+    assert!(!text.contains("= 41") && !text.contains("\"41\""), "{text}");
+}
+
+#[test]
+fn a_run_much_faster_than_the_last_one_tells_it() {
+    let mut session = Session::new("profile-faster", "{}");
+    let print = sqln::sql::fingerprint("SELECT a FROM t", Dialect::Sqlite);
+    let mut lines = Vec::new();
+    sqln::store::profile::push_line(
+        &mut lines,
+        &sqln::store::profile::Entry {
+            at: 1,
+            connection: CONNECTION.to_owned(),
+            fingerprint: print.hash,
+            text: print.text,
+            ms: 600_000,
+            plan: None,
+        },
+    );
+    sqln::store::profile::append(&session.global, &lines).unwrap();
+    session.run("SELECT a FROM t");
+    let notes = notes(&mut session);
+    assert!(
+        notes
+            .iter()
+            .any(|text| text.contains("Faster than the last run")),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn a_plan_that_changed_names_the_new_step() {
+    let mut session = Session::new("profile-plan", "{}");
+    let explain = |session: &mut Session| {
+        session.send(ctrl('a'));
+        session.write("SELECT a FROM t WHERE a = 1");
+        session.send(ctrl('w'));
+        session.send(KeyEvent::new(KeyCode::Char('E'), KeyModifiers::SHIFT));
+        session.idle();
+    };
+    explain(&mut session);
+    assert!(profiles(&session).iter().any(|entry| entry.plan.is_some()));
+    session.run("CREATE INDEX t_a ON t (a)");
+    explain(&mut session);
+    let notes = notes(&mut session);
+    assert!(
+        notes
+            .iter()
+            .any(|text| text.contains("The plan of this statement changed")),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn the_statement_runs_window_groups_runs_and_opens_them() {
+    let mut session = Session::new("profile-window", "{}");
+    session.run("SELECT a FROM t WHERE a = 41");
+    session.run("SELECT a FROM t WHERE a = 42");
+    session.send(ctrl('a'));
+    session.press(KeyCode::Backspace);
+    session.app.on_event(Event::Key(ctrl('p')));
+    session.write("statement runs");
+    session.press(KeyCode::Enter);
+    let screen = session.screen();
+    assert!(screen.contains("Statement runs"), "{screen}");
+    assert!(screen.contains("select a from t where a = ?"), "{screen}");
+    assert!(screen.contains("2 runs"), "{screen}");
+    session.press(KeyCode::Enter);
+    let runs = session.screen();
+    assert!(runs.contains("ms"), "{runs}");
+    session.press(KeyCode::Esc);
+    assert!(session.screen().contains("2 runs"));
+    session.press(KeyCode::Esc);
+    assert!(!session.screen().contains("Statement runs"));
+}
+
+#[test]
+fn the_profile_stays_off_with_the_query_history_off() {
+    let mut session = Session::new("profile-off", r#"{"queryHistory":false}"#);
+    session.run("SELECT a FROM t");
+    assert_eq!(profiles(&session), []);
+}
+
+#[test]
+fn a_secret_stays_out_of_the_profile() {
+    let mut session = Session::new("profile-secret", "{}");
+    session.run("SELECT password FROM t");
+    assert_eq!(profiles(&session), []);
+}
+
+#[test]
+fn a_click_outside_the_history_and_the_statement_runs_closes_them() {
+    let mut session = Session::new("history-outside", "{}");
+    session.run("SELECT a FROM t WHERE a = 41");
+    session.open_window();
+    assert!(session.screen().contains("Query history"));
+    session.mouse(MouseEventKind::Down(MouseButton::Left), 0, 29);
+    let screen = session.screen();
+    assert!(!screen.contains("Query history"), "{screen}");
+    session.app.on_event(Event::Key(ctrl('p')));
+    session.write("statement runs");
+    session.press(KeyCode::Enter);
+    assert!(session.screen().contains("Statement runs"));
+    session.mouse(MouseEventKind::Down(MouseButton::Right), 0, 29);
+    let screen = session.screen();
+    assert!(!screen.contains("Statement runs"), "{screen}");
 }

@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::common::Drive as _;
-use crate::common::{ctrl, prefix_page, temp_db, temp_dir};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
+use crate::common::{ctrl, mouse, prefix_page, temp_db, temp_dir};
+use crossterm::event::{Event, KeyCode, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::layout::Rect;
@@ -257,12 +257,11 @@ fn the_home_screen_takes_no_text() {
     f.code(KeyCode::Char('x'));
     f.app.on_event(Event::Paste("SELECT 1".to_owned()));
     // A click on the middle of the screen finds no editor.
-    f.app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(crossterm::event::MouseButton::Left),
-        column: 70,
-        row: 15,
-        modifiers: KeyModifiers::NONE,
-    }));
+    f.app.on_event(mouse(
+        MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        70,
+        15,
+    ));
     assert!(f.app.home());
     assert!(f.app.navigator_focused());
     assert_eq!(f.app.console().editor.text(), "");
@@ -307,13 +306,30 @@ fn the_quit_button_stays_on_the_home_screen() {
         .find("[Quit]")
         .unwrap_or_else(|| panic!("no button: {row}"));
     let column = u16::try_from(row[..byte].chars().count()).unwrap();
-    f.app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(crossterm::event::MouseButton::Left),
+    f.app.on_event(mouse(
+        MouseEventKind::Down(crossterm::event::MouseButton::Left),
         column,
-        row: 0,
-        modifiers: KeyModifiers::NONE,
-    }));
+        0,
+    ));
     assert!(f.app.should_quit());
+}
+
+#[test]
+fn the_menu_button_opens_the_palette_on_the_home_screen() {
+    let mut f = Fixture::start();
+    assert!(f.app.home());
+    let row = f.tab_row();
+    let byte = row
+        .find("[Menu]")
+        .unwrap_or_else(|| panic!("no button: {row}"));
+    let column = u16::try_from(row[..byte].chars().count()).unwrap();
+    f.app.on_event(mouse(
+        MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        column,
+        0,
+    ));
+    let screen = f.screen();
+    assert!(crate::common::palette_offers_command(&screen), "{screen}");
 }
 
 #[test]

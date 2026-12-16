@@ -11,6 +11,9 @@ pub enum Fix {
     TlsOff,
     /// The TLS mode is off, and the server needs TLS.
     TlsOn,
+    /// Automatic TLS reached a remote server without TLS, and the user has not accepted
+    /// a connection without TLS.
+    PlainFallback,
     /// SQLN does not trust the authority of the server certificate.
     CertificateIssuer,
     /// The server certificate is for another name.
@@ -25,6 +28,8 @@ pub enum Fix {
     Port,
     /// The command before the connection did not open its local port.
     PreConnect,
+    /// The password command failed or wrote no token.
+    PasswordCommand,
     /// The socket file does not exist.
     Socket,
     /// SQLN cannot open the database file.

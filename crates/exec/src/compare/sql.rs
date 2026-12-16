@@ -54,6 +54,45 @@ pub fn table_columns_sql(dialect: Dialect, schema: &str, table: &str) -> Option<
     })
 }
 
+/// Returns the column query of the target table of a transfer. On MySQL each row also
+/// holds `VERSION()` as its eleventh column, so the upsert can use a row alias.
+pub fn transfer_columns_sql(dialect: Dialect, schema: &str, table: &str) -> Option<String> {
+    let sql = table_columns_sql(dialect, schema, table)?;
+    // Column 10 is the server version, and column 11 lists the unique indexes that hold
+    // the column, each as a text without a comma, so the plan can check a chosen key. On
+    // PostgreSQL only the key columns count: an `INCLUDE` column is not part of the key
+    // that `ON CONFLICT` matches.
+    let (from, extra) = match family(dialect)? {
+        Family::MySql => (
+            " FROM information_schema.COLUMNS c",
+            ", VERSION() AS server_version, \
+             (SELECT GROUP_CONCAT(DISTINCT HEX(s.INDEX_NAME) SEPARATOR ',') \
+              FROM information_schema.STATISTICS s \
+              WHERE s.TABLE_SCHEMA = c.TABLE_SCHEMA AND s.TABLE_NAME = c.TABLE_NAME \
+                AND s.COLUMN_NAME = c.COLUMN_NAME AND s.NON_UNIQUE = 0) AS unique_keys",
+        ),
+        Family::Postgres => (
+            " FROM pg_catalog.pg_attribute a",
+            ", NULL::text AS server_version, \
+             (SELECT pg_catalog.string_agg(i.indexrelid::text, ',') \
+              FROM pg_catalog.pg_index i \
+              WHERE i.indrelid = c.oid AND i.indisunique AND i.indpred IS NULL \
+                AND a.attnum = ANY ((i.indkey::pg_catalog.int2[])[0:i.indnkeyatts - 1]) \
+                AND NOT 0 = ANY ((i.indkey::pg_catalog.int2[])[0:i.indnkeyatts - 1])) \
+             AS unique_keys",
+        ),
+        Family::Sqlite => (
+            " FROM pragma_table_list t",
+            ", NULL AS server_version, \
+             (SELECT group_concat(hex(l.name), ',') \
+              FROM pragma_index_list(t.name, t.schema) l \
+              JOIN pragma_index_info(l.name, t.schema) i \
+              WHERE l.\"unique\" = 1 AND l.partial = 0 AND i.name = c.name) AS unique_keys",
+        ),
+    };
+    Some(sql.replacen(from, &format!("{extra}{from}"), 1))
+}
+
 /// Returns the queries of `compare_sql` for one table of PostgreSQL. The DDL of a table
 /// reads them, because PostgreSQL has no `SHOW CREATE TABLE`.
 pub fn postgres_table_sql(schema: &str, table: &str) -> Vec<String> {

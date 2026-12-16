@@ -512,6 +512,24 @@ fn the_session_stays_the_same_during_a_script_and_changes_after_it() {
 }
 
 #[test]
+fn a_pinned_console_keeps_its_session_until_it_releases_it() {
+    let mut h = Harness::open("pin", Settings::default());
+    h.manager.set_pinned(h.console, true);
+    let run = h.run(&["CREATE TEMP TABLE t(a)", "INSERT INTO t VALUES (1)"]);
+    assert_eq!(run.statuses, success(2));
+    let run = h.run(&["SELECT count(*) FROM t"]);
+    assert_eq!(run.rows[0].get(0).unwrap(), number("1"));
+
+    h.manager.set_pinned(h.console, false);
+    let run = h.run(&["SELECT count(*) FROM t"]);
+    assert!(
+        matches!(&run.statuses[0], StatementStatus::Error(message) if message.contains("no such table")),
+        "{:?}",
+        run.statuses
+    );
+}
+
+#[test]
 fn manual_mode_opens_a_transaction_and_commit_confirms_it() {
     let mut h = Harness::open("manual", Settings::default());
     h.run(&["CREATE TABLE t(a)"]);

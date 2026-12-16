@@ -16,9 +16,11 @@ mod postgres;
 mod prometheus;
 mod redis;
 mod sqlite;
+mod trino;
 
 use crate::catalog::Catalog;
 use crate::complete::Completion;
+use crate::import::infer::Kind;
 use crate::plan::PlanSyntax;
 use crate::sql::window::Window;
 use crate::sql::{Dialect, Statement};
@@ -119,6 +121,7 @@ pub enum Engine {
     Kafka,
     Databricks,
     ClickHouse,
+    Trino,
     Mongodb,
     Elasticsearch,
     Cassandra,
@@ -136,6 +139,15 @@ pub enum ImportStyle {
     /// The documents of one `_bulk` request for each batch, without a transaction. The
     /// `_id` column gives the id of a document.
     Documents,
+}
+
+/// How a dialect writes an `INSERT` that meets a row with the same key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Upsert {
+    /// `ON CONFLICT (keys) DO NOTHING | DO UPDATE SET c = excluded.c`.
+    OnConflict,
+    /// `ON DUPLICATE KEY UPDATE c = VALUES(c)`, or `c = c` to skip a row.
+    OnDuplicate,
 }
 
 /// The words that completion offers for a dialect. A slice of lists keeps shared lists
@@ -174,9 +186,10 @@ pub struct Vocabulary {
     pub query_end: &'static [&'static str],
 }
 
-/// The features of one dialect. It has no default methods, so a new dialect must decide
-/// each item. The optional groups, `commands`, `catalog_sql`, and `time_range`, are one
-/// decision each.
+/// The features of one dialect. The required items have no default, so a new dialect
+/// must decide each one. The optional groups, `commands`, `catalog_sql`, and
+/// `time_range`, are one decision each. The import items after `import` default to a
+/// source without that feature.
 pub trait Features: Sync {
     fn vocabulary(&self) -> &'static Vocabulary;
     /// The completion of command lines, or `None` when the source has no line commands.
@@ -206,6 +219,28 @@ pub trait Features: Sync {
     fn agent_name(&self) -> &'static str;
     /// How the import loads a file, or `None` for a source without an import.
     fn import(&self) -> Option<ImportStyle>;
+    /// How an import skips or updates a row that exists, or `None` for a source that
+    /// only adds rows.
+    fn upsert(&self) -> Option<Upsert> {
+        None
+    }
+    /// True when an import can send each batch as `COPY ... FROM STDIN`, which is much
+    /// faster than an `INSERT` of the same rows.
+    fn copy_import(&self) -> bool {
+        false
+    }
+    /// True when an import can create the table of the file.
+    fn creates_table(&self) -> bool {
+        false
+    }
+    /// True when `CREATE TABLE` commits the transaction, so a failed import keeps it.
+    fn ddl_commits(&self) -> bool {
+        false
+    }
+    /// The type of a column that an import creates for this kind of value.
+    fn import_type(&self, _kind: Kind) -> &'static str {
+        "text"
+    }
     /// The clause of the range bar of a time series result, or `None` for a source
     /// without one.
     fn time_range(&self) -> Option<&'static dyn TimeRange>;
@@ -265,6 +300,7 @@ pub fn features(dialect: Dialect) -> &'static dyn Features {
         Dialect::Kafka => &kafka::Kafka,
         Dialect::Databricks => &databricks::Databricks,
         Dialect::ClickHouse => &clickhouse::ClickHouse,
+        Dialect::Trino => &trino::Trino,
         Dialect::Mongodb => &mongodb::Mongodb,
         Dialect::Elasticsearch => &elasticsearch::Elasticsearch,
         Dialect::Cassandra => &cassandra::Cassandra,

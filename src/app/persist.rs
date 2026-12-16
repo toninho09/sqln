@@ -6,16 +6,19 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use super::history::HistoryLog;
+use super::profile::ProfileLog;
 use super::{App, DialogAction, Options};
 use crate::arrange::Arrangement;
 use crate::connection::{Connection, ConnectionKey, Definition, refresh_labels};
 use crate::connector::kafka::command::DEFAULT_SCAN;
 use crate::editor::{KeyboardMode, SqlEditor};
+use crate::exec::Settings;
 use crate::exec::{ConnectionId, ConsoleId};
 use crate::export::ExportChoices;
 use crate::import::ImportChoices;
 use crate::script_file::{SaveWorker, Trouble};
 use crate::settings::SettingsForm;
+use crate::store::audit::AuditWriter;
 use crate::store::config::{self, Change, Config, ConfigError, CredentialName, Loaded, Stored};
 use crate::store::scripts::{self, ScriptMeta};
 use crate::store::workspace::{self, EditorState, Position};
@@ -85,6 +88,13 @@ pub(super) struct Persist {
     /// A run of this time or more rings the bell at its end. The value 0 stops the bell.
     pub bell_after_seconds: u64,
     pub history: HistoryLog,
+    pub profile: ProfileLog,
+    /// True when each statement on a production connection goes to the audit log.
+    pub audit_production: bool,
+    /// The writer of the audit log. It stays while the option is on.
+    pub audit: Option<AuditWriter>,
+    /// True after a failed write of the audit log, so the warning shows once.
+    audit_warned: bool,
 }
 
 /// Records the stamp of a scope. It returns true when the stamp differs from the last
@@ -151,6 +161,7 @@ impl Persist {
         let mut stored = Vec::new();
         let mut reopen_tabs = false;
         let mut query_history = false;
+        let mut audit_production = false;
         let mut format_json = config::DEFAULT_FORMAT_JSON;
         let mut chart_auto_open = config::DEFAULT_CHART_AUTO_OPEN;
         let mut bell_after_seconds = config::DEFAULT_BELL_AFTER_SECONDS;
@@ -158,6 +169,7 @@ impl Persist {
             Ok(config) => {
                 reopen_tabs = config.reopen_tabs;
                 query_history = config.query_history;
+                audit_production = config.audit_production;
                 format_json = config.format_json;
                 chart_auto_open = config.chart_auto_open;
                 bell_after_seconds = config.bell_after_seconds;
@@ -170,7 +182,7 @@ impl Persist {
         let theme_hashes = theme_manifests(&store);
         options.custom_themes = custom_themes;
         options.theme_notes = theme_notes;
-        let persist = Self {
+        let mut persist = Self {
             worker: SaveWorker::new(),
             saves: HashMap::new(),
             store,
@@ -191,8 +203,35 @@ impl Persist {
             chart_auto_open,
             bell_after_seconds,
             history: HistoryLog::default(),
+            profile: ProfileLog::default(),
+            audit_production,
+            audit: None,
+            audit_warned: false,
         };
+        persist.set_audit(audit_production, &mut options.settings);
         Some((persist, stored))
+    }
+
+    /// Starts or stops the audit log, and gives its sink to the settings of the
+    /// connections.
+    pub(super) fn set_audit(&mut self, on: bool, settings: &mut Settings) {
+        self.audit_production = on;
+        if on {
+            let writer = self
+                .audit
+                .get_or_insert_with(|| AuditWriter::start(&self.store.global));
+            settings.audit = Some(writer.sink());
+        } else {
+            settings.audit = None;
+            // The drop of the writer waits for the queue.
+            self.audit = None;
+        }
+    }
+
+    /// Returns the warning of the first failed write of the audit log.
+    pub(super) fn audit_warning(&mut self) -> Option<String> {
+        let message = self.audit.as_ref()?.take_error()?;
+        (!std::mem::replace(&mut self.audit_warned, true)).then(|| text::audit_failed(&message))
     }
 
     fn apply_preferences(options: &mut Options, config: Config) -> Vec<Stored> {
@@ -209,6 +248,7 @@ impl Persist {
         options.suggestion_keys = config.suggestion_keys;
         options.explorer_side = config.explorer_side;
         options.show_system_commands = config.show_system_commands;
+        options.pin_sessions = config.pin_sessions;
         options.agent = config.agent;
         options.ai_completion = config.ai_completion;
         options.export_choices = config.export;
@@ -231,12 +271,13 @@ fn editor_state(editor: &SqlEditor) -> EditorState {
 
 impl App {
     pub(super) fn persist_root(&self, scope: Scope) -> Option<Root> {
-        self.persist.as_ref()?.store.root(scope).cloned()
+        self.config.persist.as_ref()?.store.root(scope).cloned()
     }
 
     /// Returns true when a project is open, so a connection can have its scope.
     pub(super) fn has_project(&self) -> bool {
-        self.persist
+        self.config
+            .persist
             .as_ref()
             .is_some_and(|persist| persist.store.project.is_some())
     }
@@ -244,6 +285,7 @@ impl App {
     /// Returns true, with a message, while an invalid configuration blocks the databases.
     pub(super) fn config_blocked(&mut self) -> bool {
         let blocked = self
+            .config
             .persist
             .as_ref()
             .is_some_and(|persist| persist.error.is_some());
@@ -255,7 +297,7 @@ impl App {
 
     /// The last steps of the start: old temporary files, the layout, and the questions.
     pub(super) fn finish_start(&mut self) {
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return;
         };
         for (_, root) in persist.store.scopes() {
@@ -266,6 +308,8 @@ impl App {
         let error = persist.error.clone();
         // The trim only protects the disk, so a failure stays out of the way of the start.
         let _ = history::trim(&persist.store.global);
+        let _ = crate::store::profile::trim(&persist.store.global);
+        crate::store::catalog::trim(&persist.store.global);
         self.restore_layout();
         self.reopen_tabs();
         if let Some(folder) = offer {
@@ -296,7 +340,7 @@ impl App {
 
     /// Creates the project that the start offered.
     pub(super) fn create_project(&mut self) {
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return;
         };
         let Some(folder) = persist.project_offer.take() else {

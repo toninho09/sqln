@@ -41,6 +41,7 @@ default = [
     "kafka",
     "databricks",
     "clickhouse",
+    "trino",
     "libsql",
     "mongodb",
     "elasticsearch",
@@ -56,6 +57,7 @@ redis = ["dep:sqln-redis"]
 kafka = ["dep:sqln-kafka"]
 databricks = ["dep:sqln-databricks"]
 clickhouse = ["dep:sqln-http", "sqln-http/clickhouse"]
+trino = ["dep:sqln-http", "sqln-http/trino"]
 libsql = ["dep:sqln-http", "sqln-http/libsql"]
 mongodb = ["dep:sqln-mongodb"]
 elasticsearch = ["dep:sqln-http", "sqln-http/elasticsearch"]

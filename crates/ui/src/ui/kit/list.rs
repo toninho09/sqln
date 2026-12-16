@@ -1,7 +1,7 @@
 //! A window with a filter and a list, and the viewport of any list.
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -18,6 +18,22 @@ const ROWS: u16 = 12;
 const CHROME_ROWS: u16 = 3;
 const TOP: u16 = 2;
 const PROMPT: &str = " > ";
+
+/// Where a list window stands: its rows, the index of the first shown row, and the
+/// whole window with its borders, for a click outside it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ListPlace {
+    pub rows: Rect,
+    pub first: usize,
+    pub window: Rect,
+}
+
+impl ListPlace {
+    /// The rows and the index of the first shown row.
+    pub fn list(self) -> (Rect, usize) {
+        (self.rows, self.first)
+    }
+}
 
 /// The first visible row, the visible count, and the selected row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,6 +127,62 @@ pub fn draw_prompt_field(
     );
 }
 
+/// The character of the filter of a list window under the pointer, counted by display
+/// width, or `None` off the filter. `rows` is the list that `draw_list_window` returns:
+/// the filter is the row above it.
+pub fn prompt_char_at(
+    input: &LineInput,
+    rows: Rect,
+    position: Position,
+    theme: &Theme,
+) -> Option<usize> {
+    let y = rows.y.checked_sub(1)?;
+    prompt_char_in(
+        input,
+        Rect {
+            y,
+            height: 1,
+            ..rows
+        },
+        position,
+        theme,
+    )
+}
+
+/// The character of a prompt drawn by `draw_prompt` in `prompt` under the pointer,
+/// counted by display width, or `None` off the prompt.
+pub fn prompt_char_in(
+    input: &LineInput,
+    prompt: Rect,
+    position: Position,
+    theme: &Theme,
+) -> Option<usize> {
+    if prompt.height == 0
+        || position.y != prompt.y
+        || position.x < prompt.x
+        || position.x >= prompt.right()
+    {
+        return None;
+    }
+    let width = usize::from(prompt.width)
+        .saturating_sub(PROMPT.len())
+        .max(1);
+    let text = printable(input.text());
+    let first = input::view(
+        FieldText {
+            text: &text,
+            cursor: input.cursor(),
+            width,
+            focused: true,
+            mode: FieldMode::Text,
+        },
+        theme,
+    )
+    .first;
+    let column = usize::from(position.x - prompt.x).saturating_sub(PROMPT.len());
+    Some(input::char_at(&text, first, column))
+}
+
 /// The fixed parts of a window with a filter and a list.
 pub struct ListWindow {
     pub title: &'static str,
@@ -127,7 +199,7 @@ pub fn draw_list_window<T>(
     list: &FilterList<T>,
     theme: &Theme,
     draw_row: impl Fn(&mut Frame, Rect, &T, bool),
-) -> (Rect, usize) {
+) -> ListPlace {
     let bounds = frame.area();
     let count = list.shown().len();
     let limit = list_rows(bounds.height, CHROME_ROWS, ROWS);
@@ -152,7 +224,11 @@ pub fn draw_list_window<T>(
     if count == 0 {
         let note = Line::styled(format!(" {}", window.empty), theme.hint);
         frame.render_widget(Paragraph::new(note), rows_area);
-        return (rows_area, 0);
+        return ListPlace {
+            rows: rows_area,
+            first: 0,
+            window: area,
+        };
     }
     let view = viewport(
         list.cursor(),
@@ -160,5 +236,9 @@ pub fn draw_list_window<T>(
         u16::try_from(usize::from(rows_area.height).max(1)).unwrap_or(u16::MAX),
     );
     draw_rows(frame, rows_area, list.shown(), view, draw_row);
-    (rows_area, view.first)
+    ListPlace {
+        rows: rows_area,
+        first: view.first,
+        window: area,
+    }
 }

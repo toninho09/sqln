@@ -15,7 +15,7 @@ use crate::palette::{Command, Palette, PaletteRequest, Target};
 use crate::plan::Explain;
 use crate::settings::{self, SECTIONS};
 use crate::sql::dialect::Language;
-use crate::structure::{has_locks, has_sessions};
+use crate::structure::{Scope, has_locks, has_sessions};
 use crate::table::TableFocus;
 use crate::ui::form as form_ui;
 use crate::ui::kit::measure::fit;
@@ -40,7 +40,7 @@ impl App {
     /// Returns the key to show for an action. `Ctrl+Enter` and `Shift+Enter` depend on
     /// the terminal, so another key goes first. A removed key shows nothing.
     pub(super) fn shown_key(&self, action: Action) -> Option<String> {
-        let keys = self.keymap.keys(action);
+        let keys = self.config.keymap.keys(action);
         let steady = keys
             .iter()
             .find(|key| !matches!(key.as_str(), "ctrl+enter" | "shift+enter"));
@@ -50,7 +50,7 @@ impl App {
     /// Joins the second keys of `Ctrl+W` for a group of actions.
     pub(super) fn prefix_keys(&self, actions: &[Action]) -> String {
         let second = |action: &Action| {
-            let keys = self.keymap.keys(*action).iter();
+            let keys = self.config.keymap.keys(*action).iter();
             keys.filter_map(|key| key.strip_prefix("ctrl+w "))
                 .map(text::key_label)
                 .next()
@@ -60,9 +60,12 @@ impl App {
 
     /// Returns the title of the explorer page, with the row that its commands act on.
     pub(super) fn explorer_menu_title(&self) -> String {
-        let row = self.navigator.current(&self.connections);
+        let row = self
+            .workspace
+            .navigator
+            .current(&self.workspace.connections);
         let name = row.as_ref().map(|row| {
-            let name = printable(row.name(&self.connections));
+            let name = printable(row.name(&self.workspace.connections));
             fit(&name, EXPLORER_TITLE_NAME).0
         });
         text::explorer_menu_title(name.as_deref())
@@ -90,6 +93,10 @@ impl App {
                     (&[NavigatorDeletePassword], text::MENU_DELETE_PASSWORD),
                     (&[NavigatorSessions], text::MENU_SESSIONS),
                     (&[NavigatorLocks], text::MENU_LOCKS),
+                    (&[NavigatorQueries], text::MENU_QUERIES),
+                    (&[NavigatorTableSizes], text::MENU_TABLE_SIZES),
+                    (&[NavigatorUnusedIndexes], text::MENU_UNUSED_INDEXES),
+                    (&[NavigatorStatements], text::MENU_STATEMENTS),
                     (&[NavigatorMoveUp], text::MENU_MOVE_UP),
                     (&[NavigatorMoveDown], text::MENU_MOVE_DOWN),
                     (&[NavigatorMoveToFolder], text::MENU_MOVE_TO_FOLDER),
@@ -114,8 +121,9 @@ impl App {
         ];
         let acting = self.explorer_commands();
         let kind = self
+            .workspace
             .navigator
-            .current(&self.connections)
+            .current(&self.workspace.connections)
             .map(|row| row.kind);
         let on_console = kind == Some(RowKind::Console);
         let on_folder = kind == Some(RowKind::Folder);
@@ -145,7 +153,7 @@ impl App {
     /// Returns true when `Ctrl+W k` or `Ctrl+W j` moves the focus from the panel of the
     /// cursor to another panel of the tab on screen.
     pub(super) fn focus_moves(&self, up: bool) -> bool {
-        if self.navigator_focused
+        if self.workspace.navigator_focused
             || self.diagram_index().is_some()
             || self.compare_index().is_some()
         {
@@ -165,12 +173,12 @@ impl App {
     pub(super) fn fits_cursor(&self, action: Action) -> bool {
         use Action::*;
         let console = self.console();
-        let in_console = !self.navigator_focused && self.console_on_screen();
+        let in_console = !self.workspace.navigator_focused && self.console_on_screen();
         let in_editor = in_console && console.focus == Focus::Editor;
         let available = self.command_available(action);
         match action {
             // Only the palette leaves itself out of its list.
-            OpenPalette => true,
+            OpenPalette | GlobalSearch => true,
             Run | RunScript => {
                 in_console && console.focus != Focus::Results && available && console.can_run()
             }
@@ -178,14 +186,14 @@ impl App {
             Explain | ExplainAnalyze | FormatSql | ToggleComment => {
                 in_editor && available && !console.editor.is_blank()
             }
-            OpenHistory => in_editor && available,
-            RenameConsole | ToggleMode | ChooseSchema => in_console && available,
+            OpenHistory | OpenObject | OpenStatementRuns => in_editor && available,
+            RenameConsole | ToggleMode | ChooseSchema | ToggleSessionPin => in_console && available,
             ChangeConnection => {
                 in_console
                     && available
                     && !console.is_busy()
                     && !console.in_transaction()
-                    && !self.connections.is_empty()
+                    && !self.workspace.connections.is_empty()
             }
             // A failed transaction can only end with a rollback.
             Commit => available && console.transaction != TransactionState::Failed,
@@ -239,6 +247,8 @@ impl App {
                     (&[SqlDiagnostics], text::SYNTAX_TITLE),
                     (&[ToggleComment], text::MENU_COMMENT),
                     (&[OpenHistory], text::MENU_HISTORY),
+                    (&[OpenObject], text::MENU_OPEN_OBJECT),
+                    (&[OpenStatementRuns], text::MENU_STATEMENT_RUNS),
                 ],
             ),
             (
@@ -256,6 +266,10 @@ impl App {
                     (&[ChangeConnection], text::MENU_CHANGE),
                     (&[OpenSessions], text::MENU_SESSIONS),
                     (&[OpenLocks], text::MENU_LOCKS),
+                    (&[OpenQueries], text::MENU_QUERIES),
+                    (&[OpenTableSizes], text::MENU_TABLE_SIZES),
+                    (&[OpenUnusedIndexes], text::MENU_UNUSED_INDEXES),
+                    (&[OpenStatements], text::MENU_STATEMENTS),
                     (&[OpenDiagram], text::MENU_DIAGRAM),
                     (&[OpenCompare], text::MENU_COMPARE),
                     (&[FollowKey], text::MENU_FOLLOW),
@@ -265,6 +279,7 @@ impl App {
                 text::GROUP_APPLICATION,
                 &[
                     (&[OpenPalette], text::MENU_COMMANDS),
+                    (&[GlobalSearch], text::MENU_SEARCH),
                     (&[Help], text::MENU_KEYS),
                     (&[OpenSettings], text::MENU_SETTINGS),
                     (&[ReloadConfig], text::MENU_RELOAD),
@@ -368,9 +383,14 @@ impl App {
                     connection.is_some_and(|item| Explain::new(item.dialect, analyze).is_some());
                 !in_table && idle && plans
             }
-            Action::Stop if self.navigator_focused && self.url_copy_at_focus().is_some() => true,
+            Action::Stop
+                if self.workspace.navigator_focused && self.url_copy_at_focus().is_some() =>
+            {
+                true
+            }
             Action::Stop => match self.tabs.screen {
                 Screen::Compare(index) => self.tabs.compares[index].is_busy(),
+                Screen::Transfer(index) => self.tabs.transfers[index].is_busy(),
                 Screen::Diagram(index) => self.tabs.diagrams[index].is_busy(),
                 Screen::Table(index) => self.tabs.tables[index].is_busy(),
                 Screen::Console => {
@@ -380,6 +400,7 @@ impl App {
                 }
             },
             Action::ToggleMode => !in_table && idle && transactions && !self.agent.owns(console.id),
+            Action::ToggleSessionPin => self.pin_available(),
             Action::Commit => {
                 !in_table
                     && idle
@@ -399,8 +420,12 @@ impl App {
                 let dialect = self.connection(id).map(|item| item.dialect);
                 dialect.is_some_and(has_locks)
             }),
+            Action::OpenQueries => self.can_open_monitor(Scope::Queries),
+            Action::OpenTableSizes => self.can_open_monitor(Scope::TableSizes),
+            Action::OpenUnusedIndexes => self.can_open_monitor(Scope::UnusedIndexes),
+            Action::OpenStatements => self.can_open_monitor(Scope::Statements),
             Action::RenameConsole | Action::ChangeConnection => !in_table,
-            Action::OpenSqlFile => !self.connections.is_empty(),
+            Action::OpenSqlFile => !self.workspace.connections.is_empty(),
             Action::FocusParameters | Action::ToggleParameters => {
                 self.console_on_screen() && !console.parameters.fields.is_empty()
             }
@@ -413,10 +438,19 @@ impl App {
             Action::FormatSql => !in_table && !console.editor.dialect().is_command_line(),
             Action::ToggleComment => !in_table,
             Action::OpenHistory => !in_table && self.history_is_open_to(connection),
-            Action::FocusLeft | Action::FocusRight if action == self.explorer_entry() => {
-                !self.navigator.collapsed && !self.navigator_focused
+            Action::OpenStatementRuns => !in_table && self.history_is_open_to(connection),
+            Action::OpenObject => {
+                self.editor_has_focus()
+                    && !in_table
+                    && connection.is_some()
+                    && !self.association_pending(console.id)
+                    && !console.editor.dialect().is_command_line()
+                    && !console.editor.is_blank()
             }
-            Action::FocusLeft | Action::FocusRight => self.navigator_focused,
+            Action::FocusLeft | Action::FocusRight if action == self.explorer_entry() => {
+                !self.workspace.navigator.collapsed && !self.workspace.navigator_focused
+            }
+            Action::FocusLeft | Action::FocusRight => self.workspace.navigator_focused,
             _ => true,
         }
     }
@@ -473,13 +507,13 @@ impl App {
         let Some(connection) = self.connection(id) else {
             return Vec::new();
         };
-        let Some(definition) = &connection.definition else {
+        let Some(definition) = &connection.definition() else {
             return Vec::new();
         };
         // The full form lists each field, also the fields that a connected form hides.
         let mut form = ConnectionForm::editing(id, definition, false);
         form.themes = self.appearance.custom_themes.clone();
-        form.credential = connection.credential;
+        form.credential = connection.credential();
         let name = fit(&printable(&connection.name), PALETTE_CONNECTION).0;
         form.fields()
             .into_iter()
@@ -526,10 +560,10 @@ impl App {
     }
 
     /// Returns a row for each relation of the catalogs in memory. It reads no database.
-    fn relation_commands(&self) -> Vec<Command> {
+    pub(super) fn relation_commands(&self) -> Vec<Command> {
         let mut commands = Vec::new();
-        for connection in &self.connections {
-            let Some(catalog) = &connection.catalog else {
+        for connection in &self.workspace.connections {
+            let Some(catalog) = &connection.catalog() else {
                 continue;
             };
             let language = connection.dialect.language();
@@ -568,7 +602,8 @@ impl App {
 
     /// Returns a row for each saved console of a connection.
     fn console_commands(&self) -> Vec<Command> {
-        self.connections
+        self.workspace
+            .connections
             .iter()
             .flat_map(|connection| {
                 let place = fit(&printable(&connection.name), PALETTE_CONNECTION).0;
@@ -655,6 +690,16 @@ impl App {
                     self.open_script(&entry);
                 }
             }
+            PaletteRequest::History { connection, sql } => {
+                self.modals.palette = None;
+                if !self.config_blocked() {
+                    self.open_history_text(connection, sql);
+                }
+            }
+            PaletteRequest::Definition { connection, target } => {
+                self.modals.palette = None;
+                self.start_definition(connection, *target);
+            }
         }
     }
 
@@ -665,7 +710,7 @@ impl App {
         }
         let keyed = |action, label| self.welcome_command(action, label);
         let mut rows = Vec::new();
-        let note = if self.connections.is_empty() {
+        let note = if self.workspace.connections.is_empty() {
             rows.extend(self.explorer_row(Action::NavigatorAdd, text::WELCOME_ADD));
             text::WELCOME_NO_CONNECTION
         } else {
@@ -688,18 +733,19 @@ impl App {
     pub(super) fn home_screen(&self) -> Welcome {
         let keyed = |action, label| self.welcome_command(action, label);
         let mut rows = Vec::new();
-        if self.navigator.collapsed {
+        if self.workspace.navigator.collapsed {
             rows.extend(keyed(Action::ToggleNavigator, text::HOME_EXPLORER));
         }
         rows.push((String::new(), text::HOME_CONNECT));
         rows.extend(self.explorer_row(Action::NavigatorAdd, text::WELCOME_ADD));
-        let note = if self.connections.is_empty() {
+        let note = if self.workspace.connections.is_empty() {
             rows.push((String::new(), text::HOME_SQL_NEEDS_CONNECTION));
             text::WELCOME_NO_CONNECTION
         } else {
             if self
+                .workspace
                 .navigator
-                .current(&self.connections)
+                .current(&self.workspace.connections)
                 .is_some_and(|row| matches!(row.kind, RowKind::Connection | RowKind::Console))
             {
                 rows.extend(self.explorer_row(Action::NavigatorOpen, text::HOME_CONSOLE));

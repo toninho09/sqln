@@ -15,6 +15,7 @@ mod mysql;
 mod postgres;
 mod redis;
 mod sqlite;
+mod trino;
 
 use std::sync::OnceLock;
 
@@ -137,6 +138,16 @@ pub trait SqlDialect: Sync {
     ) -> Option<String>;
     /// The statement of a session signal, or `None` when the source has no signals.
     fn signal_sql(&self, signal: SessionSignal, session: u64) -> Option<String>;
+    /// What the server needs before it keeps the statistics of the statements, or `None`
+    /// when the source has no such list.
+    fn statements_setup(&self) -> Option<&'static str> {
+        None
+    }
+    /// Returns true when the error of the list of statements names the source that the
+    /// server does not have, so the steps of the setup help.
+    fn statements_missing(&self, _message: &str) -> bool {
+        false
+    }
     /// The rules of a language that is not SQL, Redis, or Kafka. `classify` and
     /// `no_where` call them, so only the dialect file names the module of the language.
     /// Returns true only for a command that is known to read.
@@ -178,6 +189,7 @@ impl Dialect {
             Dialect::Kafka => &kafka::Kafka,
             Dialect::Databricks => &databricks::Databricks,
             Dialect::ClickHouse => &clickhouse::ClickHouse,
+            Dialect::Trino => &trino::Trino,
             Dialect::Mongodb => registered(&MONGODB, &MISSING_MONGODB),
             Dialect::Elasticsearch => registered(&ELASTICSEARCH, &MISSING_ELASTICSEARCH),
             Dialect::Cassandra => &cassandra::Cassandra,

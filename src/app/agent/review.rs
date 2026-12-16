@@ -233,8 +233,8 @@ impl App {
 
     /// Applies a click on the agent card. A click outside its buttons does nothing.
     pub(in crate::app) fn on_agent_card(&mut self, position: ratatui::layout::Position) {
-        let targets = self.layout.agent_card;
-        let Some(notice) = self.layout.agent_notice.clone() else {
+        let targets = self.view.layout.agent_card;
+        let Some(notice) = self.view.layout.agent_notice.clone() else {
             return;
         };
         if targets.secondary.contains(position) {
@@ -350,7 +350,7 @@ impl App {
             return;
         };
         self.select_console(index);
-        self.navigator_focused = false;
+        self.workspace.navigator_focused = false;
         self.tabs.consoles[index].focus = crate::console::Focus::Editor;
         let open = self.tabs.consoles[index]
             .editor
@@ -616,17 +616,17 @@ impl App {
                 "This console is too large for an edit proposal. Use a smaller console.",
             ));
         }
-        let scratch = agent::Hold::new(before.len().saturating_mul(6), &self.budget)?;
-        let before = Text::new(before, &self.budget)?;
+        let scratch = agent::Hold::new(before.len().saturating_mul(6), &self.runtime.budget)?;
+        let before = Text::new(before, &self.runtime.budget)?;
         let hold = agent::Hold::new(
             edits
                 .iter()
                 .map(|edit| edit.text.capacity())
                 .sum::<usize>()
                 .saturating_mul(2),
-            &self.budget,
+            &self.runtime.budget,
         )?;
-        let budget = self.budget.clone();
+        let budget = self.runtime.budget.clone();
         let proposal = uuid::Uuid::new_v4().to_string();
         let sender = self.agent.sender.clone();
         let key = proposal.clone();
@@ -647,7 +647,7 @@ impl App {
             },
         );
         let manager = if self.ensure_manager() {
-            self.manager.as_ref()
+            self.runtime.manager.as_ref()
         } else {
             None
         };

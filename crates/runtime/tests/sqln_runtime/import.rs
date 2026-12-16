@@ -7,7 +7,9 @@ use sqln_connector::connector::sqlite::SqliteConnector;
 use sqln_core::clipboard::{base64, base64_bytes};
 use sqln_core::grid::{Budget, Row, Value};
 use sqln_exec::import::feed::{Feed, LotEnd};
-use sqln_exec::import::statement::{MAX_STATEMENT_BYTES, Target, TargetColumn, is_binary_type};
+use sqln_exec::import::statement::{
+    Conflict, MAX_STATEMENT_BYTES, Target, TargetColumn, is_binary_type,
+};
 use sqln_exec::import::{
     BadRow, Encoding, FileReader, FileRow, ImportFormat, ImportJob, ImportMode, ImportProgress,
     Input, Item, KEY_OBJECTS, PREVIEW_ROWS, ReadOptions, detect, log_path, probe, read_columns,
@@ -430,6 +432,7 @@ fn target(dialect: Dialect) -> Target {
         ],
         dialect,
         base64: false,
+        conflict: Default::default(),
     }
 }
 
@@ -447,6 +450,52 @@ fn the_head_quotes_the_names_of_the_dialect() {
     assert_eq!(
         target(Dialect::MySql).head(),
         "INSERT INTO t (`a`, `b`) VALUES "
+    );
+}
+
+fn with_conflict(dialect: Dialect, conflict: Conflict) -> Target {
+    Target {
+        conflict,
+        ..target(dialect)
+    }
+}
+
+#[test]
+fn a_known_key_skips_or_updates_in_the_words_of_the_dialect() {
+    let update = || Conflict::Update(vec!["a".to_owned()]);
+    let plain = target(Dialect::Postgres);
+    assert_eq!(plain.tail(), "");
+    let skip = with_conflict(Dialect::Postgres, Conflict::Skip);
+    assert_eq!(skip.tail(), " ON CONFLICT DO NOTHING");
+    assert_eq!(
+        with_conflict(Dialect::Sqlite, update()).tail(),
+        " ON CONFLICT (\"a\") DO UPDATE SET \"b\" = excluded.\"b\""
+    );
+    assert_eq!(
+        with_conflict(Dialect::DuckDb, update()).tail(),
+        " ON CONFLICT (\"a\") DO UPDATE SET \"b\" = excluded.\"b\""
+    );
+    let mysql = with_conflict(Dialect::MySql, update());
+    assert_eq!(mysql.tail(), " ON DUPLICATE KEY UPDATE `b` = VALUES(`b`)");
+    // `INSERT IGNORE` would also hide a `NOT NULL`, type, or foreign key error.
+    let skip = with_conflict(Dialect::MySql, Conflict::Skip);
+    assert_eq!(skip.head(), "INSERT INTO t (`a`, `b`) VALUES ");
+    assert_eq!(skip.tail(), " ON DUPLICATE KEY UPDATE `a` = `a`");
+    // A dialect without the clause never writes one.
+    let click = with_conflict(Dialect::ClickHouse, Conflict::Skip);
+    assert_eq!(click.tail(), "");
+}
+
+#[test]
+fn a_key_that_is_every_column_updates_nothing() {
+    let both = Conflict::Update(vec!["a".to_owned(), "b".to_owned()]);
+    assert_eq!(
+        with_conflict(Dialect::Postgres, both.clone()).tail(),
+        " ON CONFLICT (\"a\", \"b\") DO NOTHING"
+    );
+    assert_eq!(
+        with_conflict(Dialect::MySql, both).tail(),
+        " ON DUPLICATE KEY UPDATE `a` = `a`"
     );
 }
 
@@ -565,12 +614,14 @@ fn job(
             .collect(),
         dialect: Dialect::Sqlite,
         base64: false,
+        conflict: Default::default(),
     };
     ImportJob {
         path: path.to_owned(),
         read: ReadOptions::default(),
         columns,
         target,
+        create: None,
         mode,
         batch,
         error_limit: 1000,
@@ -1161,12 +1212,14 @@ fn round_trip(name: &str, export: ExportFormat, import: ImportFormat, null: Null
             .collect(),
         dialect: Dialect::Sqlite,
         base64: !import.is_delimited(),
+        conflict: Default::default(),
     };
     let job = ImportJob {
         path: path.clone(),
         read,
         columns: found.columns,
         target,
+        create: None,
         mode: ImportMode::AllOrNothing,
         batch: 3,
         error_limit: 1000,

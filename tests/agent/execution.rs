@@ -289,12 +289,11 @@ fn mouse_acceptance_applies_a_proposal_without_executing_sql() {
                 .map(|byte| (line[..byte].chars().count() + 1, y))
         })
         .unwrap();
-    h.app.on_event(Event::Mouse(crossterm::event::MouseEvent {
-        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
-        column: x as u16,
-        row: y as u16,
-        modifiers: crossterm::event::KeyModifiers::NONE,
-    }));
+    h.app.on_event(mouse(
+        crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        x as u16,
+        y as u16,
+    ));
     assert_eq!(h.app.console().editor.text(), "SELECT 99;");
     assert!(h.app.console().results.is_empty());
     assert_eq!(h.job_status(&proposal), "applied");

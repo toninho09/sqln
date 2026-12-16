@@ -30,6 +30,9 @@ pub const PLAN_UNREADABLE: &str =
 pub const PLAN_ANALYZE_RUNS: &str =
     "The database runs this statement to measure it. Its changes can stay.";
 pub const PLAN_TAB: &str = "Plan";
+pub const DIFF_TAB: &str = "Diff";
+/// The first column of the grid of a comparison.
+pub const DIFF_CHANGE: &str = "Change";
 pub const PLAN_NODE: &str = "Node";
 pub const PLAN_OBJECT: &str = "Object";
 pub const PLAN_SHARE: &str = "Share";
@@ -39,6 +42,12 @@ pub const PLAN_TIME: &str = "Time (ms)";
 pub const PLAN_ACTUAL_ROWS: &str = "Actual rows";
 pub const PLAN_LOOPS: &str = "Loops";
 pub const PLAN_DETAIL: &str = "Detail";
+pub const PLAN_REMOVED: &str = "Removed";
+pub const PLAN_BUFFERS: &str = "Buffers hit/read";
+pub const PLAN_HINT: &str = "Hint";
+pub const PLAN_HINT_HOT: &str = "hot";
+pub const PLAN_HINT_SEQ_SCAN: &str = "seq scan";
+pub const PLAN_HINT_ESTIMATE_OFF: &str = "estimate off";
 pub const RESULT_READING: &str = "This result receives rows. Ctrl+W x stops the script.";
 pub const NO_MESSAGES: &str = "No messages.";
 pub const MESSAGES_TAB: &str = "Messages";
@@ -67,6 +76,12 @@ pub const SECTION_STATISTICS: &str = "Statistics";
 pub const ALL_SCHEMAS: &str = "all schemas";
 pub const STRUCTURE_REFUSED: &str = "This source has no structure. Keys have no columns.";
 pub const SESSIONS_REFUSED: &str = "SQLN lists sessions only on PostgreSQL and MySQL.";
+pub const QUERIES_REFUSED: &str = "SQLN lists the running queries only on PostgreSQL and MySQL.";
+pub const TABLE_SIZES_REFUSED: &str = "SQLN lists the table sizes only on PostgreSQL and MySQL.";
+pub const UNUSED_INDEXES_REFUSED: &str =
+    "SQLN lists the unused indexes only on PostgreSQL and MySQL.";
+pub const STATEMENTS_REFUSED: &str =
+    "SQLN lists the slowest statements only on PostgreSQL and MySQL.";
 pub const LOCKS_REFUSED: &str = "SQLN lists lock waits only on PostgreSQL and MySQL.";
 pub const DIAGRAM_REFUSED: &str = "This source has no diagram. Keys have no columns.";
 pub const DIAGRAM_NO_SCHEMA: &str =
@@ -77,6 +92,35 @@ pub const DIAGRAM_EMPTY: &str = "This schema has no tables.";
 pub const DIAGRAM_STOPPED: &str = "The read stopped. The diagram did not change.";
 pub const DIAGRAM_PARTIAL: &str = "partial: a limit stopped the read";
 pub const DIAGRAM_KEYS_ONLY: &str = "keys only";
+pub const DIAGRAM_NAMES_ONLY: &str = "names only";
+pub const DIAGRAM_NO_MATCH: &str = "no match";
+pub const DIAGRAM_NO_SEARCH: &str = "no search: / opens one";
+pub const DIAGRAM_ZOOM_MAX: &str = "The boxes already show all the columns.";
+pub const DIAGRAM_ZOOM_MIN: &str = "The boxes already show only the names.";
+pub const DIAGRAM_EMPTY_EXPORT: &str = "The diagram has no tables to export.";
+pub const DIAGRAM_SAVE_TITLE: &str = "Save the diagram as SVG";
+pub const CHART_SAVE_TITLE: &str = "Save the chart as SVG";
+pub const DIAGRAM_SAVE_LABEL: &str = "File";
+pub const DIAGRAM_SAVE_NOTE: &str = "A new file. The path can start with ~/.";
+pub fn chart_saved(path: &str) -> String {
+    format!("Chart saved as SVG: {path}")
+}
+pub const DIAGRAM_SAVE_EXISTS: &str = "The file exists. Choose another name.";
+pub const DIAGRAM_SAVE_EMPTY: &str = "Type a file name.";
+
+/// Returns the text of the search of a diagram, with the number of the match.
+pub fn diagram_search_summary(query: &str, current: Option<usize>, count: usize) -> String {
+    match current {
+        Some(current) => format!("/{query} ({}/{count})", current + 1),
+        None if query.trim().is_empty() => format!("/{query}"),
+        None => format!("/{query} ({DIAGRAM_NO_MATCH})"),
+    }
+}
+
+/// Returns the text of the message after a diagram is saved.
+pub fn diagram_saved(path: &str) -> String {
+    format!("Saved the diagram in {path}.")
+}
 pub const SESSIONS_READ_ONLY: &str = "A read-only connection cannot change a session.";
 pub const SESSION_SIGNAL_SENT: &str = "The database accepted the request.";
 pub const SESSION_GONE: &str = "The session ended before the request.";
@@ -145,17 +189,16 @@ pub fn search_count(position: usize, total: usize, partial: bool) -> String {
 }
 
 /// Names a result tab by the number of its statement: `#3`, `#3.2` for the next grid
-/// of the same statement, and `Plan #3` for a plan.
-pub fn result_tab(number: usize, part: usize, plan: bool) -> String {
+/// of the same statement, `Plan #3` for a plan, and `Diff #3` for a comparison.
+pub fn result_tab(number: usize, part: usize, prefix: Option<&str>) -> String {
     let base = if part > 1 {
         format!("#{number}.{part}")
     } else {
         format!("#{number}")
     };
-    if plan {
-        format!("{PLAN_TAB} {base}")
-    } else {
-        base
+    match prefix {
+        Some(prefix) => format!("{prefix} {base}"),
+        None => base,
     }
 }
 
@@ -214,8 +257,49 @@ pub fn locks_title(connection: &str) -> String {
     format!("{connection} · lock waits")
 }
 
+pub fn queries_title(connection: &str) -> String {
+    format!("{connection} · running queries")
+}
+
+pub fn table_sizes_title(connection: &str) -> String {
+    format!("{connection} · table sizes")
+}
+
+pub fn unused_indexes_title(connection: &str) -> String {
+    format!("{connection} · unused indexes")
+}
+
+pub fn statements_unavailable(setup: &str, error: &str) -> String {
+    format!("{setup} The server said: {error}")
+}
+
+pub fn statements_title(connection: &str) -> String {
+    format!("{connection} · slowest statements")
+}
+
+pub const REMOTE_NO_OTHER: &str =
+    "No other connection of the same database kind can run the statement.";
+pub const REMOTE_NEEDS_STATEMENT: &str =
+    "Only a result of one plain read that ran alone can run on another connection.";
+pub const REMOTE_BUSY: &str = "Another run on a connection is still waiting. Wait for it.";
+pub const REMOTE_TITLE: &str = "Run the statement on";
+pub const REMOTE_STOPPED: &str = "The run on the other connection stopped. Nothing was compared.";
+pub const REMOTE_COLUMNS: &str = "The other connection returned other columns, so the rows are in a new tab without a comparison.";
+pub const REMOTE_MASKED: &str = "The result has hidden columns, and both sides would show the mask, so the rows are in a new tab without a comparison.";
+pub const REMOTE_NO_CONSOLE: &str = "The other connection could not open a console. Check that the connection is still available, then try again.";
+pub const REMOTE_CUT: &str = "The run on the other connection did not reach its last row, so the rows are in a new tab without a comparison.";
+
+pub fn remote_summary(connection: &str, rows: usize, seconds: f64) -> String {
+    format!("{} on {connection} in {seconds:.1}s", plural(rows, "row"))
+}
+
 pub fn rows_read(rows: usize) -> String {
     plural(rows, "row")
+}
+
+/// The note of a result that has hidden columns: the connection shows no value of them.
+pub fn hidden_columns(count: usize) -> String {
+    format!("{} hidden", plural(count, "column"))
 }
 
 /// The rows of a read as a sentence, before more sentences.

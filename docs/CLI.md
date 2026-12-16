@@ -11,6 +11,7 @@ For a first session, see [Getting started](GETTING_STARTED.md).
 - [Saved connections and shell completions](#saved-connections-and-shell-completions)
 - [Schema without the terminal interface](#schema-without-the-terminal-interface)
 - [Execution without the terminal interface](#execution-without-the-terminal-interface)
+- [Watch a result](#watch-a-result)
 
 ## Commands and options
 
@@ -29,8 +30,10 @@ sqln store.db --execute "SELECT status, count(*) AS n FROM orders GROUP BY statu
 
 ```text
 sqln [options] [target]
-sqln <target> --execute <SQL> [--output csv|json]
+sqln <target> --execute <SQL> [--output csv|json|markdown|parquet]
 sqln describe <target> [<object>] [options]
+sqln watch <target> --execute <SQL> [--interval <s>] [--when <condition>]
+           [--exec <command>] [--exit-on-match]
 sqln connections list [--project <folder>] [--output json]
 sqln connections test <name> [options]
 sqln completions bash|zsh|fish
@@ -40,33 +43,37 @@ sqln version
 ```
 
 `target` is one SQLite file path, one DuckDB target with the `duckdb:` scheme, one data file, or one connection URI. SQLN asks before creating a missing database file.
-Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `redis`, `rediss`, `valkey`, `valkeys`, `kafka`, `kafkas`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `mongodb+srv`, `elasticsearch`, `opensearch`, `cassandra`, `scylladb`, `prometheus`, and `loki`.
+Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `redis`, `rediss`, `valkey`, `valkeys`, `kafka`, `kafkas`, `databricks`, `clickhouse`, `trino`, `libsql`, `mongodb`, `mongodb+srv`, `elasticsearch`, `opensearch`, `cassandra`, `scylladb`, `prometheus`, and `loki`.
 
 | Option | Purpose |
 |---|---|
 | `--project <folder>` | Select the project root |
 | `--script <file>` | Open a `.sql` file as a console at the start; it needs a target or a saved connection |
 | `--execute <SQL>` | Run SQL without the terminal interface; `-` reads the script from standard input |
-| `--output csv\|json` | Set the result format for `--execute` and `describe`; optional |
+| `--output csv\|json\|markdown\|parquet` | Set the result format for `--execute` and `describe`; optional |
 | `-c <name>`, `--connection <name>` | Open the interface on a saved connection, or select it for `--execute` or `describe` instead of a target |
 | `--scope global\|project` | Select the scope when a saved connection name is ambiguous |
 | `--schema <name>` | Read only this schema with `describe` |
 | `--ddl` | Write the DDL of one object with `describe` |
 | `--single-transaction` | Run the whole script in one transaction that rolls back on any failure |
 | `--continue-on-error` | Keep running after a failed instruction and report every failure |
-| `--yes` | Authorize protected execution, missing database creation, and a DuckDB extension download or file copy. It does not authorize trust. |
+| `--yes` | Authorize protected execution, missing database creation, a DuckDB extension download or file copy, and a connection without TLS to a remote server that has no TLS (automatic TLS only). It does not authorize trust. |
 | `--storage-key <id>` | Set the access key for a DuckDB bucket URL. |
 | `--storage-key-file <file>` | Read the secret key from a file. |
 | `--storage-region <name>` | Set the region for S3 or Google Cloud Storage. |
 | `--storage-endpoint <url>` | Set the storage endpoint. |
 | `--password-file <file>` | Read the password of a command without the interface from a UTF-8 file |
+| `--interval <seconds>` | Wait this long between the runs of `watch`; 10 by default, 1 at least |
+| `--when <condition>` | Set the condition of `watch`: `rows>0` (default), `rows=0`, `changed`, or `<column> <op> <number>` |
+| `--exec <command>` | Run this command through the shell when the condition of `watch` goes from false to true |
+| `--exit-on-match` | End `watch` with exit code 0 at the first match |
 | `--log <file>` | Write the event log |
 | `-h`, `--help` | Show command-line help; after a command, show its topic |
 | `-V`, `--version` | Show the version |
-| `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, or `loki` for an unconnected console; development option |
+| `--dialect <name>` | Set `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `trino`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, or `loki` for an unconnected console; development option |
 
 `sqln help` prints the command-line help, and `sqln <command> --help` prints the topic of a command.
-`sqln help [topic]` prints the topic `describe`, `execute`, `connections`, `completions`, or `mcp`.
+`sqln help [topic]` prints the topic `describe`, `execute`, `watch`, `connections`, `completions`, or `mcp`.
 `sqln help kafka`, `sqln help mongodb`, `sqln help elasticsearch`, `sqln help cassandra`, `sqln help prometheus`, and `sqln help loki` print the syntax guide of that query language, so a script or an agent can read it.
 An invalid command line prints the reason and the line `Run sqln --help for the usage.`
 A start of the interface without a terminal fails and names the commands that need none.
@@ -90,7 +97,7 @@ Cassandra and ScyllaDB use port 9042, with `cassandra://` or `scylladb://`. A us
 
 Open a data URL with `sqln 'duckdb:https://example.com/sales.parquet'`. The `duckdb:` prefix is required. See [Data URLs](CONNECTIONS.md#data-urls) for the supported schemes and formats.
 
-In batch mode, SQLN asks before it downloads a missing extension. For HTTP and HTTPS, it asks before it copies the file if the download fails. Use `--yes` with `--execute` to authorize both. If the server reports a size, SQLN stops the copy above that size or 1 GiB, whichever is larger. For a bucket, give the access key with `--storage-key`. S3 and Google Cloud Storage also accept the access key before `@` in the URL. SQLN reads the secret from `--storage-key-file`, `--password-file`, `SQLN_PASSWORD`, a saved credential, or the terminal, in that order. An access key or endpoint override does not reuse a saved secret.
+In batch mode, SQLN asks before it downloads a missing extension. For HTTP and HTTPS, it asks before it copies the file if the download fails. Use `--yes` with `--execute`, `describe`, or `watch` to authorize both. If the server reports a size, SQLN stops the copy above that size or 1 GiB, whichever is larger. For a bucket, give the access key with `--storage-key`. S3 and Google Cloud Storage also accept the access key before `@` in the URL. SQLN reads the secret from `--storage-key-file`, `--password-file`, `SQLN_PASSWORD`, a saved credential, or the terminal, in that order. An access key or endpoint override does not reuse a saved secret.
 
 ## Options of a target
 
@@ -176,9 +183,9 @@ With an object, `describe` writes the sections of the structure view, one result
 A source without a section leaves it out, and standard error names each section. A Kafka topic gives its field paths and types, and a consumer group has the kind `group`. Redis and MongoDB have no structure of an object.
 `--ddl` writes the DDL of a table, a view, or another object, such as each overload of a function. PostgreSQL, MySQL, SQLite, and libSQL give it.
 
-The default output is TSV with a header. `--output csv|json` selects another format.
+The default output is TSV with a header. `--output csv|json|markdown|parquet` selects another format. Markdown writes one table per result set, and Parquet accepts one result set.
 `describe` opens a read-only session and creates no database. It uses the password and the trust rules of `--execute`, and it takes the same exit statuses.
-Of the connection options, `describe` takes `--read-only`, `--connect-timeout`, `--sql-timeout`, and `--registry-user`; it refuses the others, because they change nothing in a read.
+Of the connection options, `describe` takes `--read-only`, `--connect-timeout`, `--sql-timeout`, and `--registry-user`; it refuses the others, because they change nothing in a read. `describe` also takes `--yes`, which authorizes only a DuckDB extension download or file copy and a connection without TLS to a remote server without TLS.
 
 ## Execution without the terminal interface
 
@@ -200,7 +207,7 @@ Supply exactly one target or `--connection`. Names ignore case. Use `--scope glo
 A saved connection takes one connection option, `--read-only`, for this command. It saves nothing. Kafka refuses it.
 Relative paths of saved connections keep their configured base folder.
 
-Standard output contains only CSV or JSON, and it stays empty without `--output`. CSV has a header, a comma delimiter, UTF-8, and no BOM.
+Standard output contains only the chosen format, and it stays empty without `--output`. CSV has a header, a comma delimiter, UTF-8, and no BOM. XLSX is not a `--output` format: use the export dialog.
 JSON is one array of objects per result set, one set per line, and uses the existing export rules for numbers, binary values, and repeated names.
 Several result sets are written in order: CSV repeats the header for each set.
 An empty result writes the CSV header or `[]`. A command without columns leaves standard output empty and reports affected rows on standard error.
@@ -221,7 +228,7 @@ An instruction outside `--single-transaction` that leaves a transaction open fai
 Without `--yes`, protected execution, database creation, extension downloads, and file copies need a terminal confirmation. The default answer is No.
 The question uses the controlling terminal, so redirected input and output stay separate.
 Without a terminal, SQLN refuses the operation and reports the required authorization.
-`--yes` does not remove read-only or TLS protection. Trust for a saved network connection remains a separate terminal confirmation.
+`--yes` does not remove read-only protection or certificate checks; it only accepts a remote server that answers that it has no TLS when the connection has no TLS choice. Trust for a saved network connection remains a separate terminal confirmation.
 For CI, first confirm the saved destination and project interactively on that machine.
 
 Password priority is `--password-file`, then `SQLN_PASSWORD`, then the saved credential or URI password, then a hidden terminal question.
@@ -234,8 +241,30 @@ SIGINT and SIGTERM request cancellation. A broken pipe or output failure also st
 An error can leave partial or invalid output. Database changes can already be committed when output fails or cancellation arrives.
 A full or broken standard error stream can prevent the final error message from appearing. The exit status still reports failure.
 Always check the exit status: `0` means success, `1` means an operational failure or refusal, and `2` means invalid arguments.
-SQLN does not restore tabs, start MCP, or write workspace, console, history, or export-preference files in this mode.
+SQLN does not restore tabs, start MCP, or write workspace, console, history, or export-preference files in this mode. The only file that a run can add is `audit.jsonl`, when **Audit log** is on and the saved connection is marked as production. See [Security](SECURITY.md#audit-log-of-production-connections).
 
 The terminal interface does not read SQL scripts from standard input.
 `sqln mcp` uses standard input and output only for MCP. It does not accept raw SQL.
 A positional `.sql` path is not a script-opening argument; a positional file target is a SQLite database, except a data file. Use `--script` to open a `.sql` file as a console.
+
+## Watch a result
+
+```bash
+sqln watch -c shop --execute "SELECT count(*) AS n FROM jobs WHERE state = 'failed'" --when "n > 0" --exec 'notify-send "failed jobs: $SQLN_WATCH_VALUE"'
+sqln watch app.db --execute "SELECT max(id) FROM events" --when changed --interval 2
+sqln watch -c shop --execute "SELECT 1 FROM orders WHERE status = 'paid'" --exit-on-match
+```
+
+`sqln watch` keeps one read-only session open and runs one statement every `--interval` seconds (10 by default). The text of `--execute` holds one statement that reads; a script or a statement that changes state is an invalid argument (exit code 2). `-` reads the statement from standard input.
+Each run writes one line to standard output: the time in UTC, the number of rows, and `match` or `no match`, separated by tabs. SQLN stores no row; it keeps the row count, the first row, and a hash of the rows.
+
+| `--when` | Matches when |
+|---|---|
+| `rows>0` (default) | The result has at least one row |
+| `rows=0` | The result has no row |
+| `changed` | The rows differ from the previous run. The first run never matches |
+| `<column> <op> <number>` | The first row has a number in `<column>` that meets `<op>`: `>`, `>=`, `<`, `<=`, `=`, or `!=`. NULL, no row, and a missing column or a text value do not match; the last two count as a failure |
+
+`--exec` runs when the condition goes from false to true, not at each run that matches. The command goes through `sh -c` (`cmd /C` on Windows), with no standard input and with its standard output sent to standard error so it does not mix with the watch lines. The values reach it by the environment, never inside the text of the command: `SQLN_WATCH_CONNECTION`, `SQLN_WATCH_ROWS`, and `SQLN_WATCH_VALUE` (the first value of the first row). A command that fails is reported and does not stop the watch. `--exit-on-match` ends the command with exit code 0 at the first match, after `--exec`.
+A run that fails prints its reason on standard error. Three failures in a row end the command with exit code 1. SIGINT and SIGTERM end it, along with any running `--exec` command, with exit code 0. The audit log of a production connection records each run with the source `watch`.
+`watch` takes the connection options that `describe` takes, the password and trust rules of `--execute`, and refuses `--script`, `--dialect`, `--output`, `--single-transaction`, and `--continue-on-error`. `--yes` authorizes only a DuckDB extension download or file copy and a connection without TLS to a remote server without TLS.

@@ -99,6 +99,9 @@ pub struct Analysis {
     /// The names of `WITH` that the cursor can see, the innermost first.
     pub ctes: Vec<Cte>,
     pub join_on: Option<JoinOn>,
+    /// True when the word before the name is `JOIN`, so the name adds a relation to the
+    /// ones in `scope`.
+    pub after_join: bool,
 }
 
 /// A name of a `WITH` clause. The columns are only the ones that the text shows.
@@ -134,7 +137,7 @@ pub(super) fn is_identifier(text: &str, token: Token) -> bool {
 }
 
 /// Returns the name in a token, without quotes.
-fn identifier(text: &str, token: Token) -> String {
+pub(super) fn identifier(text: &str, token: Token) -> String {
     let value = raw(text, token);
     if token.kind != TokenKind::QuotedIdentifier {
         return value.to_owned();
@@ -255,7 +258,30 @@ pub fn analyze(
         scope: visible_references(&tokens, text, head, partial),
         ctes: visible_ctes(&tokens, text, head, partial),
         join_on: join_on(&tokens[..head], text),
+        after_join: after_join(&tokens[..head], text),
     })
+}
+
+/// Returns true right after a `JOIN` that takes `ON`. `CROSS JOIN` and
+/// `NATURAL ... JOIN` take no `ON`.
+fn after_join(tokens: &[Token], text: &str) -> bool {
+    if !is_word(text, tokens.last(), &["JOIN"]) {
+        return false;
+    }
+    let mut before = tokens.len() - 1;
+    if before > 0 && is_word(text, Some(&tokens[before - 1]), &["OUTER"]) {
+        before -= 1;
+    }
+    if before > 0
+        && is_word(
+            text,
+            Some(&tokens[before - 1]),
+            &["INNER", "LEFT", "RIGHT", "FULL"],
+        )
+    {
+        before -= 1;
+    }
+    !(before > 0 && is_word(text, Some(&tokens[before - 1]), &["CROSS", "NATURAL"]))
 }
 
 /// Reads the relations before a final `ON`. The last one is the relation of the `JOIN`.
@@ -385,7 +411,7 @@ struct Group {
 
 /// Returns the references that the cursor can see. A group is the text in one
 /// pair of parentheses, and the cursor sees its own group and the outer groups.
-fn visible_references(
+pub(super) fn visible_references(
     tokens: &[Token],
     text: &str,
     boundary: usize,

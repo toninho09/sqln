@@ -162,6 +162,7 @@ impl Connector for DuckdbConnector {
             // key is not part of this connector yet.
             data_edit: false,
             single_session: self.target.is_memory(),
+            startup_sql: true,
             ..super::Capabilities::default()
         }
     }

@@ -12,13 +12,24 @@
 # fails the run. Without a plan, the run checks the filters of the plan of
 # scripts/test-integration.sh. SQLN_TEST_ALLOWED_SKIPS holds the variables that the run leaves
 # out on purpose: a test can skip when its message names one of them.
+# SQLN_TEST_PACKAGES holds the package arguments, for example "-p sqln-sql -p sqln";
+# by default, --workspace.
 # Other libtest arguments are not supported; run cargo test directly for those.
+#
+# Each failing test adds a line to target/test-failures.log: the time, the test
+# binary, and the test name. The log outlives the run, so a test that fails only
+# sometimes shows up: sort -k3 target/test-failures.log | uniq -c -f2.
+
+set -eu
 
 dir="$(mktemp -d)"
 status=0
+plan="${SQLN_TEST_PLAN:-}"
+packages="${SQLN_TEST_PACKAGES:---workspace}"
 
 # Build only; the binaries run separately below.
-if ! cargo test --workspace --no-run --message-format=json-render-diagnostics "$@" >"$dir/build.json" 2>"$dir/build.err"; then
+# shellcheck disable=SC2086 # the package arguments split on spaces
+if ! cargo test $packages --no-run --message-format=json-render-diagnostics "$@" >"$dir/build.json" 2>"$dir/build.err"; then
   cat "$dir/build.err"
   rm -rf "$dir"
   exit 1
@@ -65,15 +76,16 @@ plan_runs() {
   done
 }
 
-if [ -n "$SQLN_TEST_PLAN" ]; then
-  if ! plan_runs "$SQLN_TEST_PLAN" >"$dir/runs"; then
+if [ -n "$plan" ]; then
+  if ! plan_runs "$plan" >"$dir/runs"; then
     rm -rf "$dir"
     exit 1
   fi
 else
   # The full suite also checks the plan of make test-integration, so that a moved or
-  # renamed database test fails here and not only when its group runs.
-  if [ $# -eq 0 ] || [ "$*" = "--tests" ]; then
+  # renamed database test fails here and not only when its group runs. A run of
+  # some packages builds only some targets, so it skips this check.
+  if [ -z "${SQLN_TEST_PACKAGES:-}" ] && { [ $# -eq 0 ] || [ "$*" = "--tests" ]; }; then
     if ! plan_runs "$(scripts/test-integration.sh --plan)" >/dev/null; then
       echo "fix plan() in scripts/test-integration.sh" >&2
       rm -rf "$dir"
@@ -85,16 +97,16 @@ fi
 
 cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
 jobs="$(( (cpus + 1) / 2 ))"
-[ "$jobs" -lt 1 ] && jobs=1
+if [ "$jobs" -lt 1 ]; then jobs=1; fi
 threads=4
 # The skip messages are in the output of the tests that pass.
 output=""
-[ -n "$SQLN_TEST_PLAN" ] && output="--show-output"
+if [ -n "$plan" ]; then output="--show-output"; fi
 tr '\n' '\0' <"$dir/runs" | DIR="$dir" THREADS="$threads" OUTPUT="$output" xargs -0 -P "$jobs" -n 1 sh -c '
   tab="$(printf "\t")"
   bin="${1%%"$tab"*}"
   filters="${1#*"$tab"}"
-  name="$(basename "$bin")"
+  name="$(printf "%s" "$bin" | cksum | cut -d " " -f 1)"
   # The filters are words without spaces; each one is an argument.
   # shellcheck disable=SC2086
   if "$bin" --quiet --test-threads="$THREADS" $OUTPUT $filters >"$DIR/log-$name" 2>&1; then
@@ -118,13 +130,13 @@ awk '
     }
   }
   END { printf "tests: %d passed, %d failed, %d ignored\n", passed, failed, ignored }
-' "$dir"/log-* 2>/dev/null
+' "$dir"/log-* 2>/dev/null || echo "tests: 0 passed, 0 failed, 0 ignored"
 
 if [ "$status" -ne 0 ]; then
   echo "failing tests:"
   printed=0
   while IFS= read -r bin; do
-    name="$(basename "$bin")"
+    name="$(printf "%s" "$bin" | cksum | cut -d " " -f 1)"
     log="$dir/log-$name"
     if grep -q "^failures:" "$log"; then
       sed -n "/^failures:/,\$p" "$log"
@@ -136,10 +148,24 @@ if [ "$status" -ne 0 ]; then
   if [ "$printed" -eq 0 ]; then
     echo "no test output; see the build or run logs"
   fi
+  # Keep the failures for later: one line per failing test, or per binary when
+  # its output names no test.
+  history="target/test-failures.log"
+  mkdir -p target
+  when="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  while IFS= read -r bin; do
+    name="$(printf "%s" "$bin" | cksum | cut -d " " -f 1)"
+    base="$(basename "$bin")"
+    tests="$(sed -n 's/^---- \(.*\) stdout ----$/\1/p' "$dir/log-$name")"
+    printf '%s\n' "${tests:--}" | while IFS= read -r test; do
+      printf '%s\t%s\t%s\n' "$when" "${base%-*}" "$test"
+    done
+  done <"$dir/failed" >>"$history"
+  echo "failures recorded in $history"
 fi
 
-if [ -n "$SQLN_TEST_PLAN" ]; then
-  cat "$dir"/log-* | awk -v allowed="$SQLN_TEST_ALLOWED_SKIPS" '
+if [ -n "$plan" ]; then
+  cat "$dir"/log-* | awk -v allowed="${SQLN_TEST_ALLOWED_SKIPS:-}" '
     BEGIN { count = split(allowed, names, " ") }
     /^skipped:/ {
       line = $0

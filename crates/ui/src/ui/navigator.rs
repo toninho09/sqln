@@ -24,7 +24,7 @@ pub const TREE_PAD: u16 = 1;
 /// takes the first place, and the symbol of the engine stays after the name.
 fn connection_marks(icons: &Icons, connection: &Connection) -> (&'static str, &'static str) {
     let engine = icons.engine(connection.dialect);
-    let icon = connection.definition.as_ref().and_then(|item| item.icon);
+    let icon = connection.definition().and_then(|item| item.icon);
     match icon {
         Some(icon) => (connection_symbol(icon), engine),
         None if icons.logos => (engine, ""),

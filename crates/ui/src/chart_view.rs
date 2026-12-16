@@ -156,6 +156,32 @@ impl ChartView {
         ChartAction::None
     }
 
+    /// A click on the name of a series in the legend selects it.
+    pub fn click_series(&mut self, index: usize) {
+        if index < self.series_count() {
+            self.select(index);
+        }
+    }
+
+    /// A click on a bar puts the cursor on it.
+    pub fn click_bar(&mut self, index: usize) {
+        if index < self.selected_points() && self.bars() {
+            self.cursor = Some(index);
+        }
+    }
+
+    /// A click on the plot puts the cursor on the point of the selected series nearest
+    /// to the X under the pointer.
+    pub fn click_point(&mut self, x: f64) {
+        if let Some(Ok(data)) = self.data()
+            && let Some(series) = data.series.get(self.selected)
+        {
+            self.cursor = series
+                .nearest(x)
+                .and_then(|point| series.points.iter().position(|at| *at == point));
+        }
+    }
+
     /// Selects another series and keeps the cursor near the same X.
     fn select(&mut self, index: usize) {
         let x = self.cursor_point().map(|(x, _)| x);

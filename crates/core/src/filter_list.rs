@@ -18,11 +18,26 @@ pub fn words_of(text: &str) -> Vec<String> {
     text.split_whitespace().map(str::to_lowercase).collect()
 }
 
-/// Returns true when each word is in one of the lowercase texts.
+/// Returns true when each word is in one of the texts, in any case. The words are in
+/// lowercase, as `words_of` gives them.
 pub fn holds_words(texts: &[&str], words: &[String]) -> bool {
     words
         .iter()
-        .all(|word| texts.iter().any(|text| text.contains(word.as_str())))
+        .all(|word| texts.iter().any(|text| contains_lowercase(text, word)))
+}
+
+/// Returns true when the lowercase form of `text` holds `word`. An ASCII text needs no
+/// copy, so a filter over many names allocates nothing per name.
+fn contains_lowercase(text: &str, word: &str) -> bool {
+    if !text.is_ascii() {
+        return text.to_lowercase().contains(word);
+    }
+    let word = word.as_bytes();
+    word.is_empty()
+        || text
+            .as_bytes()
+            .windows(word.len())
+            .any(|window| window.eq_ignore_ascii_case(word))
 }
 
 #[derive(Clone, Debug)]
@@ -54,6 +69,11 @@ impl<T> FilterList<T> {
         &self.input
     }
 
+    /// Moves the cursor of the filter to the character `chars`, as a click on it.
+    pub fn set_input_cursor(&mut self, chars: usize) {
+        self.input.set_cursor(chars);
+    }
+
     pub fn cursor(&self) -> usize {
         self.cursor
     }
@@ -71,6 +91,25 @@ impl<T> FilterList<T> {
     /// Returns a row, as a position in `shown`.
     pub fn row(&self, index: usize) -> Option<&T> {
         self.shown.get(index).map(|index| &self.items[*index])
+    }
+
+    /// Adds items that arrive after the list opened. The filter and the cursor stay.
+    ///
+    /// Only the new items pass through the filter: they come after the others, so the ones
+    /// that pass follow the rows on screen. A list that grows by slices, as a search that
+    /// reads files, then pays for each slice once.
+    pub fn extend(&mut self, items: Vec<T>, text_of: impl Fn(&T) -> String) {
+        let cursor = self.cursor;
+        let first = self.items.len();
+        self.texts
+            .extend(items.iter().map(|item| text_of(item).to_lowercase()));
+        self.items.extend(items);
+        let words = words_of(self.input.text());
+        let texts = &self.texts;
+        self.shown.extend(
+            (first..self.items.len()).filter(|index| holds_words(&[&texts[*index]], &words)),
+        );
+        self.cursor = cursor.min(self.shown.len().saturating_sub(1));
     }
 
     /// Keeps the items that hold each word of the filter.

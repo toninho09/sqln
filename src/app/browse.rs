@@ -14,6 +14,15 @@ impl App {
             .modals
             .form
             .as_ref()
+            .is_some_and(|form| form.focus == Field::StartupSql)
+        {
+            self.open_startup_window();
+            return;
+        }
+        if self
+            .modals
+            .form
+            .as_ref()
             .is_some_and(|form| form.focus == Field::Schemas)
         {
             self.open_schema_list();
@@ -52,12 +61,21 @@ impl App {
             BrowserRequest::Cancel => {
                 self.modals.browser = None;
                 self.pending.sql_file_open = None;
+                self.pending.copy_file.cancel();
                 return;
             }
             BrowserRequest::File(path) => (path, true),
             BrowserRequest::Folder(path) => (path, false),
         };
         self.modals.browser = None;
+        if self.pending.copy_file.is_choosing() {
+            if chose_file {
+                self.copy_file_chosen(std::path::PathBuf::from(path));
+            } else {
+                self.pending.copy_file.cancel();
+            }
+            return;
+        }
         if self.pending.sql_file_open.is_some() && chose_file {
             self.sql_file_chosen(std::path::PathBuf::from(path));
             return;

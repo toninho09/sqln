@@ -23,6 +23,10 @@ pub(super) const VIEW: ModalView = ModalView {
         app.modals.overlay.as_ref().map(|overlay| {
             if overlay.contents.search().is_some() {
                 text::HINT_OVERLAY_SEARCH
+            } else if overlay.edit.is_some() && overlay.row.is_some() {
+                text::HINT_OVERLAY_ROW_EDIT
+            } else if overlay.edit.is_some() {
+                text::HINT_OVERLAY_EDIT
             } else if overlay.other.is_some() {
                 text::HINT_OVERLAY_JSON
             } else if overlay.row.is_some() {
@@ -45,8 +49,8 @@ fn draw(app: &mut App, frame: &mut Frame) {
             scroll,
             ..
         } = overlay;
-        *scroll = draw_overlay(frame, title, contents, footer, *scroll, &app.theme);
-        app.layout.overlay =
+        *scroll = draw_overlay(frame, title, contents, footer, *scroll, &app.view.theme);
+        app.view.layout.overlay =
             crate::ui::console::overlay_text_area(frame.area(), contents.search().is_some());
     }
 }
@@ -73,7 +77,7 @@ fn on_key(app: &mut App, key: KeyEvent) {
         }
         keys.push(Chord::from_event(key));
         let mut partial = false;
-        for binding in app.keymap.keys(Action::EditorFind) {
+        for binding in app.config.keymap.keys(Action::EditorFind) {
             let Ok(binding) = binding
                 .split_whitespace()
                 .map(Chord::parse)
@@ -104,6 +108,14 @@ fn on_key(app: &mut App, key: KeyEvent) {
     if overlay.contents.on_search_key(key) {
         return;
     }
+    if key.code == KeyCode::F(2) && key.modifiers.is_empty() {
+        let cell = app.modals.overlay.take().and_then(|overlay| overlay.edit);
+        if let Some(cell) = cell {
+            app.background.analysis = None;
+            app.edit_overlay_cell(cell);
+        }
+        return;
+    }
     if key.modifiers.contains(KeyModifiers::SHIFT) {
         let direction = match key.code {
             KeyCode::Left => Some((-1, 0)),
@@ -114,7 +126,7 @@ fn on_key(app: &mut App, key: KeyEvent) {
         };
         if let Some((horizontal, vertical)) = direction {
             let row = overlay.contents.extend_selection(horizontal, vertical);
-            let height = usize::from(app.layout.overlay.height).max(1);
+            let height = usize::from(app.view.layout.overlay.height).max(1);
             if row < overlay.scroll {
                 overlay.scroll = row;
             } else if row >= overlay.scroll + height {

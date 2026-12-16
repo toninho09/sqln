@@ -49,9 +49,9 @@ fn mouse_selection_uses_display_columns_and_clears_on_a_click() {
         let value = "ação 日本\nsecond line";
         open(&mut f, value);
         let area = inner(100, 30);
-        f.wheel(MouseEventKind::Down(MouseButton::Left), area.x + 5, area.y);
-        f.wheel(MouseEventKind::Drag(MouseButton::Left), area.x + 9, area.y);
-        f.wheel(MouseEventKind::Up(MouseButton::Left), area.x + 9, area.y);
+        f.mouse(MouseEventKind::Down(MouseButton::Left), area.x + 5, area.y);
+        f.mouse(MouseEventKind::Drag(MouseButton::Left), area.x + 9, area.y);
+        f.mouse(MouseEventKind::Up(MouseButton::Left), area.x + 9, area.y);
         let buffer = f.buffer();
         assert!(
             buffer[(area.x + 5, area.y)]
@@ -61,21 +61,21 @@ fn mouse_selection_uses_display_columns_and_clears_on_a_click() {
         f.press(ctrl('c'));
         assert_eq!(f.clipboard.borrow().text, "日本");
 
-        f.wheel(
+        f.mouse(
             MouseEventKind::Down(MouseButton::Left),
             area.x + 6,
             area.y + 1,
         );
-        f.wheel(MouseEventKind::Drag(MouseButton::Left), area.x + 5, area.y);
-        f.wheel(MouseEventKind::Up(MouseButton::Left), area.x + 5, area.y);
+        f.mouse(MouseEventKind::Drag(MouseButton::Left), area.x + 5, area.y);
+        f.mouse(MouseEventKind::Up(MouseButton::Left), area.x + 5, area.y);
         f.press(ctrl('c'));
         assert_eq!(f.clipboard.borrow().text, "日本\nsecond");
-        f.wheel(MouseEventKind::ScrollDown, area.x, area.y);
+        f.mouse(MouseEventKind::ScrollDown, area.x, area.y);
         f.buffer();
         f.press(ctrl('c'));
         assert_eq!(f.clipboard.borrow().text, "日本\nsecond");
-        f.wheel(MouseEventKind::Down(MouseButton::Left), area.x, area.y);
-        f.wheel(MouseEventKind::Up(MouseButton::Left), area.x, area.y);
+        f.mouse(MouseEventKind::Down(MouseButton::Left), area.x, area.y);
+        f.mouse(MouseEventKind::Up(MouseButton::Left), area.x, area.y);
         f.press(ctrl('c'));
         assert_eq!(f.clipboard.borrow().text, value);
     }
@@ -87,17 +87,17 @@ fn mouse_selection_preserves_wrapped_text_and_survives_resize() {
     let area = inner(100, 30);
     let value = format!("{}日本\nlast", "x".repeat(usize::from(area.width)));
     open(&mut f, &value);
-    f.wheel(
+    f.mouse(
         MouseEventKind::Down(MouseButton::Left),
         area.right() - 2,
         area.y,
     );
-    f.wheel(
+    f.mouse(
         MouseEventKind::Drag(MouseButton::Left),
         area.x + 4,
         area.y + 1,
     );
-    f.wheel(
+    f.mouse(
         MouseEventKind::Up(MouseButton::Left),
         area.x + 4,
         area.y + 1,
@@ -112,9 +112,9 @@ fn mouse_selection_preserves_wrapped_text_and_survives_resize() {
     f.press(ctrl('c'));
     assert_eq!(f.clipboard.borrow().text, "xx日本\n");
     let area = inner(80, 24);
-    f.wheel(MouseEventKind::Down(MouseButton::Left), area.x + 1, area.y);
-    f.wheel(MouseEventKind::Drag(MouseButton::Left), area.x + 4, area.y);
-    f.wheel(MouseEventKind::Up(MouseButton::Left), area.x + 4, area.y);
+    f.mouse(MouseEventKind::Down(MouseButton::Left), area.x + 1, area.y);
+    f.mouse(MouseEventKind::Drag(MouseButton::Left), area.x + 4, area.y);
+    f.mouse(MouseEventKind::Up(MouseButton::Left), area.x + 4, area.y);
     f.press(ctrl('c'));
     assert_eq!(f.clipboard.borrow().text, "xxx");
 }
@@ -128,16 +128,16 @@ fn dragging_past_the_window_scrolls_and_background_keys_do_not_run() {
         .join("\n");
     open(&mut f, &value);
     let area = inner(100, 30);
-    f.wheel(MouseEventKind::Down(MouseButton::Left), area.x, area.y);
+    f.mouse(MouseEventKind::Down(MouseButton::Left), area.x, area.y);
     for _ in 0..4 {
-        f.wheel(
+        f.mouse(
             MouseEventKind::Drag(MouseButton::Left),
             area.right(),
             area.bottom(),
         );
         f.buffer();
     }
-    f.wheel(
+    f.mouse(
         MouseEventKind::Up(MouseButton::Left),
         area.right(),
         area.bottom(),

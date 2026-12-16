@@ -302,7 +302,7 @@ impl DataUrl {
             return Err("The address has no host.".to_owned());
         }
         // A second `@` would make a client read other user information than DuckDB.
-        if host.contains(|c: char| c.is_whitespace() || c == '\\')
+        if host.contains(|c: char| c.is_whitespace() || c == '\\' || c == '*')
             || (kind != DataScheme::Azure && host.contains('@'))
         {
             return Err("The address has an invalid host.".to_owned());
@@ -311,11 +311,17 @@ impl DataUrl {
         let path = after[..path_end]
             .find('/')
             .map_or("", |start| &after[start..path_end]);
-        if path.contains(['*', '?', '[']) {
-            return Err(
+        // A bucket path can hold `*` and `**` as a pattern: the view reads every file that
+        // matches. The other characters of a pattern, and a pattern in another scheme,
+        // could read a file that the user did not name.
+        let glob_allowed = kind.is_bucket();
+        if path.contains(['?', '[']) || (path.contains('*') && !glob_allowed) {
+            return Err(if glob_allowed {
+                "DuckDB reads ? and [ in a path as a pattern. Use * or ** for many files, or an address without them."
+            } else {
                 "DuckDB reads *, ?, and [ in a path as a pattern. Use an address without them."
-                    .to_owned(),
-            );
+            }
+            .to_owned());
         }
         let file_name = path
             .rsplit('/')
@@ -365,7 +371,19 @@ impl DataUrl {
         format!("{}://{}@{rest}", self.scheme.name(), user.expose())
     }
 
-    /// The name of the file, without `?` and `#`.
+    /// True when the path holds `*` or `**`, so the view reads every file that matches.
+    pub fn is_glob(&self) -> bool {
+        self.path().contains('*')
+    }
+
+    /// The path of the URL, from the `/` after the host, without `?` and `#`.
+    fn path(&self) -> &str {
+        let (_, rest) = self.url.split_once("://").unwrap_or_default();
+        let rest = &rest[..rest.find(['?', '#']).unwrap_or(rest.len())];
+        rest.find('/').map_or("", |start| &rest[start..])
+    }
+
+    /// The name of the file, without `?` and `#`. A pattern gives its last segment.
     pub fn file_name(&self) -> &str {
         let (_, rest) = self.url.split_once("://").unwrap_or_default();
         let path = &rest[..rest.find(['?', '#']).unwrap_or(rest.len())];
@@ -381,9 +399,28 @@ impl DataUrl {
         self.scheme.extension()
     }
 
-    /// The name of the file without its suffixes: the base of the name of the view.
+    /// The name of the file without its suffixes: the base of the name of the view. A
+    /// pattern has no file name, so its folder before the first `*` gives the base, and the
+    /// host gives it when that folder is the bucket.
     pub fn stem(&self) -> String {
-        DataFormat::stem(Path::new(self.file_name())).unwrap_or_default()
+        if !self.is_glob() {
+            return DataFormat::stem(Path::new(self.file_name())).unwrap_or_default();
+        }
+        self.path()
+            .split('/')
+            .take_while(|segment| !segment.contains('*'))
+            .filter(|segment| !segment.is_empty())
+            .last()
+            .map_or_else(|| self.host.clone(), str::to_owned)
+    }
+
+    /// The name that a saved connection takes: the file name, or the base of a pattern.
+    pub fn label(&self) -> String {
+        if self.is_glob() {
+            self.stem()
+        } else {
+            self.file_name().to_owned()
+        }
     }
 }
 

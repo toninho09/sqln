@@ -165,6 +165,7 @@ pub fn draw_help(frame: &mut Frame, help: &mut Help, theme: &Theme) {
         headings: &headings,
     })
     .open(frame, theme);
+    help.window = layout.area;
     help.page_rows = rows
         .iter()
         .zip(&layout.sidebar_rows)
@@ -178,6 +179,7 @@ pub fn draw_help(frame: &mut Frame, help: &mut Help, theme: &Theme) {
         return;
     }
     let prompt = Rect { height: 1, ..pane };
+    help.prompt = prompt;
     draw_prompt(frame, &help.input, prompt, theme);
     if help.input.text().is_empty() {
         let search = match help.view() {

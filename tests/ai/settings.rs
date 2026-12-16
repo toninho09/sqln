@@ -42,9 +42,22 @@ fn rotating_key_file_is_read_again_and_never_falls_back() {
 
 #[test]
 fn replacement_rejects_empty_truncated_and_unchanged_content() {
-    assert!(ai::replacement("", Some("stop"), "").is_err());
-    assert!(ai::replacement("SELECT", Some("length"), "").is_err());
-    assert!(ai::replacement("a", Some("stop"), "a").is_err());
+    assert_eq!(
+        ai::replacement("", Some("stop"), ""),
+        Err(ai::AiError::NoSql)
+    );
+    assert_eq!(
+        ai::replacement("SELECT", Some("length"), ""),
+        Err(ai::AiError::OutputLimit)
+    );
+    assert_eq!(
+        ai::replacement("SELECT", Some("tool_calls"), ""),
+        Err(ai::AiError::Unfinished)
+    );
+    assert_eq!(
+        ai::replacement("a", Some("stop"), "a"),
+        Err(ai::AiError::Unchanged)
+    );
     assert_eq!(
         ai::replacement("```sql\n  42\n```", Some("stop"), "").unwrap(),
         "  42"
@@ -112,7 +125,8 @@ async fn http_failures_hide_external_text_and_never_retry() {
         )
         .await
         .unwrap_err();
-        assert!(!error.contains("secret_sql_and_api_key"));
+        assert_eq!(error, ai::AiError::Status(status));
+        assert!(!error.to_string().contains("secret_sql_and_api_key"));
         assert_eq!(
             server.requests.lock().unwrap().len(),
             1,
@@ -139,7 +153,11 @@ async fn invalid_and_excessive_http_bodies_fail_safely() {
         )
         .await
         .unwrap_err();
-        assert!(!error.contains("secret JSON"));
+        assert!(matches!(
+            error,
+            ai::AiError::InvalidJson | ai::AiError::TooLarge
+        ));
+        assert!(!error.to_string().contains("secret JSON"));
     }
 }
 
@@ -150,10 +168,9 @@ async fn a_cancelled_http_request_does_not_produce_a_proposal() {
     let prepared = ai::prepare(&provider, &context(), &snapshot(Vec::new())).unwrap();
     let cancel = tokio_util::sync::CancellationToken::new();
     cancel.cancel();
-    assert!(
-        ai::client::complete(&provider, &prepared, None, "", &cancel)
-            .await
-            .is_err()
+    assert_eq!(
+        ai::client::complete(&provider, &prepared, None, "", &cancel).await,
+        Err(ai::AiError::Cancelled(ai::AiTask::Completion))
     );
 }
 
@@ -488,4 +505,52 @@ fn cycling_the_reasoning_effort_makes_the_block_custom_and_saves_the_value() {
     let provider = form.ai_preferences().unwrap().provider.unwrap();
     let saved = serde_json::to_string(&provider).unwrap();
     assert!(!saved.contains("reasoning"));
+}
+
+#[test]
+fn ai_errors_keep_their_messages() {
+    use ai::{AiError, AiTask};
+    let cases = [
+        (
+            AiError::Cancelled(AiTask::Completion),
+            "AI completion cancelled.",
+        ),
+        (
+            AiError::Cancelled(AiTask::Test),
+            "AI connection test cancelled.",
+        ),
+        (
+            AiError::Cancelled(AiTask::Explanation),
+            "AI explanation cancelled.",
+        ),
+        (
+            AiError::Status(402),
+            "The API balance is insufficient (HTTP 402). Check the provider account balance.",
+        ),
+        (
+            AiError::Status(301),
+            "The API redirects this request. Configure the final endpoint explicitly.",
+        ),
+        (
+            AiError::Memory,
+            "AI metadata exceeds the memory budget. Limit the connection schemas or increase the budget.",
+        ),
+        (
+            AiError::ContextLimit,
+            "The selected SQL exceeds the context limit. Select less text or increase the context window.",
+        ),
+        (
+            AiError::PartialCatalog,
+            "The catalog is incomplete. Limit the schemas and refresh before using AI.",
+        ),
+        (
+            AiError::Status(500),
+            "The API refuses this request. Check the model, endpoint, and context limits.",
+        ),
+        (AiError::Setup("Choose a model.".into()), "Choose a model."),
+    ];
+    for (error, message) in cases {
+        assert_eq!(error.to_string(), message);
+        assert_eq!(String::from(error), message);
+    }
 }

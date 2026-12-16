@@ -25,7 +25,7 @@ pub(super) const VIEW: ModalView = ModalView {
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(window) = &app.modals.compare_form {
-        app.layout.compare_form = draw_compare_form(frame, window, &app.theme);
+        app.view.layout.compare_form = draw_compare_form(frame, window, &app.view.theme);
     }
 }
 

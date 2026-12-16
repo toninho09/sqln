@@ -36,11 +36,11 @@ impl App {
         if self.config_blocked() {
             return;
         }
-        if self.connections.is_empty() {
+        if self.workspace.connections.is_empty() {
             self.status = Some(text::NO_CONNECTION.to_owned());
             return;
         }
-        match rules::connection_for(&self.connections, self.console().connection) {
+        match rules::connection_for(&self.workspace.connections, self.console().connection) {
             Some(connection) => self.continue_sql_file(connection, path),
             None => self.pick_sql_file_connection(path),
         }
@@ -62,6 +62,7 @@ impl App {
 
     fn pick_sql_file_connection(&mut self, path: Option<PathBuf>) {
         let rows: Vec<(ConnectionId, String)> = self
+            .workspace
             .connections
             .iter()
             .map(|item| {
@@ -117,13 +118,24 @@ impl App {
                     text: read.text,
                 });
                 let path = path.display().to_string();
+                let (name, count) = self
+                    .connection(connection)
+                    .map(|item| {
+                        let text = self.pending.sql_file.as_ref().map_or("", |p| &p.text);
+                        (
+                            item.plain_name().to_owned(),
+                            crate::sql::split(text, item.dialect).len(),
+                        )
+                    })
+                    .unwrap_or_default();
                 self.show_dialog(
                     text::TITLE_SQL_FILE,
-                    text::sql_file_question(&path),
+                    text::sql_file_question(&path, count, &name),
                     vec![
                         (text::OPTION_CANCEL, DialogAction::SqlFileCancel),
                         (text::OPTION_SQL_FILE_COPY, DialogAction::SqlFileCopy),
                         (text::OPTION_SQL_FILE_LINKED, DialogAction::SqlFileLinked),
+                        (text::OPTION_SQL_FILE_RUN, DialogAction::SqlFileRun),
                     ],
                 );
             }
@@ -135,13 +147,13 @@ impl App {
     }
 
     /// The answer of the copy-or-linked question: it opens the console.
-    pub(super) fn accept_sql_file(&mut self, linked: bool) {
+    pub(super) fn accept_sql_file(&mut self, linked: bool) -> bool {
         let Some(pending) = self.pending.sql_file.take() else {
-            return;
+            return false;
         };
         let Some(target) = self.connection(pending.connection) else {
             self.status = Some(text::NO_CONNECTION.to_owned());
-            return;
+            return false;
         };
         let dialect = target.dialect;
         let mut console = self.unbound_console(dialect);
@@ -162,6 +174,7 @@ impl App {
         }
         self.refresh_tree_consoles();
         self.leave_navigator();
+        true
     }
 
     // ---- the saves of a linked console ----
@@ -184,7 +197,7 @@ impl App {
             Ok(()) => self.status = Some(text::SAVED.to_owned()),
             Err(Trouble::Failed(message)) => {
                 self.status = Some(text::save_failed(&name, &message));
-                self.notice.shown = None;
+                self.view.notice.shown = None;
             }
             Err(problem) => self.ask_external_conflict(id, &problem),
         }
@@ -293,7 +306,7 @@ impl App {
                 // The quit stops with the close, as after Cancel.
                 self.exiting = false;
                 self.status = Some(text::save_failed(&name, &message));
-                self.notice.shown = None;
+                self.view.notice.shown = None;
             }
             // `Expect::Any` accepts any content, so the other troubles cannot happen.
             Err(problem) => self.ask_external_conflict(id, &problem),
@@ -345,7 +358,7 @@ impl App {
                 // The quit stops with the close, as after Cancel.
                 self.exiting = false;
                 self.status = Some(text::save_failed(&name, &message));
-                self.notice.shown = None;
+                self.view.notice.shown = None;
             }
             Err(problem) => self.ask_external_conflict(id, &problem),
         }

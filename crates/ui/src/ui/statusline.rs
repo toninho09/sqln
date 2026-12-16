@@ -34,6 +34,7 @@ pub enum StatusPanel {
     Results,
     Explorer,
     Filter,
+    Parameters,
     Table,
     Diagram,
     Home,
@@ -63,6 +64,8 @@ pub struct StatusData<'a> {
     pub agent: Option<&'a str>,
     /// The seconds of the auto-refresh of the tab, when it is armed.
     pub auto: Option<u64>,
+    /// True when the console keeps its session between executions.
+    pub pinned: bool,
 }
 
 fn panel_label(panel: StatusPanel, theme: &Theme) -> (&'static str, Style) {
@@ -74,6 +77,7 @@ fn panel_label(panel: StatusPanel, theme: &Theme) -> (&'static str, Style) {
         StatusPanel::Results => (text::STATUS_RESULTS, theme.label_results),
         StatusPanel::Explorer => (text::STATUS_EXPLORER, theme.label_explorer),
         StatusPanel::Filter => (text::STATUS_FILTER, theme.label_insert),
+        StatusPanel::Parameters => (text::STATUS_PARAMETERS, theme.label_insert),
         StatusPanel::Table => (text::STATUS_TABLE, theme.label_results),
         StatusPanel::Diagram => (text::STATUS_DIAGRAM, theme.label_results),
         StatusPanel::Home => (text::STATUS_HOME, theme.label_explorer),
@@ -145,6 +149,9 @@ fn state_parts(data: &StatusData, theme: &Theme) -> Vec<(String, Style)> {
     parts.push((phase, style));
     if let Some(seconds) = data.auto {
         parts.push((text::auto_refresh_label(seconds), theme.status_detail));
+    }
+    if data.pinned {
+        parts.push((text::STATUS_PINNED.to_owned(), theme.status_detail));
     }
     parts
 }

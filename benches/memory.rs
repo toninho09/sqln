@@ -201,6 +201,7 @@ fn grid(report: &Report) {
             batch: 100,
             table: "orders".to_owned(),
             dialect: Dialect::Postgres,
+            types: Vec::new(),
         };
         let writer = ExportWriter::create(&path, options).unwrap();
         writer.start(&columns);

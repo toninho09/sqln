@@ -1,6 +1,6 @@
 //! Diagram tabs: opening, the read, the keys, the mouse, and their place in the tab row.
 
-use crossterm::event::{MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 
 mod rules;
@@ -8,6 +8,7 @@ mod rules;
 use self::rules::Target;
 use super::App;
 use super::auth::Use;
+use super::modal::{DiagramSave, ImageKind};
 use super::mouse::Drag;
 use super::tables::{Screen, Tab};
 use crate::console::Phase;
@@ -16,9 +17,11 @@ use crate::diagram::layout::Direction;
 use crate::diagram::sql::diagram_sql;
 use crate::diagram_tab::DiagramTab;
 use crate::exec::{ConnectionId, RunOptions};
+use crate::grid::printable;
 use crate::input::Action;
 use crate::navigator::Row;
 use crate::sql::Dialect;
+use crate::store::file::{self, Expect, WriteError};
 use crate::structure::Scope;
 use crate::ui::text;
 
@@ -61,17 +64,18 @@ impl App {
 
     /// Returns true when the row of the explorer can open a diagram.
     pub(super) fn can_open_diagram(&self) -> bool {
-        self.navigator
-            .current(&self.connections)
+        self.workspace
+            .navigator
+            .current(&self.workspace.connections)
             .is_some_and(|row| self.row_diagram(&row).is_ok())
     }
 
     fn row_diagram(&self, row: &Row) -> Result<Target, &'static str> {
-        rules::row_target(&self.connections, row)
+        rules::row_target(&self.workspace.connections, row)
     }
 
     fn focus_target(&self, connection: ConnectionId, focus: Focus) -> Result<Target, &'static str> {
-        rules::focus_target(&self.connections, connection, focus)
+        rules::focus_target(&self.workspace.connections, connection, focus)
     }
 
     fn schema_target(
@@ -79,7 +83,7 @@ impl App {
         connection: ConnectionId,
         chosen: Option<String>,
     ) -> Result<Target, &'static str> {
-        rules::schema_target(&self.connections, connection, chosen)
+        rules::schema_target(&self.workspace.connections, connection, chosen)
     }
 
     /// Opens the diagram of a navigator row. A row without a diagram gives the reason.
@@ -91,8 +95,11 @@ impl App {
     /// Returns the diagram that `Ctrl+W D` opens: the row of the explorer when it has the
     /// focus, the diagram or the table of the tab, or the current schema of the console.
     fn diagram_target(&self) -> Result<Target, &'static str> {
-        if self.navigator_focused {
-            let row = self.navigator.current(&self.connections);
+        if self.workspace.navigator_focused {
+            let row = self
+                .workspace
+                .navigator
+                .current(&self.workspace.connections);
             return self.row_diagram(&row.ok_or(text::NO_SELECTED_CONNECTION)?);
         }
         if let Some(tab) = self.diagram() {
@@ -142,7 +149,9 @@ impl App {
                 if !self.pending.diagrams.contains(&connection) {
                     self.pending.diagrams.push(connection);
                 }
-                self.ensure_catalog(connection);
+                if !self.ensure_catalog(connection) {
+                    self.pending.diagrams.retain(|id| *id != connection);
+                }
             }
             Err(reason) => self.status = Some(reason.to_owned()),
         }
@@ -186,10 +195,11 @@ impl App {
             .position(|tab| tab.is(connection, &focus))
         {
             self.select_diagram(index);
-            self.navigator_focused = false;
+            self.workspace.navigator_focused = false;
             return;
         }
         let Some(id) = self
+            .runtime
             .manager
             .as_mut()
             .and_then(|manager| manager.open_console(connection))
@@ -201,7 +211,7 @@ impl App {
             .diagrams
             .push(DiagramTab::new(id, connection, focus, opened));
         self.select_diagram(self.tabs.diagrams.len() - 1);
-        self.navigator_focused = false;
+        self.workspace.navigator_focused = false;
         self.read_diagram();
     }
 
@@ -248,7 +258,9 @@ impl App {
         connection: ConnectionId,
         statements: Vec<String>,
     ) {
-        let Some(manager) = &self.manager else { return };
+        let Some(manager) = &self.runtime.manager else {
+            return;
+        };
         let Some(tab) = self
             .tabs
             .diagrams
@@ -260,6 +272,8 @@ impl App {
         // The diagram needs each row, so only the budget limits the read.
         let options = RunOptions {
             row_cap: Some(usize::MAX),
+            skip_audit: true,
+            copy_input: None,
             ..RunOptions::default()
         };
         let execution = self.agent.run(manager, console, statements, options);
@@ -280,7 +294,7 @@ impl App {
         if !tab.is_busy() {
             return;
         }
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.stop(tab.id);
             tab.phase = Phase::Stopping;
         }
@@ -311,6 +325,32 @@ impl App {
             Action::DiagramPageUp => tab.page(false),
             Action::DiagramPageDown => tab.page(true),
             Action::DiagramKeysOnly => tab.toggle_keys_only(),
+            Action::DiagramZoomIn | Action::DiagramZoomOut => {
+                let more = action == Action::DiagramZoomIn;
+                let changed = if more { tab.zoom_in() } else { tab.zoom_out() };
+                if !changed {
+                    self.status = Some(
+                        if more {
+                            text::DIAGRAM_ZOOM_MAX
+                        } else {
+                            text::DIAGRAM_ZOOM_MIN
+                        }
+                        .to_owned(),
+                    );
+                }
+            }
+            Action::DiagramSearch => tab.open_search(),
+            Action::DiagramSearchNext | Action::DiagramSearchPrevious => {
+                let forward = action == Action::DiagramSearchNext;
+                let reason = if tab.search.is_none() {
+                    text::DIAGRAM_NO_SEARCH
+                } else {
+                    text::DIAGRAM_NO_MATCH
+                };
+                if !tab.search_step(forward) {
+                    self.status = Some(reason.to_owned());
+                }
+            }
             _ => return self.perform_on_diagram_tab(action, index),
         }
         true
@@ -321,6 +361,14 @@ impl App {
         let tab = &self.tabs.diagrams[index];
         match action {
             Action::DiagramReload => self.read_diagram(),
+            Action::DiagramExport => {
+                if tab.model.entities.is_empty() {
+                    self.status = Some(text::DIAGRAM_EMPTY_EXPORT.to_owned());
+                } else {
+                    let name = rules::default_file_name(tab);
+                    self.modals.diagram_save = Some(DiagramSave::new(tab.id, &name));
+                }
+            }
             Action::DiagramCopy => {
                 let effect = rules::copy(tab);
                 self.apply(effect);
@@ -345,13 +393,73 @@ impl App {
         true
     }
 
+    /// Applies a key to the text of the search of the diagram on screen. `Enter` keeps the
+    /// matches and gives the keys back to the diagram, and `Esc` closes the search.
+    pub(super) fn on_diagram_search_key(&mut self, key: KeyEvent) {
+        let Some(tab) = self.diagram_mut() else {
+            return;
+        };
+        match key.code {
+            KeyCode::Enter => tab.keep_search(),
+            KeyCode::Esc => tab.close_search(),
+            KeyCode::Backspace => tab.search_backspace(),
+            KeyCode::Char(c) if (key.modifiers - KeyModifiers::SHIFT).is_empty() => {
+                tab.search_type(c);
+            }
+            _ => {}
+        }
+    }
+
+    /// Writes the picture of a diagram as SVG in a new file. A name that cannot be used
+    /// keeps the prompt open with the reason.
+    pub(super) fn save_diagram(&mut self, name: &str) {
+        let Some(window) = &self.modals.diagram_save else {
+            return;
+        };
+        let (id, kind, scale) = (window.tab, window.kind, window.scale);
+        let refuse = |app: &mut App, reason: String| {
+            if let Some(window) = &mut app.modals.diagram_save {
+                window.note = Some(reason);
+            }
+        };
+        let path = match rules::save_path(name) {
+            Ok(path) => path,
+            Err(reason) => return refuse(self, reason),
+        };
+        let svg = match kind {
+            ImageKind::Diagram => {
+                let Some(tab) = self.tabs.diagrams.iter().find(|tab| tab.id == id) else {
+                    self.modals.diagram_save = None;
+                    return;
+                };
+                tab.svg_scaled(scale)
+            }
+            ImageKind::Chart => match self.chart_svg(id, scale) {
+                Ok(svg) => svg,
+                Err(reason) => return refuse(self, reason),
+            },
+        };
+        match file::write_atomic(&path, svg.as_bytes(), Expect::Missing) {
+            Ok(_) => {
+                self.modals.diagram_save = None;
+                let shown = printable(&path.display().to_string());
+                self.status = Some(match kind {
+                    ImageKind::Diagram => text::diagram_saved(&shown),
+                    ImageKind::Chart => text::chart_saved(&shown),
+                });
+            }
+            Err(WriteError::Changed) => refuse(self, text::DIAGRAM_SAVE_EXISTS.to_owned()),
+            Err(error) => refuse(self, text::export_failed(&error.to_string())),
+        }
+    }
+
     /// Selects the box under a click and starts a drag of the view.
     pub(super) fn on_diagram_press(&mut self, mouse: MouseEvent, position: Position) {
-        let area = self.layout.diagram;
+        let area = self.view.layout.diagram;
         if !area.contains(position) {
             return;
         }
-        self.navigator_focused = false;
+        self.workspace.navigator_focused = false;
         if let Some(tab) = self.diagram_mut() {
             tab.select_at(mouse.column - area.x, mouse.row - area.y);
         }
@@ -381,7 +489,7 @@ impl App {
     /// Moves the view with the wheel. It returns false when the pointer is not on the
     /// picture.
     pub(super) fn on_diagram_wheel(&mut self, mouse: MouseEvent, position: Position) -> bool {
-        if !self.layout.diagram.contains(position) {
+        if !self.view.layout.diagram.contains(position) {
             return false;
         }
         let Some(tab) = self.diagram_mut() else {

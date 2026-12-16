@@ -29,7 +29,8 @@ impl App {
     /// True when a range result of PromQL or LogQL opens as a chart. Without a store, the
     /// default applies.
     pub(super) fn chart_auto_open(&self) -> bool {
-        self.persist
+        self.config
+            .persist
             .as_ref()
             .map_or(crate::store::config::DEFAULT_CHART_AUTO_OPEN, |persist| {
                 persist.chart_auto_open
@@ -45,7 +46,45 @@ impl App {
         console
             .results
             .get(console.active)
-            .filter(|result| !result.plan && !result.table.columns.is_empty())
+            .filter(|result| !result.plan && !result.diff && !result.table.columns.is_empty())
+    }
+
+    /// A click on the chart of the active result: a legend item selects its series, a bar
+    /// or a column of the plot moves the cursor. Returns false without a chart on screen.
+    pub(super) fn on_chart_press(&mut self, position: ratatui::layout::Position) -> bool {
+        let area = self.view.layout.console.results;
+        let Some(chart) = self
+            .chart_result_mut()
+            .and_then(|result| result.chart.as_mut())
+        else {
+            return false;
+        };
+        match crate::ui::chart::chart_hit(area, chart, position) {
+            Some(crate::ui::chart::ChartHit::Series(index)) => chart.click_series(index),
+            Some(crate::ui::chart::ChartHit::Bar(index)) => chart.click_bar(index),
+            Some(crate::ui::chart::ChartHit::Point(x)) => chart.click_point(x),
+            None => {}
+        }
+        true
+    }
+
+    /// The wheel over the chart moves its cursor one point: down and right go forward.
+    /// Returns false without a chart on screen.
+    pub(super) fn on_chart_wheel(&mut self, forward: bool) -> bool {
+        let vim = self.vim();
+        let Some(result) = self
+            .chart_result_mut()
+            .filter(|result| result.chart.is_some())
+        else {
+            return false;
+        };
+        let action = if forward {
+            Action::GridRight
+        } else {
+            Action::GridLeft
+        };
+        result.on_action(action, false, vim);
+        true
     }
 
     fn chart_result_mut(&mut self) -> Option<&mut ResultTab> {
@@ -103,6 +142,79 @@ impl App {
         if self.run_expression(index, statement, ordinal) {
             self.console_mut().chart_number = Some(ordinal + 1);
         }
+    }
+
+    pub(super) fn chart_shown(&self) -> bool {
+        self.chart_result()
+            .is_some_and(|result| result.chart.is_some())
+    }
+
+    pub(super) fn open_chart_save(&mut self) {
+        let Some(result) = self.chart_result() else {
+            return;
+        };
+        let Some(chart) = result.chart.as_ref() else {
+            return;
+        };
+        match chart.data() {
+            None => {
+                self.status = Some(text::CHART_READING.to_owned());
+                return;
+            }
+            Some(Err(reason)) => {
+                self.status = Some((*reason).to_owned());
+                return;
+            }
+            Some(Ok(data)) if data.is_empty() => {
+                self.status = Some(text::CHART_EMPTY.to_owned());
+                return;
+            }
+            Some(Ok(_)) => {}
+        }
+        let name: String = self
+            .console()
+            .name
+            .chars()
+            .map(|c| {
+                if matches!(c, '/' | '\\' | ':') || c.is_control() {
+                    '-'
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let id = self.console().id;
+        self.modals.diagram_save = Some(super::modal::DiagramSave::chart(
+            id,
+            &format!("{name}-chart.svg"),
+        ));
+    }
+
+    pub(super) fn chart_svg(
+        &self,
+        id: crate::exec::ConsoleId,
+        scale: u32,
+    ) -> Result<String, String> {
+        let console = self
+            .tabs
+            .consoles
+            .iter()
+            .find(|console| console.id == id)
+            .ok_or_else(|| text::CHART_UNAVAILABLE.to_owned())?;
+        let result = console
+            .results
+            .get(console.active)
+            .ok_or_else(|| text::CHART_UNAVAILABLE.to_owned())?;
+        let chart = result
+            .chart
+            .as_ref()
+            .ok_or_else(|| text::CHART_UNAVAILABLE.to_owned())?;
+        let data = match chart.data() {
+            Some(Ok(data)) => data,
+            Some(Err(reason)) => return Err((*reason).to_owned()),
+            None => return Err(text::CHART_READING.to_owned()),
+        };
+        crate::chart::svg::to_svg(data, &chart.hidden, scale).map_err(str::to_owned)
     }
 
     pub(super) fn perform_chart(&mut self, action: Action) {

@@ -49,6 +49,11 @@ pub fn to_definition(entry: &ConnectionEntry, base: PathBuf) -> Definition {
     definition.schemas.clone_from(&entry.schemas);
     definition.pre_connect.clone_from(&entry.pre_connect);
     definition
+        .password_command
+        .clone_from(&entry.password_command);
+    definition.mask_columns.clone_from(&entry.mask_columns);
+    definition.startup_sql.clone_from(&entry.startup_sql);
+    definition
 }
 
 fn duckdb_target(entry: &ConnectionEntry) -> DuckdbTarget {
@@ -227,6 +232,9 @@ impl ConnectionEntry {
             loki_auth: None,
             loki_header: None,
             pre_connect: definition.pre_connect.clone(),
+            password_command: definition.password_command.clone(),
+            mask_columns: definition.mask_columns.clone(),
+            startup_sql: definition.startup_sql.clone(),
         }
     }
 }
@@ -309,6 +317,7 @@ fn network_entry(id: &str, definition: &Definition, target: &NetworkTarget) -> C
         | Engine::MySql
         | Engine::Redis
         | Engine::ClickHouse
+        | Engine::Trino
         | Engine::Libsql
         | Engine::Cassandra => {}
     }

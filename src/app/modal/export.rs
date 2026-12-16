@@ -26,7 +26,7 @@ pub(super) const VIEW: ModalView = ModalView {
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(window) = &app.modals.export_form {
-        app.layout.export = draw_export(frame, window, &app.theme);
+        app.view.layout.export = draw_export(frame, window, &app.view.theme);
     }
 }
 

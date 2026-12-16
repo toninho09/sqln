@@ -3,8 +3,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::common::{ctrl, key, select_row, temp_db};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crate::common::{ctrl, key, mouse, select_row, temp_db};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
@@ -104,12 +104,8 @@ impl Tree {
     }
 
     fn click(&mut self, column: u16, row: u16) {
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        }));
+        self.app
+            .on_event(mouse(MouseEventKind::Down(MouseButton::Left), column, row));
     }
 
     fn row_of(&mut self, text: &str) -> u16 {
@@ -145,7 +141,7 @@ fn a_connection_without_a_catalog_stays_closed_and_out_of_the_list() {
     let mut tree = Tree::conventional("filter-unread");
     tree.filter("orders");
     assert_eq!(tree.names(), ["orders", "v_orders"]);
-    assert!(tree.app.connections()[1].catalog.is_none());
+    assert!(tree.app.connections()[1].catalog().is_none());
     let connections = tree.app.connections();
     let rows = tree.app.navigator().rows(connections);
     assert!(rows.iter().all(|row| row.connection == 0));

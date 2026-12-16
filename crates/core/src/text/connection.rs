@@ -1,6 +1,6 @@
 //! The connection form, credentials, trust, and connection changes.
 
-use super::{HintPart, count, plural};
+use super::{HintPart, OPTION_CONNECT_WITHOUT_TLS, count, plural};
 
 pub const FORM_GENERAL: &str = "General";
 pub const FORM_ADDRESS: &str = "Address";
@@ -8,7 +8,8 @@ pub const FORM_CREDENTIALS: &str = "Credentials";
 pub const FORM_SECURITY: &str = "Security";
 pub const FORM_OPTIONS: &str = "Options";
 pub const DISCONNECTED: &str = "Disconnected.";
-pub const SESSION_IN_USE: &str = "A session is still in use. It closes at its end.";
+pub const SESSION_IN_USE: &str =
+    "A session is still in use: a running statement, an open transaction, or a pinned console.";
 pub const NOT_CONNECTED: &str = "This connection has no open session.";
 pub const FORM_TESTING: &str = "Testing the connection.";
 pub const FORM_TEST_EXTENSION: &str = "The test waits for the DuckDB extension.";
@@ -30,8 +31,7 @@ pub const FORM_POOL_ZERO: &str = "The pool limit must be 1 or more.";
 pub const FORM_CLIENT_PAIR: &str = "A client certificate needs its file and its key.";
 pub const FORM_TLS_FILES: &str = "TLS files need a connection with TLS.";
 pub const FORM_TLS_FILES_AUTO: &str = "TLS files need the value \"Verify the certificate\".";
-pub const FORM_CONNECTED: &str =
-    "This connection is connected. Disconnect it to change access, TLS, or the pool.";
+pub const FORM_CONNECTED: &str = "This connection is connected. Disconnect it or release its pinned console to change access, TLS, or the pool.";
 pub const FIELD_KIND: &str = "Type";
 pub const FIELD_NAME: &str = "Name";
 pub const FIELD_FOLDER: &str = "Folder";
@@ -235,6 +235,16 @@ pub const FIELD_BUSY: &str = "Lock limit (seconds)";
 pub const FIELD_POOL: &str = "Pool limit";
 pub const FIELD_READ_ONLY: &str = "Read only";
 pub const FIELD_PRODUCTION: &str = "Production";
+pub const FIELD_MASK_COLUMNS: &str = "Hide columns";
+pub const FORM_MASK_COLUMNS_LONG: &str =
+    "Hide columns takes at most 32 names of 128 characters, without control characters.";
+/// The note of a save whose hidden patterns match no loaded column.
+pub fn mask_unmatched(patterns: &[String]) -> String {
+    format!(
+        "Saved. No loaded column matches the hidden pattern {}. Columns load as you open tables, so check the spelling.",
+        patterns.join(", ")
+    )
+}
 pub const FIELD_SRV: &str = "SRV record";
 pub const FIELD_CLOUD_ID: &str = "Cloud ID";
 pub const FIELD_AUTH: &str = "Sign in with";
@@ -248,6 +258,7 @@ pub const FORM_CLOUD_ID_TLS: &str = "A Cloud ID always uses TLS. Choose Auto or 
 pub const FIELD_CONNECT: &str = "Connect limit (seconds)";
 pub const FIELD_SQL_TIMEOUT: &str = "Statement (s, 0 = none)";
 pub const FIELD_PRE_CONNECT: &str = "Run before connecting";
+pub const FIELD_PASSWORD_COMMAND: &str = "Password command";
 pub const FIELD_IDLE_TIMEOUT: &str = "Idle limit (s, 0 = none)";
 pub const BUTTON_TEST: &str = "Test connection";
 pub const BUTTON_SAVE: &str = "Save";
@@ -258,6 +269,7 @@ pub const VALUE_REDIS: &str = "Redis/Valkey";
 pub const VALUE_KAFKA: &str = "Kafka";
 pub const VALUE_DATABRICKS: &str = "Databricks";
 pub const VALUE_CLICKHOUSE: &str = "ClickHouse";
+pub const VALUE_TRINO: &str = "Trino";
 pub const VALUE_LIBSQL: &str = "libSQL/Turso";
 pub const VALUE_MONGODB: &str = "MongoDB";
 pub const VALUE_ELASTICSEARCH: &str = "Elasticsearch/OpenSearch";
@@ -361,6 +373,37 @@ pub const PRE_CONNECT_PORT: &str =
 pub const PRE_CONNECT_ADDRESS: &str =
     "An HTTP source with a command before the connection needs a host name, not an IP address.";
 
+pub const PASSWORD_COMMAND_ENGINE: &str =
+    "Only PostgreSQL and MySQL connections can take the password from a command.";
+pub const PASSWORD_COMMAND_LINE: &str =
+    "The password command must be one line without control characters.";
+pub const PASSWORD_COMMAND_PRE_CONNECT: &str = "A password command cannot work with a command before the connection: the tunnel stays open, and the token changes at each session.";
+pub const PASSWORD_COMMAND_LINE_OUTPUT: &str =
+    "The password command wrote more than one line. A token is one line.";
+pub const PASSWORD_COMMAND_EMPTY: &str = "The password command wrote no token.";
+pub const PASSWORD_COMMAND_LONG: &str =
+    "The password command wrote more than 16 KiB. A token is shorter.";
+pub const PASSWORD_COMMAND_STOPPED: &str =
+    "SQLN stopped the password command, because the connection closed.";
+pub const PASSWORD_COMMAND_LIMIT: &str = "The password command did not end in time.";
+
+pub fn password_command_no_start(error: &std::io::Error) -> String {
+    format!("SQLN cannot start the password command: {error}")
+}
+
+/// The command ended with an error. `messages` are the first line of its standard error.
+pub fn password_command_ended(status: &str, messages: &str) -> String {
+    let ended = format!("The password command failed ({status}).");
+    if messages.is_empty() {
+        ended
+    } else {
+        format!("{ended} It wrote: {messages}")
+    }
+}
+
+/// The server refused the token that the command wrote.
+pub const PASSWORD_COMMAND_REFUSED: &str = "The server refused the token of the password command. Check the user, the region, and the TLS mode of the connection.";
+
 pub const PRE_CONNECT_STOPPED: &str =
     "SQLN stopped the command before the connection, because the connection closed.";
 
@@ -391,6 +434,9 @@ pub fn fix_hint(fix: crate::failure::Fix) -> String {
         Fix::TlsOff => format!(
             "the server has no TLS. In the connection, set {FIELD_TLS} to {VALUE_TLS_AUTO} or {VALUE_TLS_OFF}."
         ),
+        Fix::PlainFallback => format!(
+            "the remote server has no TLS, so the password and the data would travel without encryption. In the interface, answer \"{OPTION_CONNECT_WITHOUT_TLS}\"; with --execute, describe, or watch, use --yes; or in the connection set {FIELD_TLS} to {VALUE_TLS_OFF}."
+        ),
         Fix::TlsOn => format!(
             "the server needs TLS. In the connection, set {FIELD_TLS} to {VALUE_TLS_AUTO} or \"{VALUE_TLS_VERIFY}\"."
         ),
@@ -409,6 +455,9 @@ pub fn fix_hint(fix: crate::failure::Fix) -> String {
         Fix::Socket => format!("the socket file does not exist. Change {FIELD_HOST}, or start the server."),
         Fix::PreConnect => format!(
             "check {FIELD_PRE_CONNECT} in the connection, or run the command in a shell."
+        ),
+        Fix::PasswordCommand => format!(
+            "check {FIELD_PASSWORD_COMMAND} in the connection, or run the command in a shell."
         ),
         Fix::File => format!("SQLN cannot open the file. Change {FIELD_FILE}, or check its permissions."),
         Fix::ServerRule => format!(
@@ -435,4 +484,18 @@ pub fn fix_hint(fix: crate::failure::Fix) -> String {
         ),
     };
     format!("Hint: {advice}")
+}
+
+pub const STARTUP_SQL_UNSUPPORTED: &str = "This source does not run startup SQL.";
+pub const FIELD_STARTUP_SQL: &str = "Startup SQL";
+pub const STARTUP_SQL_HINT: &str = "Ctrl+S keep · Esc cancel";
+pub const STARTUP_SQL_SOURCE: &str =
+    "Startup SQL applies to PostgreSQL, MySQL, SQLite, and DuckDB connections.";
+pub const STARTUP_SQL_LONG: &str =
+    "Startup SQL takes at most 4096 characters, without control characters.";
+pub const STARTUP_SQL_GUARDED: &str = "A read-only or production connection runs only SET, RESET, and USE of the session as startup SQL, because the startup runs before the session turns read-only.";
+
+/// The failure of a statement of the startup SQL of a connection, numbered from 1.
+pub fn startup_sql_failed(index: usize, error: &str) -> String {
+    format!("Startup statement {index} failed: {error}")
 }

@@ -1,6 +1,7 @@
 use std::io::{IsTerminal, Write, stderr, stdin, stdout};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use sqln::app::{Options, run};
 use sqln::batch;
@@ -43,6 +44,8 @@ enum Mode {
     Describe,
     /// `sqln connections test`.
     Test,
+    /// `sqln watch`.
+    Watch,
 }
 
 impl Mode {
@@ -51,6 +54,7 @@ impl Mode {
             Self::Open => text::HELP,
             Self::Describe => text::CLI_TOPIC_DESCRIBE,
             Self::Test => text::CLI_TOPIC_CONNECTIONS,
+            Self::Watch => text::CLI_TOPIC_WATCH,
         }
     }
 }
@@ -85,6 +89,11 @@ struct Cli {
     object: Option<String>,
     schema: Option<String>,
     ddl: bool,
+    /// The options of `watch`.
+    interval: Option<u64>,
+    when: Option<batch::Condition>,
+    exec: Option<String>,
+    exit_on_match: bool,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
@@ -100,6 +109,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
         Some("version") => alone(args, Command::Version, text::HELP, "Use sqln version."),
         Some("connections") => connections(args),
         Some("completions") => completions(args),
+        Some("watch") => options(args, Mode::Watch),
         Some("help") => help(args),
         Some(_) => options(args, Mode::Describe),
         None => options(args, Mode::Open),
@@ -180,7 +190,9 @@ fn options(mut args: impl Iterator<Item = String>, mode: Mode) -> Result<Command
                 let format = match args.next().as_deref() {
                     Some("csv") => ExportFormat::Csv,
                     Some("json") => ExportFormat::Json,
-                    _ => return Err("--output needs csv or json.".into()),
+                    Some("markdown") => ExportFormat::Markdown,
+                    Some("parquet") => ExportFormat::Parquet,
+                    _ => return Err("--output needs csv, json, markdown, or parquet.".into()),
                 };
                 if cli.output.replace(format).is_some() {
                     return Err("Use --output only once.".into());
@@ -215,6 +227,29 @@ fn options(mut args: impl Iterator<Item = String>, mode: Mode) -> Result<Command
                 }
             }
             "--ddl" => cli.ddl = true,
+            "--interval" => {
+                let seconds = args
+                    .next()
+                    .and_then(|text| text.parse::<u64>().ok())
+                    .filter(|seconds| *seconds >= 1)
+                    .ok_or("--interval needs a whole number of seconds, 1 or more.")?;
+                if cli.interval.replace(seconds).is_some() {
+                    return Err("Use --interval only once.".into());
+                }
+            }
+            "--when" => {
+                let text = args.next().ok_or(batch::WHEN_USAGE)?;
+                if cli.when.replace(batch::Condition::parse(&text)?).is_some() {
+                    return Err("Use --when only once.".into());
+                }
+            }
+            "--exec" => {
+                let command = args.next().ok_or("--exec needs a command.")?;
+                if cli.exec.replace(command).is_some() {
+                    return Err("Use --exec only once.".into());
+                }
+            }
+            "--exit-on-match" => cli.exit_on_match = true,
             "--yes" => cli.yes = true,
             "--single-transaction" => cli.single_transaction = true,
             "--continue-on-error" => cli.continue_on_error = true,
@@ -269,12 +304,37 @@ fn options(mut args: impl Iterator<Item = String>, mode: Mode) -> Result<Command
     Ok(Command::Run(Box::new(cli)))
 }
 
+/// Refuses the connection options that a read does not use. A read changes nothing,
+/// so an option of a write or of a pool has no effect. `--max-scan` keeps its own
+/// refusal in `batch::resolve`.
+fn read_options(cli: &Cli, command: &str) -> Result<(), String> {
+    const READ_OPTIONS: &[OptionName] = &[
+        OptionName::ReadOnly,
+        OptionName::ConnectTimeout,
+        OptionName::SqlTimeout,
+        OptionName::RegistryUser,
+    ];
+    let refused = OptionName::ALL.into_iter().find(|name| {
+        cli.connection_options.has(*name)
+            && *name != OptionName::MaxScan
+            && !READ_OPTIONS.contains(name)
+    });
+    if let Some(name) = refused {
+        let accepted: Vec<&str> = READ_OPTIONS.iter().map(|name| name.flag()).collect();
+        return Err(format!(
+            "sqln {command} takes {} of the connection options. {} changes nothing in a read.",
+            accepted.join(", "),
+            name.flag()
+        ));
+    }
+    Ok(())
+}
+
 /// Gives the words their places, and refuses the options that do not work together.
 fn check(cli: &mut Cli, mut words: Vec<String>) -> Result<(), String> {
     let writes = cli.script.is_some()
         || cli.dialect.is_some()
         || cli.execute.is_some()
-        || cli.yes
         || cli.single_transaction
         || cli.continue_on_error;
     match cli.mode {
@@ -286,29 +346,9 @@ fn check(cli: &mut Cli, mut words: Vec<String>) -> Result<(), String> {
         }
         Mode::Describe => {
             if writes {
-                return Err("sqln describe takes no --execute, --script, --dialect, --yes, --single-transaction, or --continue-on-error.".into());
+                return Err("sqln describe takes no --execute, --script, --dialect, --single-transaction, or --continue-on-error.".into());
             }
-            // A read changes nothing, so an option of a write or of a pool has no effect.
-            // `--max-scan` keeps its own refusal in `batch::resolve`.
-            const READ_OPTIONS: &[OptionName] = &[
-                OptionName::ReadOnly,
-                OptionName::ConnectTimeout,
-                OptionName::SqlTimeout,
-                OptionName::RegistryUser,
-            ];
-            let refused = OptionName::ALL.into_iter().find(|name| {
-                cli.connection_options.has(*name)
-                    && *name != OptionName::MaxScan
-                    && !READ_OPTIONS.contains(name)
-            });
-            if let Some(name) = refused {
-                let accepted: Vec<&str> = READ_OPTIONS.iter().map(|name| name.flag()).collect();
-                return Err(format!(
-                    "sqln describe takes {} of the connection options. {} changes nothing in a read.",
-                    accepted.join(", "),
-                    name.flag()
-                ));
-            }
+            read_options(cli, "describe")?;
             let mut words = words.into_iter();
             if cli.connection.is_none() {
                 cli.target = Some(
@@ -322,8 +362,34 @@ fn check(cli: &mut Cli, mut words: Vec<String>) -> Result<(), String> {
                 return Err("sqln describe takes one object.".into());
             }
         }
+        Mode::Watch => {
+            if cli.script.is_some()
+                || cli.dialect.is_some()
+                || cli.output.is_some()
+                || cli.single_transaction
+                || cli.continue_on_error
+            {
+                return Err("sqln watch takes no --script, --dialect, --output, --single-transaction, or --continue-on-error.".into());
+            }
+            if cli.execute.is_none() {
+                return Err("sqln watch needs --execute <SQL>.".into());
+            }
+            read_options(cli, "watch")?;
+            let mut words = words.into_iter();
+            if cli.connection.is_none() {
+                cli.target = Some(
+                    words
+                        .next()
+                        .ok_or("sqln watch needs a target or --connection <name>.")?,
+                );
+            }
+            if words.next().is_some() {
+                return Err("sqln watch takes one target.".into());
+            }
+        }
         Mode::Test => {
             let others = writes
+                || cli.yes
                 || cli.connection.is_some()
                 || cli.output.is_some()
                 || cli.schema.is_some()
@@ -342,11 +408,16 @@ fn check(cli: &mut Cli, mut words: Vec<String>) -> Result<(), String> {
     if cli.scope.is_some() && cli.connection.is_none() {
         return Err("--scope needs --connection.".into());
     }
+    let watching =
+        cli.interval.is_some() || cli.when.is_some() || cli.exec.is_some() || cli.exit_on_match;
+    if cli.mode != Mode::Watch && watching {
+        return Err("--interval, --when, --exec, and --exit-on-match need sqln watch.".into());
+    }
     if cli.mode != Mode::Describe && (cli.schema.is_some() || cli.ddl) {
         return Err("--schema and --ddl need sqln describe.".into());
     }
     match cli.mode {
-        Mode::Test => {}
+        Mode::Test | Mode::Watch => {}
         Mode::Describe => {
             if cli.ddl && cli.object.is_none() {
                 return Err("--ddl needs an object.".into());
@@ -622,8 +693,29 @@ fn without_interface(cli: Cli) -> ExitCode {
                 schema: cli.schema,
                 ddl: cli.ddl,
                 output: cli.output,
+                yes: cli.yes,
             },
         ),
+        Mode::Watch => {
+            let Some(execute) = cli.execute else {
+                unreachable!("Watch needs --execute.");
+            };
+            let sql = match execute {
+                dash if dash == "-" => batch::read_standard_input(),
+                sql => Ok(sql),
+            };
+            sql.and_then(|sql| {
+                batch::watch(batch::Watch {
+                    access,
+                    sql,
+                    interval: Duration::from_secs(cli.interval.unwrap_or(10)),
+                    when: cli.when.unwrap_or(batch::Condition::Rows),
+                    exec: cli.exec,
+                    exit_on_match: cli.exit_on_match,
+                    yes: cli.yes,
+                })
+            })
+        }
         Mode::Open => {
             // `check` sends `Open` without `--execute` to the interface.
             let Some(execute) = cli.execute else {

@@ -27,24 +27,30 @@ pub const OPTIONS: &[&str] = &[
     "--storage-endpoint",
     "--log",
     "--dialect",
+    "--interval",
+    "--when",
+    "--exec",
+    "--exit-on-match",
 ];
 
 /// The words that name a command when they come first on the command line. The parser
 /// of the binary, the completions, and a test of `tests/cli.rs` read this one list.
-pub const COMMANDS: [&str; 6] = [
+pub const COMMANDS: [&str; 7] = [
     "mcp",
     "connections",
     "completions",
     "describe",
+    "watch",
     "help",
     "version",
 ];
 
 /// The topics of `sqln help <topic>`. The last six are the guides of the query
 /// languages of SQLN: Kafka, MongoDB, Elasticsearch, Cassandra, Prometheus, and Loki.
-pub const HELP_TOPICS: [&str; 11] = [
+pub const HELP_TOPICS: [&str; 12] = [
     "describe",
     "execute",
+    "watch",
     "connections",
     "completions",
     "mcp",
@@ -60,8 +66,10 @@ pub const HELP: &str = "\
 sqln: terminal database client
 
 Usage: sqln [options] [target]
-       sqln <target> --execute <SQL> [--output csv|json]
+       sqln <target> --execute <SQL> [--output csv|json|markdown|parquet]
        sqln describe <target> [<object>] [options]
+       sqln watch <target> --execute <SQL> [--interval <s>] [--when <condition>]
+                  [--exec <command>] [--exit-on-match]
        sqln connections list [--project <folder>] [--output json]
        sqln connections test <name> [options]
        sqln completions bash|zsh|fish
@@ -72,13 +80,15 @@ Usage: sqln [options] [target]
 Commands:
   describe              List the schemas and objects of a database, or show the
                          structure of one object.
+  watch                 Run one read every few seconds and react when its result
+                         meets a condition.
   connections list      Print the name, the scope, and the kind of each saved
                          connection. --output json adds readOnly and production.
   connections test      Open one session of a saved connection, then close it.
   completions <shell>   Print the completion script of bash, zsh, or fish.
   mcp                   Serve MCP over stdio for open SQLN instances. Select an
                          instance and approve access in its terminal interface.
-  help [topic]          Show this text, or a topic: describe, execute,
+  help [topic]          Show this text, or a topic: describe, execute, watch,
                          connections, completions, mcp, kafka, mongodb,
                          elasticsearch, cassandra, prometheus, or loki.
   version               Show the version.
@@ -99,7 +109,7 @@ Options:
   --execute <SQL>       Run SQL without the terminal interface. Several
                          instructions run in order. Use - to read the script
                          from standard input, up to 10 MiB.
-  --output csv|json     Set the result format of --execute and describe. Every
+  --output csv|json|markdown|parquet     Set the result format of --execute and describe. Every
                          result set is written in order. Without it, --execute
                          keeps standard output empty, and describe writes TSV.
   -c, --connection <name> Open the interface on a saved connection, or use it
@@ -114,8 +124,11 @@ Options:
   --continue-on-error   Keep running after a failed instruction and report
                          every failure. The exit code still marks a failure.
   --yes                 Authorize protected execution, database creation,
-                        and DuckDB extension downloads and file copies.
-                         Without it, SQLN asks on the terminal. Trust stays separate.
+                         DuckDB extension downloads and file copies, and a
+                         connection without TLS to a remote server without
+                         TLS. Execute takes it for all of them; describe and
+                         watch take it for the last two. Without it, SQLN
+                         asks on the terminal. Trust stays separate.
   --password-file <file> Read the password of a command without the interface.
                          Otherwise use SQLN_PASSWORD, then a saved credential,
                          then a terminal question.
@@ -127,6 +140,13 @@ Options:
                          Set the region of an s3 or gs data file.
   --storage-endpoint <url>
                          Set the endpoint of an s3, gs, or azure data file.
+  --interval <seconds>   Wait this long between the runs of watch. 10 by default,
+                         1 at least.
+  --when <condition>     The condition of watch: rows>0 (default), rows=0,
+                         changed, or <column> <op> <number> on the first row.
+  --exec <command>       Run this command through the shell when the condition
+                         of watch goes from false to true.
+  --exit-on-match        End watch with exit code 0 at the first match.
   --log <file>           Write a log of events, without SQL or values.
   -h, --help             Show this text. After a command, show its topic.
   -V, --version          Show the version.
@@ -156,9 +176,9 @@ Connection options (they need a target and last for this session):
 
 Development options:
   --dialect <name>       Use postgres, mysql, sqlite, duckdb, redis, kafka,
-                         databricks, clickhouse, mongodb, elasticsearch,
-                         cassandra, prometheus, or loki for a console
-                         without a connection.
+                         databricks, clickhouse, trino, mongodb,
+                         elasticsearch, cassandra, prometheus, or loki for a
+                         console without a connection.
 
 Examples:
   sqln app.db --execute \"SELECT * FROM users\" --output json
@@ -204,7 +224,7 @@ gives its fields. Redis and MongoDB have no structure.
   --schema <name>        Read only this schema, or find the object in it.
   --ddl                  Write the DDL of the object. PostgreSQL, MySQL, SQLite,
                          and libSQL give it.
-  --output csv|json      Set the format. The default is TSV with a header.
+  --output csv|json|markdown|parquet      Set the format. The default is TSV with a header.
   --scope global|project Select the scope of a saved connection name.
   --project <folder>     Use the project in this folder.
   --password-file <file> Read the password. Next come SQLN_PASSWORD, a saved
@@ -242,7 +262,7 @@ Standard output holds only the results, in the format of --output. Without
 --output it stays empty, and the error stream gets the row counts. Several
 instructions run in order on one session.
 
-  --output csv|json      Set the result format. JSON writes one array for each set.
+  --output csv|json|markdown|parquet      Set the result format. JSON writes one array for each set.
   --read-only            Refuse changes to data. Not for Kafka.
   --single-transaction   Run all instructions in one transaction.
   --continue-on-error    Keep running after a failed instruction.
@@ -263,6 +283,47 @@ Examples:
   sqln app.db --execute - --single-transaction < migration.sql
 
 Exit codes: 0 success, 1 failure or refusal, 2 invalid arguments.
+";
+
+pub const CLI_TOPIC_WATCH: &str = "\
+sqln watch: run one read again and again, and react to its result
+
+Usage: sqln watch <target> --execute <SQL> [--interval <seconds>] [--when <condition>]
+                  [--exec <command>] [--exit-on-match] [options]
+       sqln watch -c <name> --execute <SQL> [--interval <seconds>] [--when <condition>]
+                  [--exec <command>] [--exit-on-match] [options]
+
+The session is read-only, and the text holds one statement that reads. SQLN keeps
+one session open and runs the statement every interval. Each run writes one line to
+standard output: the time in UTC, the number of rows, and match or no match. The
+rows are never stored.
+
+  --interval <seconds>   Wait this long between runs. 10 by default, 1 at least.
+  --when <condition>     rows>0 (default), rows=0, changed, or
+                         <column> <op> <number>, with op one of >, >=, <, <=, =,
+                         or !=. The comparison reads the first row. changed
+                         compares with the previous run, so the first run does
+                         not match.
+  --exec <command>       Run the command through the shell when the condition
+                         goes from false to true, not at each run. The values
+                         go in SQLN_WATCH_CONNECTION, SQLN_WATCH_ROWS, and
+                         SQLN_WATCH_VALUE (the first value of the first row),
+                         never inside the text of the command.
+  --exit-on-match        End with exit code 0 at the first match.
+  --read-only, --password-file, --storage-key, --storage-key-file,
+  --storage-region, --storage-endpoint, --connect-timeout, --sql-timeout,
+  --registry-user, --log, --project, --scope    As in --execute.
+
+A run that fails prints its reason on the error stream. Three failures in a row end
+the command with exit code 1. SIGINT and SIGTERM end it with exit code 0. The audit
+log of a production connection records each run with the source watch.
+
+Examples:
+  sqln watch -c shop --execute \"SELECT count(*) AS n FROM jobs WHERE state = 'failed'\" --when \"n > 0\" --exec 'notify-send \"failed jobs: $SQLN_WATCH_VALUE\"'
+  sqln watch app.db --execute \"SELECT max(id) FROM events\" --when changed --interval 2
+  sqln watch -c shop --execute \"SELECT 1 FROM orders WHERE status = 'paid'\" --exit-on-match
+
+Exit codes: 0 stop by signal or --exit-on-match, 1 failure, 2 invalid arguments.
 ";
 
 pub const CLI_TOPIC_CONNECTIONS: &str = "\

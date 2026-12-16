@@ -204,7 +204,7 @@ fn the_palette_goes_to_a_table_of_a_catalog_in_memory_and_to_a_saved_console() {
     palette_filter(&mut session, "table: main.");
     session.assert_sees("Table: main.fruits — one");
     session.assert_not_sees("stones");
-    assert!(session.app.connections()[1].catalog.is_none());
+    assert!(session.app.connections()[1].catalog().is_none());
     session.code(KeyCode::Enter);
     session.pump_until("the table did not load", |session| {
         session.app.table().is_some_and(|tab| !tab.is_busy())
@@ -221,4 +221,110 @@ fn the_palette_goes_to_a_table_of_a_catalog_in_memory_and_to_a_saved_console() {
     session.assert_sees("— one");
     session.code(KeyCode::Enter);
     assert_eq!(session.app.console().editor.text(), "SELECT 'kept';");
+}
+
+#[test]
+fn the_global_search_finds_columns_console_text_and_history_of_every_connection() {
+    let (store, base) = global_only("p-search");
+    let one = database(&base, "one", "CREATE TABLE fruits (weight INTEGER);");
+    let two = database(&base, "two", "");
+    write_config(
+        &store.global,
+        "{}",
+        &[
+            sqlite_entry("g1", "one", &one.display().to_string()),
+            sqlite_entry("g2", "two", &two.display().to_string()),
+        ],
+    );
+    let mut lines = Vec::new();
+    for (connection, sql) in [
+        ("g2", "SELECT zebra_total FROM stripes;"),
+        ("g1", "SELECT 1;"),
+    ] {
+        sqln::store::history::push_line(
+            &mut lines,
+            &sqln::store::history::Entry {
+                at: 1,
+                connection: connection.to_owned(),
+                ok: true,
+                sql: sql.to_owned(),
+            },
+        );
+    }
+    sqln::store::history::append(&store.global, &lines).unwrap();
+    let mut session = Session::start(&store);
+    session.type_and_save("SELECT 'kept_marker';");
+    crate::common::select_row(&mut session.app, 0, &[RowKind::Table], "fruits");
+    // The columns arrive when the explorer opens the table node.
+    session.code(KeyCode::Right);
+    session.pump_until("the columns did not load", |session| {
+        crate::common::screen(&mut session.app).contains("weight")
+    });
+
+    session.prefix('G');
+    session.write("@column weight");
+    session.assert_sees("Column: main.fruits.weight");
+    session.code(KeyCode::Esc);
+
+    session.prefix('G');
+    session.write("@history zebra");
+    session.pump_until("the history did not arrive", |session| {
+        crate::common::screen(&mut session.app).contains("History: SELECT zebra_total")
+    });
+    session.assert_not_sees("SELECT 1;");
+    session.code(KeyCode::Enter);
+    assert_eq!(
+        session.app.console().editor.text(),
+        "SELECT zebra_total FROM stripes;",
+        "the text opens without running"
+    );
+    assert!(session.app.console().results.is_empty());
+
+    session.prefix('G');
+    session.write("kept_marker");
+    session.pump_until("the console did not arrive", |session| {
+        crate::common::screen(&mut session.app).contains("Console: ")
+    });
+    session.code(KeyCode::Esc);
+    session.prefix('G');
+    session.write("nothing-like-this");
+    session.pump_until("the search did not end", |session| {
+        crate::common::screen(&mut session.app).contains("Nothing matches. Open a connection")
+    });
+}
+
+#[test]
+fn a_search_that_reads_the_files_rings_the_main_loop_for_its_slices() {
+    // Regression: a slice of the files reached the screen only at the next key or at the
+    // end of the idle limit of the main loop.
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let (store, base) = global_only("p-search-wake");
+    let one = database(&base, "one", "");
+    write_config(
+        &store.global,
+        "{}",
+        &[sqlite_entry("g1", "one", &one.display().to_string())],
+    );
+    let mut session = Session::start(&store);
+    session.type_and_save("SELECT 'kept_wake';");
+    let rings = Arc::new(AtomicUsize::new(0));
+    let count = rings.clone();
+    session.app.wake().install(move || {
+        count.fetch_add(1, Ordering::Relaxed);
+    });
+    session.prefix('G');
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while rings.load(Ordering::Relaxed) == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "the reads did not ring the main loop"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    session.write("kept_wake");
+    session.pump_until("the console did not arrive", |session| {
+        crate::common::screen(&mut session.app).contains("Console: ")
+    });
 }

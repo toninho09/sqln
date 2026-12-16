@@ -47,7 +47,7 @@ pub fn current(connections: &[Connection], scope: Scope) -> Arrangement {
         .iter()
         .filter(|connection| connection.scope() == Some(scope))
         .filter_map(|connection| {
-            let id = connection.key.as_ref()?.id.clone();
+            let id = connection.key()?.id.clone();
             Some((id, connection.folder().map(str::to_owned)))
         })
         .collect();
@@ -57,7 +57,7 @@ pub fn current(connections: &[Connection], scope: Scope) -> Arrangement {
 /// Applies a new order to the list: the folders, then the places in the scope.
 pub fn apply(connections: &mut [Connection], arrangement: &Arrangement) {
     let rank = |connection: &Connection| {
-        let id = &connection.key.as_ref()?.id;
+        let id = &connection.key()?.id;
         arrangement.order.iter().position(|(own, _)| own == id)
     };
     for connection in connections.iter_mut() {
@@ -67,9 +67,7 @@ pub fn apply(connections: &mut [Connection], arrangement: &Arrangement) {
         let Some(place) = rank(connection) else {
             continue;
         };
-        if let Some(definition) = &mut connection.definition {
-            definition.folder.clone_from(&arrangement.order[place].1);
-        }
+        connection.set_folder(&arrangement.order[place].1);
     }
     let keys: std::collections::HashMap<_, _> = connections
         .iter()
@@ -451,8 +449,7 @@ impl Tree {
     fn arrangement(&self, connections: &[Connection]) -> Arrangement {
         let id = |index: usize| {
             connections[index]
-                .key
-                .as_ref()
+                .key()
                 .map_or_else(String::new, |key| key.id.clone())
         };
         let order = self

@@ -18,12 +18,23 @@ pub(super) const VIEW: ModalView = ModalView {
         }
     },
     draw,
-    hint: |_| Some(text::HINT_PALETTE),
+    hint: |app| {
+        let search = app
+            .modals
+            .palette
+            .as_ref()
+            .is_some_and(|window| window.is_search());
+        Some(if search {
+            text::HINT_GLOBAL_SEARCH
+        } else {
+            text::HINT_PALETTE
+        })
+    },
     ..ModalView::BASE
 };
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(window) = &app.modals.palette {
-        app.layout.palette = draw_palette(frame, window, &app.theme);
+        app.view.layout.palette = draw_palette(frame, window, &app.view.theme);
     }
 }

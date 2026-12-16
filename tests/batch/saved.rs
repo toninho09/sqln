@@ -298,3 +298,139 @@ fn yes_does_not_authorize_a_saved_destination_or_a_new_project_path() {
         fs::read(store.global.dir.join("trust.json")).unwrap()
     );
 }
+
+fn audit_records(home: &Home) -> Vec<Value> {
+    let Ok(text) = fs::read_to_string(home.0.join("sqln/audit.jsonl")) else {
+        return Vec::new();
+    };
+    text.lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_production_run_leaves_a_record_when_the_audit_is_on() {
+    let home = Home::new();
+    let path = home.database();
+    home.config_with(
+        false,
+        json!({"auditProduction":true}),
+        json!([{"id":"g1","name":"one","kind":"sqlite","file":path,"production":true}]),
+    );
+    let output = home.run(&[
+        "--connection",
+        "one",
+        "--execute",
+        "INSERT INTO items VALUES (3); SELECT id FROM items",
+        "--output",
+        "csv",
+        "--yes",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let records = audit_records(&home);
+    assert_eq!(records.len(), 2, "{records:?}");
+    assert_eq!(records[0]["connection"], "one");
+    assert_eq!(records[0]["source"], "batch");
+    assert_eq!(records[0]["sql"], "INSERT INTO items VALUES (3)");
+    assert_eq!(records[0]["status"], "ok");
+    assert_eq!(records[0]["rows"], 1);
+    assert_eq!(records[1]["sql"], "SELECT id FROM items");
+    assert_eq!(records[1]["rows"], 3);
+}
+
+#[test]
+fn the_audit_stays_empty_without_the_option_or_without_production() {
+    let home = Home::new();
+    let path = home.database();
+    let args = [
+        "--connection",
+        "one",
+        "--execute",
+        "SELECT 1",
+        "--output",
+        "csv",
+        "--yes",
+    ];
+    home.config(
+        false,
+        json!([{"id":"g1","name":"one","kind":"sqlite","file":path,"production":true}]),
+    );
+    assert_eq!(home.run(&args).status.code(), Some(0));
+    assert_eq!(audit_records(&home), Vec::<Value>::new());
+    home.config_with(
+        false,
+        json!({"auditProduction":true}),
+        json!([{"id":"g1","name":"one","kind":"sqlite","file":path}]),
+    );
+    assert_eq!(home.run(&args).status.code(), Some(0));
+    assert_eq!(audit_records(&home), Vec::<Value>::new());
+}
+
+#[test]
+fn a_refused_production_run_leaves_no_record() {
+    let home = Home::new();
+    let path = home.database();
+    home.config_with(
+        false,
+        json!({"auditProduction":true}),
+        json!([{"id":"g1","name":"one","kind":"sqlite","file":path,"production":true}]),
+    );
+    let output = home.run(&[
+        "--connection",
+        "one",
+        "--execute",
+        "DELETE FROM items",
+        "--output",
+        "csv",
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(audit_records(&home), Vec::<Value>::new());
+}
+
+#[test]
+fn a_failed_audit_write_warns_without_stopping_batch_or_watch() {
+    let home = Home::new();
+    let path = home.database();
+    home.config_with(
+        false,
+        json!({"auditProduction":true}),
+        json!([{"id":"g1","name":"one","kind":"sqlite","file":path,"production":true}]),
+    );
+    fs::create_dir(home.0.join("sqln/audit.jsonl")).unwrap();
+
+    let batch = home.run(&[
+        "--connection",
+        "one",
+        "--execute",
+        "SELECT 1; SELECT 2",
+        "--output",
+        "csv",
+    ]);
+    assert_eq!(batch.status.code(), Some(0), "{batch:?}");
+    let stderr = String::from_utf8_lossy(&batch.stderr);
+    assert_eq!(
+        stderr
+            .matches("The audit log of production did not save:")
+            .count(),
+        1,
+        "{stderr}"
+    );
+
+    let watch = home.run(&[
+        "watch",
+        "--connection",
+        "one",
+        "--execute",
+        "SELECT 1",
+        "--exit-on-match",
+    ]);
+    assert_eq!(watch.status.code(), Some(0), "{watch:?}");
+    let stderr = String::from_utf8_lossy(&watch.stderr);
+    assert_eq!(
+        stderr
+            .matches("The audit log of production did not save:")
+            .count(),
+        1,
+        "{stderr}"
+    );
+}

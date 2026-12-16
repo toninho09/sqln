@@ -53,7 +53,7 @@ fn a_move_and_close_keep_the_latest_edits_after_the_console_changes_id() {
     pump(&mut app, Instant::now());
     let original = app.console().id;
     let script = script_id(&app);
-    let target = app.connections[1].id;
+    let target = app.workspace.connections[1].id;
     let (started, mut release) = gate(&mut app);
     app.associate(original, target);
     started.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -72,13 +72,14 @@ fn a_move_and_close_keep_the_latest_edits_after_the_console_changes_id() {
 }
 
 fn association_target(app: &mut App, root: &Root, scope: Scope) -> (ConnectionId, Root) {
-    let target = app.connections[1].id;
+    let target = app.workspace.connections[1].id;
     let destination = match scope {
         Scope::Global => root.clone(),
         Scope::Project => {
             let project = Root::project(&root.dir.join("project"));
-            app.persist.as_mut().unwrap().store.project = Some(project.clone());
-            app.connections[1].key.as_mut().unwrap().scope = scope;
+            app.config.persist.as_mut().unwrap().store.project = Some(project.clone());
+            let key = app.workspace.connections[1].key().cloned().unwrap();
+            app.workspace.connections[1].set_key(Some(ConnectionKey { scope, ..key }));
             project
         }
     };
@@ -133,12 +134,12 @@ fn association_blocks_runs_while_it_saves_the_source_text() {
     let (mut app, _) = app();
     app.on_event(Event::Paste("SELECT 1;".into()));
     app.ensure_file(0);
-    let target = app.connections[1].id;
+    let target = app.workspace.connections[1].id;
     let (started, mut release) = gate(&mut app);
     app.associate(app.console().id, target);
     started.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(
-        app.persist.as_ref().unwrap().saves[&app.console().id]
+        app.config.persist.as_ref().unwrap().saves[&app.console().id]
             .association_running
             .is_none()
     );
@@ -155,7 +156,7 @@ fn association_in_the_queue_blocks_only_its_console() {
     app.save_now();
     pump(&mut app, Instant::now());
     let source = app.console().connection.unwrap();
-    let target = app.connections[1].id;
+    let target = app.workspace.connections[1].id;
     let (started, mut release) = gate(&mut app);
     app.new_console(source);
     app.on_event(Event::Paste("SELECT 2;".into()));
@@ -209,7 +210,7 @@ fn association_blocks_export_reads_before_they_create_a_file() {
     app.save_now();
     pump(&mut app, Instant::now());
     let original = app.console().connection.unwrap();
-    let target = app.connections[1].id;
+    let target = app.workspace.connections[1].id;
     let (started, mut release) = gate(&mut app);
     app.associate(app.console().id, target);
     started.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -273,7 +274,7 @@ fn discarding_a_close_does_not_write_later_edits_or_wait_in_the_interface() {
 
 fn gate(app: &mut App) -> (Receiver<()>, Release) {
     let (worker, started, release) = SaveWorker::gated();
-    app.persist.as_mut().unwrap().worker = worker;
+    app.config.persist.as_mut().unwrap().worker = worker;
     (started, Release(Some(release)))
 }
 

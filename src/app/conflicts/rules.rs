@@ -81,6 +81,17 @@ impl Conflicts {
         }
     }
 
+    /// Moves the cursor one row for a wheel event. It stays on the rows, without going
+    /// around, and a cursor on a button comes back to the last row.
+    pub(super) fn scroll(&mut self, forward: bool) {
+        let last = self.rows.len().saturating_sub(1);
+        self.cursor = if forward {
+            (self.cursor + 1).min(last)
+        } else {
+            self.cursor.min(last + 1).saturating_sub(1)
+        };
+    }
+
     fn step(&mut self, forward: bool) {
         self.cursor = crate::cycle::step(self.cursor, self.positions(), forward);
     }
@@ -182,6 +193,19 @@ mod tests {
         press(&mut conflicts, KeyCode::Char(' '), false);
         assert_eq!(conflicts.rows[0].choice, Some(1));
         assert_eq!(conflicts.rows[0].action(), ConflictAction::Overwrite);
+    }
+
+    #[test]
+    fn the_wheel_moves_through_the_rows_without_going_around() {
+        let mut conflicts = Conflicts::new(vec![row(false), row(true)]);
+        conflicts.scroll(false);
+        assert_eq!(conflicts.cursor, 0, "the first row stays");
+        conflicts.scroll(true);
+        conflicts.scroll(true);
+        assert_eq!(conflicts.cursor, 1, "the last row stays");
+        conflicts.cursor = 3;
+        conflicts.scroll(false);
+        assert_eq!(conflicts.cursor, 1, "a button comes back to the last row");
     }
 
     #[test]

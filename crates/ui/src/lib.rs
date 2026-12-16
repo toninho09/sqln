@@ -14,14 +14,16 @@ pub mod generate;
 pub mod help;
 pub mod history;
 pub mod import_form;
-pub mod navigator;
 pub mod palette;
 pub mod parameters;
 pub mod prompt;
 pub mod result;
+pub mod runs;
 pub mod settings;
 pub mod tab_item;
 pub mod table;
+pub mod transfer_form;
+pub mod transfer_tab;
 pub mod ui;
 
 pub(crate) use sqln_agent as agent;
@@ -30,8 +32,8 @@ pub(crate) use sqln_core::{
     text, wrap,
 };
 pub(crate) use sqln_exec::{
-    ai, arrange, command_log, compare, complete, connection, data_edit, diagram, dialect, exec,
-    import, plan,
+    ai, arrange, command_log, compare, complete, connection, data_edit, definition, diagram,
+    dialect, exec, import, navigator, plan, table_sql, transfer,
 };
 pub(crate) use sqln_export as export;
 pub(crate) use sqln_session::connector;

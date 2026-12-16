@@ -32,6 +32,34 @@ fn values_keep_the_text_of_the_database_in_postgres() {
 }
 
 #[test]
+fn binary_columns_update_with_the_dialect_literal_on_real_servers() {
+    for server in servers() {
+        let mut h = Harness::open(&server, Settings::default());
+        let (create, insert, dialect) = match server.kind {
+            Kind::Postgres => (
+                "CREATE TABLE sqln_bin_edit (id integer PRIMARY KEY, data bytea)",
+                "INSERT INTO sqln_bin_edit VALUES (1, '\\x00ff'::bytea)",
+                Dialect::Postgres,
+            ),
+            Kind::MySql => (
+                "CREATE TABLE sqln_bin_edit (id int PRIMARY KEY, data blob)",
+                "INSERT INTO sqln_bin_edit VALUES (1, x'00ff')",
+                Dialect::MySql,
+            ),
+        };
+        for statement in [create, insert] {
+            h.run_ok(&[statement]);
+        }
+        let literal = sqln::sql::literal::bytes_literal(&[0x41, 0x42], dialect);
+        h.run_ok(&[&format!(
+            "UPDATE sqln_bin_edit SET data = {literal} WHERE id = 1"
+        )]);
+        let run = h.run_ok(&["SELECT data FROM sqln_bin_edit WHERE id = 1"]);
+        assert_eq!(run.rows[0].get(0).unwrap(), Value::binary(b"AB"));
+    }
+}
+
+#[test]
 fn a_text_that_looks_like_binary_stays_text_in_postgres() {
     let Some(server) = only(Kind::Postgres) else {
         return;

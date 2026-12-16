@@ -9,27 +9,27 @@ use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent};
 
-use crate::catalog::{Catalog, Relation, RelationRef};
-use crate::complete::{quote_name, suggest};
-use crate::connector::redis::value_page;
+use crate::catalog::{Catalog, RelationRef};
+use crate::complete::suggest;
 use crate::console::{Message, Phase, RunClock};
 use crate::editor::SuggestionList;
 use crate::exec::{
     ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, ReadMeter, SinkEvent,
     StatementStatus,
 };
-use crate::grid::{Budget, Row, Value, row_cost};
+use crate::grid::{Budget, Row, row_cost};
 use crate::input::SuggestionKeys;
 use crate::line_input::{Edit, LineInput};
 use crate::result::ResultTab;
+use crate::sql::Dialect;
 use crate::sql::dialect::Language;
-use crate::sql::literal::value_literal;
-use crate::sql::{Dialect, TokenKind, cql, quote_identifier, split, tokenize};
-use crate::structure::{Scope, Section, SessionSignal, Structure, signal_sql, structure_sql};
+use crate::structure::{
+    Scope, Section, SessionSignal, Structure, signal_sql, statements_missing, statements_setup,
+    structure_sql,
+};
 use crate::ui::text;
 
-mod sql;
-pub use self::sql::*;
+pub use crate::table_sql::*;
 
 pub use crate::sql::from_clause;
 
@@ -85,7 +85,7 @@ struct Load {
 }
 
 /// What the application does when the metadata read of an edit ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditAfter {
     /// Opens the cell editor.
     Cell { row: usize, col: usize, null: bool },
@@ -93,6 +93,12 @@ pub enum EditAfter {
     NewRow,
     /// Toggles the delete mark of the row.
     Delete { row: usize },
+    /// Applies a TSV block at the given cell.
+    Paste {
+        row: usize,
+        col: usize,
+        block: Vec<Vec<String>>,
+    },
 }
 
 pub struct TableTab {
@@ -251,7 +257,7 @@ impl TableTab {
         Some(PageRequest {
             sql,
             first: true,
-            row_cap: self.page_size.saturating_add(1),
+            row_cap: self.row_cap(),
             show: Some(page),
             kind: PageKind::Rows,
         })
@@ -310,6 +316,10 @@ impl TableTab {
         match (&self.structure, self.filters, self.is_view) {
             _ if self.shows_sessions() => "sessions",
             _ if self.shows_locks() => "locks",
+            _ if self.shows_scope(Scope::Queries) => "queries",
+            _ if self.shows_scope(Scope::TableSizes) => "sizes",
+            _ if self.shows_scope(Scope::UnusedIndexes) => "unused indexes",
+            _ if self.shows_scope(Scope::Statements) => "statements",
             (None, ..) if self.kind_word.is_some() => self.kind_word.unwrap_or("key"),
             (Some(_), ..) => "structure",
             (None, false, _) => "key",
@@ -336,6 +346,13 @@ impl TableTab {
                 .structure
                 .as_ref()
                 .is_some_and(|item| item.scope == scope)
+    }
+
+    /// Returns true for a structure tab of `scope`.
+    pub fn shows_scope(&self, scope: Scope) -> bool {
+        self.structure
+            .as_ref()
+            .is_some_and(|item| item.scope == scope)
     }
 
     /// Returns true for the tab of the sessions of a server.
@@ -400,22 +417,13 @@ impl TableTab {
     /// Builds the query of one page of this tab.
     fn page_sql(&self, dialect: Dialect, offset: usize) -> Result<String, String> {
         match &self.structure {
-            Some(_) if dialect.language() == Language::Cql => self
-                .read_sql(dialect)
-                .map(|sql| cql::page_text(&sql, offset, self.page_size.saturating_add(1)))
-                .ok_or_else(|| text::STRUCTURE_REFUSED.to_owned()),
-            // A request of a command-line source has no `LIMIT`, so its structure has
-            // one page.
-            Some(_) if dialect.is_command_line() && offset > 0 => {
-                Err(text::ELASTIC_STRUCTURE_ONE_PAGE.to_owned())
-            }
-            Some(_) if dialect.is_command_line() => self
-                .read_sql(dialect)
-                .ok_or_else(|| text::STRUCTURE_REFUSED.to_owned()),
-            Some(_) => self
-                .read_sql(dialect)
-                .map(|sql| sql + &limit_clause(self.page_size, offset))
-                .ok_or_else(|| text::STRUCTURE_REFUSED.to_owned()),
+            Some(item) => structure_page_sql(
+                dialect,
+                item.scope,
+                self.read_sql(dialect),
+                self.page_size,
+                offset,
+            ),
             None => page_sql(
                 dialect,
                 &self.relation,
@@ -425,6 +433,21 @@ impl TableTab {
                 offset,
             ),
         }
+    }
+
+    /// Returns the rows of the grid that the query of this tab bounds itself, when it
+    /// does, so the tab asks for no other page.
+    fn rows_bound(&self) -> Option<usize> {
+        self.structure
+            .as_ref()
+            .and_then(|item| structure_page_rows(item.scope))
+    }
+
+    /// Returns the cap of the rows of one page: the bound of the query, or one row more
+    /// than a page, to know that another page exists.
+    fn row_cap(&self) -> usize {
+        self.rows_bound()
+            .unwrap_or_else(|| self.page_size.saturating_add(1))
     }
 
     /// Frees the rows of the grid and their budget.
@@ -483,18 +506,7 @@ impl TableTab {
         if !self.filters || self.filter_only {
             return None;
         }
-        let refusal = match dialect.language() {
-            // A MongoDB tab has one column of documents, so the order needs a sort document.
-            Language::Mongodb => Some(text::MONGODB_NO_SORT_CLICK),
-            // An index tab shows `_source` as one column, so the order needs field names.
-            Language::Elasticsearch => Some(text::ELASTIC_NO_SORT_CLICK),
-            Language::Sql
-            | Language::Cql
-            | Language::Redis
-            | Language::Kafka
-            | Language::Prometheus
-            | Language::Loki => None,
-        };
+        let refusal = sort_click_refusal(dialect);
         if let Some(refusal) = refusal {
             self.message = Some(Message::info(refusal));
             return None;
@@ -530,7 +542,7 @@ impl TableTab {
             Ok(sql) => Some(PageRequest {
                 sql,
                 first: true,
-                row_cap: self.page_size.saturating_add(1),
+                row_cap: self.row_cap(),
                 show: None,
                 kind: PageKind::Rows,
             }),
@@ -566,7 +578,7 @@ impl TableTab {
         Ok(PageRequest {
             sql,
             first: false,
-            row_cap: self.page_size.saturating_add(1),
+            row_cap: self.row_cap(),
             show: None,
             kind: PageKind::Rows,
         })
@@ -654,6 +666,7 @@ impl TableTab {
                 columns,
                 types,
                 progress,
+                masked,
                 ..
             }) if self.is_current(key.execution)
                 && self.load.as_ref().is_some_and(|load| load.first) =>
@@ -661,6 +674,13 @@ impl TableTab {
                 self.result = ResultTab::new(0, columns);
                 self.result.column_types = types;
                 self.result.progress = progress.map(ReadMeter::new);
+                self.result.masked = masked;
+            }
+            // A later page can come with another mask: the grid then holds both.
+            ExecEvent::Sink(SinkEvent::Columns { key, masked, .. })
+                if self.is_current(key.execution) =>
+            {
+                self.result.masked = self.result.masked.max(masked);
             }
             ExecEvent::Sink(SinkEvent::Rows { key, rows, bytes }) => {
                 self.on_rows(key.execution, rows, bytes, budget)
@@ -675,7 +695,7 @@ impl TableTab {
                 status: StatementStatus::Error(message),
                 ..
             } if self.is_current(key.execution) => {
-                self.message = Some(Message::error(message));
+                self.message = Some(Message::error(self.failure_text(message)));
             }
             ExecEvent::ExecutionFinished {
                 execution,
@@ -733,12 +753,13 @@ impl TableTab {
     }
 
     fn on_page_done(&mut self, limit: ReadLimit, budget: &Budget) {
+        let bounded = self.rows_bound().is_some();
         let Some(load) = &mut self.load else { return };
         load.done = true;
         if load.kind != PageKind::Rows {
             return;
         }
-        self.has_more = load.extra || limit != ReadLimit::None;
+        self.has_more = !bounded && (load.extra || limit != ReadLimit::None);
         self.limit = limit;
         self.blocked_at = budget.used();
     }
@@ -774,7 +795,7 @@ impl TableTab {
         let note = match end {
             // The error of a statement is already in `message`.
             ExecutionEnd::Completed | ExecutionEnd::Refused => None,
-            ExecutionEnd::Failed => message.map(Message::error),
+            ExecutionEnd::Failed => message.map(|error| Message::error(self.failure_text(error))),
             ExecutionEnd::Stopped => Some(Message::info(text::TABLE_STOPPED)),
             ExecutionEnd::TimedOut => Some(Message::error(text::TABLE_TIMEOUT)),
             ExecutionEnd::CanceledBeforeStart => Some(Message::info(text::TABLE_CANCELED)),
@@ -782,6 +803,23 @@ impl TableTab {
         };
         if note.is_some() {
             self.message = note;
+        }
+    }
+
+    /// The error of a read. The list of statements adds what the server needs to keep
+    /// them, and only when the error names the source that the server does not have.
+    fn failure_text(&self, error: String) -> String {
+        match &self.structure {
+            Some(structure)
+                if structure.scope == Scope::Statements
+                    && statements_missing(self.dialect, &error) =>
+            {
+                match statements_setup(self.dialect) {
+                    Some(setup) => text::statements_unavailable(setup, &error),
+                    None => error,
+                }
+            }
+            _ => error,
         }
     }
 

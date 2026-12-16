@@ -4,6 +4,7 @@
 
 use std::net::{IpAddr, Ipv4Addr, TcpListener};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use tokio::process::{Child, ChildStderr, Command};
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 use super::target::{Address, Engine, NetworkTarget};
 use super::{Capabilities, ConnectError, Connector, ErrorKind, Fix, Session};
@@ -73,7 +75,10 @@ pub struct TunnelConnector {
     current: Mutex<Arc<dyn Connector>>,
     running: tokio::sync::Mutex<Option<Running>>,
     /// Ends each connect in progress at a release.
-    released: tokio::sync::Notify,
+    released: CancellationToken,
+    /// The user accepted a connection without TLS until the release. Each driver that
+    /// a new command opens receives it.
+    plain_allowed: AtomicBool,
 }
 
 impl TunnelConnector {
@@ -84,7 +89,8 @@ impl TunnelConnector {
             command,
             open,
             running: tokio::sync::Mutex::new(None),
-            released: tokio::sync::Notify::new(),
+            plain_allowed: AtomicBool::new(false),
+            released: CancellationToken::new(),
         }
     }
 
@@ -96,16 +102,27 @@ impl TunnelConnector {
         {
             let connector = running.connector.clone();
             drop(slot);
+            self.pass_plain(&*connector);
             return connector.connect_traced(trace).await;
         }
         *slot = None;
         // A new command stays only after its first session. A failure or a cancel drops
         // it, and the drop stops it.
         let running = self.start().await?;
+        // The acceptance can come while the command starts, so the driver reads it
+        // only before its connect.
+        self.pass_plain(&*running.connector);
         let session = running.connector.connect_traced(trace).await?;
         *self.current.lock().unwrap_or_else(PoisonError::into_inner) = running.connector.clone();
         *slot = Some(running);
         Ok(session)
+    }
+
+    /// Gives a driver the acceptance of a connection without TLS, when the user gave it.
+    fn pass_plain(&self, connector: &dyn Connector) {
+        if self.plain_allowed.load(Ordering::SeqCst) {
+            connector.allow_plain_tls();
+        }
     }
 
     fn current(&self) -> Arc<dyn Connector> {
@@ -201,21 +218,24 @@ impl Connector for TunnelConnector {
         &self,
         trace: Option<TraceContext>,
     ) -> Result<Box<dyn Session>, ConnectError> {
-        // This wait starts before the wait for the command, so a release also ends a
-        // connect that waits behind another connect.
-        let released = self.released.notified();
         // A release that comes with the session wins, so no session outlives its command.
         tokio::select! {
             biased;
-            () = released => Err(ConnectError::new(text::PRE_CONNECT_STOPPED)
+            () = self.released.cancelled() => Err(ConnectError::new(text::PRE_CONNECT_STOPPED)
                 .kind(ErrorKind::Canceled)),
             session = self.session(trace) => session,
         }
     }
 
     async fn release(&self) {
-        self.released.notify_waiters();
+        self.released.cancel();
+        self.plain_allowed.store(false, Ordering::SeqCst);
         *self.running.lock().await = None;
+    }
+
+    /// The driver of the command reads it at its next connect.
+    fn allow_plain_tls(&self) {
+        self.plain_allowed.store(true, Ordering::SeqCst);
     }
 }
 

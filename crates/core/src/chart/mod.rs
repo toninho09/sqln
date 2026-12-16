@@ -7,6 +7,7 @@
 
 mod axis;
 mod build;
+pub mod svg;
 
 pub use axis::{parse_time, time_label, time_labels, time_text, value_label};
 pub use build::{Bar, ChartBuild, ChartData, Series};

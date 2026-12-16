@@ -69,6 +69,7 @@ impl Connector for SqliteConnector {
         super::Capabilities {
             parameters: true,
             single_session: self.target.is_memory(),
+            startup_sql: true,
             ..super::Capabilities::default()
         }
     }
@@ -172,6 +173,10 @@ impl Blocking for SqliteThread<'_> {
             if context.read_only { "ON" } else { "OFF" }
         );
         trace::observe_blocking(trace, &sql, || self.0.execute_batch(&sql)).map_err(exec_error)
+    }
+
+    fn run_setup(&mut self, sql: &str, trace: &Option<TraceContext>) -> Result<(), ExecError> {
+        trace::observe_blocking(trace, sql, || self.0.execute_batch(sql)).map_err(exec_error)
     }
 
     fn run(
@@ -471,6 +476,10 @@ impl Session for SqliteSession {
 
     async fn control(&mut self, command: TransactionCommand) -> Result<(), ExecError> {
         self.worker.control(command).await
+    }
+
+    async fn run_setup(&mut self, sql: &str) -> Result<(), ExecError> {
+        self.worker.run_setup(sql).await
     }
 
     /// A new connection is the only cleanup that removes temporary tables. A database

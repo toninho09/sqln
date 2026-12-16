@@ -233,6 +233,7 @@ pub struct Snapshot {
     pub tokens: Vec<Token>,
     pub json: Option<crate::grid::json::Highlights>,
     pub json_validation: Option<crate::grid::json::Validation>,
+    pub hex_validation: Option<Result<usize, crate::grid::HexError>>,
     pub max_width: usize,
     dialect: Dialect,
     statements: std::cell::OnceCell<Vec<crate::sql::Statement>>,
@@ -242,8 +243,9 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub fn new(lines: &Lines, dialect: Dialect, literal_text: bool) -> Self {
+    pub fn new(lines: &Lines, dialect: Dialect, literal_text: bool, hex: bool) -> Self {
         let text = text_of(lines);
+        let hex_validation = hex.then(|| crate::grid::parse_hex(&text).map(|bytes| bytes.len()));
         let max_width = text.split('\n').map(display_width).max().unwrap_or(0);
         let mut line_starts = vec![0];
         line_starts.extend(text.match_indices('\n').map(|(offset, _)| offset + 1));
@@ -256,12 +258,12 @@ impl Snapshot {
                 start
             })
             .collect();
-        let json_validation = literal_text
+        let json_validation = (literal_text && !hex)
             .then(|| crate::grid::json::validation(&text))
             .flatten();
         let json = matches!(json_validation, Some(crate::grid::json::Validation::Valid))
             .then(|| crate::grid::json::Highlights::validated(&text));
-        let tokens = if json.is_some() {
+        let tokens = if json.is_some() || hex {
             Vec::new()
         } else {
             tokenize(&text, dialect)
@@ -271,6 +273,7 @@ impl Snapshot {
             tokens,
             json,
             json_validation,
+            hex_validation,
             max_width,
             dialect,
             statements: std::cell::OnceCell::new(),

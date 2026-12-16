@@ -375,3 +375,39 @@ fn a_long_label_ends_with_a_mark() {
     assert_eq!(fit_label("表表表表表表表表", 8), "表表表…");
     assert_eq!(fit_label("Label", 0), "");
 }
+
+#[test]
+fn a_click_on_the_masked_password_puts_the_cursor_under_the_pointer() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::layout::Position;
+    use sqln_ui::prompt::{PasswordAction, PasswordPrompt};
+    use sqln_ui::ui::prompt::draw_password;
+
+    let mut prompt = PasswordPrompt::new("db", "host".to_owned(), false);
+    prompt.paste("秘密pw");
+    let mut terminal = Terminal::new(TestBackend::new(60, 16)).unwrap();
+    let mut layout = None;
+    terminal
+        .draw(|frame| layout = Some(draw_password(frame, &prompt, &Theme::plain())))
+        .unwrap();
+    let layout = layout.unwrap();
+    let buffer = terminal.backend().buffer();
+    let (start, row) = (0..buffer.area.height)
+        .find_map(|y| {
+            (0..buffer.area.width)
+                .find(|&x| buffer[(x, y)].symbol() == "•")
+                .map(|x| (x, y))
+        })
+        .expect("the masked password");
+    // Each character shows as one mark, whatever its width.
+    let (field, cursor) = layout.hit(Position::new(start + 2, row)).unwrap();
+    assert_eq!((field, cursor), (0, Some(2)));
+    prompt.click(field);
+    prompt.set_cursor(cursor.unwrap());
+    prompt.paste("X");
+    let action = prompt.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), false);
+    let PasswordAction::Submit { password, .. } = action else {
+        panic!("Enter on the field submits");
+    };
+    assert_eq!(password.expose(), "秘密Xpw");
+}

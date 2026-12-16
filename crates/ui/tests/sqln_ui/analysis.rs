@@ -29,6 +29,62 @@ fn report(
     panic!("analysis did not finish");
 }
 
+/// The cells of a comparison grid, one text for each cell.
+fn grid(table: &sqln_exec::analysis::DiffTable) -> Vec<Vec<String>> {
+    table
+        .rows
+        .iter()
+        .map(|row| {
+            row.cells()
+                .map(|value| value.display().to_string())
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_changed_row_marks_only_the_cells_that_differ() {
+    use Value::{Number, Text};
+    let old = table(
+        &["id", "a", "b"],
+        &[
+            vec![Number("1"), Text("same"), Text("old")],
+            vec![Number("3"), Text("gone"), Text("gone")],
+        ],
+    );
+    let current = table(
+        &["id", "a", "b"],
+        &[
+            vec![Number("1"), Text("same"), Text("new")],
+            vec![Number("4"), Text("added"), Text("added")],
+        ],
+    );
+    let budget = Arc::new(Budget::new(65536));
+    let job = Job::diff(&current, &old, vec![0], ("Previous", "Current"), &budget).unwrap();
+    let mut result = report(job, &current, Some(&old)).unwrap();
+    let diff = result.table.take().unwrap();
+    let mut shown = ResultTable::new(diff.columns.clone());
+    shown.append(diff.rows, 0);
+    // Rows: before, after, added, removed. The label column never changes.
+    let marked: Vec<Vec<bool>> = (0..shown.rows.len())
+        .map(|row| {
+            (0..shown.columns.len())
+                .map(|column| sqln_exec::analysis::changed_cell(&shown, row, column))
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        marked,
+        [
+            [false, false, false, true],
+            [false, false, false, true],
+            [false; 4],
+            [false; 4],
+        ]
+    );
+    assert!(!sqln_exec::analysis::changed_cell(&shown, 9, 1));
+}
+
 #[test]
 fn profile_counts_nulls_and_distinct_decimal_values_without_float_rounding() {
     use Value::{Null, Number};
@@ -198,17 +254,24 @@ fn differences_match_keys_not_row_positions_and_normalize_numbers() {
     );
     let budget = Arc::new(Budget::new(65536));
     let job = Job::diff(&current, &old, vec![0], ("Previous", "Current"), &budget).unwrap();
-    let result = report(job, &current, Some(&old)).unwrap();
-    assert!(
-        result.text.contains("value: before -> after"),
-        "{}",
-        result.text
+    let mut result = report(job, &current, Some(&old)).unwrap();
+    let diff = result.table.take().unwrap();
+    assert_eq!(diff.columns, ["Change", "id", "value"]);
+    assert_eq!(
+        grid(&diff),
+        [
+            ["~ before", "2", "before"],
+            ["~ after", "2", "after"],
+            ["+ added", "4", "added"],
+            ["- removed", "3", "removed"],
+        ]
     );
-    assert!(
-        result
-            .text
-            .contains("Summary: 1 added, 1 removed, 1 changed")
+    assert_eq!(
+        diff.summary,
+        "Previous -> Current: 1 added, 1 removed, 1 changed"
     );
+    assert_eq!(budget.used(), diff.bytes);
+    budget.release(diff.bytes);
     drop(result);
     assert_eq!(budget.used(), 0);
 }
@@ -237,7 +300,9 @@ fn composite_keys_and_nulls_follow_existing_compare_rules() {
         Some(&old),
     )
     .unwrap();
-    assert!(result.text.contains("0 added, 0 removed, 0 changed"));
+    let diff = result.table.unwrap();
+    assert!(diff.rows.is_empty());
+    assert!(diff.summary.ends_with("0 added, 0 removed, 0 changed"));
 }
 
 #[test]
@@ -347,7 +412,7 @@ fn profile_compares_large_duplicates_in_chunks_and_keeps_value_equality() {
 }
 
 #[test]
-fn large_difference_values_advance_in_budgeted_chunks() {
+fn a_difference_row_over_the_budget_cancels_the_job() {
     let bytes = vec![255; 1024 * 1024];
     let previous = table(&["id", "value"], &[]);
     let current = table(
@@ -355,7 +420,7 @@ fn large_difference_values_advance_in_budgeted_chunks() {
         &[vec![Value::Number("1"), Value::binary(&bytes)]],
     );
     let budget = Arc::new(Budget::new(65536));
-    let mut job = Job::diff(
+    let job = Job::diff(
         &current,
         &previous,
         vec![0],
@@ -363,10 +428,6 @@ fn large_difference_values_advance_in_budgeted_chunks() {
         &budget,
     )
     .unwrap();
-    for _ in 0..10 {
-        assert!(!job.step(&current, Some(&previous), Instant::now()).unwrap());
-    }
-    assert!(budget.used() < budget.limit());
     assert_eq!(
         report(job, &current, Some(&previous)).err().unwrap(),
         MEMORY_ERROR
@@ -375,7 +436,7 @@ fn large_difference_values_advance_in_budgeted_chunks() {
 }
 
 #[test]
-fn difference_chunks_preserve_unicode_controls_binary_and_column_names() {
+fn difference_cells_keep_unicode_controls_binary_and_column_names() {
     let name = "界é".repeat(1000);
     let text = format!("{}tail", "é界\t\u{1b}\r\n".repeat(1000));
     let bytes = [0, 255].repeat(5000);
@@ -392,7 +453,7 @@ fn difference_chunks_preserve_unicode_controls_binary_and_column_names() {
         ]],
     );
     let budget = Arc::new(Budget::new(256 * 1024));
-    let result = report(
+    let mut result = report(
         Job::diff(
             &current,
             &previous,
@@ -405,21 +466,38 @@ fn difference_chunks_preserve_unicode_controls_binary_and_column_names() {
         Some(&previous),
     )
     .unwrap();
-    assert!(result.text.contains(&format!(
-        "  {name}: NULL -> {}\n",
-        sqln_core::grid::printable(&text)
-    )));
-    assert!(
-        result
-            .text
-            .contains(&format!("  bytes:  -> 0x{}\n", "00FF".repeat(5000)))
+    let diff = result.table.take().unwrap();
+    assert_eq!(diff.columns[2], name);
+    let rows: Vec<_> = diff.rows.iter().collect();
+    assert_eq!(rows.len(), 2);
+    let after: Vec<_> = rows[1].cells().collect();
+    assert_eq!(after[2], Value::Text(&text));
+    assert_eq!(
+        after[3].display().to_string(),
+        format!("0x{}", "00FF".repeat(5000))
     );
-    assert!(
-        result
-            .text
-            .contains("Summary: 0 added, 0 removed, 1 changed")
-    );
+    assert!(diff.summary.ends_with("0 added, 0 removed, 1 changed"));
+    budget.release(diff.bytes);
     drop(result);
+    assert_eq!(budget.used(), 0);
+}
+
+#[test]
+fn rows_of_an_unused_comparison_return_to_the_budget() {
+    let previous = table(&["id"], &[]);
+    let current = table(&["id"], &[vec![Value::Number("1")]]);
+    let budget = Arc::new(Budget::new(65536));
+    let mut job = Job::diff(&current, &previous, vec![0], ("A", "B"), &budget).unwrap();
+    assert!(
+        job.step(
+            &current,
+            Some(&previous),
+            Instant::now() + Duration::from_secs(1)
+        )
+        .unwrap()
+    );
+    assert!(budget.used() > 0);
+    drop(job);
     assert_eq!(budget.used(), 0);
 }
 

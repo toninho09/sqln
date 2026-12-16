@@ -9,7 +9,7 @@ use crate::connector::target::{
     Engine, cloud_id_address, consumer_group, http_header, mongodb_params, topic_filter,
     warehouse_id,
 };
-use crate::connector::tunnel;
+use crate::connector::{token, tunnel};
 use crate::store::Scope;
 
 pub(super) fn validate(file: &ConfigFile, scope: Scope) -> Result<(), String> {
@@ -95,8 +95,11 @@ fn non_empty(value: Option<&String>) -> bool {
     value.is_some_and(|text| !text.trim().is_empty())
 }
 
+/// Checks a connection of any kind.
 fn validate_entry(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> {
     validate_common(entry, scope)?;
+    validate_mask_columns(entry)?;
+    validate_startup_sql(entry)?;
     match entry.kind.engine() {
         None => validate_file_entry(entry),
         Some(engine) => validate_network_entry(entry, engine),
@@ -136,6 +139,18 @@ fn validate_common(entry: &ConnectionEntry, scope: Scope) -> Result<(), String> 
             .unwrap_or_default();
         tunnel::check(command, engine, &host).map_err(|error| format!("preConnect: {error}"))?;
     }
+    if let Some(command) = &entry.password_command {
+        let Some(engine) = entry.kind.engine() else {
+            return Err("passwordCommand is valid only for network connections.".to_owned());
+        };
+        token::check(command, engine).map_err(|error| format!("passwordCommand: {error}"))?;
+        if entry.pre_connect.is_some() {
+            return Err(format!(
+                "passwordCommand: {}",
+                crate::text::PASSWORD_COMMAND_PRE_CONNECT
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -170,6 +185,36 @@ fn validate_file_entry(entry: &ConnectionEntry) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Checks the patterns of the hidden columns, which a connection of any kind has.
+fn validate_mask_columns(entry: &ConnectionEntry) -> Result<(), String> {
+    if entry.mask_columns.len() > 32
+        || entry
+            .mask_columns
+            .iter()
+            .any(|name| name.chars().count() > 128 || name.contains(char::is_control))
+    {
+        return Err(
+            "maskColumns takes at most 32 names of 128 characters, without control characters."
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+/// Checks the statements that each session runs.
+fn validate_startup_sql(entry: &ConnectionEntry) -> Result<(), String> {
+    let Some(sql) = &entry.startup_sql else {
+        return Ok(());
+    };
+    match entry
+        .kind
+        .startup_sql_refusal(sql, entry.read_only || entry.production)
+    {
+        Some(reason) => Err(reason.to_owned()),
+        None => Ok(()),
+    }
 }
 
 /// Checks a network connection.

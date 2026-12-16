@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::common::Drive as _;
-use crate::common::{ctrl, select_row, shift, temp_db, temp_dir};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crate::common::{cell_in_row, ctrl, mouse, select_row, shift, temp_db, temp_dir};
+use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::connection::Definition;
@@ -134,12 +134,11 @@ impl Fixture {
             .find(|(_, row)| row.contains(text))
             .unwrap_or_else(|| panic!("{text:?} is not on the screen:\n{screen}"));
         let byte = row.find(text).unwrap();
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: row[..byte].chars().count() as u16,
-            row: y as u16,
-            modifiers: KeyModifiers::NONE,
-        }));
+        self.app.on_event(mouse(
+            MouseEventKind::Down(MouseButton::Left),
+            row[..byte].chars().count() as u16,
+            y as u16,
+        ));
     }
 
     fn query(&self, sql: &str) -> Vec<String> {
@@ -235,6 +234,21 @@ fn the_dialog_reads_the_file_and_finds_the_mapping() {
 }
 
 #[test]
+fn a_click_on_the_text_of_a_field_puts_the_cursor_under_the_pointer() {
+    let mut f = Fixture::new("dialog-text-click");
+    f.open_dialog();
+    f.click_text("Options");
+    // A click on the second zero of `100` puts the cursor before it.
+    let (x, y) = cell_in_row(&f.screen(), "Rows per batch", "100");
+    f.app
+        .on_event(mouse(MouseEventKind::Down(MouseButton::Left), x + 2, y));
+    f.app
+        .on_event(crossterm::event::Event::Paste("5".to_owned()));
+    let screen = f.screen();
+    assert!(screen.contains("Rows per batch   1050"), "{screen}");
+}
+
+#[test]
 fn a_missing_file_shows_the_reason_and_stops_the_button() {
     let mut f = Fixture::new("dialog-missing");
     f.open_dialog();
@@ -314,6 +328,64 @@ fn a_click_after_a_change_of_the_path_waits_for_the_new_columns() {
         f.query("SELECT id || name || age FROM people WHERE id < 100"),
         ["2Rui40"]
     );
+}
+
+impl Fixture {
+    /// Chooses what a row with an existing key does: the third stop of the options.
+    fn choose_on_key(&mut self, times: usize) {
+        self.click_text("Options");
+        for _ in 0..4 {
+            self.code(KeyCode::Tab);
+        }
+        for _ in 0..times {
+            self.code(KeyCode::Right);
+        }
+    }
+}
+
+#[test]
+fn a_row_with_a_known_key_stays_out_when_the_choice_is_skip() {
+    let mut f = Fixture::new("dialog-skip");
+    f.open_dialog();
+    let path = f.file("people.csv", b"id,name\n100,again\n101,new\n");
+    f.choose(&path);
+    f.choose_on_key(1);
+    f.wait_for("Skip the row");
+    f.click_text("[Import]");
+    f.wait_for("Import complete");
+    assert_eq!(f.count(), "2");
+    assert_eq!(f.query("SELECT name FROM people WHERE id = 100"), ["first"]);
+}
+
+#[test]
+fn a_row_with_a_known_key_updates_the_other_columns_when_the_choice_is_update() {
+    let mut f = Fixture::new("dialog-update");
+    f.open_dialog();
+    let path = f.file("people.csv", b"id,name\n100,again\n101,new\n");
+    f.choose(&path);
+    f.choose_on_key(2);
+    f.wait_for("Update the row");
+    f.click_text("[Import]");
+    f.wait_for("Mark the key columns");
+    f.click_text("Columns");
+    f.code(KeyCode::Tab);
+    f.code(KeyCode::Char(' '));
+    f.wait_for("[key]");
+    f.click_text("[Import]");
+    f.wait_for("Import complete");
+    assert_eq!(f.count(), "2");
+    assert_eq!(f.query("SELECT name FROM people WHERE id = 100"), ["again"]);
+}
+
+#[test]
+fn a_row_with_a_known_key_fails_by_default() {
+    let mut f = Fixture::new("dialog-fail-key");
+    f.open_dialog();
+    let path = f.file("people.csv", b"id,name\n100,again\n");
+    f.choose(&path);
+    f.click_text("[Import]");
+    f.wait_for("Import not complete");
+    assert_eq!(f.count(), "1");
 }
 
 #[test]
@@ -713,4 +785,62 @@ impl crate::common::Drive for Fixture {
     fn app_mut(&mut self) -> &mut App {
         &mut self.app
     }
+}
+
+#[test]
+fn a_new_table_takes_its_columns_and_types_from_the_file() {
+    let mut f = Fixture::new("dialog-new-table");
+    f.open_dialog();
+    let path = f.file(
+        "visits.csv",
+        b"id,price,day,note\n1,2.50,2024-01-31,hello\n2,3,2024-02-01,\n",
+    );
+    f.choose(&path);
+    f.click_text("Columns");
+    f.wait_for("Destination");
+    // The list comes first in the order of the keys, then the destination.
+    f.code(KeyCode::Tab);
+    f.code(KeyCode::Tab);
+    f.code(KeyCode::Right);
+    f.wait_for("A new table");
+    assert!(f.sees("price"), "{}", f.screen());
+    assert!(f.sees("DATE") || f.sees("TEXT"), "{}", f.screen());
+    f.click_text("[Import]");
+    f.wait_for("Import complete");
+    assert_eq!(f.query("SELECT CAST(count(*) AS TEXT) FROM visits"), ["2"]);
+    assert_eq!(
+        f.query("SELECT group_concat(name || ':' || type, ',') FROM pragma_table_info('visits')"),
+        ["id:INTEGER,price:NUMERIC,day:TEXT,note:TEXT"]
+    );
+    // The table of the tab stays as it was.
+    assert_eq!(f.count(), "1");
+}
+
+#[test]
+fn a_new_table_needs_a_file_and_a_free_name() {
+    let mut f = Fixture::new("dialog-new-table-refused");
+    f.open_dialog();
+    f.click_text("Columns");
+    f.wait_for("Destination");
+    // The list comes first in the order of the keys, then the destination.
+    f.code(KeyCode::Tab);
+    f.code(KeyCode::Tab);
+    f.code(KeyCode::Right);
+    f.wait_for("Choose a file first");
+
+    let path = f.file("people.csv", b"id,name\n1,Ana\n");
+    f.click_text("File");
+    f.code(KeyCode::Tab);
+    f.choose(&path);
+    f.click_text("Columns");
+    f.wait_for("Destination");
+    // The list comes first in the order of the keys, then the destination.
+    f.code(KeyCode::Tab);
+    f.code(KeyCode::Tab);
+    f.code(KeyCode::Right);
+    f.wait_for("A new table");
+    // The name of the file is the name of a table that exists.
+    f.click_text("[Import]");
+    f.wait_for("was not created");
+    assert_eq!(f.count(), "1");
 }

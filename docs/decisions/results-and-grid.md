@@ -1,6 +1,108 @@
 # Decisions — Results and grid
 
+<!-- Agents: newest first. List the headings with scripts/doc-section.sh --toc docs/decisions/results-and-grid.md, then read one: scripts/doc-section.sh docs/decisions/results-and-grid.md 'heading'. -->
+
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
+
+## Mouse on the chart — 2026-12-15
+
+The owner approved mouse gestures on the chart view of a result, and that the mouse leaves the grid under a chart.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Hidden grid | With a chart on screen, a click, a drag, and the wheel do not reach the grid under it: no cursor move, selection, or column width change | Acting on the hidden cells | The user cannot see what the gesture changes |
+| Legend | A click on a legend item selects its series, as `Up` and `Down` | Hiding the series on a click | Hiding stays on `Enter`, so a click never removes data from view |
+| Bars and plot | A click on a bar puts the cursor on it; a click on the plot of a line chart puts it on the point of the selected series nearest to that column | No click on the plot | The cursor shows the value of the point in text |
+| Wheel | Down and right move the cursor one point forward, up and left one point back | The vertical wheel changes the series | It works on a terminal without a horizontal wheel, and the legend click chooses the series |
+| Geometry | The drawing and the hit test share the areas, the legend items, and the first bar. The plot of the lines repeats the layout of the ratatui `Chart`, and a test clicks the drawn cursor column | A second copy of the layout | A change of the drawing or of ratatui fails a test instead of moving the clicks |
+
+## Revert a cell and paste a TSV block — 2026-12-15
+
+The owner approved two grid editing commands: revert one changed cell, and paste a TSV block as pending changes.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Revert cell | `gridRevertCell` (`u`) restores the cell of the cursor to its original value; on a pending insert row it clears that column back to the table default | Removing a whole insert row or discarding all changes | The existing `d` and `Ctrl+D` already cover whole-row and whole-table actions |
+| Revert refusals | A cell without a pending change and a row marked for delete refuse with a reason | Silent no-op | The user needs to know why the key changed nothing |
+| Paste source | `gridPaste` (`Ctrl+V`) and bracketed paste read TSV in the dialect of `grid::tsv::encode` | CSV detection or a separate dialog | The grid already copies this TSV, and spreadsheets paste TSV |
+| Paste target | The top left of the selection, or the cursor cell; the block must fit the loaded rows and columns | Extending the table with new pending rows | Keep the first version small and predictable |
+| Paste atomicity | All cells validate and reserve memory before the grid changes; unchanged cells are skipped; a changed protected cell, a deleted row, or a missing budget refuses the whole block | Partial paste or silent skipping | A silent loss of part of a spreadsheet block is worse than a clear refusal |
+| Paste values | Empty text stays empty text; `NULL` remains only by `Ctrl+N`; a number follows the column when the cell is `NULL` or the row is an insert, and the shape of the cell otherwise | Reading the text `NULL` as `NULL` | Keeps the existing distinction of `NULL`, empty text, and the text `NULL` |
+| Paste focus | With the search or a filter field focused, a paste stays text in that field | Always treating paste as a block | The focused text field keeps its meaning |
+
+## COPY TO STDOUT refuses hidden columns — 2026-12-14
+
+The `COPY ... TO STDOUT` result has one column, `data`, so the mask cannot tell which values it carries. The owner approved refusing it on a connection with **Hide columns**.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Rule | A connection with **Hide columns** refuses `COPY ... TO STDOUT` before the statement runs | Masking the one `data` column, or parsing the table columns | `data` is not the hidden column, and the COPY can read any table or query |
+| Where | `prepare_statement` of the runner, before the session, with `text::COPY_MASKED` | A check in the PostgreSQL driver | The runner sees the connection settings and the SQL of every output |
+| `FROM STDIN` | Stays allowed, because it sends rows and returns only the count | Refusing every COPY | The mask does not hide an input |
+| Bytes | A line that is not UTF-8 stays binary and shows its hexadecimal bytes | `from_utf8_lossy` | Replacing bytes changes the data of `SQL_ASCII` and other non-UTF-8 databases |
+
+## The grid says how many columns are hidden — 2026-12-14
+
+The owner approved two aids around the hidden columns.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Summary | The summary of a result of a console ends with `N columns hidden` when the connection hid any. The event of the columns carries the count (`masked`) | A mark in the header of each column | A derived column has no name rule to show. The header text feeds copy and sort |
+| Save | After saving a connection, if the loaded catalog has columns and a pattern of Hide columns matches none of them, the status line names the pattern | A refusal of the save. A warning with no loaded column | Columns load while the user opens tables, so a pattern can match later. The warning only helps a typo |
+
+## Hidden columns follow aliases and expressions — 2026-12-14
+
+The owner approved closing the alias gap of the hidden columns. This replaces the "Alias" row of the decision below.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Rule | A result column is hidden when its name matches, or when its select item reads a hidden column or an alias that carries one: `email AS contact`, `upper(email)`, `SELECT e FROM (SELECT email AS e ...)`, a `WITH` alias, and each branch of a `UNION` | Name only | An alias or a function showed the value |
+| Where | `sqln_sql::sql::derived_columns` reads the tokens of the statement, and the runner gives its `Derived` to the sink with `mask_derived`. The sink combines it with the name flags when the columns arrive | A rule in each screen | The sink is the one place that every output passes |
+| Position | By item position when the list has no `*`. With `*` or `t.*`, by the alias names only | Guessing the columns of a wildcard | The server decides them |
+| Cost | A computed item that only reads a hidden column, such as `count(email)`, is hidden too | An exception for aggregates | One simple rule is easy to explain |
+| Limit | Best effort: a view, a function of the server, and a `SELECT *` over a renamed table column still show the value. SQL languages only (SQL and CQL) | A full SQL parser | The mask guards against a slip. The text still says to use database permissions |
+
+## Hidden columns of a connection — 2026-12-14
+
+Partly replaced by [Hidden columns follow aliases and expressions — 2026-12-14](#hidden-columns-follow-aliases-and-expressions--2026-12-14).
+
+The owner approves a list of column names for each connection whose values SQLN replaces with `********`, so a screen share, a copy, an export, or the agent of the connection never receives them.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Setting | `maskColumns` of the connection (field **Hide columns**): up to 32 names of up to 128 characters. A name matches the name of a result column, ignoring case, and `*` matches any text | A rule for each table, or a regex | A short list is easy to read and to review in a shared file |
+| Where | `ResultSink` of every statement, before the memory budget, the grid, a capture, or an export read the row. One place covers the grid, the copy, the export, the agent, and the batch | A mask in each screen | A new screen could skip it |
+| Value | `NULL` stays `NULL`. Any other value, text or binary, becomes `********` | Keeping a part of the value | A part of a card or an email still identifies it |
+| Alias | The mask names the column of the result. `SELECT email AS contact` shows the value | Parsing the SQL for the source column | It is a display rule, not a permission. The text says to use database permissions for real protection |
+| Edit | A table tab with a hidden column refuses every cell edit, new row, and delete mark, and says why | Editing the other columns | A key or an old value in the `WHERE` would be `********` |
+| Diff and compare | Both sides use the masked values | Reading the real values | The same rule must hold in every output |
+
+## Compare a result with the same statement on another connection — 2026-12-14
+
+The owner approves comparing the same read on two connections, for example a staging and a production database, with the diff that `D` already gives.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Command | `gridCompareConnection` (`X`) in the result of a console. A list of the other connections with the same dialect, then the run, then the key picker of `D` | A new dialog with two connection fields | The result already holds the statement, the schema, and the parameters |
+| What runs | Only a complete result of one plain read that ran alone (`is_plain_read`). The refusal says the reason | Any statement | A write would run on a second database |
+| Run | A temporary task of the pool of the chosen connection, like the read of a DDL, with its credential, trust, audit, row cap, and timeout | A shared console of the connection | The run must not touch a console or a transaction of the user |
+| Output | A new tab named after the connection, after the grids of the statement. The selected tab stays. A new run of the statement removes it | Keeping the rows only inside the diff | The user can read, search, and export the other side |
+| Different columns, or rows cut by the cap | The tab opens with a message, and no comparison starts | A partial diff | `D` already requires complete tabs with the same columns |
+
+## Result differences as a grid tab — 2026-12-12
+
+The owner asks for the differences of two results in a grid, with no fixed baseline. The comparison of `D` keeps its choice of the other tab and of the key columns.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Output | The comparison opens a read-only result tab `Diff #N.P`, after the grids of its statement, with a `Change` column and the columns of the result | The text overlay of the report | The grid gives the cursor, the search, the copy, the export, and the column widths that the user already knows |
+| Rows | `+ added` and `- removed` rows, and a pair `~ before` and `~ after` for a changed row. The summary row reads `A -> B: N added, N removed, N changed` | A cell by cell text list | A pair of rows shows both values next to each other |
+| Changed cells | In a `~ before` and `~ after` pair, a cell that differs between the two rows shows the mark `*` and the underlined hint style, like a pending cell edit. `changed_cell` reads the pair at draw time | A stored list of columns; color only | The rows stay plain values, and the mark reads without colors |
+| Memory | The rows reserve their bytes in the data budget while the job runs. A row that does not fit cancels the job with the memory reason, and nothing stays | A partial grid | The rule of the analysis jobs holds: no partial report |
+| Life | The tab is a snapshot. A new run of its statement number removes it, and closing it frees its bytes | Keep it linked to the two source tabs | No second path of invalidation |
+| Limits | A diff tab is no source of profile, chart, comparison, or edit | Analyze a diff | A difference of a difference has no use |
+
+[Analysis of loaded results](#analysis-of-loaded-results) keeps the keys and the failure rules. Only its output changes.
 
 ## Count of Loki lines on the server — 2026-12-07
 
@@ -60,6 +162,8 @@ This entry replaces point 11 of "Result tabs by statement number — 2026-11-20"
 | Old key maps | A saved `gridKeepPrevious` key is refused as an unknown action, like any other unknown name. The user removes it from `config.json` | Load it without effect | User choice. Only the releases 0.4.0 to 0.5.1 had the action |
 
 ## Result tabs by statement number — 2026-11-20
+
+Partly replaced by [Removed key name gridKeepPrevious — 2026-11-30](#removed-key-name-gridkeepprevious--2026-11-30).
 
 The user asks for result tabs like DataGrip: each statement of the console has a number, its result opens a tab with that number, and a new run of the same statement replaces only that tab.
 This entry replaces the rule "clear the previous result tabs when accepting a new execution" of the [initial plan](../INITIAL_PLAN.md) and the retention of the [analysis of loaded results](#analysis-of-loaded-results).
@@ -150,6 +254,8 @@ The user requests text selection with the mouse and approves `Shift+arrows` and 
 - Shared read-only text windows use the same selection and copy behavior. Existing scroll and row keys stay unchanged.
 
 ## Analysis of loaded results
+
+Partly replaced by [Result tabs by statement number — 2026-11-20](#result-tabs-by-statement-number--2026-11-20).
 
 The user approves column profiles, ordered text charts, and differences between consecutive console executions.
 [Result tabs by statement number](#result-tabs-by-statement-number--2026-11-20) replaces the retention and the comparison of consecutive executions with a comparison of two open tabs.
@@ -244,6 +350,8 @@ Implementation notes:
 - Database rollback does not reverse external effects or writes to nontransactional storage from triggers.
 
 ## Horizontal wheel on the grid — 2026-11-03
+
+Partly replaced by [Horizontal scrollbar in the console editor](editor.md#horizontal-scrollbar-in-the-console-editor).
 
 The user asked for a horizontal scroll of the grid with the touchpad. Before this change, only the ER diagram read the horizontal wheel.
 

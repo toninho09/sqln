@@ -63,14 +63,7 @@ fn the_palette_works_with_the_mouse() {
 
 #[test]
 fn the_wheel_moves_the_cursor_of_the_palette() {
-    let wheel = |kind| {
-        Event::Mouse(MouseEvent {
-            kind,
-            column: 0,
-            row: 0,
-            modifiers: KeyModifiers::NONE,
-        })
-    };
+    let wheel = |kind| mouse(kind, 0, 0);
     let mut screen = Screen::new("palette-wheel", Theme::plain(), KeyboardMode::Conventional);
     screen.palette();
     let first = screen.buffer(100, 30);

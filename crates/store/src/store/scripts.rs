@@ -232,6 +232,28 @@ pub fn write_meta(root: &Root, meta: &ScriptMeta, expect: Expect) -> Result<(), 
         .map_err(|error| error.to_string())
 }
 
+/// Gives a script a new name. The identity file must still be `expected`, so a change
+/// by another program since the list was read is not overwritten.
+pub fn rename(root: &Root, expected: &ScriptMeta, name: &str) -> Result<(), String> {
+    const CHANGED: &str =
+        "Another program changed the script. Open the list again, then rename it.";
+    let path = meta_file(root, &expected.id);
+    let bytes = read_meta(&path).map_err(|error| error.to_string())?;
+    let current: ScriptMeta = serde_json::from_slice(&bytes).map_err(|_| CHANGED.to_owned())?;
+    if &current != expected {
+        return Err(CHANGED.to_owned());
+    }
+    let mut meta = current;
+    meta.name = name.to_owned();
+    write_meta(root, &meta, Expect::Hash(file::hash(&bytes))).map_err(|error| {
+        if error == WriteError::Changed.to_string() {
+            CHANGED.to_owned()
+        } else {
+            error
+        }
+    })
+}
+
 /// Creates the two files of a new script. It returns the hash of the text file.
 /// A failed text write removes the new identity file, so no script stays without its
 /// text and a later try finds the folder as it was.

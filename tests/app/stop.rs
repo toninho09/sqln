@@ -41,13 +41,7 @@ fn a_refused_execution_returns_the_console_to_idle() {
         execution: 8,
         index: 0,
     };
-    let event = ExecEvent::StatementFinished {
-        fix: None,
-        key,
-        status: StatementStatus::Success,
-        end: Some(Default::default()),
-        error_offset: None,
-    };
+    let event = ExecEvent::statement_ended(key, StatementStatus::Success, Some(Default::default()));
     f.app.console_mut().on_event(event, &budget);
     let event = ExecEvent::ExecutionFinished {
         fix: None,

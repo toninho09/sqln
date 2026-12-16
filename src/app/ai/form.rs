@@ -92,7 +92,7 @@ impl App {
             Secret::new(key.clone()),
             account.clone(),
         ));
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.spawn_blocking(move || {
                 if cancel.is_cancelled() {
                     return;
@@ -159,7 +159,7 @@ impl App {
         let root = self.persist_root(scope);
         let base = root.as_ref().map(|r| r.base.clone()).unwrap_or_default();
         let scope_name = self.ai_scope_name(scope, &base);
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.spawn_ai(async move {
                 let resolved = tokio::task::spawn_blocking(move || {
                     if key.is_some() {
@@ -173,7 +173,9 @@ impl App {
                 .map_err(|_| "Cannot read the API credential.".to_owned())
                 .and_then(|r| r);
                 let result = match resolved {
-                    Ok((provider, key)) => ai::client::test(&provider, key.as_ref(), &cancel).await,
+                    Ok((provider, key)) => ai::client::test(&provider, key.as_ref(), &cancel)
+                        .await
+                        .map_err(String::from),
                     Err(e) => Err(e),
                 };
                 let _ = sender.send(Work::Test(token, result));

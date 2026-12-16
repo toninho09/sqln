@@ -18,6 +18,8 @@ pub struct Pending {
     pub line: u64,
     pub source: String,
     pub values: String,
+    /// The row in the text format of `COPY`. Empty when the batch goes as an `INSERT`.
+    pub copy: String,
 }
 
 impl Pending {
@@ -81,6 +83,7 @@ pub struct Feed {
     reader: FileReader,
     target: Target,
     head: String,
+    tail: String,
     mode: ImportMode,
     batch: usize,
     error_limit: usize,
@@ -106,6 +109,7 @@ impl Feed {
         Ok(Self {
             reader,
             head: job.target.head(),
+            tail: job.target.tail(),
             target: job.target,
             mode: job.mode,
             batch: job.batch.max(1),
@@ -155,6 +159,16 @@ impl Feed {
             .map_err(|error| text::import_log_failed(&error.to_string()))
     }
 
+    /// Writes the `COPY` statement of these rows and the data that it reads, when the
+    /// import copies. The rows keep their `INSERT` for the retry of one row.
+    pub fn copy_batch(&self, rows: &[Pending]) -> Option<(String, Arc<[u8]>)> {
+        if !self.target.copies() {
+            return None;
+        }
+        let data: Vec<u8> = rows.iter().flat_map(|row| row.copy.bytes()).collect();
+        Some((self.target.copy_head(), data.into()))
+    }
+
     /// Writes one statement for these rows: an `INSERT`, or a `_bulk` request.
     pub fn statement(&self, rows: &[Pending]) -> String {
         let separator = self.target.separator();
@@ -167,6 +181,7 @@ impl Feed {
             }
             sql.push_str(&row.values);
         }
+        sql.push_str(&self.tail);
         sql
     }
 
@@ -190,11 +205,26 @@ impl Feed {
         let row = match item {
             Item::Bad(row) => Err(row),
             Item::Row(row) => match self.target.values(&row.cells) {
-                Ok(values) => Ok(Pending {
-                    line: row.line,
-                    source: row.source,
-                    values,
-                }),
+                Ok(values) => {
+                    let copy = if self.target.copies() {
+                        self.target.copy_line(&row.cells)
+                    } else {
+                        Ok(String::new())
+                    };
+                    match copy {
+                        Ok(copy) => Ok(Pending {
+                            line: row.line,
+                            source: row.source,
+                            values,
+                            copy,
+                        }),
+                        Err(reason) => Err(BadRow {
+                            line: row.line,
+                            source: row.source,
+                            reason,
+                        }),
+                    }
+                }
                 Err(reason) => Err(BadRow {
                     line: row.line,
                     source: row.source,

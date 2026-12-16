@@ -1,6 +1,7 @@
 // The table view: tabs, pages, the filter bar, sorting, the budget, and the pool.
 // The queries come from a recording connector. The data tests use real SQLite files.
 
+mod context_menu;
 mod copy_as;
 mod count;
 mod filter;
@@ -19,6 +20,7 @@ mod structure;
 mod tabs;
 mod value_filter;
 
+use crate::common::mouse;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -30,9 +32,7 @@ use crate::common::Drive as _;
 use crate::common::sample_catalog;
 use crate::common::{ctrl, shift, temp_db};
 use async_trait::async_trait;
-use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
@@ -138,6 +138,7 @@ impl Connector for RecordingConnector {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            startup_sql: false,
             namespace: Namespace::Schema,
             transactions: true,
             table_filters: !self.0.redis,
@@ -158,14 +159,17 @@ impl Connector for RecordingConnector {
     }
 }
 
-/// Reads the numbers after `LIMIT` and `OFFSET`.
+/// Reads the numbers after `LIMIT` and `OFFSET`. A list that bounds itself has the `LIMIT`
+/// of its query and no `OFFSET`, so the page starts at the first row.
 fn page_of(sql: &str) -> (usize, usize) {
     let words: Vec<&str> = sql.split_whitespace().collect();
     let after = |name: &str| {
-        let at = words.iter().position(|word| *word == name).unwrap();
-        words[at + 1].parse().unwrap()
+        words
+            .iter()
+            .position(|word| *word == name)
+            .map(|at| words[at + 1].parse().unwrap())
     };
-    (after("LIMIT"), after("OFFSET"))
+    (after("LIMIT").unwrap(), after("OFFSET").unwrap_or(0))
 }
 
 #[async_trait]
@@ -187,8 +191,11 @@ impl Session for RecordingSession {
             return Err(ExecError::new("canceled"));
         }
         let failing = self.0.fail_when.lock().unwrap().clone();
-        if failing.is_some_and(|fragment| sql.contains(&fragment)) {
-            return Err(ExecError::new("syntax error near the filter"));
+        if let Some(fragment) = failing.filter(|fragment| sql.contains(fragment)) {
+            // The error of a server names the source that it cannot read.
+            return Err(ExecError::new(format!(
+                "syntax error near the filter: {fragment}"
+            )));
         }
         // A page of a key is not SQL, and these tests read no value.
         if self.0.redis {
@@ -299,15 +306,6 @@ impl CatalogRead for RecordingSession {
 struct Fixture {
     app: App,
     clipboard: Rc<RefCell<MemoryClipboard>>,
-}
-
-fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Event {
-    Event::Mouse(MouseEvent {
-        kind,
-        column,
-        row,
-        modifiers: KeyModifiers::NONE,
-    })
 }
 
 impl Fixture {

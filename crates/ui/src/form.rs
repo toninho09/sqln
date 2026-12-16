@@ -85,11 +85,19 @@ pub enum Field {
     Pool,
     ReadOnly,
     Production,
+    /// The names of the result columns whose values the grid, the copy, the export, and the
+    /// agent show as `********`. A name can hold `*` as a wildcard.
+    MaskColumns,
+    /// The statements that each session runs after it connects, separated by `;`.
+    StartupSql,
     ConnectTimeout,
     SqlTimeout,
     IdleTimeout,
     /// The command that runs before the connection, such as `ssh -L`.
     PreConnect,
+    /// The command that gives the password at each new session, such as
+    /// `aws rds generate-db-auth-token`.
+    PasswordCommand,
     Theme,
     Icon,
     Test,
@@ -151,6 +159,7 @@ impl Field {
             | Field::ElasticAuth
             | Field::HttpAuth
             | Field::Header
+            | Field::PasswordCommand
             | Field::Credential
             | Field::StorageKey
             | Field::StorageSecret => Group::Credentials,
@@ -173,7 +182,7 @@ impl Field {
     /// Returns true for a field with a button that opens a window: the file browser or
     /// the list of the schemas.
     pub fn opens_window(self) -> bool {
-        self.is_path() || self == Field::Schemas
+        self.is_path() || matches!(self, Field::Schemas | Field::StartupSql)
     }
 }
 
@@ -400,9 +409,18 @@ impl ConnectionForm {
         let idle_seconds = definition.idle_timeout.map_or(0, |time| time.as_secs());
         form.set(Field::IdleTimeout, idle_seconds.to_string());
         form.set(Field::Schemas, definition.schemas.join(", "));
+        form.set(Field::MaskColumns, definition.mask_columns.join(", "));
+        form.set(
+            Field::StartupSql,
+            definition.startup_sql.clone().unwrap_or_default(),
+        );
         form.set(
             Field::PreConnect,
             definition.pre_connect.clone().unwrap_or_default(),
+        );
+        form.set(
+            Field::PasswordCommand,
+            definition.password_command.clone().unwrap_or_default(),
         );
         match &definition.source {
             Source::Sqlite(target) => {
@@ -496,7 +514,7 @@ impl ConnectionForm {
         }
     }
 
-    fn set(&mut self, field: Field, value: String) {
+    pub fn set(&mut self, field: Field, value: String) {
         self.texts.insert(field, Zeroizing::new(value));
     }
 
@@ -613,15 +631,23 @@ impl ConnectionForm {
                     }
                     _ => fields.push(Field::User),
                 }
-                fields.push(Field::Password);
+                // A password command gives the password, so no field keeps one.
+                if !self.uses_password_command() {
+                    fields.push(Field::Password);
+                }
+                if self.has_password_command() {
+                    fields.push(Field::PasswordCommand);
+                }
                 if matches!(self.kind, SourceKind::Prometheus | SourceKind::Loki) {
                     fields.push(Field::Header);
                 }
                 if self.kind == SourceKind::Kafka {
                     fields.push(Field::Sasl);
                 }
+                if !self.uses_password_command() {
+                    fields.push(Field::Credential);
+                }
                 fields.extend([
-                    Field::Credential,
                     Field::Tls,
                     Field::CaFile,
                     Field::ClientCertificate,
@@ -648,6 +674,10 @@ impl ConnectionForm {
             fields.push(Field::ReadOnly);
         }
         fields.push(Field::Production);
+        fields.push(Field::MaskColumns);
+        if self.kind.has_startup_sql() {
+            fields.push(Field::StartupSql);
+        }
         if !self.kind.is_file() {
             fields.push(Field::ConnectTimeout);
         }
@@ -664,6 +694,18 @@ impl ConnectionForm {
             Field::Cancel,
         ]);
         fields
+    }
+
+    /// Returns true for a source whose password a command can give.
+    fn has_password_command(&self) -> bool {
+        self.kind
+            .engine()
+            .is_some_and(Engine::accepts_password_command)
+    }
+
+    /// Returns true when a password command gives the password of the form.
+    pub fn uses_password_command(&self) -> bool {
+        self.has_password_command() && !self.trimmed(Field::PasswordCommand).is_empty()
     }
 
     /// Returns true for a source that can run a command before its connection.

@@ -1,7 +1,7 @@
 //! The connection form.
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -9,10 +9,11 @@ use super::icons::connection_symbol;
 use super::kit::buttons::{self, RowOptions};
 use super::kit::feedback::{draw_note_rows, note_rows};
 use super::kit::form::{
-    browse_width, choice_value, draw_browse_button, draw_row, flag_mark, focus_style, value_width,
+    browse_width, choice_value, draw_browse_button, draw_row, flag_mark, focus_style, value_start,
+    value_width,
 };
 use super::kit::geometry::{BORDER_ROWS, FOOTER_ROWS, NOTE_ROWS, modal_width};
-use super::kit::input::{self, FieldMode, FieldText};
+use super::kit::input::{self, FieldMode, FieldText, TextSpot};
 use super::kit::list::{ListWindow, draw_list_window};
 use super::kit::modal::{Modal, SidebarSpec, sidebar_content_width};
 use super::kit::style::{self, ListRow, NoteLevel};
@@ -53,6 +54,20 @@ pub struct FormLayout {
     pub browse: Vec<(Field, Rect)>,
     /// The rows of the list of the schemas and the index of its first row.
     pub list: (Rect, usize),
+    /// The text values on screen. A click puts the cursor under the pointer.
+    pub texts: Vec<(Field, TextSpot)>,
+}
+
+impl FormLayout {
+    /// Puts the cursor of the focused text under a click. The form must already have the
+    /// focus on the field. Returns false off a text value.
+    pub fn click_text(&self, form: &mut ConnectionForm, field: Field, position: Position) -> bool {
+        let index = input::click_char(&self.texts, &field, position);
+        if let Some(index) = index {
+            form.set_cursor(index);
+        }
+        index.is_some()
+    }
 }
 
 fn label(kind: SourceKind, field: Field) -> &'static str {
@@ -71,7 +86,9 @@ fn label(kind: SourceKind, field: Field) -> &'static str {
         Field::Host => text::FIELD_HOST,
         Field::Srv => text::FIELD_SRV,
         Field::Port => text::FIELD_PORT,
-        Field::Database if kind == SourceKind::Databricks => text::FIELD_CATALOG,
+        Field::Database if matches!(kind, SourceKind::Databricks | SourceKind::Trino) => {
+            text::FIELD_CATALOG
+        }
         Field::Database if kind == SourceKind::Cassandra => text::FIELD_KEYSPACE,
         Field::Database => text::FIELD_DATABASE,
         Field::User => text::FIELD_USER,
@@ -106,10 +123,13 @@ fn label(kind: SourceKind, field: Field) -> &'static str {
         Field::Pool => text::FIELD_POOL,
         Field::ReadOnly => text::FIELD_READ_ONLY,
         Field::Production => text::FIELD_PRODUCTION,
+        Field::MaskColumns => text::FIELD_MASK_COLUMNS,
+        Field::StartupSql => text::FIELD_STARTUP_SQL,
         Field::ConnectTimeout => text::FIELD_CONNECT,
         Field::SqlTimeout => text::FIELD_SQL_TIMEOUT,
         Field::IdleTimeout => text::FIELD_IDLE_TIMEOUT,
         Field::PreConnect => text::FIELD_PRE_CONNECT,
+        Field::PasswordCommand => text::FIELD_PASSWORD_COMMAND,
         Field::Theme => text::FIELD_CONNECTION_THEME,
         Field::Icon => text::FIELD_CONNECTION_ICON,
         Field::Test => text::BUTTON_TEST,
@@ -197,8 +217,15 @@ pub fn field_value(form: &ConnectionForm, field: Field) -> Option<String> {
     Some(value).filter(|value| !value.is_empty())
 }
 
-/// Writes a text value, and it keeps the cursor inside the width.
-fn text_line(form: &ConnectionForm, field: Field, width: usize, theme: &Theme) -> Line<'static> {
+/// Writes a text value, and it keeps the cursor inside the width. A URI hides its
+/// password with one mark for each character, so its columns still name the characters.
+fn text_line(
+    form: &ConnectionForm,
+    field: Field,
+    width: usize,
+    start: Position,
+    theme: &Theme,
+) -> (Line<'static>, Option<TextSpot>) {
     let text = match field {
         Field::Password | Field::RegistryPassword | Field::StorageSecret => {
             form.text(field).to_owned()
@@ -214,7 +241,7 @@ fn text_line(form: &ConnectionForm, field: Field, width: usize, theme: &Theme) -
         Field::Uri => FieldMode::Path,
         _ => FieldMode::Text,
     };
-    input::line(
+    let (line, spot) = input::line_spot(
         FieldText {
             text: &text,
             cursor: form.cursor,
@@ -222,13 +249,22 @@ fn text_line(form: &ConnectionForm, field: Field, width: usize, theme: &Theme) -
             focused: form.focus == field,
             mode,
         },
+        start,
         theme,
-    )
+    );
+    (line, spot)
 }
 
-fn value_line(form: &ConnectionForm, field: Field, width: usize, theme: &Theme) -> Line<'static> {
+/// The value of a field, with the spot of a text.
+fn value_line(
+    form: &ConnectionForm,
+    field: Field,
+    width: usize,
+    start: Position,
+    theme: &Theme,
+) -> (Line<'static>, Option<TextSpot>) {
     let style = focus_style(form.focus == field, theme);
-    match field.style() {
+    let line = match field.style() {
         FieldStyle::Choice => {
             let symbol = form
                 .icon
@@ -241,25 +277,30 @@ fn value_line(form: &ConnectionForm, field: Field, width: usize, theme: &Theme) 
             ))
         }
         FieldStyle::Flag => Line::from(Span::styled(flag_mark(form.flag(field)), style)),
-        _ => text_line(form, field, width, theme),
-    }
+        _ => {
+            return text_line(form, field, width, start, theme);
+        }
+    };
+    (line, None)
 }
 
 /// Draws one row: the focus mark, the label, and the value. It returns the area of the
-/// button of a field that opens a window.
+/// button of a field that opens a window, and the place of a text value.
 fn draw_field_row(
     frame: &mut Frame,
     area: Rect,
     form: &ConnectionForm,
     field: Field,
     theme: &Theme,
-) -> Option<Rect> {
+) -> (Option<Rect>, Option<(Field, TextSpot)>) {
     let focused = form.focus == field;
     let mut width = value_width(area, LABEL_WIDTH);
     if field.opens_window() {
         width = width.saturating_sub(usize::from(browse_width(theme)));
     }
-    let line = value_line(form, field, width.max(1), theme);
+    let start = Position::new(value_start(area, LABEL_WIDTH), area.y);
+    let (line, text) = value_line(form, field, width.max(1), start, theme);
+    let text = text.map(|spot| (field, spot));
     draw_row(
         frame,
         area,
@@ -268,9 +309,10 @@ fn draw_field_row(
         line,
         theme,
     );
-    field
+    let button = field
         .opens_window()
-        .then(|| draw_browse_button(frame, area, focused, theme))
+        .then(|| draw_browse_button(frame, area, focused, theme));
+    (button, text)
 }
 
 pub fn draw_form(frame: &mut Frame, form: &ConnectionForm, theme: &Theme) -> FormLayout {
@@ -332,9 +374,11 @@ pub fn draw_form(frame: &mut Frame, form: &ConnectionForm, theme: &Theme) -> For
             height: 1,
             ..pane
         };
-        if let Some(button) = draw_field_row(frame, row, form, field, theme) {
+        let (button, text) = draw_field_row(frame, row, form, field, theme);
+        if let Some(button) = button {
             layout.browse.push((field, button));
         }
+        layout.texts.extend(text);
         layout.fields.push((field, row));
     }
 
@@ -429,4 +473,5 @@ fn draw_schema_list(
             frame.render_widget(Paragraph::new(line), area);
         },
     )
+    .list()
 }

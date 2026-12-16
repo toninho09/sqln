@@ -209,12 +209,11 @@ fn a_double_click_on_a_console_row_opens_it() {
         .find(|(_, line)| line.contains("investigate"))
         .unwrap();
     let column = line.chars().position(|c| c == 'i').unwrap();
-    let press = Event::Mouse(crossterm::event::MouseEvent {
-        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
-        column: u16::try_from(column).unwrap(),
-        row: u16::try_from(row).unwrap(),
-        modifiers: crossterm::event::KeyModifiers::NONE,
-    });
+    let press = mouse(
+        crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        u16::try_from(column).unwrap(),
+        u16::try_from(row).unwrap(),
+    );
     session.app.on_event(press.clone());
     session.app.on_event(press);
     assert_eq!(session.app.console().name, "investigate");

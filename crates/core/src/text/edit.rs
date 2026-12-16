@@ -13,6 +13,7 @@ pub const EDIT_DISCARD: &str = "Discard changes";
 pub const EDIT_BEFORE: &str = "Before";
 pub const EDIT_AFTER: &str = "After";
 pub const EDIT_UNCERTAIN_LABEL: &str = "Commit result unknown";
+pub const EDIT_MASKED: &str = "This table has a hidden column, so its values cannot be edited here. Remove the column from Hide columns in the connection, or edit with SQL.";
 pub const EDIT_NO_CELL: &str = "No cell is selected. Open a table and select a value.";
 pub const EDIT_UNAVAILABLE: &str = "This table does not support editing, or the connection is read-only. Use SQL on a writable table.";
 pub const EDIT_MANUAL_TRANSACTION: &str = "Resolve the open transaction before editing table data.";
@@ -20,7 +21,20 @@ pub const EDIT_NO_KEY: &str =
     "Editing needs a primary key with non-NULL values. Use SQL for this table.";
 pub const EDIT_PROTECTED: &str =
     "This column cannot be edited. Select a non-key, non-generated column.";
-pub const EDIT_BINARY: &str = "Binary values do not support editing. Use SQL for this column.";
+pub const EDIT_BIT: &str = "Bit columns do not support editing here. Use SQL for this column.";
+pub const EDIT_HEX_INVALID: &str =
+    "Enter an even number of hex digits, with an optional 0x prefix.";
+pub const EDIT_USE_TEXT: &str = "Use text";
+pub const EDIT_USE_HEX: &str = "Use hex";
+
+pub fn edit_hex_error(index: usize, reason: &str) -> String {
+    format!("Hex error at position {index}: {reason}. Correct the value.")
+}
+
+pub fn edit_hex_valid(bytes: usize) -> String {
+    let unit = if bytes == 1 { "byte" } else { "bytes" };
+    format!("HEX valid · {} {unit}", count(bytes))
+}
 pub const EDIT_NOT_NULL: &str = "This column does not accept NULL. Enter a value.";
 pub const EDIT_SCHEMA_CHANGED: &str =
     "The table definition changed. Discard changes and reload the table.";
@@ -31,6 +45,26 @@ pub const EDIT_ENGINE: &str =
 pub const EDIT_BUDGET: &str =
     "The changes exceed the data budget. Free another result or discard changes.";
 pub const EDIT_NO_CHANGES: &str = "No changes can be applied. Edit a value first.";
+pub const EDIT_CELL_UNCHANGED: &str = "This cell has no pending change to revert.";
+pub const EDIT_CELL_REVERTED: &str = "Cell restored to its original value.";
+pub const EDIT_PASTE_OUT_OF_RANGE: &str =
+    "The pasted block does not fit in the loaded rows and columns.";
+pub const EDIT_PASTE_UNCHANGED: &str = "The pasted values match the grid. Nothing changed.";
+pub const EDIT_PASTE_EMPTY: &str = "The clipboard has no text to paste.";
+pub const EDIT_PASTE_TOO_LARGE: &str = "The clipboard block is too large to paste.";
+pub const EDIT_PASTE_BAD_QUOTE: &str = "The clipboard has an open quote and cannot be read as TSV.";
+
+pub fn catalog_cache_failed(reason: &str) -> String {
+    format!("The catalog cache did not write: {reason}")
+}
+
+pub fn edit_pasted(cells: usize) -> String {
+    let unit = if cells == 1 { "cell" } else { "cells" };
+    format!(
+        "Pasted {} {unit}. Review and apply the changes.",
+        count(cells)
+    )
+}
 pub const EDIT_STOPPED: &str =
     "The operation stops before a confirmed commit. Check the connection and retry.";
 pub const EDIT_COMMIT_UNKNOWN: &str = "The commit result is unknown. Verify the database before any new write. Do not repeat this operation.";

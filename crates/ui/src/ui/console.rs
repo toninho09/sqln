@@ -271,21 +271,36 @@ pub fn main_tab_at(tabs: &[MainTab], position: Position) -> Option<MainTab> {
         .find(|tab| position.y == 0 && position.x >= tab.start && position.x < tab.end)
 }
 
-/// Draws the main tabs and the **Quit** button at the right end. It returns the columns
-/// of each tab and the area of the button. The row starts at a later tab when the active
-/// tab does not fit.
+/// The buttons at the right end of the main tabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TabButtons {
+    /// The **Menu** button. It opens the command palette.
+    pub menu: Rect,
+    /// The **Quit** button.
+    pub quit: Rect,
+}
+
+/// Draws the main tabs and the **Menu** and **Quit** buttons at the right end. It returns
+/// the columns of each tab and the areas of the buttons. The row starts at a later tab
+/// when the active tab does not fit.
 pub fn draw_main_tabs(
     frame: &mut Frame,
     area: Rect,
     views: Vec<TabView>,
     active: usize,
     theme: &Theme,
-) -> (Vec<MainTab>, Rect) {
+) -> (Vec<MainTab>, TabButtons) {
     frame.buffer_mut().set_style(area, theme.tabline);
-    let quit = draw_quit_button(frame, area, theme);
-    // One column stays free before the button.
-    let area = Rect {
+    let quit = draw_row_button(frame, area, text::CONTROL_QUIT, theme);
+    let left = Rect {
         width: area.width.saturating_sub(quit.width + 2),
+        ..area
+    };
+    let menu = draw_row_button(frame, left, text::CONTROL_MENU, theme);
+    let buttons = TabButtons { menu, quit };
+    // One column stays free before the buttons.
+    let area = Rect {
+        width: left.width.saturating_sub(menu.width + 2),
         ..area
     };
     // A tab is one column, the badge with a column after it, its label, one column,
@@ -352,13 +367,13 @@ pub fn draw_main_tabs(
         }
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
-    (tabs, quit)
+    (tabs, buttons)
 }
 
-/// Draws the **Quit** button at the right end of the row, with one column after it, as
-/// the buttons of a console. It returns the area of the button.
-fn draw_quit_button(frame: &mut Frame, area: Rect, theme: &Theme) -> Rect {
-    let label = theme.button(text::CONTROL_QUIT);
+/// Draws a button at the right end of `area`, with one column after it, as the buttons
+/// of a console. It returns the area of the button.
+fn draw_row_button(frame: &mut Frame, area: Rect, text: &str, theme: &Theme) -> Rect {
+    let label = theme.button(text);
     let width = u16::try_from(label.width())
         .unwrap_or(u16::MAX)
         .min(area.width.saturating_sub(1));

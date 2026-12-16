@@ -236,7 +236,7 @@ fn the_diagram_queries_read_tables_keys_and_other_schemas_of_each_server() {
         let parent = &model.entities[1];
         assert_eq!(parent.columns[1].primary, Some(2), "{:?}", server.kind);
         assert!(parent.columns[0].ty.contains("int"), "{:?}", server.kind);
-        let text = to_mermaid(&model, false);
+        let text = to_mermaid(&model, sqln::diagram::Detail::Full);
         assert!(text.contains("e2 ||..o{ e1 : \"pa, pb\""), "{text}");
         assert!(text.contains("e4 |o..o{ e1 : \"owner\""), "{text}");
         h.run_ok(&[

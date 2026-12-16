@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::common::Drive as _;
-use crate::common::{ctrl, key, open_table, temp_db};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
+use crate::common::{cell_of, ctrl, key, mouse, open_table, temp_db};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::editor::KeyboardMode;
@@ -194,8 +194,9 @@ fn comparison_uses_another_result_tab_and_the_selected_key() {
             "SELECT 1 AS id, 'before' AS v UNION ALL SELECT 2, 'removed';\n\
              SELECT 3 AS id, 'added' AS v UNION ALL SELECT 1, 'after';",
         );
+        let screen = s.draw(100, 30);
         let labels: Vec<_> = s.app.console().results.iter().map(|r| r.label()).collect();
-        assert_eq!(labels, ["#1", "#2"]);
+        assert_eq!(labels, ["#1", "#2"], "{screen}");
         assert_eq!(s.app.console().active, 1);
         s.press(KeyCode::Char('D'));
         let screen = s.draw(80, 24);
@@ -205,10 +206,32 @@ fn comparison_uses_another_result_tab_and_the_selected_key() {
         s.press(KeyCode::Enter);
         s.press(KeyCode::Up);
         s.press(KeyCode::Enter);
-        let report = s.copy_report();
-        assert!(report.contains("#1 -> #2"), "{report}");
-        assert!(report.contains("v: before -> after"));
-        assert!(report.contains("1 added, 1 removed, 1 changed"));
+        s.wait();
+        let console = s.app.console();
+        let labels: Vec<_> = console.results.iter().map(|r| r.label()).collect();
+        assert_eq!(labels, ["#1", "#2", "Diff #2.2"]);
+        assert_eq!(console.active, 2);
+        let diff = &console.results[2];
+        assert!(diff.diff);
+        assert_eq!(diff.table.columns, ["Change", "id", "v"]);
+        assert_eq!(diff.summary, "#1 -> #2: 1 added, 1 removed, 1 changed");
+        let screen = s.draw(80, 24);
+        for expected in ["~ before", "~ after", "+ added", "- removed", "Diff #2.2"] {
+            assert!(screen.contains(expected), "{expected}\n{screen}");
+        }
+        // The changed cell has a mark, and the rows of an added or removed key have none.
+        let marked = |label: &str| {
+            screen
+                .lines()
+                .find(|line| line.contains(label))
+                .is_some_and(|line| line.contains('*'))
+        };
+        assert!(marked("~ before") && marked("~ after"), "{screen}");
+        assert!(!marked("+ added") && !marked("- removed"), "{screen}");
+        // The result of the statement keeps its rows, and the diff has no analysis.
+        assert_eq!(s.app.console().results[1].table.rows.len(), 2);
+        s.press(KeyCode::Char('p'));
+        assert!(s.draw(80, 24).contains("Analysis unavailable"));
         s.press(KeyCode::Esc);
     }
 }
@@ -324,12 +347,11 @@ fn mouse_can_choose_chart_type_and_columns() {
     let rows: Vec<_> = screen.lines().collect();
     let row = rows.iter().position(|line| line.contains("Bar")).unwrap();
     let column = rows[row].find("Bar").unwrap();
-    s.app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(crossterm::event::MouseButton::Left),
-        column: column as u16,
-        row: row as u16,
-        modifiers: KeyModifiers::NONE,
-    }));
+    s.app.on_event(mouse(
+        MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        column as u16,
+        row as u16,
+    ));
     assert!(s.draw(80, 24).contains("numeric X"));
     s.press(KeyCode::Enter);
     s.press(KeyCode::Down);
@@ -421,12 +443,7 @@ fn long_reports_scroll_with_the_mouse_and_keep_the_grid_cursor() {
     s.chart(false);
     s.wait();
     let first = s.draw(80, 24);
-    s.app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::ScrollDown,
-        column: 40,
-        row: 15,
-        modifiers: KeyModifiers::NONE,
-    }));
+    s.app.on_event(mouse(MouseEventKind::ScrollDown, 40, 15));
     let next = s.draw(80, 24);
     assert_ne!(first, next);
     assert_eq!(s.app.console().results[0].view.row, 0);
@@ -490,6 +507,127 @@ fn the_chart_columns_list_draws_one_bar_per_row() {
     assert!(screen.contains("north"), "{screen}");
     assert!(screen.contains("█"), "{screen}");
     assert!(screen.contains("2 bars"), "{screen}");
+}
+
+#[test]
+fn the_mouse_moves_the_cursor_of_the_chart_and_leaves_the_hidden_grid() {
+    let mut s = Screen::new(
+        "chart-mouse",
+        KeyboardMode::Conventional,
+        Settings::default(),
+        &[],
+    );
+    s.run("SELECT 'north' AS region, 10 AS sales UNION ALL SELECT 'south', 4;");
+    s.press(KeyCode::Char('B'));
+    for code in [KeyCode::Down, KeyCode::Down, KeyCode::Enter] {
+        s.press(code);
+    }
+    for _ in 0..3 {
+        s.press(KeyCode::Enter);
+    }
+    s.wait();
+    let screen = s.draw(80, 24);
+    let width = |s: &Screen| s.app.console().results[0].table.width(0);
+    let widths = width(&s);
+    let (x, y) = cell_of(&screen, "south");
+    // A click on a bar puts the cursor on it, and the hidden grid stays as it was.
+    s.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    s.mouse(MouseEventKind::Drag(MouseButton::Left), x + 6, y);
+    s.mouse(MouseEventKind::Up(MouseButton::Left), x + 6, y);
+    let result = &s.app.console().results[0];
+    assert_eq!(result.chart.as_ref().unwrap().cursor, Some(1), "{screen}");
+    assert_eq!((result.view.row, result.view.col), (0, 0));
+    assert!(result.view.selection().is_none());
+    assert_eq!(width(&s), widths);
+    // The wheel moves the cursor one bar at a time.
+    s.mouse(MouseEventKind::ScrollUp, x, y);
+    let result = &s.app.console().results[0];
+    assert_eq!(result.chart.as_ref().unwrap().cursor, Some(0));
+    assert_eq!(result.view.top, 0);
+    s.mouse(MouseEventKind::ScrollDown, x, y);
+    assert_eq!(
+        s.app.console().results[0].chart.as_ref().unwrap().cursor,
+        Some(1)
+    );
+}
+
+#[test]
+fn a_click_on_the_legend_of_the_chart_selects_its_series() {
+    let mut s = Screen::new(
+        "chart-legend-click",
+        KeyboardMode::Conventional,
+        Settings::default(),
+        &[],
+    );
+    s.run(
+        "SELECT '2026-12-01 10:00:00' AS day, 5 AS sales, 1 AS returns \
+         UNION ALL SELECT '2026-12-02 10:00:00', 8, 2;",
+    );
+    s.press(KeyCode::Char('V'));
+    s.wait();
+    let screen = s.draw(80, 24);
+    let (x, y) = cell_of(&screen, "■2 returns");
+    s.mouse(MouseEventKind::Down(MouseButton::Left), x + 3, y);
+    assert_eq!(
+        s.app.console().results[0].chart.as_ref().unwrap().selected,
+        1
+    );
+}
+
+#[test]
+fn a_click_on_the_rename_prompt_moves_its_cursor_by_display_columns() {
+    let mut s = Screen::new(
+        "rename-click",
+        KeyboardMode::Conventional,
+        Settings::default(),
+        &[],
+    );
+    s.control('p');
+    s.app
+        .on_event(Event::Paste("Rename the console".to_owned()));
+    s.press(KeyCode::Enter);
+    s.press(KeyCode::End);
+    for _ in 0..40 {
+        s.press(KeyCode::Backspace);
+    }
+    s.app.on_event(Event::Paste("日本ab".to_owned()));
+    let screen = s.draw(80, 24);
+    let (x, y) = cell_of(&screen, "日 本 ab");
+    // The wide characters take two columns each: the click on `a` lands before it.
+    s.mouse(MouseEventKind::Down(MouseButton::Left), x + 4, y);
+    s.app.on_event(Event::Paste("Z".to_owned()));
+    // The second half of a wide character puts the cursor before it.
+    s.mouse(MouseEventKind::Down(MouseButton::Left), x + 1, y);
+    s.app.on_event(Event::Paste("Y".to_owned()));
+    s.press(KeyCode::Enter);
+    assert_eq!(s.app.console().name, "Y日本Zab");
+}
+
+#[test]
+fn the_wheel_changes_the_scale_of_the_chart_picture() {
+    let mut s = Screen::new(
+        "chart-save-wheel",
+        KeyboardMode::Conventional,
+        Settings::default(),
+        &[],
+    );
+    s.run("SELECT 'north' AS region, 10 AS sales UNION ALL SELECT 'south', 4;");
+    s.press(KeyCode::Char('V'));
+    s.wait();
+    s.press(KeyCode::Char('e'));
+    let screen = s.draw(80, 24);
+    assert!(screen.contains("Scale: 1x"), "{screen}");
+    let (x, y) = cell_of(&screen, "Scale: 1x");
+    s.mouse(MouseEventKind::ScrollDown, x, y);
+    s.mouse(MouseEventKind::ScrollDown, x, y);
+    s.mouse(MouseEventKind::ScrollUp, x, y);
+    let screen = s.draw(80, 24);
+    assert!(screen.contains("Scale: 2x"), "{screen}");
+    // A click at the start of the file name puts the cursor there.
+    let (x, y) = cell_of(&screen, "console-1-chart.svg");
+    s.mouse(MouseEventKind::Down(MouseButton::Left), x, y);
+    s.app.on_event(Event::Paste("my-".to_owned()));
+    assert!(s.draw(80, 24).contains("my-console-1-chart.svg"));
 }
 
 #[test]

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ratatui::layout::{Position, Rect};
 use ratatui::{Terminal, backend::TestBackend};
 use sqln_core::chart::ChartHint;
 use sqln_core::clipboard::MemoryClipboard;
@@ -15,7 +16,7 @@ use sqln_sql::sql::Dialect;
 use sqln_ui::console::Console;
 use sqln_ui::editor::{KeyboardMode, RunPlan, SqlEditor};
 use sqln_ui::result::{GridAction, ResultTab};
-use sqln_ui::ui::chart::draw_chart;
+use sqln_ui::ui::chart::{ChartHit, chart_hit, draw_chart};
 use sqln_ui::ui::theme::Theme;
 
 const KEY: StatementKey = StatementKey {
@@ -71,6 +72,7 @@ fn console_with(
             live: None,
             progress: None,
             chart: Some(hint),
+            masked: 0,
         }),
         budget,
     );
@@ -216,4 +218,76 @@ fn closing_the_result_releases_the_memory_of_the_chart() {
     let before = budget.used();
     console.results[0].toggle_chart();
     assert!(budget.used() < before, "{} < {before}", budget.used());
+}
+
+/// The place of `needle` on the drawn chart, as a terminal position.
+fn find(text: &str, needle: &str) -> Position {
+    text.lines()
+        .enumerate()
+        .find_map(|(y, line)| {
+            let at = line.find(needle)?;
+            Some(Position::new(
+                u16::try_from(line[..at].chars().count()).unwrap(),
+                u16::try_from(y).unwrap(),
+            ))
+        })
+        .unwrap_or_else(|| panic!("{needle} is on the chart:\n{text}"))
+}
+
+#[test]
+fn a_click_on_the_legend_selects_its_series() {
+    let budget = Arc::new(Budget::new(1 << 20));
+    let mut console = console(range_hint(false), true, &budget);
+    let result = &mut console.results[0];
+    let area = Rect::new(0, 0, 80, 20);
+    let text = screen(result, 80, 20, &Theme::astrodark());
+    let at = find(&text, "■2 up");
+    let chart = result.chart.as_mut().unwrap();
+    assert_eq!(chart_hit(area, chart, at), Some(ChartHit::Series(1)));
+    let before = find(&text, "■1 up");
+    assert_eq!(chart_hit(area, chart, before), Some(ChartHit::Series(0)));
+    chart.click_series(1);
+    result.on_action(Action::GridRight, false, false);
+    let text = screen(result, 80, 20, &Theme::astrodark());
+    assert!(text.contains("up{job=\"db\"}  "), "{text}");
+}
+
+#[test]
+fn a_click_on_the_plot_puts_the_cursor_on_the_drawn_column_of_the_point() {
+    let budget = Arc::new(Budget::new(1 << 20));
+    let mut console = console(range_hint(false), true, &budget);
+    let result = &mut console.results[0];
+    let area = Rect::new(0, 0, 80, 20);
+    let plain = screen(result, 80, 20, &Theme::plain());
+    // The cursor of the last point draws a vertical line: its column is where the
+    // drawing changes.
+    result.on_action(Action::GridLastColumn, false, false);
+    let last = result.chart.as_ref().unwrap().cursor;
+    let point = result.chart.as_ref().unwrap().cursor_point().unwrap().0;
+    let Some(Ok(data)) = result.chart.as_ref().unwrap().data() else {
+        panic!("the chart has data");
+    };
+    let span = data.x.1 - data.x.0;
+    let marked = screen(result, 80, 20, &Theme::plain());
+    let column = plain
+        .lines()
+        .zip(marked.lines())
+        .take(15)
+        .find_map(|(a, b)| a.chars().zip(b.chars()).position(|(x, y)| x != y))
+        .expect("the cursor line is drawn");
+    let row = 5;
+    result.on_action(Action::GridFirstColumn, false, false);
+    let chart = result.chart.as_mut().unwrap();
+    let hit = chart_hit(
+        area,
+        chart,
+        Position::new(u16::try_from(column).unwrap(), row),
+    );
+    let Some(ChartHit::Point(x)) = hit else {
+        panic!("the column {column} is in the plot: {hit:?}\n{marked}");
+    };
+    // The column maps back to the X of the point, within a column or two of the plot.
+    assert!((x - point).abs() < span / 30.0, "{x} {point}\n{marked}");
+    chart.click_point(x);
+    assert_eq!(chart.cursor, last, "{marked}");
 }

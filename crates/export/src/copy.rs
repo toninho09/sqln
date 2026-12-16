@@ -101,19 +101,24 @@ fn encode<'a>(
     rows: Vec<impl Iterator<Item = Value<'a>>>,
     options: ExportOptions,
 ) -> Result<String, String> {
-    let mut out = Vec::new();
-    let mut encoder = Encoder::new(&mut out, options);
-    let written = encoder
-        .start(names)
-        .and_then(|()| rows.into_iter().try_for_each(|row| encoder.row(row)))
-        .and_then(|()| encoder.finish());
+    let mut out = std::io::Cursor::new(Vec::new());
+    let written = {
+        let mut encoder = Encoder::new(&mut out, options);
+        encoder
+            .start(names)
+            .and_then(|()| rows.into_iter().try_for_each(|row| encoder.row(row)))
+            .and_then(|()| encoder.finish())
+    };
     written.map_err(|error| error.to_string())?;
-    String::from_utf8(out).map_err(|error| error.to_string())
+    String::from_utf8(out.into_inner()).map_err(|error| error.to_string())
 }
 
 fn markdown<'a>(names: &[String], rows: Vec<impl Iterator<Item = Value<'a>>>) -> String {
     let mut out = String::new();
-    markdown_row(&mut out, names.iter().map(|name| markdown_cell(name)));
+    markdown_row(
+        &mut out,
+        names.iter().map(|name| super::markdown::cell(name)),
+    );
     markdown_row(&mut out, names.iter().map(|_| "---".to_owned()));
     for row in rows {
         markdown_row(
@@ -121,9 +126,9 @@ fn markdown<'a>(names: &[String], rows: Vec<impl Iterator<Item = Value<'a>>>) ->
             row.map(|value| match value {
                 // As in a CSV copy, `NULL` is an empty cell.
                 Value::Null => String::new(),
-                Value::Text(text) | Value::Number(text) => markdown_cell(text),
+                Value::Text(text) | Value::Number(text) => super::markdown::cell(text),
                 Value::Binary(bytes) => match bytes.text() {
-                    Some(text) => markdown_cell(text),
+                    Some(text) => super::markdown::cell(text),
                     None => hex(&bytes),
                 },
             }),
@@ -140,12 +145,4 @@ fn markdown_row(out: &mut String, cells: impl Iterator<Item = String>) {
         out.push_str(" |");
     }
     out.push('\n');
-}
-
-/// Keeps a text inside one cell: a cell is one line, and `|` ends it.
-fn markdown_cell(text: &str) -> String {
-    text.replace("\r\n", " ")
-        .replace(['\r', '\n'], " ")
-        .replace('\\', "\\\\")
-        .replace('|', "\\|")
 }

@@ -66,6 +66,7 @@ impl Connector for RedisConnector {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            startup_sql: false,
             namespace: Namespace::Database,
             transactions: false,
             table_filters: false,
@@ -81,6 +82,10 @@ impl Connector for RedisConnector {
 
     async fn release(&self) {
         self.auto_tls.forget();
+    }
+
+    fn allow_plain_tls(&self) {
+        self.auto_tls.allow_plain();
     }
 
     async fn connect_traced(

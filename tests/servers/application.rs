@@ -85,7 +85,7 @@ fn the_schema_choice_changes_where_a_name_resolves() {
              INSERT INTO app_choice.only_there VALUES (41);",
             create_namespace(&server),
         ));
-        s.wait_until(|s| s.app.connections()[0].catalog.is_some());
+        s.wait_until(|s| s.app.connections()[0].catalog().is_some());
         s.choose_schema(Some("app_choice"));
         s.wait_for("real › app_choice › console-1");
 
@@ -133,8 +133,8 @@ fn the_navigator_reads_a_real_catalog() {
         ));
         s.prefix('h');
         s.code(KeyCode::Right);
-        s.wait_until(|s| s.app.connections()[0].catalog.is_some());
-        let catalog = s.app.connections()[0].catalog.as_ref().unwrap();
+        s.wait_until(|s| s.app.connections()[0].catalog().is_some());
+        let catalog = s.app.connections()[0].catalog().unwrap();
         let index = catalog
             .schemas
             .iter()
@@ -168,9 +168,50 @@ fn a_connected_definition_changes_only_its_name() {
         assert!(s.app.form().is_none());
         s.wait_for("● real-renamed");
         assert_eq!(
-            s.app.connections()[0].definition.as_ref().unwrap().name,
+            s.app.connections()[0].definition().unwrap().name,
             "real-renamed"
         );
+        s.app.shutdown();
+    }
+}
+
+#[test]
+fn the_unlocked_form_keeps_the_custom_themes() {
+    use sqln::store::{Root, Store, themes};
+    use sqln::ui::schemes;
+    for server in servers() {
+        let base = crate::common::temp_dir!("servers-unlock-themes");
+        let store = Store {
+            global: Root::global(base.join("global")),
+            project: None,
+        };
+        themes::save(
+            &store.global,
+            "mine",
+            "Mine",
+            &schemes::GRUVBOX.to_colors(),
+            None,
+        )
+        .unwrap();
+        let target = parse_uri(&server.uri).unwrap();
+        let options = Options {
+            store: Some(store),
+            connections: vec![Definition::new("real", Source::Network(target))],
+            ..Options::default()
+        };
+        let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));
+        let mut s = Screen {
+            app: App::new(options, clipboard, Theme::plain()),
+        };
+        s.run_script("SELECT 1;");
+        s.wait_for("● real");
+        s.prefix('h');
+        s.code(KeyCode::Char('e'));
+        assert!(s.app.form().unwrap().themes.get("mine").is_some());
+        s.focus_form(Field::Disconnect);
+        s.code(KeyCode::Enter);
+        s.wait_until(|s| !s.app.form().unwrap().display_only);
+        assert!(s.app.form().unwrap().themes.get("mine").is_some());
         s.app.shutdown();
     }
 }
@@ -474,4 +515,22 @@ fn results_carry_the_column_types_of_the_database() {
             }
         }
     }
+}
+
+#[test]
+fn a_copy_from_stdin_asks_for_its_file_and_runs_alone() {
+    let Some(server) = only(Kind::Postgres) else {
+        return;
+    };
+    let mut s = Screen::open(&server);
+    s.wait_for("test server");
+    s.run_script("CREATE TEMP TABLE app_copy (a int);\nCOPY app_copy FROM STDIN");
+    s.wait_for("runs alone");
+
+    s.run_script("COPY app_copy FROM STDIN");
+    s.wait_for("Choose the file");
+    s.press(key(KeyCode::Esc));
+    s.wait_until(|s| !s.screen().contains("Choose the file"));
+    assert!(!s.app.console().is_busy());
+    s.app.shutdown();
 }

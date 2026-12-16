@@ -13,10 +13,10 @@ pub mod themes;
 use crate::line_input::LineInput;
 use crate::store::Scope;
 use crate::store::config::{
-    AgentAccess, AgentDefault, DEFAULT_BELL_AFTER_SECONDS, DEFAULT_CAP_IN_SQL,
-    DEFAULT_CHART_AUTO_OPEN, DEFAULT_FORMAT_JSON, DEFAULT_MCP, DEFAULT_MCP_REMEMBER_CLIENTS,
-    DEFAULT_QUERY_HISTORY, DEFAULT_REOPEN_TABS, DEFAULT_SHOW_SYSTEM_COMMANDS, ExplorerSide,
-    KeyboardName, Keymaps, Preferences, ThemeName,
+    AgentAccess, AgentDefault, DEFAULT_AUDIT_PRODUCTION, DEFAULT_BELL_AFTER_SECONDS,
+    DEFAULT_CAP_IN_SQL, DEFAULT_CHART_AUTO_OPEN, DEFAULT_FORMAT_JSON, DEFAULT_MCP,
+    DEFAULT_MCP_REMEMBER_CLIENTS, DEFAULT_PIN_SESSIONS, DEFAULT_QUERY_HISTORY, DEFAULT_REOPEN_TABS,
+    DEFAULT_SHOW_SYSTEM_COMMANDS, ExplorerSide, KeyboardName, Keymaps, Preferences, ThemeName,
 };
 use crate::ui::text;
 use crate::ui::theme::ThemeCatalog;
@@ -26,6 +26,8 @@ use themes::Themes;
 
 mod fields;
 pub use self::fields::*;
+mod draft;
+use draft::*;
 
 const MEBIBYTE: usize = 1024 * 1024;
 
@@ -34,181 +36,6 @@ pub enum SettingsRequest {
     None,
     Cancel,
     Save,
-}
-
-/// The autocomplete fields of one scope. The typed key stays in memory only.
-#[derive(Clone)]
-struct AiDraft {
-    /// True after an edit or when the scope already had a block. A save writes
-    /// the fields only then.
-    touched: bool,
-    saved: Option<crate::ai::Preferences>,
-    enabled: Option<bool>,
-    inherit: bool,
-    provider: Provider,
-    model: LineInput,
-    endpoint: LineInput,
-    path: LineInput,
-    key: LineInput,
-    context: LineInput,
-    output: LineInput,
-    timeout: LineInput,
-    simultaneous: LineInput,
-    source: usize,
-    /// The index of the reasoning effort in `Reasoning::ALL`.
-    reasoning: usize,
-}
-
-impl AiDraft {
-    /// Builds the fields of one scope. A scope without its own provider shows the
-    /// effective provider and inherits it.
-    fn of(
-        preferences: Option<&crate::ai::Preferences>,
-        effective: &crate::ai::Preferences,
-    ) -> Self {
-        let provider = preferences
-            .and_then(|p| p.provider.clone())
-            .or_else(|| effective.provider.clone())
-            .unwrap_or_default();
-        let source = match &provider.credential {
-            Credential::None => 0,
-            Credential::Vault { .. } => 1,
-            Credential::File { .. } => 2,
-        };
-        let path = match &provider.credential {
-            Credential::File { path } => path.as_str(),
-            _ => "",
-        };
-        let reasoning = Reasoning::ALL
-            .iter()
-            .position(|value| *value == provider.reasoning_effort)
-            .unwrap_or(0);
-        Self {
-            touched: preferences.is_some(),
-            saved: preferences.cloned(),
-            enabled: preferences.and_then(|p| p.enabled),
-            inherit: preferences.is_none_or(|p| p.provider.is_none()),
-            model: input(&provider.model),
-            endpoint: input(&provider.base_url),
-            path: input(path),
-            key: LineInput::default(),
-            context: input(&provider.context_window_tokens.to_string()),
-            output: input(&provider.max_output_tokens.to_string()),
-            timeout: input(&provider.timeout_seconds.to_string()),
-            simultaneous: input(&effective.max_simultaneous().to_string()),
-            provider,
-            source,
-            reasoning,
-        }
-    }
-}
-
-fn input(text: &str) -> LineInput {
-    let mut line = LineInput::default();
-    line.set(text);
-    line
-}
-
-/// True for every field of the Autocomplete section, except the test button.
-fn ai_owned(field: Field) -> bool {
-    matches!(
-        field,
-        Field::AiEnabled
-            | Field::AiProfile
-            | Field::AiModel
-            | Field::AiEndpoint
-            | Field::AiSource
-            | Field::AiPath
-            | Field::AiKey
-            | Field::AiContext
-            | Field::AiOutput
-            | Field::AiTimeout
-            | Field::AiReasoning
-            | Field::AiSimultaneous
-    )
-}
-
-/// True while the focus sits on a field that takes any text.
-fn ai_text(field: Field) -> bool {
-    matches!(
-        field,
-        Field::AiModel | Field::AiEndpoint | Field::AiPath | Field::AiKey
-    )
-}
-
-/// The fields of one scope. An empty field removes the definition from the scope.
-#[derive(Clone)]
-struct Draft {
-    keyboard: Option<KeyboardName>,
-    page_size: LineInput,
-    row_cap: LineInput,
-    max_scan: LineInput,
-    batch_messages: LineInput,
-    batch_bytes: LineInput,
-    cap_in_sql: Option<bool>,
-    budget: LineInput,
-    undo_limit: LineInput,
-    bell_after: LineInput,
-    reopen_tabs: Option<bool>,
-    query_history: Option<bool>,
-    format_json: Option<bool>,
-    chart_auto_open: Option<bool>,
-    show_system_commands: Option<bool>,
-    suggestion_keys: Option<SuggestionKeys>,
-    theme: Option<ThemeName>,
-    explorer_side: Option<ExplorerSide>,
-    mcp: Option<bool>,
-    mcp_default: Option<AgentDefault>,
-    mcp_max: Option<AgentAccess>,
-    mcp_remember: Option<bool>,
-    ai: AiDraft,
-    keymap: Option<Keymaps>,
-}
-
-/// Returns a size as the whole MiB of a field.
-fn mebibytes(bytes: Option<usize>) -> Option<usize> {
-    bytes.map(|bytes| bytes.div_ceil(MEBIBYTE))
-}
-
-fn number_text<T: ToString>(value: Option<T>) -> LineInput {
-    let mut input = LineInput::default();
-    input.set(&value.map_or_else(String::new, |value| value.to_string()));
-    input
-}
-
-impl Draft {
-    fn of(preferences: &Preferences, global: &Preferences) -> Self {
-        let effective = crate::ai::Preferences::resolve(
-            global.ai_completion.as_ref(),
-            preferences.ai_completion.as_ref(),
-        );
-        Self {
-            keyboard: preferences.keyboard_mode,
-            page_size: number_text(preferences.page_size),
-            row_cap: number_text(preferences.row_cap),
-            max_scan: number_text(preferences.max_scan),
-            batch_messages: number_text(preferences.batch_messages),
-            batch_bytes: number_text(preferences.batch_bytes),
-            cap_in_sql: preferences.cap_in_sql,
-            budget: number_text(mebibytes(preferences.grid_budget_bytes)),
-            undo_limit: number_text(mebibytes(preferences.undo_limit_bytes)),
-            bell_after: number_text(preferences.bell_after_seconds),
-            reopen_tabs: preferences.reopen_tabs,
-            query_history: preferences.query_history,
-            format_json: preferences.format_json,
-            chart_auto_open: preferences.chart_auto_open,
-            show_system_commands: preferences.show_system_commands,
-            suggestion_keys: preferences.suggestion_keys,
-            theme: preferences.theme.clone(),
-            explorer_side: preferences.explorer_side,
-            mcp: preferences.mcp,
-            mcp_default: preferences.mcp_default_access,
-            mcp_max: preferences.mcp_max_access,
-            mcp_remember: preferences.mcp_remember_clients,
-            ai: AiDraft::of(preferences.ai_completion.as_ref(), &effective),
-            keymap: preferences.keymap.clone(),
-        }
-    }
 }
 
 pub struct SettingsForm {
@@ -225,50 +52,6 @@ pub struct SettingsForm {
     project: Option<Preferences>,
     global_draft: Draft,
     project_draft: Option<Draft>,
-}
-
-/// Returns the value after a choice among no value, `true`, and `false`.
-fn next_bool(value: Option<bool>, forward: bool) -> Option<bool> {
-    next_choice(&[None, Some(true), Some(false)], value, forward)
-}
-
-fn parse(input: &LineInput, name: &str) -> Result<Option<usize>, String> {
-    let value = input.text().trim();
-    if value.is_empty() {
-        return Ok(None);
-    }
-    match value.parse::<usize>() {
-        Ok(number) if number > 0 => Ok(Some(number)),
-        _ => Err(text::settings_number(name)),
-    }
-}
-
-/// Reads a size in MiB. A value that the user did not change keeps its exact bytes.
-fn parse_bytes(
-    input: &LineInput,
-    name: &str,
-    current: Option<usize>,
-) -> Result<Option<usize>, String> {
-    let value = parse(input, name)?;
-    if value == mebibytes(current) {
-        return Ok(current);
-    }
-    value.map_or(Ok(None), |value| {
-        let bytes = value.checked_mul(MEBIBYTE);
-        bytes.map(Some).ok_or_else(|| text::settings_number(name))
-    })
-}
-
-/// Reads a time in seconds. Here the value 0 has a meaning: it stops the bell.
-fn parse_seconds(input: &LineInput, name: &str) -> Result<Option<u64>, String> {
-    let value = input.text().trim();
-    if value.is_empty() {
-        return Ok(None);
-    }
-    value
-        .parse()
-        .map(Some)
-        .map_err(|_| text::settings_seconds(name))
 }
 
 impl SettingsForm {
@@ -341,6 +124,10 @@ impl SettingsForm {
         self.draft().query_history
     }
 
+    pub fn audit_production(&self) -> Option<bool> {
+        self.draft().audit_production
+    }
+
     pub fn format_json(&self) -> Option<bool> {
         self.draft().format_json
     }
@@ -351,6 +138,10 @@ impl SettingsForm {
 
     pub fn show_system_commands(&self) -> Option<bool> {
         self.draft().show_system_commands
+    }
+
+    pub fn pin_sessions(&self) -> Option<bool> {
+        self.draft().pin_sessions
     }
 
     pub fn cap_in_sql(&self) -> Option<bool> {
@@ -482,8 +273,14 @@ impl SettingsForm {
             Field::QueryHistory => global
                 .query_history
                 .map(|value| text::on_off(value).to_owned()),
+            Field::AuditProduction => global
+                .audit_production
+                .map(|value| text::on_off(value).to_owned()),
             Field::ShowSystemCommands => global
                 .show_system_commands
+                .map(|value| text::on_off(value).to_owned()),
+            Field::PinSessions => global
+                .pin_sessions
                 .map(|value| text::on_off(value).to_owned()),
             Field::FormatJson => global
                 .format_json
@@ -526,8 +323,14 @@ impl SettingsForm {
             _ if field == Field::QueryHistory => {
                 text::default_value(text::on_off(DEFAULT_QUERY_HISTORY))
             }
+            _ if field == Field::AuditProduction => {
+                text::default_value(text::on_off(DEFAULT_AUDIT_PRODUCTION))
+            }
             _ if field == Field::ShowSystemCommands => {
                 text::default_value(text::on_off(DEFAULT_SHOW_SYSTEM_COMMANDS))
+            }
+            _ if field == Field::PinSessions => {
+                text::default_value(text::on_off(DEFAULT_PIN_SESSIONS))
             }
             _ if field == Field::FormatJson => {
                 text::default_value(text::on_off(DEFAULT_FORMAT_JSON))
@@ -624,9 +427,16 @@ impl SettingsForm {
             Field::QueryHistory => {
                 self.draft_mut().query_history = next_bool(self.draft().query_history, forward);
             }
+            Field::AuditProduction => {
+                self.draft_mut().audit_production =
+                    next_bool(self.draft().audit_production, forward);
+            }
             Field::ShowSystemCommands => {
                 self.draft_mut().show_system_commands =
                     next_bool(self.draft().show_system_commands, forward);
+            }
+            Field::PinSessions => {
+                self.draft_mut().pin_sessions = next_bool(self.draft().pin_sessions, forward);
             }
             Field::FormatJson => {
                 self.draft_mut().format_json = next_bool(self.draft().format_json, forward);
@@ -736,6 +546,13 @@ impl SettingsForm {
         let digits: String = value.chars().filter(char::is_ascii_digit).collect();
         if let Some(input) = self.input_mut() {
             input.insert(&digits);
+        }
+    }
+
+    /// Moves the cursor of the focused text to a character. The mouse uses this.
+    pub fn set_cursor(&mut self, chars: usize) {
+        if let Some(input) = self.input_mut() {
+            input.set_cursor(chars);
         }
     }
 
@@ -996,9 +813,11 @@ impl SettingsForm {
         preferences.keyboard_mode = draft.keyboard;
         preferences.reopen_tabs = draft.reopen_tabs;
         preferences.query_history = draft.query_history;
+        preferences.audit_production = draft.audit_production;
         preferences.format_json = draft.format_json;
         preferences.chart_auto_open = draft.chart_auto_open;
         preferences.show_system_commands = draft.show_system_commands;
+        preferences.pin_sessions = draft.pin_sessions;
         preferences.cap_in_sql = draft.cap_in_sql;
         preferences.suggestion_keys = draft.suggestion_keys;
         preferences.theme = draft.theme.clone();

@@ -66,6 +66,13 @@ pub const VALUE_IMPORT_WINDOWS_1252: &str = "Windows-1252";
 pub const VALUE_IMPORT_ALL: &str = "All or nothing";
 pub const VALUE_IMPORT_BATCH: &str = "By batch";
 pub const VALUE_IMPORT_LOG: &str = "Log errors";
+pub const FIELD_IMPORT_CONFLICT: &str = "Existing key";
+pub const VALUE_IMPORT_KEY_FAIL: &str = "Fail";
+pub const VALUE_IMPORT_KEY_SKIP: &str = "Skip the row";
+pub const VALUE_IMPORT_KEY_UPDATE: &str = "Update the row";
+pub const IMPORT_KEY_HINT: &str = "Press Space on the columns of the key, in Columns.";
+pub const IMPORT_NO_KEY: &str =
+    "Mark the key columns with Space in Columns, and map them to a file column.";
 pub const VALUE_IMPORT_IGNORE: &str = "ignore";
 pub const VALUE_IMPORT_NULL: &str = "NULL";
 pub const IMPORT_HEAD_COLUMN: &str = "Column";
@@ -76,6 +83,19 @@ pub const IMPORT_READING: &str = "The dialog still reads the file.";
 pub const IMPORT_READING_LINE: &str = "Reading the file.";
 pub const IMPORT_CHOOSE_FILE: &str = "Choose a file. Press Tab to read the path.";
 pub const IMPORT_NO_COLUMNS: &str = "The file has no columns.";
+pub const FIELD_IMPORT_DESTINATION: &str = "Destination";
+pub const FIELD_IMPORT_NEW_NAME: &str = "New table";
+pub const VALUE_IMPORT_EXISTING: &str = "The table of the tab";
+pub const VALUE_IMPORT_NEW: &str = "A new table";
+pub const IMPORT_NEW_NEEDS_FILE: &str =
+    "Choose a file first: the new table takes its columns from it.";
+pub fn import_create_failed(reason: &str) -> String {
+    format!("The new table was not created: {reason} Choose another name, or the table of the tab.")
+}
+
+pub const IMPORT_NO_NAME: &str = "Write the name of the new table.";
+pub const IMPORT_NEW_COMMITS: &str =
+    "This database commits the new table at once. A failed import keeps the empty table.";
 pub const IMPORT_NO_MAPPING: &str = "Choose a file column for one table column or more.";
 pub const IMPORT_JSON_FORMAT: &str = "JSON files have no format options.";
 pub const IMPORT_STOPPED: &str = "The import stopped.";
@@ -114,6 +134,35 @@ pub fn export_progress(rows: usize, path: &str, stop: Option<&str>) -> String {
 
 pub fn export_done(rows: usize, path: &str) -> String {
     format!("Exported {rows} rows to {path}.")
+}
+
+pub const XLSX_TOO_MANY_ROWS: &str =
+    "Excel holds 1,048,576 rows per sheet. Export as CSV or Parquet.";
+
+pub fn xlsx_too_many_columns(columns: usize) -> String {
+    format!(
+        "Excel holds 16,384 columns per sheet, and the result has {columns}. Export as CSV or Parquet."
+    )
+}
+
+/// The message of a value that the declared type of a Parquet column cannot hold. A
+/// long value is cut.
+pub fn parquet_value_refused(column: &str, value: Option<&str>, ty: &str) -> String {
+    let value = match value {
+        Some(value) if value.chars().count() > 40 => {
+            format!("{}…", value.chars().take(40).collect::<String>())
+        }
+        Some(value) => value.to_owned(),
+        None => "a binary value".to_owned(),
+    };
+    format!(
+        "Column {column}: {value} does not fit the Parquet type of {ty}. Cast the column to text in the query, such as CAST({column} AS text), and export again."
+    )
+}
+
+pub fn xlsx_cells_cut(cells: usize) -> String {
+    let noun = if cells == 1 { "cell was" } else { "cells were" };
+    format!("{cells} {noun} cut to 32,767 characters, the size of an Excel cell.")
 }
 
 pub fn import_title(table: &str) -> String {

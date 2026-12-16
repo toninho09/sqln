@@ -14,6 +14,7 @@ pub mod samples;
 pub mod sqlite;
 pub mod target;
 pub mod tls;
+pub mod token;
 pub mod tunnel;
 pub use sqln_core::words;
 pub mod worker;
@@ -21,6 +22,7 @@ pub mod worker;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use tokio_util::sync::CancellationToken;
 
 use self::duckdb::Extension;
 use self::target::Secret;
@@ -70,6 +72,9 @@ pub struct Capabilities {
     /// one place and never closes an idle session. An in-memory SQLite database needs
     /// this, because a new session starts empty.
     pub single_session: bool,
+    /// True when the connection accepts startup SQL, which runs on each session that the
+    /// pool hands out. A source needs SQL and a session state for it.
+    pub startup_sql: bool,
 }
 
 impl Default for Capabilities {
@@ -81,6 +86,7 @@ impl Default for Capabilities {
             data_edit: true,
             parameters: false,
             single_session: false,
+            startup_sql: false,
         }
     }
 }
@@ -258,7 +264,13 @@ pub trait Canceller: Send + Sync {
 /// here, and a stop after it finds a statement that the canceller knows. A database that
 /// runs in its own thread keeps a short time between the check and the start.
 pub fn check_stop(sink: &ResultSink) -> Result<(), ExecError> {
-    if sink.stop_token().is_cancelled() {
+    check_stop_token(&sink.stop_token())
+}
+
+/// Refuses a request when its stop came first. A driver that retries a request calls it
+/// between two tries, where only the token is at hand.
+pub fn check_stop_token(token: &CancellationToken) -> Result<(), ExecError> {
+    if token.is_cancelled() {
         return Err(ExecError::with_kind(
             ErrorKind::Canceled,
             crate::text::STOPPED_BEFORE_SEND,
@@ -311,6 +323,9 @@ pub trait Connector: Send + Sync {
     /// Stops what the connector keeps for its sessions, such as the command before a
     /// connection. The application calls it after a disconnect.
     async fn release(&self) {}
+    /// Accepts a connection without TLS to a remote server that answers that it has no
+    /// TLS, until the next `release`. A connector without automatic TLS ignores it.
+    fn allow_plain_tls(&self) {}
 }
 
 /// The reads of the catalog: schemas, relations, columns, and keys. Each session
@@ -410,6 +425,11 @@ pub trait Session: CatalogRead {
             ErrorKind::Unsupported,
             crate::text::NO_TRANSACTIONS,
         ))
+    }
+    /// Runs one statement of the startup SQL of the connection, without a result. A source
+    /// without `Capabilities::startup_sql` keeps this default, which refuses.
+    async fn run_setup(&mut self, _sql: &str) -> Result<(), ExecError> {
+        Err(ExecError::new(crate::text::STARTUP_SQL_UNSUPPORTED))
     }
     async fn reset(&mut self) -> ResetOutcome;
     /// Returns false when the connection of an idle session stopped.

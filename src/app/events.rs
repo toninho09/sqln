@@ -82,21 +82,22 @@ impl App {
             || self.tabs.tables.iter().any(TableTab::is_busy)
             || self.tabs.diagrams.iter().any(DiagramTab::is_busy)
             || self.tabs.compares.iter().any(CompareTab::is_busy)
+            || self.tabs.transfers.iter().any(|tab| tab.is_busy())
     }
 
     pub(super) fn clear_status(&mut self) {
         self.status = None;
-        self.notice.shown = None;
+        self.view.notice.shown = None;
     }
 
     /// Starts the time of a new message, and removes a message at the end of its time.
     /// It returns true when a message goes.
     pub(super) fn expire_status(&mut self, now: Instant) -> bool {
         let Some(status) = &self.status else {
-            self.notice.shown = None;
+            self.view.notice.shown = None;
             return false;
         };
-        match &self.notice.shown {
+        match &self.view.notice.shown {
             Some((shown, since)) if shown == status => {
                 let done = now.saturating_duration_since(*since) >= STATUS_TIME;
                 if done {
@@ -105,7 +106,7 @@ impl App {
                 done
             }
             _ => {
-                self.notice.shown = Some((status.clone(), now));
+                self.view.notice.shown = Some((status.clone(), now));
                 false
             }
         }
@@ -152,25 +153,43 @@ impl App {
     }
 
     pub(super) fn on_paste(&mut self, text: &str) {
-        if self.navigator_focused {
-            if self.navigator.filter_is_editing() {
-                self.navigator.paste_in_filter(text, &self.connections);
+        if self.workspace.navigator_focused {
+            if self.workspace.navigator.filter_is_editing() {
+                self.workspace
+                    .navigator
+                    .paste_in_filter(text, &self.workspace.connections);
             }
             return;
         }
-        // A diagram and the home screen have no text field.
-        if self.diagram_index().is_some() || self.home() {
+        // A diagram has a text field only while it searches. The home screen has none.
+        if let Some(tab) = self.diagram_mut() {
+            if tab.is_searching() {
+                tab.search_paste(text);
+            }
+            return;
+        }
+        if self.home() {
             return;
         }
         if let Some(tab) = self.compare_mut() {
             tab.result.paste_in_search(text);
             return;
         }
-        if let Some(tab) = self.table_mut() {
-            if tab.focus == TableFocus::Grid {
-                tab.result.paste_in_search(text);
-            } else {
-                tab.paste_in_field(text);
+        if self.table().is_some() {
+            let handled = self.table_mut().is_some_and(|tab| {
+                if tab.focus == TableFocus::Grid {
+                    tab.result.paste_in_search(text)
+                } else {
+                    tab.paste_in_field(text);
+                    true
+                }
+            });
+            if !handled
+                && self
+                    .table()
+                    .is_some_and(|tab| tab.focus == TableFocus::Grid)
+            {
+                self.paste_grid(text);
             }
             return;
         }
@@ -198,7 +217,7 @@ impl App {
     /// Returns true once after a long run ends. The main loop rings the bell, so a
     /// test reads the request and writes nothing to the terminal.
     pub fn take_bell(&mut self) -> bool {
-        std::mem::take(&mut self.notice.bell)
+        std::mem::take(&mut self.view.notice.bell)
     }
 
     pub fn has_work(&self) -> bool {
@@ -225,7 +244,7 @@ impl App {
     /// as an auto-refresh behind an open dialog, returns a short poll. Nothing waits longer
     /// than `IDLE_LIMIT`, so a missed wake only delays the screen.
     pub fn next_wakeup(&self, now: Instant) -> Instant {
-        if self.events_flow || self.has_work() {
+        if self.runtime.events_flow || self.has_work() {
             return now;
         }
         let mut next = now + IDLE_LIMIT;
@@ -243,7 +262,7 @@ impl App {
                 + Duration::from_nanos(u64::from(age.subsec_nanos()));
             at(now + (minute - into));
         }
-        match (&self.status, &self.notice.shown) {
+        match (&self.status, &self.view.notice.shown) {
             (Some(status), Some((shown, since))) if shown == status => at(*since + STATUS_TIME),
             // The next step starts the time of a new message.
             (Some(_), _) => return now,
@@ -252,7 +271,7 @@ impl App {
         if let Some(moment) = self.auto_refresh_due() {
             at(moment);
         }
-        if self.console_on_screen() && self.manager.is_some() {
+        if self.console_on_screen() && self.runtime.manager.is_some() {
             let console = self.console();
             if let Some(moment) = console.editor.syntax_due() {
                 at(moment);
@@ -283,7 +302,11 @@ impl App {
         self.sync_command_history();
         let ticked = self.tick();
         let authorized = self.poll_auth();
-        let probed = self.poll_probes() | self.poll_registry_writes() | self.poll_installs();
+        let probed = self.poll_probes()
+            | self.poll_writes()
+            | self.poll_installs()
+            | self.poll_search()
+            | self.poll_cached_catalogs();
         let changed =
             self.has_work() || ticked || authorized || probed || agent_changed || ai_changed;
         if changed {
@@ -293,9 +316,12 @@ impl App {
                 Screen::Compare(index) => {
                     self.tabs.compares[index].result.continue_search(deadline)
                 }
+                Screen::Transfer(index) => {
+                    self.tabs.transfers[index].result.continue_search(deadline)
+                }
                 Screen::Table(index) => self.tabs.tables[index].result.continue_search(deadline),
                 Screen::Console | Screen::Diagram(_) => {
-                    let budget = self.budget.clone();
+                    let budget = self.runtime.budget.clone();
                     let console = self.console_mut();
                     console.continue_search(deadline);
                     console.continue_chart(&budget, deadline);
@@ -306,21 +332,22 @@ impl App {
         }
         // The number of frames must not grow with the events, because a frame has a cost.
         let deadline = Instant::now() + WORK_SLICE;
-        self.events_flow = false;
+        self.runtime.events_flow = false;
         while let Some(event) = self
+            .runtime
             .events
             .as_mut()
             .and_then(|events| events.try_recv().ok())
         {
             self.on_exec_event(event);
-            self.events_flow = true;
+            self.runtime.events_flow = true;
             if Instant::now() >= deadline {
                 break;
             }
         }
         self.poll_agent_jobs();
         self.flush_history();
-        changed || self.events_flow
+        changed || self.runtime.events_flow
     }
 
     pub(super) fn on_exec_event(&mut self, event: ExecEvent) {
@@ -361,6 +388,9 @@ impl App {
             }
             ExecEvent::Disconnected { connection, pool } => self.on_disconnected(connection, pool),
             ExecEvent::IdleClosed { connection } => self.on_idle_closed(connection),
+            ExecEvent::PlainTlsOffered { connection, pool } => {
+                self.on_plain_tls_offered(connection, pool);
+            }
             ExecEvent::PasswordRefused { connection, pool } => {
                 crate::log::event("password refused");
                 self.on_password_refused(connection, pool);
@@ -375,15 +405,17 @@ impl App {
             ExecEvent::UrlCopyProgress {
                 connection,
                 pool,
+                copy,
                 bytes,
                 total,
-            } => self.on_url_copy_progress(connection, pool, bytes, total),
+            } => self.on_url_copy_progress(connection, pool, copy, bytes, total),
             ExecEvent::UrlCopied {
                 connection,
                 pool,
+                copy,
                 result,
             } => {
-                self.on_url_copied(connection, pool, result);
+                self.on_url_copied(connection, pool, copy, result);
             }
             event => {
                 if let ExecEvent::ExecutionFinished { end, console, .. } = &event {
@@ -403,11 +435,16 @@ impl App {
             || self.on_export_event(&event)
             || self.on_import_event(&mut event)
             || self.on_definition_event(&mut event)
+            || self.on_remote_event(&mut event)
         {
             return;
         }
         let Some(id) = event.console() else { return };
-        let budget = self.budget.clone();
+        let budget = self.runtime.budget.clone();
+        if let Some(tab) = self.tabs.transfers.iter_mut().find(|tab| tab.owns(id)) {
+            tab.on_event(event, &budget);
+            return;
+        }
         if let Some(tab) = self.tabs.compares.iter_mut().find(|tab| tab.owns(id)) {
             tab.on_event(event, &budget);
             self.continue_compare(id);
@@ -435,13 +472,21 @@ impl App {
             self.continue_wanted_import();
             return;
         }
-        if let ExecEvent::StatementFinished { key, status, .. } = &event
+        let profile = if let ExecEvent::StatementFinished {
+            key,
+            status,
+            elapsed,
+            ..
+        } = &event
             && self
                 .console_index(id)
                 .is_none_or(|index| self.tabs.consoles[index].auto_execution != Some(key.execution))
         {
             self.note_statement(key, status);
-        }
+            self.note_profile(key, status, *elapsed)
+        } else {
+            None
+        };
         if let Some(index) = self.console_index(id) {
             let auto = self.tabs.consoles[index].auto_execution;
             if matches!(event, ExecEvent::ExecutionFinished { .. }) {
@@ -462,6 +507,12 @@ impl App {
                     budget.release(bytes);
                 }
             }
+        }
+        // The note comes after the result of its statement, which the console just added.
+        if let Some((level, message)) = profile
+            && let Some(console) = self.console_by_id(id)
+        {
+            console.note_profile(level, message);
         }
     }
 }

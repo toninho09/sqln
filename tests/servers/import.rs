@@ -60,6 +60,7 @@ impl Server {
                 .collect(),
             dialect: self.dialect(),
             base64,
+            conflict: Default::default(),
         }
     }
 }
@@ -87,6 +88,7 @@ fn import_job(
         },
         columns: columns.iter().map(|name| (*name).to_owned()).collect(),
         target: server.import_target(table, columns, !format.is_delimited()),
+        create: None,
         mode,
         batch: 2,
         error_limit: 1000,
@@ -297,12 +299,32 @@ fn each_import_mode_does_its_work_on_each_server() {
     }
 }
 
-#[test]
-fn stop_undoes_all_or_nothing_on_each_server() {
+/// A file of more rows than a stop needs to reach the first ones.
+fn many_rows() -> String {
     let mut file = String::from("id,name\n");
     for row in 0..200_000 {
         file.push_str(&format!("{row},x\n"));
     }
+    file
+}
+
+/// Stops an import after its first rows. An **All or nothing** import then counts no row.
+fn stop_after_the_first_rows(h: &mut Harness, job: ImportJob, kind: Kind) {
+    let progress = job.progress.clone();
+    let execution = h.manager.import(h.console, job);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while progress.rows() < 100 {
+        assert!(Instant::now() < deadline, "{kind:?}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    h.manager.stop(h.console);
+    let run = h.collect(execution);
+    assert_eq!(run.end, Some(ExecutionEnd::Stopped), "{kind:?}");
+    assert_eq!(progress.rows(), 0, "{kind:?}");
+}
+
+#[test]
+fn stop_undoes_all_or_nothing_on_each_server() {
     for server in servers() {
         let settings = Settings {
             // A debug build needs time to end a statement in transit.
@@ -313,7 +335,7 @@ fn stop_undoes_all_or_nothing_on_each_server() {
         let table = "t_import_stop";
         h.run(&[&format!("DROP TABLE IF EXISTS {table}")]);
         h.run_ok(&[&server.import_table(table)]);
-        let path = import_file(&format!("server-stop-{:?}", server.kind), &file);
+        let path = import_file(&format!("server-stop-{:?}", server.kind), &many_rows());
         let job = import_job(
             &server,
             &path,
@@ -322,19 +344,52 @@ fn stop_undoes_all_or_nothing_on_each_server() {
             &["id", "name"],
             ImportMode::AllOrNothing,
         );
-        let progress = job.progress.clone();
-        let execution = h.manager.import(h.console, job);
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while progress.rows() < 100 {
-            assert!(Instant::now() < deadline, "{:?}", server.kind);
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        h.manager.stop(h.console);
-        let run = h.collect(execution);
-        assert_eq!(run.end, Some(ExecutionEnd::Stopped), "{:?}", server.kind);
-        assert_eq!(progress.rows(), 0, "{:?}", server.kind);
+        stop_after_the_first_rows(&mut h, job, server.kind);
         assert_eq!(h.count(table), "0", "{:?}", server.kind);
         h.run_ok(&[&format!("DROP TABLE {table}")]);
+    }
+}
+
+#[test]
+fn stop_undoes_all_or_nothing_of_a_new_table_on_each_server() {
+    // Regression: MySQL commits the `CREATE TABLE`, so the lots that followed ran without
+    // the transaction, and a stop kept their rows.
+    for server in servers() {
+        let settings = Settings {
+            stop_grace: Duration::from_secs(50),
+            ..Settings::default()
+        };
+        let mut h = Harness::open(&server, settings);
+        let table = "t_import_stop_created";
+        h.run(&[&format!("DROP TABLE IF EXISTS {table}")]);
+        let path = import_file(
+            &format!("server-stop-created-{:?}", server.kind),
+            &many_rows(),
+        );
+        let mut job = import_job(
+            &server,
+            &path,
+            table,
+            ImportFormat::Csv,
+            &["id", "name"],
+            ImportMode::AllOrNothing,
+        );
+        let columns = vec![
+            ("id".to_owned(), Kind2::Integer),
+            ("name".to_owned(), Kind2::Text),
+        ];
+        let schema = match server.kind {
+            Kind::Postgres => "public",
+            Kind::MySql => "spike",
+        };
+        job.create = Some(create_table_sql(server.dialect(), schema, table, &columns));
+        stop_after_the_first_rows(&mut h, job, server.kind);
+        if matches!(server.kind, Kind::MySql) {
+            // MySQL committed the creation, so the table stays, and it holds no row.
+            assert_eq!(h.count(table), "0", "{:?}", server.kind);
+            h.run_ok(&[&format!("DROP TABLE {table}")]);
+        }
+        // PostgreSQL undid the creation with the transaction.
     }
 }
 
@@ -393,6 +448,123 @@ fn the_dialog_reads_the_binary_type_of_each_server() {
 
         let run = h.run_ok(&[&server.import_read(table)]);
         assert_eq!(run.text(0, 2), "00FF", "{:?}", server.kind);
+        h.run_ok(&[&format!("DROP TABLE {table}")]);
+    }
+}
+
+#[test]
+fn a_known_key_skips_or_updates_on_each_server() {
+    const FILE: &str = "id,name\n1,first\n2,second\n2,again\n3,third\n";
+    for server in servers() {
+        for (conflict, expected) in [
+            (Conflict::Skip, "1:first|2:second|3:third"),
+            (
+                Conflict::Update(vec!["id".to_owned()]),
+                "1:first|2:again|3:third",
+            ),
+        ] {
+            let mut h = Harness::open(&server, Settings::default());
+            let table = "t_import_upsert";
+            h.run(&[&format!("DROP TABLE IF EXISTS {table}")]);
+            h.run_ok(&[&server.import_table(table)]);
+            let path = import_file(&format!("server-upsert-{:?}", server.kind), FILE);
+            let mut job = import_job(
+                &server,
+                &path,
+                table,
+                ImportFormat::Csv,
+                &["id", "name"],
+                ImportMode::AllOrNothing,
+            );
+            job.target.conflict = conflict.clone();
+            let tag = format!("{:?} {conflict:?}", server.kind);
+            let (end, message) = h.import(job);
+            assert_eq!(end, ExecutionEnd::Completed, "{tag}: {message:?}");
+            let run = h.run_ok(&[&server.import_read(table)]);
+            let joined: Vec<String> = run
+                .rows
+                .iter()
+                .map(|row| {
+                    format!(
+                        "{}:{}",
+                        row.get(0).unwrap().full_text(),
+                        row.get(1).unwrap().full_text()
+                    )
+                })
+                .collect();
+            assert_eq!(joined.join("|"), expected, "{tag}");
+            h.run_ok(&[&format!("DROP TABLE {table}")]);
+        }
+    }
+}
+
+#[test]
+fn a_new_table_takes_its_types_from_the_file_on_each_server() {
+    const FILE: &str = "id,name,price,seen\n1,a,1.5,2024-01-02\n2,b,2.25,2024-02-03\n";
+    for server in servers() {
+        let mut h = Harness::open(&server, Settings::default());
+        let table = "t_import_created";
+        h.run(&[&format!("DROP TABLE IF EXISTS {table}")]);
+        let path = import_file(&format!("server-created-{:?}", server.kind), FILE);
+        let names = ["id", "name", "price", "seen"];
+        let kinds = [Kind2::Integer, Kind2::Text, Kind2::Decimal, Kind2::Date];
+        let schema = match server.kind {
+            Kind::Postgres => "public",
+            Kind::MySql => "spike",
+        };
+        let columns: Vec<(String, Kind2)> = names
+            .iter()
+            .map(|name| (*name).to_owned())
+            .zip(kinds)
+            .collect();
+        let mut job = import_job(
+            &server,
+            &path,
+            table,
+            ImportFormat::Csv,
+            &names,
+            ImportMode::AllOrNothing,
+        );
+        job.create = Some(create_table_sql(server.dialect(), schema, table, &columns));
+        let tag = format!("{:?}", server.kind);
+        let (end, message) = h.import(job);
+        assert_eq!(end, ExecutionEnd::Completed, "{tag}: {message:?}");
+        assert_eq!(h.count(table), "2", "{tag}");
+        h.run_ok(&[&format!("DROP TABLE {table}")]);
+    }
+}
+
+#[test]
+fn a_postgres_import_copies_values_with_separators_nulls_and_bytes() {
+    // The first column holds a tab, a line break, and a backslash. `\N` is text here.
+    let file = "id,name,data\n1,\"a\tb\nc\\d\",0x00ff\n2,\\N,\n3,,0xAB\n";
+    for server in servers().into_iter().filter(|s| s.kind == Kind::Postgres) {
+        let mut h = Harness::open(&server, Settings::default());
+        let table = "t_import_copy";
+        h.run(&[&format!("DROP TABLE IF EXISTS {table}")]);
+        h.run_ok(&[&server.import_table(table)]);
+        let path = import_file("server-copy-values", file);
+        let job = import_job(
+            &server,
+            &path,
+            table,
+            ImportFormat::Csv,
+            &["id", "name", "data"],
+            ImportMode::AllOrNothing,
+        );
+        assert!(job.target.copies());
+        let (end, message) = h.import(job);
+        assert_eq!(end, ExecutionEnd::Completed, "{message:?}");
+        let run = h.run_ok(&[&format!(
+            "SELECT id, name, name IS NULL, upper(encode(data, 'hex')) FROM {table} ORDER BY id"
+        )]);
+        let cell = |row: usize, column: usize| run.rows[row].get(column).unwrap().full_text();
+        assert_eq!(cell(0, 1), "a\tb\nc\\d");
+        assert_eq!(cell(0, 3), "00FF");
+        // An empty cell is NULL, and the text `\N` stays text.
+        assert_eq!(cell(1, 1), "\\N");
+        assert_eq!(cell(2, 2), "t");
+        assert_eq!(cell(2, 3), "AB");
         h.run_ok(&[&format!("DROP TABLE {table}")]);
     }
 }

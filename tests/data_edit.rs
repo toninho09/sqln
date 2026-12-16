@@ -7,15 +7,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::common::{ctrl, key, open_table, temp_db};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crate::common::{ctrl, key, mouse, open_table, temp_db};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::catalog::RelationRef;
-use sqln::clipboard::MemoryClipboard;
+use sqln::clipboard::{Clipboard, MemoryClipboard};
 use sqln::compare::schema::{Column, Table};
 use sqln::connection::Definition;
 use sqln::connector::sqlite::SqliteTarget;
-use sqln::data_edit::{Edits, Metadata, Patch, SavedRow};
+use sqln::data_edit::{EditError, Edits, Metadata, Patch, SavedRow};
 use sqln::editor::KeyboardMode;
 use sqln::grid::{Budget, Reservation, ResultTable, Row, Value};
 use sqln::sql::Dialect;
@@ -94,8 +94,9 @@ fn updates_use_original_composite_keys_and_never_expressions() {
         protected.columns = BTreeSet::from([0]);
         assert_eq!(
             metadata.update_sql(&protected).unwrap_err(),
-            text::EDIT_PROTECTED
+            EditError::Protected
         );
+        assert_eq!(EditError::Protected.to_string(), text::EDIT_PROTECTED);
     }
     assert_eq!(budget.used(), 0);
 }
@@ -170,9 +171,71 @@ fn restoring_a_value_removes_the_pending_change() {
     budget.release(table.bytes);
 }
 
+#[test]
+fn revert_cell_restores_one_update_and_keeps_the_other_columns() {
+    let budget = Arc::new(Budget::new(1000));
+    let original = row(&[Value::Number("1"), Value::Text("old"), Value::Text("a")]);
+    let Reservation::Accepted(bytes) = budget.reserve(&original) else {
+        panic!()
+    };
+    let mut table = ResultTable::new(vec!["id".into(), "value".into(), "other".into()]);
+    table.append(vec![original.clone()], bytes);
+    let mut edits = Edits::default();
+    edits
+        .set(&mut table, 0, 1, Value::Text("new"), &budget)
+        .unwrap();
+    edits
+        .set(&mut table, 0, 2, Value::Text("b"), &budget)
+        .unwrap();
+    edits.revert_cell(&mut table, 0, 1, &budget).unwrap();
+    assert_eq!(table.rows[0].get(1), Some(Value::Text("old")));
+    assert_eq!(table.rows[0].get(2), Some(Value::Text("b")));
+    assert!(!edits.changed(0, 1));
+    assert!(edits.changed(0, 2));
+    assert_eq!(
+        edits.revert_cell(&mut table, 0, 1, &budget),
+        Err(EditError::Unchanged)
+    );
+    edits.revert_cell(&mut table, 0, 2, &budget).unwrap();
+    assert!(edits.is_empty());
+    assert_eq!(table.rows[0], original);
+    assert_eq!(budget.used(), table.bytes);
+    budget.release(table.bytes);
+    assert_eq!(budget.used(), 0);
+}
+
+#[test]
+fn revert_cell_clears_one_column_of_a_pending_insert_row() {
+    let budget = Arc::new(Budget::new(1000));
+    let mut table = ResultTable::new(vec!["id".into(), "value".into()]);
+    let mut edits = Edits::default();
+    let index = edits.new_row(&mut table, &budget).unwrap();
+    edits
+        .set_insert(&mut table, index, 0, Value::Number("1"), &budget)
+        .unwrap();
+    edits
+        .set_insert(&mut table, index, 1, Value::Text("made"), &budget)
+        .unwrap();
+    edits.revert_cell(&mut table, index, 1, &budget).unwrap();
+    assert_eq!(table.rows[index].get(1), Some(Value::Text("")));
+    assert!(edits.changed(index, 0));
+    assert!(!edits.changed(index, 1));
+    assert!(edits.is_insert(index));
+    assert_eq!(
+        edits.revert_cell(&mut table, index, 1, &budget),
+        Err(EditError::Unchanged)
+    );
+    budget.set_limit(budget.used());
+    edits.discard(&mut table, &budget).unwrap();
+    assert_eq!(budget.used(), table.bytes);
+    budget.release(table.bytes);
+    assert_eq!(budget.used(), 0);
+}
+
 struct Fixture {
     app: App,
     path: PathBuf,
+    clipboard: Rc<RefCell<MemoryClipboard>>,
 }
 
 impl Fixture {
@@ -189,12 +252,13 @@ impl Fixture {
             connections: vec![Definition::sqlite(SqliteTarget::new(&path))],
             ..Options::default()
         };
-        let app = App::new(
-            options,
-            Rc::new(RefCell::new(MemoryClipboard::default())),
-            Theme::plain(),
-        );
-        Self { app, path }
+        let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));
+        let app = App::new(options, clipboard.clone(), Theme::plain());
+        Self {
+            app,
+            path,
+            clipboard,
+        }
     }
 
     fn press(&mut self, code: KeyCode) {
@@ -229,12 +293,11 @@ impl Fixture {
             .enumerate()
             .find_map(|(row, line)| line.find(label).map(|column| (row, column)))
             .unwrap_or_else(|| panic!("{label} not in:\n{screen}"));
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: column as u16,
-            row: row as u16,
-            modifiers: KeyModifiers::NONE,
-        }));
+        self.app.on_event(mouse(
+            MouseEventKind::Down(MouseButton::Left),
+            column as u16,
+            row as u16,
+        ));
     }
     fn edit(&mut self, value: &str) {
         self.press(KeyCode::F(2));
@@ -268,6 +331,56 @@ impl Fixture {
 }
 
 #[test]
+fn a_binary_cell_edits_as_hex_and_reviews_a_binary_literal() {
+    let path = temp_db!("edit-hex");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE blobs (id INTEGER PRIMARY KEY, data BLOB);
+             INSERT INTO blobs VALUES (1, X'00ff');",
+        )
+        .unwrap();
+    let options = Options {
+        keyboard: KeyboardMode::Conventional,
+        connections: vec![Definition::sqlite(SqliteTarget::new(&path))],
+        ..Options::default()
+    };
+    let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));
+    let app = App::new(options, clipboard.clone(), Theme::plain());
+    let mut f = Fixture {
+        app,
+        path,
+        clipboard,
+    };
+    f.open("blobs");
+    f.press(KeyCode::Right);
+    f.press(KeyCode::F(2));
+    f.idle();
+    let screen = f.screen(100, 30);
+    assert!(screen.contains("HEX valid"), "{screen}");
+    assert!(screen.contains("0x00FF"), "{screen}");
+    assert!(screen.contains(text::EDIT_USE_TEXT), "{screen}");
+
+    f.app.on_event(Event::Key(ctrl('a')));
+    f.app.on_event(Event::Paste("0x4".into()));
+    f.press(KeyCode::F(2));
+    assert!(
+        f.screen(100, 30).contains("odd number of hex digits"),
+        "{}",
+        f.screen(100, 30)
+    );
+    f.app.on_event(Event::Key(ctrl('a')));
+    f.app.on_event(Event::Paste("0x4142".into()));
+    f.press(KeyCode::F(2));
+    f.apply();
+    let stored: Vec<u8> = rusqlite::Connection::open(&f.path)
+        .unwrap()
+        .query_row("SELECT data FROM blobs WHERE id = 1", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(stored, b"AB");
+}
+
+#[test]
 fn a_cell_stays_local_until_review_and_apply() {
     let mut f = Fixture::new("edit-local", KeyboardMode::Conventional);
     f.open("items");
@@ -286,6 +399,204 @@ fn a_cell_stays_local_until_review_and_apply() {
             .as_deref(),
         Some("new '雪'\nline!")
     );
+}
+
+#[test]
+fn u_reverts_the_cell_of_the_cursor_without_writing_to_database() {
+    let mut f = Fixture::new("edit-revert", KeyboardMode::Conventional);
+    f.open("items");
+    f.press(KeyCode::Right);
+    f.edit("draft");
+    assert!(f.app.table().unwrap().result.edits.changed(0, 1));
+    assert_eq!(f.value(1).as_deref(), Some("old"));
+    f.press(KeyCode::Char('u'));
+    let tab = f.app.table().unwrap();
+    assert!(tab.result.edits.is_empty());
+    assert_eq!(tab.result.table.rows[0].text(1).as_deref(), Some("old"));
+    assert!(f.screen(80, 24).contains(text::EDIT_CELL_REVERTED));
+    f.press(KeyCode::Char('u'));
+    assert!(f.screen(80, 24).contains(text::EDIT_CELL_UNCHANGED));
+    assert_eq!(f.value(1).as_deref(), Some("old"));
+}
+
+#[test]
+fn u_clears_a_cell_of_a_pending_insert_row() {
+    let mut f = Fixture::new("edit-revert-insert", KeyboardMode::Conventional);
+    f.open("items");
+    f.press(KeyCode::Char('n'));
+    f.idle();
+    f.edit("9");
+    assert!(f.app.table().unwrap().result.edits.changed(2, 0));
+    f.press(KeyCode::Char('u'));
+    let tab = f.app.table().unwrap();
+    assert!(tab.result.edits.is_insert(2));
+    assert!(!tab.result.edits.changed(2, 0));
+    assert_eq!(tab.result.table.rows[2].text(0).as_deref(), Some(""));
+    assert!(f.screen(80, 24).contains("Pending: 1 insert"));
+}
+
+#[test]
+fn u_refuses_a_cell_of_a_row_marked_for_delete() {
+    let mut f = Fixture::new("edit-revert-delete", KeyboardMode::Conventional);
+    f.open("items");
+    f.press(KeyCode::Right);
+    f.edit("draft");
+    f.press(KeyCode::Char('d'));
+    f.press(KeyCode::Char('u'));
+    let tab = f.app.table().unwrap();
+    assert_eq!(tab.result.edits.deletes.len(), 1);
+    assert!(f.screen(80, 24).contains(text::EDIT_ROW_DELETED));
+}
+
+#[test]
+fn a_tsv_block_pastes_as_pending_cells_without_writing() {
+    let mut f = Fixture::new("edit-paste-block", KeyboardMode::Conventional);
+    f.open("items");
+    f.press(KeyCode::Right);
+    f.app.on_event(Event::Paste("draft\t99\nfinal\t7".into()));
+    f.idle();
+    let tab = f.app.table().unwrap();
+    assert_eq!(tab.result.edits.cells(), 4);
+    assert_eq!(tab.result.table.rows[0].text(1).as_deref(), Some("draft"));
+    assert_eq!(tab.result.table.rows[0].text(2).as_deref(), Some("99"));
+    assert_eq!(tab.result.table.rows[1].text(1).as_deref(), Some("final"));
+    assert_eq!(tab.result.table.rows[1].text(2).as_deref(), Some("7"));
+    assert_eq!(
+        tab.result.view.selection(),
+        Some(sqln::grid::Range {
+            top: 0,
+            bottom: 1,
+            left: 1,
+            right: 2,
+        })
+    );
+    assert_eq!(f.value(1).as_deref(), Some("old"));
+    assert_eq!(f.count(), 2);
+    assert!(f.screen(80, 24).contains("Pending: 2 updates"));
+}
+
+#[test]
+fn a_number_in_a_null_numeric_cell_keeps_the_column_shape() {
+    let mut f = Fixture::new("edit-null-number", KeyboardMode::Conventional);
+    rusqlite::Connection::open(&f.path)
+        .unwrap()
+        .execute("UPDATE items SET amount = NULL", [])
+        .unwrap();
+    f.open("items");
+    f.press(KeyCode::Right);
+    f.press(KeyCode::Right);
+    f.edit("42");
+    assert_eq!(
+        f.app.table().unwrap().result.table.rows[0].get(2),
+        Some(Value::Number("42"))
+    );
+    f.press(KeyCode::Down);
+    f.app.on_event(Event::Paste("7".into()));
+    f.idle();
+    assert_eq!(
+        f.app.table().unwrap().result.table.rows[1].get(2),
+        Some(Value::Number("7"))
+    );
+}
+
+#[test]
+fn a_number_in_a_text_cell_of_a_numeric_column_stays_text() {
+    let mut f = Fixture::new("edit-number-text-cell", KeyboardMode::Conventional);
+    rusqlite::Connection::open(&f.path)
+        .unwrap()
+        .execute("UPDATE items SET amount = 'abc'", [])
+        .unwrap();
+    f.open("items");
+    f.press(KeyCode::Right);
+    f.press(KeyCode::Right);
+    f.edit("42");
+    assert_eq!(
+        f.app.table().unwrap().result.table.rows[0].get(2),
+        Some(Value::Text("42"))
+    );
+    f.press(KeyCode::Down);
+    f.app.on_event(Event::Paste("7".into()));
+    f.idle();
+    assert_eq!(
+        f.app.table().unwrap().result.table.rows[1].get(2),
+        Some(Value::Text("7"))
+    );
+}
+
+#[test]
+fn ctrl_v_reads_the_clipboard_as_a_tsv_block() {
+    let mut f = Fixture::new("edit-paste-key", KeyboardMode::Conventional);
+    f.open("items");
+    f.press(KeyCode::Right);
+    f.clipboard.borrow_mut().copy("copied\t42");
+    f.app.on_event(Event::Key(ctrl('v')));
+    f.idle();
+    let tab = f.app.table().unwrap();
+    assert_eq!(tab.result.edits.cells(), 2);
+    assert_eq!(tab.result.table.rows[0].text(1).as_deref(), Some("copied"));
+    assert_eq!(tab.result.table.rows[0].text(2).as_deref(), Some("42"));
+}
+
+#[test]
+fn a_paste_that_touches_a_protected_cell_changes_nothing() {
+    let mut f = Fixture::new("edit-paste-protected", KeyboardMode::Conventional);
+    f.open("items");
+    f.app.on_event(Event::Paste("9\tdraft".into()));
+    f.idle();
+    let tab = f.app.table().unwrap();
+    assert!(tab.result.edits.is_empty());
+    assert_eq!(tab.result.table.rows[0].text(1).as_deref(), Some("old"));
+    assert!(f.screen(80, 24).contains(text::EDIT_PROTECTED));
+}
+
+#[test]
+fn a_paste_past_the_loaded_rows_is_refused() {
+    let mut f = Fixture::new("edit-paste-range", KeyboardMode::Conventional);
+    f.open("items");
+    f.press(KeyCode::Right);
+    f.app.on_event(Event::Paste("a\nb\nc".into()));
+    f.idle();
+    assert!(f.app.table().unwrap().result.edits.is_empty());
+    assert!(f.screen(80, 24).contains(text::EDIT_PASTE_OUT_OF_RANGE));
+}
+
+#[test]
+fn paste_block_refuses_columns_past_the_grid_without_changes() {
+    let budget = Arc::new(Budget::new(1000));
+    let original = row(&[Value::Number("1"), Value::Text("a"), Value::Text("b")]);
+    let Reservation::Accepted(bytes) = budget.reserve(&original) else {
+        panic!()
+    };
+    let mut table = ResultTable::new(vec!["id".into(), "part".into(), "value".into()]);
+    table.append(vec![original], bytes);
+    let mut edits = Edits::default();
+    let block = vec![vec!["y".to_owned(), "z".to_owned()]];
+    assert_eq!(
+        edits.paste_block(
+            &mut table,
+            &metadata(Dialect::Sqlite),
+            0,
+            2,
+            &block,
+            &budget
+        ),
+        Err(EditError::OutOfRange)
+    );
+    assert!(edits.is_empty());
+    assert_eq!(budget.used(), table.bytes);
+    budget.release(table.bytes);
+    assert_eq!(budget.used(), 0);
+}
+
+#[test]
+fn a_paste_of_the_same_values_changes_nothing() {
+    let mut f = Fixture::new("edit-paste-same", KeyboardMode::Conventional);
+    f.open("items");
+    f.press(KeyCode::Right);
+    f.app.on_event(Event::Paste("old".into()));
+    f.idle();
+    assert!(f.app.table().unwrap().result.edits.is_empty());
+    assert!(f.screen(80, 24).contains(text::EDIT_PASTE_UNCHANGED));
 }
 
 #[test]
@@ -484,8 +795,36 @@ fn read_only_and_empty_tables_offer_no_edit_command() {
 }
 
 #[test]
+fn a_table_with_a_hidden_column_shows_the_mask_and_refuses_every_edit() {
+    let mut f = Fixture::new("edit-masked", KeyboardMode::Conventional);
+    let mut definition = Definition::sqlite(SqliteTarget::new(&f.path));
+    definition.mask_columns = vec!["val*".to_owned()];
+    f.app = App::new(
+        Options {
+            connections: vec![definition],
+            ..Options::default()
+        },
+        Rc::new(RefCell::new(MemoryClipboard::default())),
+        Theme::plain(),
+    );
+    f.open("items");
+    f.idle();
+    f.press(KeyCode::Right);
+    let shown = f.screen(100, 30);
+    assert!(
+        shown.contains("********") && !shown.contains("│ old "),
+        "{shown}"
+    );
+    f.press(KeyCode::F(2));
+    let screen = f.screen(100, 30);
+    assert!(screen.contains("hidden column"), "{screen}");
+    assert_eq!(f.value(1).as_deref(), Some("old"));
+    assert!(f.app.table().unwrap().result.edits.is_empty());
+}
+
+#[test]
 fn the_cell_editor_keeps_global_shortcuts_local_and_supports_mouse_buttons() {
-    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use crossterm::event::{MouseButton, MouseEventKind};
     let mut f = Fixture::new("edit-modal", KeyboardMode::Conventional);
     f.open("items");
     f.press(KeyCode::Right);
@@ -510,12 +849,11 @@ fn the_cell_editor_keeps_global_shortcuts_local_and_supports_mouse_buttons() {
         .find(|(_, line)| line.contains(text::EDIT_KEEP))
         .unwrap();
     let x = line.find(text::EDIT_KEEP).unwrap();
-    f.app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: x as u16,
-        row: y as u16,
-        modifiers: crossterm::event::KeyModifiers::NONE,
-    }));
+    f.app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        x as u16,
+        y as u16,
+    ));
     assert_eq!(f.app.table().unwrap().result.edits.cells(), 1);
     assert_eq!(
         f.app.table().unwrap().result.table.rows[0]
@@ -635,7 +973,10 @@ fn a_budget_refusal_of_a_delete_mark_keeps_the_cell_changes() {
         .set(&mut table, 0, 0, Value::Text("new"), &budget)
         .unwrap();
     budget.set_limit(budget.used());
-    assert!(edits.toggle_delete(&mut table, 0, &budget).is_err());
+    assert_eq!(
+        edits.toggle_delete(&mut table, 0, &budget),
+        Err(EditError::Budget)
+    );
     assert_eq!(table.rows[0].get(0), Some(Value::Text("new")));
     assert_eq!(edits.rows[&0].original.row, original);
     assert!(edits.changed(0, 0));
@@ -901,4 +1242,32 @@ fn editing_a_cell_of_a_deleted_row_refuses_and_shows_the_reason() {
     f.press(KeyCode::F(2));
     assert!(f.screen(100, 30).contains("marked for delete"));
     assert_eq!(f.app.table().unwrap().result.edits.cells(), 0);
+}
+
+#[test]
+fn each_edit_refusal_keeps_its_message() {
+    let cases = [
+        (EditError::Budget, text::EDIT_BUDGET.to_owned()),
+        (EditError::RowDeleted, text::EDIT_ROW_DELETED.to_owned()),
+        (EditError::TableBusy, text::TABLE_BUSY.to_owned()),
+        (EditError::NoKey, text::EDIT_NO_KEY.to_owned()),
+        (
+            EditError::SchemaChanged,
+            text::EDIT_SCHEMA_CHANGED.to_owned(),
+        ),
+        (EditError::Protected, text::EDIT_PROTECTED.to_owned()),
+        (EditError::Bit, text::EDIT_BIT.to_owned()),
+        (EditError::Hex, text::EDIT_HEX_INVALID.to_owned()),
+        (EditError::NotNull, text::EDIT_NOT_NULL.to_owned()),
+        (EditError::NoChanges, text::EDIT_NO_CHANGES.to_owned()),
+        (EditError::NoCell, text::EDIT_NO_CELL.to_owned()),
+        (
+            EditError::InsertNeeds("id".to_owned()),
+            text::edit_insert_needs("id"),
+        ),
+    ];
+    for (error, message) in cases {
+        assert_eq!(error.to_string(), message);
+        assert_eq!(String::from(error), message);
+    }
 }

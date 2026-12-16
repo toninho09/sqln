@@ -63,6 +63,7 @@ fn grid(console: &mut Console, budget: &Budget, key: StatementKey, column: &str,
             live: None,
             progress: None,
             chart: None,
+            masked: 0,
         }),
         ExecEvent::Sink(SinkEvent::Rows {
             key,
@@ -87,16 +88,14 @@ fn finish_statement(
     status: StatementStatus,
 ) {
     console.on_event(
-        ExecEvent::StatementFinished {
-            fix: None,
+        ExecEvent::statement_ended(
             key,
             status,
-            end: Some(StatementEnd {
+            Some(StatementEnd {
                 has_columns: false,
                 ..StatementEnd::default()
             }),
-            error_offset: None,
-        },
+        ),
         budget,
     );
 }
@@ -258,6 +257,7 @@ fn events_of_an_old_execution_make_no_tab() {
             live: None,
             progress: None,
             chart: None,
+            masked: 0,
         }),
         &budget,
     );
@@ -394,5 +394,38 @@ fn a_run_among_ten_thousand_tabs_replaces_its_number_only() {
             .windows(2)
             .all(|pair| pair[0].place() < pair[1].place()),
         "the row stays in the order of the places"
+    );
+}
+
+/// A result that the connection partly hides says so in its summary, so the user knows
+/// that the masks come from the connection and not from the data.
+#[test]
+fn a_result_with_hidden_columns_says_how_many_in_its_summary() {
+    let budget = Budget::new(1 << 20);
+    let mut console = console();
+    console.begin_execution(1, &plan(&[0]), &budget);
+    let key = key(1, 0);
+    for event in [
+        ExecEvent::Sink(SinkEvent::Columns {
+            key,
+            columns: vec!["a".into(), "b".into()],
+            types: Vec::new(),
+            live: None,
+            progress: None,
+            chart: None,
+            masked: 2,
+        }),
+        ExecEvent::Sink(SinkEvent::ResultDone {
+            key,
+            rows: 0,
+            limit: ReadLimit::None,
+        }),
+    ] {
+        console.on_event(event, &budget);
+    }
+    assert!(
+        console.results[0].summary.ends_with("2 columns hidden"),
+        "{}",
+        console.results[0].summary
     );
 }

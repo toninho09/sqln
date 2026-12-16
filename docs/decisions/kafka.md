@@ -1,5 +1,7 @@
 # Decisions — Kafka
 
+<!-- Agents: newest first. List the headings with scripts/doc-section.sh --toc docs/decisions/kafka.md, then read one: scripts/doc-section.sh docs/decisions/kafka.md 'heading'. -->
+
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
 ## Registry failures in one read — 2026-12-03
@@ -21,6 +23,8 @@ The user asks for faster Kafka filters and decoding. A measurement of 100,000 me
 | Avro | The datum reader of a schema stays per message | Keep it in the schema | 14% of the decode in a measurement; not worth a change |
 
 ## Kafka AI completion, MCP reads, and topic filter — 2026-11-13
+
+Partly replaced by [MCP context, Kafka bounds, and IPC 3 — 2026-11-20](ai-mcp-agent.md#mcp-context-kafka-bounds-and-ipc-3--2026-11-20).
 
 The user asks for prompts that tell the AI completion and the MCP agents how to build correct Kafka queries, and for a limit on the context of a cluster with many topics. The user approves the points below.
 This entry replaces decision 24 of "Kafka and Schema Registry", the Scope row of "Explicit AI SQL completion" for Kafka, and the Kafka row of the read-only protection of the MCP guide.
@@ -288,6 +292,8 @@ Known limitation: a field name that holds `[` is read as an index.
 
 ## Kafka SELECT queries
 
+Partly replaced by [Kafka schema field completion — 2026-11-13](#kafka-schema-field-completion--2026-11-13).
+
 The user approves SELECT syntax and keeps CONSUME and TAIL as alternative forms.
 This entry replaces the console and completion restrictions of the Kafka entry below.
 The read-only scope, consumer isolation, filters, and Schema Registry rules stay unchanged.
@@ -309,6 +315,8 @@ JSON field names keep their case. Aliases change column labels only.
 SELECT accepts doubled quotes as well as the existing backslash escapes.
 
 ## Kafka and Schema Registry — 2026-11-10
+
+Partly replaced by [Kafka AI completion, MCP reads, and topic filter — 2026-11-13](#kafka-ai-completion-mcp-reads-and-topic-filter--2026-11-13), [Kafka schema field completion — 2026-11-13](#kafka-schema-field-completion--2026-11-13), [Kafka SELECT queries](#kafka-select-queries).
 
 The user asks for Kafka support with the Schema Registry and approves the points below.
 This request reopens the rule "MongoDB, Redis, and Kafka stay out of the first version" only for Kafka.

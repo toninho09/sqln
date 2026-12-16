@@ -22,6 +22,7 @@ impl App {
         match tab {
             Tab::Table(_) => self.close_item(tab, |app| &mut app.tabs.tables),
             Tab::Compare(_) => self.close_item(tab, |app| &mut app.tabs.compares),
+            Tab::Transfer(_) => self.close_item(tab, |app| &mut app.tabs.transfers),
             Tab::Console(_) | Tab::Diagram(_) => {}
         }
     }
@@ -48,6 +49,10 @@ impl App {
                 let console = self.tabs.consoles.get(index)?;
                 let open = console.is_busy() || console.in_transaction();
                 open.then_some(OpenWork::Console(console.id))
+            }
+            Tab::Transfer(index) => {
+                let transfer = self.tabs.transfers.get(index)?;
+                export(transfer.console_ids(), transfer.label())
             }
             Tab::Diagram(_) => None,
         }
@@ -95,6 +100,7 @@ impl App {
             Tab::Console(index) => self.select_console(index),
             Tab::Diagram(index) => self.select_diagram(index),
             Tab::Compare(index) => self.select_compare(index),
+            Tab::Transfer(index) => self.select_transfer(index),
         }
     }
 
@@ -121,7 +127,10 @@ impl App {
         list: fn(&mut Self) -> &mut Vec<T>,
     ) {
         let index = match tab {
-            Tab::Table(index) | Tab::Diagram(index) | Tab::Compare(index) => index,
+            Tab::Table(index)
+            | Tab::Diagram(index)
+            | Tab::Compare(index)
+            | Tab::Transfer(index) => index,
             Tab::Console(_) => return,
         };
         if index >= list(self).len() {
@@ -136,8 +145,8 @@ impl App {
             self.cancel_auth_console(*id);
         }
         let mut item = list(self).remove(index);
-        item.release(&self.budget);
-        if let Some(manager) = &mut self.manager {
+        item.release(&self.runtime.budget);
+        if let Some(manager) = &mut self.runtime.manager {
             for id in ids {
                 manager.close_console(id);
             }
@@ -145,7 +154,8 @@ impl App {
         let active = match (tab, &mut self.tabs.screen) {
             (Tab::Table(_), Screen::Table(active))
             | (Tab::Diagram(_), Screen::Diagram(active))
-            | (Tab::Compare(_), Screen::Compare(active)) => Some(active),
+            | (Tab::Compare(_), Screen::Compare(active))
+            | (Tab::Transfer(_), Screen::Transfer(active)) => Some(active),
             _ => None,
         };
         match active {
@@ -173,6 +183,11 @@ impl App {
         for index in (0..self.tabs.diagrams.len()).rev() {
             if self.tabs.diagrams[index].uses(connection) {
                 self.close_diagram(index);
+            }
+        }
+        for index in (0..self.tabs.transfers.len()).rev() {
+            if self.tabs.transfers[index].uses(connection) {
+                self.close_transfer(index);
             }
         }
         for index in (0..self.tabs.compares.len()).rev() {

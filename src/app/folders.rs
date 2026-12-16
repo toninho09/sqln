@@ -21,13 +21,13 @@ pub(super) enum FolderChoice {
 impl App {
     /// Returns the item that a move of a row changes: its folder, or its connection.
     fn tree_target(&self, row: &Row) -> Target {
-        row.folder(&self.connections)
+        row.folder(&self.workspace.connections)
             .map_or(Target::Connection(row.connection), Target::Folder)
     }
 
     /// Returns false, with the reason, when the tree cannot change its order now.
     fn can_arrange(&mut self) -> bool {
-        if self.navigator.is_filtered() {
+        if self.workspace.navigator.is_filtered() {
             self.status = Some(text::MOVE_FILTERED.to_owned());
             return false;
         }
@@ -40,7 +40,7 @@ impl App {
             return;
         }
         let target = self.tree_target(row);
-        let arrangement = arrange::move_by(&self.connections, &target, up);
+        let arrangement = arrange::move_by(&self.workspace.connections, &target, up);
         self.arrange_and_follow(&target, arrangement);
     }
 
@@ -51,8 +51,10 @@ impl App {
             return;
         }
         let arrangement = match target {
-            Some(row) => arrange::drop_on(&self.connections, source, &self.tree_target(row)),
-            None => arrange::drop_at_end(&self.connections, source),
+            Some(row) => {
+                arrange::drop_on(&self.workspace.connections, source, &self.tree_target(row))
+            }
+            None => arrange::drop_at_end(&self.workspace.connections, source),
         };
         self.arrange_and_follow(source, arrangement);
     }
@@ -64,7 +66,7 @@ impl App {
         arrangement: Result<arrange::Arrangement, &'static str>,
     ) {
         let id = match item {
-            Target::Connection(index) => self.connections.get(*index).map(|item| item.id),
+            Target::Connection(index) => self.workspace.connections.get(*index).map(|item| item.id),
             Target::Folder(_) => None,
         };
         if !self.arrange(arrangement) {
@@ -72,7 +74,7 @@ impl App {
         }
         match (item, id) {
             (Target::Folder(folder), _) => self.select_folder(folder.clone()),
-            (Target::Connection(_), Some(id)) => self.navigator.select_connection(id),
+            (Target::Connection(_), Some(id)) => self.workspace.navigator.select_connection(id),
             (Target::Connection(_), None) => {}
         }
     }
@@ -82,7 +84,7 @@ impl App {
         if !self.can_arrange() {
             return;
         }
-        let item = &self.connections[row.connection];
+        let item = &self.workspace.connections[row.connection];
         let Some(scope) = item.scope() else {
             self.status = Some(text::MOVE_NOT_SAVED.to_owned());
             return;
@@ -93,7 +95,7 @@ impl App {
             choices.push(FolderChoice::NoFolder);
         }
         choices.extend(
-            arrange::folder_names(&self.connections, scope)
+            arrange::folder_names(&self.workspace.connections, scope)
                 .into_iter()
                 .filter(|name| Some(name) != own.as_ref())
                 .map(FolderChoice::Folder),
@@ -131,15 +133,16 @@ impl App {
             FolderChoice::NoFolder => None,
             FolderChoice::Folder(name) => Some(name),
         };
-        let arrangement = arrange::move_to_folder(&self.connections, index, folder.as_deref());
+        let arrangement =
+            arrange::move_to_folder(&self.workspace.connections, index, folder.as_deref());
         if self.arrange(arrangement) {
-            self.navigator.select_connection(connection);
+            self.workspace.navigator.select_connection(connection);
         }
     }
 
     /// The commands of a folder row. A command for a connection explains the refusal.
     pub(super) fn on_folder_action(&mut self, action: Action, row: &Row) {
-        let Some(folder) = row.folder(&self.connections) else {
+        let Some(folder) = row.folder(&self.workspace.connections) else {
             return;
         };
         match action {
@@ -173,10 +176,10 @@ impl App {
     /// Removes a folder. Its connections stay at its place.
     pub(super) fn ungroup(&mut self, folder: &FolderRef) {
         let first = self.first_of(folder);
-        if self.arrange(arrange::ungroup(&self.connections, folder))
+        if self.arrange(arrange::ungroup(&self.workspace.connections, folder))
             && let Some(first) = first
         {
-            self.navigator.select_connection(first);
+            self.workspace.navigator.select_connection(first);
         }
     }
 
@@ -206,8 +209,12 @@ impl App {
                     scope: old.scope,
                     name: name.to_owned(),
                 };
-                if self.arrange(arrange::rename_folder(&self.connections, &old, name)) {
-                    self.navigator.rename_folder(&old, &new);
+                if self.arrange(arrange::rename_folder(
+                    &self.workspace.connections,
+                    &old,
+                    name,
+                )) {
+                    self.workspace.navigator.rename_folder(&old, &new);
                     self.select_folder(new);
                 }
             }
@@ -218,12 +225,13 @@ impl App {
 
     fn select_folder(&mut self, folder: FolderRef) {
         if let Some(first) = self.first_of(&folder) {
-            self.navigator.select_folder(folder, first);
+            self.workspace.navigator.select_folder(folder, first);
         }
     }
 
     fn first_of(&self, folder: &FolderRef) -> Option<ConnectionId> {
-        self.connections
+        self.workspace
+            .connections
             .iter()
             .find(|item| arrange::folder_of(item).as_ref() == Some(folder))
             .map(|item| item.id)

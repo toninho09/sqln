@@ -18,6 +18,7 @@ mod tabs;
 mod themes;
 mod tree;
 
+use crate::common::mouse;
 use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,9 +27,7 @@ use std::time::{Duration, Instant};
 
 use crate::common::Drive as _;
 use crate::common::{ctrl, key, shift, temp_dir};
-use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use edtui::Index2;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -202,15 +201,6 @@ impl Session {
             flat(&screen).contains(&flat(text)),
             "{text:?} is not on the screen:\n{screen}"
         );
-    }
-
-    fn mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) {
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind,
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        }));
     }
 
     fn click(&mut self, column: u16, row: u16) {

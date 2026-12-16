@@ -7,6 +7,13 @@ pub const TITLE_PALETTE: &str = "Commands";
 pub const TITLE_PREFIX: &str = "Ctrl+W";
 pub const TITLE_EXPLORER_MENU: &str = "Ctrl+W · Explorer";
 pub const NO_COMMANDS: &str = "No command matches";
+pub const TITLE_SEARCH: &str = "Search";
+pub const TITLE_SEARCH_INDEXING: &str = "Search (reading the files...)";
+pub const NO_RESULTS: &str = "Nothing matches. Open a connection to load its tables and columns.";
+pub const NO_RESULTS_INDEXING: &str = "Nothing matches yet. The files are still being read.";
+pub const ROW_COLUMN: &str = "Column";
+pub const ROW_HISTORY: &str = "History";
+
 pub const NO_ITEMS: &str = "No step or example matches";
 
 pub const STATUS_EDITOR: &str = "EDITOR";
@@ -16,6 +23,7 @@ pub const STATUS_VISUAL: &str = "VISUAL";
 pub const STATUS_RESULTS: &str = "RESULTS";
 pub const STATUS_EXPLORER: &str = "EXPLORER";
 pub const STATUS_FILTER: &str = "FILTER";
+pub const STATUS_PARAMETERS: &str = "PARAMETERS";
 pub const STATUS_TABLE: &str = "TABLE";
 pub const STATUS_DIAGRAM: &str = "DIAGRAM";
 pub const STATUS_HOME: &str = "HOME";
@@ -67,6 +75,10 @@ pub const GROUP_SELECTION_VIEW: &str = "Selection and view";
 pub const GROUP_TABLE_RESULTS: &str = "Table and results";
 pub const MENU_SESSIONS: &str = "Sessions";
 pub const MENU_LOCKS: &str = "Lock waits";
+pub const MENU_QUERIES: &str = "Running queries";
+pub const MENU_TABLE_SIZES: &str = "Table sizes";
+pub const MENU_UNUSED_INDEXES: &str = "Unused indexes";
+pub const MENU_STATEMENTS: &str = "Slowest statements";
 pub const MENU_MOVE_UP: &str = "Move up";
 pub const MENU_MOVE_DOWN: &str = "Move down";
 pub const MENU_MOVE_TO_FOLDER: &str = "Move to folder";
@@ -100,11 +112,14 @@ pub const MENU_ROLLBACK: &str = "Rollback";
 pub const MENU_FORMAT: &str = "Format the SQL";
 pub const MENU_COMMENT: &str = "Comment the rows";
 pub const MENU_HISTORY: &str = "Query history";
+pub const MENU_OPEN_OBJECT: &str = "Open object";
+pub const MENU_STATEMENT_RUNS: &str = "Statement runs";
 pub const MENU_SCHEMA: &str = "Schema or database";
 pub const MENU_CHANGE: &str = "Change connection";
 pub const MENU_SETTINGS: &str = "Settings";
 pub const MENU_RELOAD: &str = "Reload the config";
 pub const MENU_COMMANDS: &str = "Commands";
+pub const MENU_SEARCH: &str = "Search";
 pub const MENU_KEYS: &str = "All keys";
 pub const MENU_QUIT: &str = "Quit";
 
@@ -212,6 +227,15 @@ pub const CONTROL_SCRIPT: &str = MENU_SCRIPT;
 pub const CONTROL_STOP: &str = "Stop";
 /// The button at the right end of the main tabs. It quits as `Ctrl+W q`.
 pub const CONTROL_QUIT: &str = "Quit";
+/// The button before **Quit**. It opens the command palette, so the mouse reaches every
+/// command.
+pub const CONTROL_MENU: &str = "Menu";
+
+/// The refusal of a command of the menu of the right button that no longer applies,
+/// because the focus or the state changed after the menu opened.
+pub fn menu_command_gone(command: &str) -> String {
+    format!("{command} no longer applies here. Open the menu again.")
+}
 pub const CONTROL_COMMIT: &str = "Commit";
 pub const CONTROL_ROLLBACK: &str = "Rollback";
 pub const REGION_EDITOR: &str = "Editor";

@@ -1,6 +1,7 @@
 //! The dialog, the picker, and the text overlays of the console view.
 
 use super::*;
+use crate::ui::kit::list::ListPlace;
 
 /// Draws a question. It returns the columns of each option and the row of the options.
 pub fn draw_dialog(
@@ -51,8 +52,8 @@ pub fn draw_dialog(
     (targets, buttons.y)
 }
 
-/// Draws the list that selects a schema or a database. It returns its area and the
-/// index of its first row.
+/// Draws the list that selects a schema or a database. It returns its rows, the index
+/// of its first row, and the window.
 pub fn draw_picker(
     frame: &mut Frame,
     title: &str,
@@ -60,7 +61,7 @@ pub fn draw_picker(
     cursor: usize,
     loading: bool,
     theme: &Theme,
-) -> (Rect, usize) {
+) -> ListPlace {
     let screen = frame.area();
     let limit = list_rows(screen.height, PICKER_CHROME_ROWS, PICKER_ROWS);
     let rows = u16::try_from(items.len()).unwrap_or(limit).min(limit);
@@ -104,8 +105,124 @@ pub fn draw_picker(
             },
         );
     }
-    (inner, view.first)
+    ListPlace {
+        rows: inner,
+        first: view.first,
+        window: box_area,
+    }
 }
+
+/// A row of the menu of the right button: the label of a command and the key that runs
+/// it, empty without a key.
+pub struct MenuRow<'a> {
+    pub label: &'a str,
+    pub key: &'a str,
+}
+
+/// Draws the menu of the right button next to the pointer `at`: below and to the right
+/// of it, or above and to the left when the screen ends. The window fits its rows, and
+/// each key stands at the right edge in the hint style.
+pub fn draw_command_menu(
+    frame: &mut Frame,
+    title: &str,
+    rows: &[MenuRow<'_>],
+    cursor: usize,
+    at: Position,
+    theme: &Theme,
+) -> ListPlace {
+    let screen = frame.area();
+    let row_width = rows
+        .iter()
+        .map(|row| {
+            let key = row.key.width();
+            row.label.width() + if key == 0 { 0 } else { key + MENU_KEY_GAP }
+        })
+        .max()
+        .unwrap_or(0);
+    // A space on each side of a row, and the borders.
+    let width = (row_width + 4)
+        .max(title.width() + 6)
+        .min(usize::from(screen.width));
+    let width = u16::try_from(width).unwrap_or(screen.width);
+    // A long menu scrolls, as the other lists, and leaves the screen in view.
+    let shown = u16::try_from(rows.len())
+        .unwrap_or(u16::MAX)
+        .min(MENU_ROWS)
+        .min(screen.height.saturating_sub(4).max(1));
+    let height = shown.saturating_add(2).min(screen.height);
+    let x = if at.x.saturating_add(width) <= screen.right() {
+        at.x
+    } else {
+        screen.right().saturating_sub(width).max(screen.x)
+    };
+    let below = at.y.saturating_add(1);
+    let y = if below.saturating_add(height) <= screen.bottom() {
+        below
+    } else if at.y >= screen.y + height {
+        at.y - height
+    } else {
+        screen.bottom().saturating_sub(height).max(screen.y)
+    };
+    let area = Rect::new(x, y, width, height);
+    let inner = open_modal(frame, area, title, theme);
+    let view = viewport(cursor, rows.len(), inner.height);
+    draw_rows(
+        frame,
+        inner,
+        rows.iter(),
+        view,
+        |frame, area, row, selected| {
+            let base = style::list_row_style(
+                if selected {
+                    ListRow::Selected
+                } else {
+                    ListRow::Normal
+                },
+                theme,
+            );
+            let key_style = if selected { base } else { theme.hint };
+            let room = usize::from(area.width).saturating_sub(2);
+            let key = fit(&printable(row.key), room).0;
+            let label_room = room.saturating_sub(if key.is_empty() {
+                0
+            } else {
+                key.width() + MENU_KEY_GAP
+            });
+            let label = fit(&printable(row.label), label_room).0;
+            let gap = room.saturating_sub(label.width() + key.width());
+            let line = Line::from(vec![
+                Span::styled(format!(" {label}{}", " ".repeat(gap)), base),
+                Span::styled(format!("{key} "), key_style),
+            ]);
+            frame.render_widget(Paragraph::new(line).style(base), area);
+        },
+    );
+    if rows.len() > view.rows {
+        // The bar stands on the right border, so the rows keep their width.
+        draw_scrollbar(
+            frame.buffer_mut(),
+            Rect {
+                x: area.right().saturating_sub(1),
+                width: 1,
+                ..inner
+            },
+            rows.len(),
+            view.rows,
+            view.first,
+            theme,
+        );
+    }
+    ListPlace {
+        rows: inner,
+        first: view.first,
+        window: area,
+    }
+}
+
+/// The least space between the label and the key of a row of the command menu.
+const MENU_KEY_GAP: usize = 3;
+/// The most rows a command menu shows before it scrolls.
+const MENU_ROWS: u16 = 16;
 
 /// Keeps the line breaks of a text and replaces the other control characters.
 pub(super) fn printable_lines(text: &str) -> Text<'static> {

@@ -5,17 +5,21 @@ use super::*;
 impl App {
     /// A form that only shows a connection accepts changes after the disconnection.
     pub(super) fn unlock_form(&mut self, id: ConnectionId) {
-        let definition = self.connection(id).and_then(|item| item.definition.clone());
+        let definition = self
+            .connection(id)
+            .and_then(|item| item.definition().cloned());
         let credential = self
             .connection(id)
-            .map(|item| item.credential)
+            .map(|item| item.credential())
             .unwrap_or_default();
-        let key = self.connection(id).and_then(|item| item.key.clone());
+        let key = self.connection(id).and_then(|item| item.key().cloned());
         if let (Some(form), Some(definition)) = (&mut self.modals.form, definition)
             && form.editing == Some(id)
             && form.display_only
         {
+            let themes = std::mem::take(&mut form.themes);
             *form = ConnectionForm::editing(id, &definition, false);
+            form.themes = themes;
             form.credential = credential;
             form.base = Some((definition, credential));
             if let Some(key) = key {
@@ -25,23 +29,21 @@ impl App {
     }
 
     pub(in crate::app) fn edit_connection(&mut self, id: ConnectionId) {
-        let Some(definition) = self
-            .connection(id)
-            .and_then(|item| item.definition.as_ref())
-        else {
+        let Some(definition) = self.connection(id).and_then(|item| item.definition()) else {
             self.status = Some(text::NO_DEFINITION.to_owned());
             return;
         };
         let connected = self
+            .runtime
             .manager
             .as_ref()
             .is_some_and(|manager| manager.is_connected(id));
         let mut form = ConnectionForm::editing(id, definition, connected);
         form.themes = self.appearance.custom_themes.clone();
         if let Some(connection) = self.connection(id) {
-            form.credential = connection.credential;
-            form.base = Some((definition.clone(), connection.credential));
-            if let Some(key) = &connection.key {
+            form.credential = connection.credential();
+            form.base = Some((definition.clone(), connection.credential()));
+            if let Some(key) = &connection.key() {
                 form.connection_id.clone_from(&key.id);
             }
         }
@@ -65,7 +67,7 @@ impl App {
             Namespace::Database => text::TITLE_DATABASE,
         };
         let id = connection.id;
-        let names = connection.catalog.as_ref().map(|catalog| {
+        let names = connection.catalog().map(|catalog| {
             catalog
                 .schemas
                 .iter()
@@ -101,7 +103,7 @@ impl App {
             self.ensure_catalog(id);
             let failed = self
                 .connection(id)
-                .is_some_and(|item| item.catalog_state == CatalogState::Failed);
+                .is_some_and(|item| item.catalog_state() == CatalogState::Failed);
             if failed {
                 self.reload_catalog(id);
             }
@@ -133,6 +135,15 @@ impl App {
         let cursor = picker.cursor;
         match picker.kind {
             PickerKind::Analysis(choice) => self.choose_analysis(choice, cursor),
+            PickerKind::RemoteRun {
+                console,
+                generation,
+                connections,
+            } => {
+                if let Some(connection) = connections.get(cursor) {
+                    self.choose_remote(console, generation, *connection);
+                }
+            }
             PickerKind::Chart(choice) => self.choose_chart(choice, cursor),
             PickerKind::Agent(choices) => {
                 if let Some(choice) = choices.get(cursor) {
@@ -175,6 +186,13 @@ impl App {
                 let connection = connections.get(cursor).copied();
                 if let Some(connection) = connection {
                     self.picked_sql_file_connection(connection, path);
+                }
+            }
+            PickerKind::Commands {
+                region, actions, ..
+            } => {
+                if let Some(action) = actions.get(cursor) {
+                    self.choose_menu_command(region, *action);
                 }
             }
             PickerKind::CopyAs { formats } => {
@@ -379,7 +397,7 @@ impl App {
             None => return,
         };
         if name_is_taken(
-            &self.connections,
+            &self.workspace.connections,
             &definition.name,
             self.form_scope(),
             editing,
@@ -417,7 +435,7 @@ impl App {
 
     /// Returns the scope that the form saves to. A session without files has none.
     pub(in crate::app) fn form_scope(&self) -> Option<Scope> {
-        self.persist.as_ref()?;
+        self.config.persist.as_ref()?;
         let form = self.modals.form.as_ref()?;
         match form.editing {
             Some(id) => self.connection(id).and_then(Connection::scope),
@@ -477,17 +495,22 @@ impl App {
             });
             return;
         }
-        if name_is_taken(&self.connections, &name, self.form_scope(), Some(id)) {
+        if name_is_taken(
+            &self.workspace.connections,
+            &name,
+            self.form_scope(),
+            Some(id),
+        ) {
             self.show_invalid(name_taken());
             return;
         }
         let Some(connection) = self.connection(id) else {
             return;
         };
-        let key = connection.key.clone();
-        let credential = connection.credential;
+        let key = connection.key().cloned();
+        let credential = connection.credential();
         let base = self.modals.form.as_ref().and_then(|form| form.base.clone());
-        let mut renamed = connection.definition.clone();
+        let mut renamed = connection.definition().cloned();
         let schemas_changed = renamed
             .as_ref()
             .is_some_and(|definition| definition.schemas != schemas);
@@ -508,10 +531,10 @@ impl App {
             }
         }
         if let Some(connection) = self.connection_mut(id) {
-            connection.definition = renamed;
+            connection.set_definition(renamed);
             connection.name = name;
         }
-        refresh_labels(&mut self.connections);
+        refresh_labels(&mut self.workspace.connections);
         self.modals.form = None;
         if schemas_changed {
             self.reload_catalog(id);
@@ -521,7 +544,8 @@ impl App {
     pub(super) fn apply_definition(&mut self, mut definition: Definition) {
         let editing = self.modals.form.as_ref().and_then(|form| form.editing);
         let connected = editing.is_some_and(|id| {
-            self.manager
+            self.runtime
+                .manager
                 .as_ref()
                 .is_some_and(|manager| manager.is_connected(id))
         });
@@ -531,7 +555,7 @@ impl App {
         }
         // The file of the scope comes first, so a failed write leaves the form open.
         let key = match editing {
-            Some(id) => self.connection(id).and_then(|item| item.key.clone()),
+            Some(id) => self.connection(id).and_then(|item| item.key().cloned()),
             None => self
                 .form_scope()
                 .zip(self.modals.form.as_ref())
@@ -545,13 +569,21 @@ impl App {
             .form
             .as_ref()
             .map_or(CredentialName::Session, |form| form.credential);
+        // A password command gives the password, so the connection keeps none: no entry
+        // of the vault and no plain text file.
+        let uses_command = self
+            .modals
+            .form
+            .as_ref()
+            .is_some_and(|form| form.uses_password_command());
         // The form cannot choose plain text, so a saved plain-text reference stays while
         // the connection keeps its network source and the typed password stays the same.
         // The password of a plain text connection is not in the form, so both values are
         // usually absent. A changed destination has no entry in the plain text file: the
         // next connection then asks for the password.
         let typed = |definition: &Definition| definition.password();
-        let keeps_plain = credential == CredentialName::GlobalPlainText
+        let keeps_plain = !uses_command
+            && credential == CredentialName::GlobalPlainText
             && matches!(definition.source, Source::Network(_))
             && self
                 .modals
@@ -559,7 +591,9 @@ impl App {
                 .as_ref()
                 .and_then(|form| form.base.as_ref())
                 .is_some_and(|(base, _)| typed(base) == typed(&definition));
-        if !definition.has_credentials() {
+        // A password command replaces the credential of the connection: none of its old
+        // password comes back when the user removes the command.
+        if uses_command || !definition.has_credentials() {
             credential = CredentialName::None;
         } else if credential != CredentialName::Vault && !keeps_plain {
             credential = if definition.password().is_some() {
@@ -584,6 +618,7 @@ impl App {
         if credential == CredentialName::Vault {
             self.write_registry_password(&definition);
         }
+        let unmatched = editing.and_then(|id| self.unmatched_mask(id, &definition));
         let id = match editing {
             Some(id) => {
                 self.replace_definition(id, definition);
@@ -593,28 +628,44 @@ impl App {
         };
         if let Some(id) = id {
             if let Some(connection) = self.connection_mut(id) {
-                connection.key = key;
-                connection.credential = credential;
+                connection.set_key(key);
+                connection.set_credential(credential);
             }
-            crate::arrange::sort_by_scope(&mut self.connections);
-            refresh_labels(&mut self.connections);
+            crate::arrange::sort_by_scope(&mut self.workspace.connections);
+            refresh_labels(&mut self.workspace.connections);
             if editing.is_none() {
-                self.navigator.select_connection(id);
-                self.navigator_focused = !self.navigator.collapsed;
+                self.workspace.navigator.select_connection(id);
+                self.workspace.navigator_focused = !self.workspace.navigator.collapsed;
             }
-            if let Some(generation) = self.connection(id).map(|item| item.generation) {
+            if let Some(generation) = self.connection(id).map(|item| item.generation()) {
                 self.auth.local.insert(id, (generation, editing.is_none()));
             }
         }
         self.modals.form = None;
+        let before = self.status.clone();
         if let Some(id) = id {
             self.authorize(id, crate::app::auth::Use::Save);
         }
+        // The note of the patterns comes only without a status of the save, which explains
+        // a refusal or a pending change.
+        if let Some(patterns) = unmatched
+            && self.status == before
+        {
+            self.status = Some(text::mask_unmatched(&patterns));
+        }
+    }
+
+    /// The hidden-column patterns that match no column that the catalog of the connection
+    /// loaded.
+    fn unmatched_mask(&self, id: ConnectionId, definition: &Definition) -> Option<Vec<String>> {
+        let mask = crate::mask::ColumnMask::new(&definition.mask_columns)?;
+        self.catalog(id)?.unmatched_mask(&mask)
     }
 
     /// Applies a changed definition. A session never survives a change of access.
     pub(in crate::app) fn replace_definition(&mut self, id: ConnectionId, definition: Definition) {
         let connected = self
+            .runtime
             .manager
             .as_ref()
             .is_some_and(|manager| manager.is_connected(id));
@@ -625,7 +676,7 @@ impl App {
         let connector = crate::connector::open(&definition);
         let settings = self.connection_settings(Some(id), Some(&definition));
         self.discard_url_file(id);
-        if let Some(manager) = &mut self.manager {
+        if let Some(manager) = &mut self.runtime.manager {
             manager.replace_connection(id, connector.clone(), settings);
         }
         let Some(index) = self.connection_index(id) else {
@@ -633,15 +684,14 @@ impl App {
         };
         let name = definition.name.clone();
         let dialect = connector.dialect();
-        let key = self.connections[index].key.clone();
-        let credential = self.connections[index].credential;
-        let generation = self.connections[index].generation + 1;
-        self.connections[index] = Connection::new(id, name, Some(definition), connector.as_ref());
-        self.connections[index].key = key;
-        self.connections[index].credential = credential;
-        self.connections[index].generation = generation;
-        refresh_labels(&mut self.connections);
-        self.navigator.forget(id);
+        let key = self.workspace.connections[index].key().cloned();
+        let credential = self.workspace.connections[index].credential();
+        let generation = self.workspace.connections[index].generation() + 1;
+        self.workspace.connections[index] =
+            Connection::new(id, name, Some(definition), connector.as_ref());
+        self.workspace.connections[index].set_saved(key, credential, generation);
+        refresh_labels(&mut self.workspace.connections);
+        self.workspace.navigator.forget(id);
         for index in 0..self.tabs.consoles.len() {
             if self.tabs.consoles[index].connection == Some(id) {
                 self.tabs.consoles[index].editor.set_dialect(dialect);

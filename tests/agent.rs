@@ -12,6 +12,7 @@ mod kafka;
 mod review_keys;
 mod settings;
 
+use crate::common::mouse;
 use crossterm::event::{Event, KeyCode};
 use serde_json::{Value, json};
 use sqln::agent::ipc::{Client, Instance};
@@ -192,13 +193,11 @@ impl Harness {
                     .map(|byte| (unicode_width::UnicodeWidthStr::width(&line[..byte]) + 1, y))
             })
             .unwrap_or_else(|| panic!("Missing {label}:\n{screen}"));
-        self.app
-            .on_event(Event::Mouse(crossterm::event::MouseEvent {
-                kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
-                column: x as u16,
-                row: y as u16,
-                modifiers: crossterm::event::KeyModifiers::NONE,
-            }));
+        self.app.on_event(mouse(
+            crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            x as u16,
+            y as u16,
+        ));
     }
     fn user_sql(&mut self, sql: &str) {
         self.app
@@ -313,12 +312,7 @@ impl Harness {
     }
     /// Reads one number from the SQLite file, outside SQLN.
     fn sql_value(&self, sql: &str) -> i64 {
-        let path = match &self.app.connections()[0]
-            .definition
-            .as_ref()
-            .unwrap()
-            .source
-        {
+        let path = match &self.app.connections()[0].definition().unwrap().source {
             sqln::connection::Source::Sqlite(target) => target.path().to_path_buf(),
             sqln::connection::Source::Duckdb(_) | sqln::connection::Source::Network(_) => {
                 unreachable!()

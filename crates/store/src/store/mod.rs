@@ -1,14 +1,17 @@
 //! The files of the application: the folders of the two scopes, the configuration,
 //! the scripts of the consoles, and the state of the interface.
 //!
-//! The layout of the files is in `docs/ARCHITECTURE.md`.
+//! The layout of the files is in `docs/architecture/08-files.md`.
 
 pub mod ai;
+pub mod audit;
+pub mod catalog;
 pub mod choices;
 pub mod config;
 pub mod connection;
 pub mod file;
 pub mod history;
+pub mod profile;
 pub mod scripts;
 pub mod themes;
 pub mod workspace;
@@ -81,6 +84,17 @@ impl Root {
     /// The query history. Only the global folder holds it, so no project file holds SQL.
     pub fn history_file(&self) -> PathBuf {
         self.dir.join("history.jsonl")
+    }
+
+    /// The timings and plans of the statements. Only the global folder holds it, and the
+    /// statements in it have no values.
+    pub fn profile_file(&self) -> PathBuf {
+        self.dir.join("profiles.jsonl")
+    }
+
+    /// The audit log of the production connections. Only the global folder holds it.
+    pub fn audit_file(&self) -> PathBuf {
+        self.dir.join("audit.jsonl")
     }
 
     pub fn locks_dir(&self) -> PathBuf {

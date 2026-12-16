@@ -57,6 +57,8 @@ pub struct ExportSource {
     /// The rows and the columns of the selection.
     pub selection: Option<(usize, usize)>,
     pub all_rows: AllRows,
+    /// The database type name of each column, when known.
+    pub types: Vec<Option<String>>,
 }
 
 pub enum ExportRequest {
@@ -168,6 +170,9 @@ impl ExportForm {
             }
             ExportFormat::Tsv => fields.extend([Field::Header, Field::NullText, Field::Bom]),
             ExportFormat::Json | ExportFormat::JsonLines => {}
+            ExportFormat::Markdown => fields.extend([Field::Header, Field::NullText]),
+            ExportFormat::Parquet => {}
+            ExportFormat::Xlsx => fields.push(Field::Header),
             ExportFormat::SqlInsert => {
                 fields.extend([Field::Table, Field::Grouping]);
                 if self.grouped {
@@ -263,6 +268,13 @@ impl ExportForm {
         }
     }
 
+    /// Moves the cursor of the focused text to a character. The mouse uses this.
+    pub fn set_cursor(&mut self, chars: usize) {
+        if let Some(input) = self.input_mut() {
+            input.set_cursor(chars);
+        }
+    }
+
     /// Puts the focus on one field. The mouse uses this.
     pub fn focus_on(&mut self, field: Field) {
         self.focus = field;
@@ -351,6 +363,7 @@ impl ExportForm {
             batch,
             table: table.to_owned(),
             dialect: self.source.dialect,
+            types: self.source.types.clone(),
         })
     }
 

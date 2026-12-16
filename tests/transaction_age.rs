@@ -127,6 +127,7 @@ fn style_of_state(age: Option<Duration>, theme: &Theme) -> Style {
         selected_characters: 0,
         agent: None,
         auto: None,
+        pinned: false,
     };
     let mut terminal = Terminal::new(TestBackend::new(100, 1)).unwrap();
     terminal

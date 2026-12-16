@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::common::Drive as _;
-use crate::common::{ctrl, key, palette_offers_command, shift};
+use crate::common::{ctrl, key, mouse, palette_offers_command, shift};
 use crossterm::event::{Event, KeyCode, KeyModifiers};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -74,16 +74,125 @@ fn run_discovery_and_mouse_execution_use_the_selected_scope_in_both_modes() {
         let column = line[..line.find("[Run selection]").unwrap()]
             .chars()
             .count();
-        s.app.on_event(Event::Mouse(crossterm::event::MouseEvent {
-            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
-            column: column as u16,
-            row: row as u16,
-            modifiers: KeyModifiers::NONE,
-        }));
+        s.app.on_event(mouse(
+            crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column as u16,
+            row as u16,
+        ));
         s.wait(|app| !app.console().is_busy());
         assert_eq!(s.app.console().results.len(), 1);
         assert_eq!(s.app.console().results[0].table.columns[0], "first");
     }
+}
+
+#[test]
+fn the_right_button_in_the_selection_keeps_it_for_the_commands_in_both_modes() {
+    for mode in [KeyboardMode::Conventional, KeyboardMode::Vim] {
+        let mut s = Screen::new("right-selection", mode, &[]);
+        s.paste("SELECT 1 AS first;\nSELECT 2 AS second;");
+        s.app
+            .console_mut()
+            .editor
+            .set_cursor(edtui::Index2::new(0, 0));
+        if mode == KeyboardMode::Conventional {
+            s.app.on_event(Event::Key(shift(KeyCode::End)));
+        } else {
+            s.code(KeyCode::Char('v'));
+            s.code(KeyCode::Char('$'));
+        }
+        let selected = s.app.console().editor.selection_range();
+        assert!(selected.is_some());
+        let shown = s.draw(80, 24);
+        let (row, line) = shown
+            .lines()
+            .enumerate()
+            .find(|(_, line)| line.contains("SELECT 1"))
+            .unwrap();
+        let column = line[..line.find("1 AS").unwrap()].chars().count() as u16;
+        let right = crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Right);
+        s.app.on_event(mouse(right, column, row as u16));
+        assert_eq!(
+            s.app.console().editor.selection_range(),
+            selected,
+            "{mode:?}"
+        );
+        let shown = s.draw(80, 24);
+        let (menu_row, menu_line) = shown
+            .lines()
+            .enumerate()
+            .find(|(_, line)| line.contains("│ Run selection"))
+            .unwrap_or_else(|| panic!("{shown}"));
+        let menu_column = menu_line[..menu_line.find("│ Run selection").unwrap()]
+            .chars()
+            .count() as u16
+            + 1;
+        s.app.on_event(mouse(
+            crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            menu_column,
+            menu_row as u16,
+        ));
+        s.wait(|app| !app.console().is_busy());
+        assert_eq!(s.app.console().results.len(), 1, "{mode:?}");
+        assert_eq!(s.app.console().results[0].table.columns[0], "first");
+        // Outside the selection, the right button moves the cursor and drops it.
+        s.code(KeyCode::Esc);
+        let shown = s.draw(80, 24);
+        let (row, line) = shown
+            .lines()
+            .enumerate()
+            .find(|(_, line)| line.contains("SELECT 2"))
+            .unwrap();
+        let column = line[..line.find("2 AS").unwrap()].chars().count() as u16;
+        s.app.on_event(mouse(right, column, row as u16));
+        assert_eq!(s.app.console().editor.selection_range(), None, "{mode:?}");
+        assert_eq!(s.app.console().editor.cursor().row, 1);
+    }
+}
+
+#[test]
+fn a_click_on_the_filter_of_the_palette_puts_the_cursor_under_the_pointer() {
+    let mut s = Screen::new("palette-filter-click", KeyboardMode::Conventional, &[]);
+    let shown = s.palette("日本abc");
+    let (row, line) = shown
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("> 日 本 abc"))
+        .unwrap_or_else(|| panic!("{shown}"));
+    // The screen text gives each wide character two cells, so the column of `a` is
+    // its count of characters.
+    let byte = line.find("abc").unwrap();
+    let column = line[..byte].chars().count() as u16;
+    s.app.on_event(mouse(
+        crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        column,
+        row as u16,
+    ));
+    s.app.on_event(Event::Paste("X".to_owned()));
+    let shown = s.draw(120, 30);
+    assert!(shown.contains("> 日 本 Xabc"), "{shown}");
+}
+
+#[test]
+fn the_right_button_on_the_buttons_of_a_console_lists_the_commands_of_the_editor() {
+    let mut s = Screen::new("right-buttons", KeyboardMode::Conventional, &[]);
+    s.paste("SELECT 1;");
+    let shown = s.draw(80, 24);
+    let (row, line) = shown
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("[Run script]"))
+        .unwrap_or_else(|| panic!("{shown}"));
+    let column = line[..line.find("[Run script]").unwrap()].chars().count() as u16;
+    let cursor = s.app.console().editor.cursor();
+    s.app.on_event(mouse(
+        crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Right),
+        column,
+        row as u16,
+    ));
+    let shown = s.draw(80, 24);
+    assert!(shown.contains("╭ Editor · console-1"), "{shown}");
+    assert!(shown.contains("│ Run statement"), "{shown}");
+    assert_eq!(s.app.console().editor.cursor(), cursor, "the cursor stays");
 }
 
 struct Screen {
@@ -204,10 +313,18 @@ const OTHER_FIXTURES: &[Action] = &[
     Action::ExplainAnalyze,
     Action::OpenSessions,
     Action::OpenLocks,
+    Action::OpenQueries,
+    Action::OpenTableSizes,
+    Action::OpenUnusedIndexes,
+    Action::OpenStatements,
     Action::ChooseSchema,
     Action::NavigatorDisconnect,
     Action::NavigatorSessions,
     Action::NavigatorLocks,
+    Action::NavigatorQueries,
+    Action::NavigatorTableSizes,
+    Action::NavigatorUnusedIndexes,
+    Action::NavigatorStatements,
     Action::GridCancelQuery,
     Action::GridEndSession,
 ];

@@ -63,12 +63,14 @@ fn job(path: &Path, mode: ImportMode) -> ImportJob {
             .to_vec(),
         dialect: Dialect::Elasticsearch,
         base64: false,
+        conflict: Default::default(),
     };
     ImportJob {
         path: path.to_owned(),
         read: ReadOptions::default(),
         columns,
         target,
+        create: None,
         mode,
         batch: 100,
         error_limit: 1000,

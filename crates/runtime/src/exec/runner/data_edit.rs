@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::{
-    Command, ConsoleTask, Delivery, ExecEvent, ExecutionEnd, ExecutionId, StatementKey, Waited,
-    context,
+    AuditSource, Command, ConsoleTask, Delivery, ExecEvent, ExecutionEnd, ExecutionId,
+    StatementKey, Waited, context,
 };
 use crate::compare::sql::table_columns_sql;
 use crate::connector::TransactionState;
@@ -25,12 +25,37 @@ fn failure(message: impl Into<String>) -> Failure {
 }
 
 impl ConsoleTask {
+    /// Runs a read or a control statement of the edit. The audit log skips it.
     async fn edit_statement(
         &mut self,
         lease: &mut Option<Lease>,
         key: &mut StatementKey,
         sql: &str,
         cap: usize,
+        commands: &mut UnboundedReceiver<Command>,
+    ) -> Result<Captured, Failure> {
+        self.edit_run(lease, key, sql, cap, None, commands).await
+    }
+
+    /// Runs a statement that changes data, or ends the changes. The audit log keeps it.
+    async fn edit_write(
+        &mut self,
+        lease: &mut Option<Lease>,
+        key: &mut StatementKey,
+        sql: &str,
+        commands: &mut UnboundedReceiver<Command>,
+    ) -> Result<Captured, Failure> {
+        self.edit_run(lease, key, sql, 1, Some(AuditSource::Edit), commands)
+            .await
+    }
+
+    async fn edit_run(
+        &mut self,
+        lease: &mut Option<Lease>,
+        key: &mut StatementKey,
+        sql: &str,
+        cap: usize,
+        audit: Option<AuditSource>,
         commands: &mut UnboundedReceiver<Command>,
     ) -> Result<Captured, Failure> {
         if self.stop_is_pending(commands).await {
@@ -46,6 +71,8 @@ impl ConsoleTask {
             capture: Some(capture.clone()),
             parameters: Vec::new(),
             live: false,
+            audit,
+            copy_input: None,
         };
         let (waited, reason) = self
             .run_statement(*key, active, sql, delivery, commands)
@@ -153,7 +180,10 @@ impl ConsoleTask {
             }
             job => job,
         };
-        if self.held.is_some() {
+        if matches!(
+            self.transaction,
+            TransactionState::Open | TransactionState::Failed
+        ) {
             self.emit(ExecEvent::EditFinished {
                 console,
                 execution,
@@ -192,7 +222,7 @@ impl ConsoleTask {
             if applying && result.is_err() && lease.is_some() {
                 // A failed cleanup drops the session. No pending transaction enters the pool.
                 if self
-                    .edit_statement(&mut lease, &mut key, "ROLLBACK", 1, commands)
+                    .edit_write(&mut lease, &mut key, "ROLLBACK", commands)
                     .await
                     .is_err()
                 {
@@ -202,7 +232,11 @@ impl ConsoleTask {
             if let Some(mut active) = lease
                 && active.session().transaction_state().await == TransactionState::None
             {
-                active.release().await;
+                if self.pinned {
+                    self.held = Some(active);
+                } else {
+                    active.release().await;
+                }
             }
             let end = if result.is_ok() {
                 ExecutionEnd::Completed
@@ -293,7 +327,7 @@ impl ConsoleTask {
                             {
                                 return Err(failure(text::EDIT_CONFLICT));
                             }
-                            let result = self.edit_statement(lease, key, &sql, 1, commands).await?;
+                            let result = self.edit_write(lease, key, &sql, commands).await?;
                             // The lock proves identity even when MySQL reports no changed value.
                             if !(matches!(result.changed, Some(1))
                                 || family.is_some_and(Family::counts_changed_values)
@@ -311,7 +345,7 @@ impl ConsoleTask {
                                 return Err(failure(text::EDIT_CONFLICT));
                             }
                             let sql = metadata.delete_sql(&original.row).map_err(failure)?;
-                            let result = self.edit_statement(lease, key, &sql, 1, commands).await?;
+                            let result = self.edit_write(lease, key, &sql, commands).await?;
                             if result.changed != Some(1) {
                                 return Err(failure(text::EDIT_CONFLICT));
                             }
@@ -320,15 +354,14 @@ impl ConsoleTask {
                             let sql = metadata
                                 .insert_sql(&current.row, columns)
                                 .map_err(failure)?;
-                            let result = self.edit_statement(lease, key, &sql, 1, commands).await?;
+                            let result = self.edit_write(lease, key, &sql, commands).await?;
                             if result.changed != Some(1) {
                                 return Err(failure(text::EDIT_CONFLICT));
                             }
                         }
                     }
                 }
-                if let Err(mut error) = self.edit_statement(lease, key, "COMMIT", 1, commands).await
-                {
+                if let Err(mut error) = self.edit_write(lease, key, "COMMIT", commands).await {
                     error.uncertain = true;
                     error.message = format!("{} {}", text::EDIT_COMMIT_UNKNOWN, error.message);
                     return Err(error);

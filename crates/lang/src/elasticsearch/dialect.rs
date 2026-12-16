@@ -58,7 +58,16 @@ impl SqlDialect for Elasticsearch {
             (Scope::Relation, Section::Columns) => {
                 Some(format!("GET /{}/_mapping", encode(&relation.relation)))
             }
-            (Scope::Relation, _) | (Scope::Sessions | Scope::Locks, _) => None,
+            (Scope::Relation, _)
+            | (
+                Scope::Sessions
+                | Scope::Locks
+                | Scope::Queries
+                | Scope::TableSizes
+                | Scope::UnusedIndexes
+                | Scope::Statements,
+                _,
+            ) => None,
             (Scope::Schema | Scope::Connection, _) => Some(INDEX_LIST.to_owned()),
         }
     }

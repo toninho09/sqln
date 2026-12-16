@@ -218,7 +218,7 @@ fn run_on_screen(screen: &mut Screen, command: &str) {
 
 fn catalog_names(app: &App) -> Vec<String> {
     let connection = &app.connections()[0];
-    let catalog = connection.catalog.as_ref().expect("a catalog");
+    let catalog = connection.catalog().expect("a catalog");
     catalog
         .schemas
         .iter()
@@ -229,7 +229,7 @@ fn catalog_names(app: &App) -> Vec<String> {
 fn wait_for_catalog(app: &mut App) {
     use sqln::connection::CatalogState;
     let deadline = Instant::now() + Duration::from_secs(20);
-    while app.connections()[0].catalog_state != CatalogState::Loaded {
+    while app.connections()[0].catalog_state() != CatalogState::Loaded {
         app.drain_events();
         assert!(Instant::now() < deadline, "the catalog did not arrive");
         std::thread::sleep(Duration::from_millis(1));

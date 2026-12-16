@@ -200,9 +200,9 @@ fn the_agent_tab_opens_at_approval_on_the_right_and_takes_the_first_connection()
         let user = row.find("console-1").unwrap();
         let agent = row.find("MCP · test agent").unwrap();
         assert!(agent > user, "{row}");
-        // The agent tab stands at the right end, just before Quit.
+        // The agent tab stands at the right end, just before Menu and Quit.
         assert!(row[user..agent].contains("     "), "{row}");
-        assert!(row.trim_end().ends_with("X  [Quit]"), "{row}");
+        assert!(row.trim_end().ends_with("X  [Menu]  [Quit]"), "{row}");
     }
     // The first query binds that tab. No second tab opens.
     let own = h.own();

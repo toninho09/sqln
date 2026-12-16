@@ -82,6 +82,7 @@ impl Connector for MongoConnector {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            startup_sql: false,
             namespace: Namespace::Database,
             transactions: false,
             table_filters: true,

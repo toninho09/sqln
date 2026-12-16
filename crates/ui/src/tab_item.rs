@@ -6,8 +6,9 @@ use crate::diagram_tab::DiagramTab;
 use crate::exec::{ConnectionId, ConsoleId};
 use crate::grid::Budget;
 use crate::table::TableTab;
+use crate::transfer_tab::TransferTab;
 use crate::ui::theme::Theme;
-use crate::ui::{compare, diagram, table};
+use crate::ui::{compare, diagram, table, transfer};
 
 /// A tab of the tab row that is not a console.
 pub trait TabItem {
@@ -127,6 +128,40 @@ impl TabItem for CompareTab {
 
     fn label(&self, theme: &Theme) -> String {
         compare::tab_label(self, theme)
+    }
+}
+
+impl TabItem for TransferTab {
+    fn opened(&self) -> u64 {
+        self.opened
+    }
+
+    fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    fn run(&self) -> &RunClock {
+        &self.run
+    }
+
+    fn run_mut(&mut self) -> &mut RunClock {
+        &mut self.run
+    }
+
+    fn console_ids(&self) -> Vec<ConsoleId> {
+        TransferTab::console_ids(self)
+    }
+
+    fn uses(&self, connection: ConnectionId) -> bool {
+        TransferTab::uses(self, connection)
+    }
+
+    fn release(&mut self, budget: &Budget) {
+        TransferTab::release(self, budget);
+    }
+
+    fn label(&self, theme: &Theme) -> String {
+        transfer::tab_label(self, theme)
     }
 }
 

@@ -16,13 +16,36 @@ pub enum Scope {
     /// The sessions that wait for a lock, each with a session that holds it. The first
     /// column is the session that holds the lock, so a signal reaches it.
     Locks,
+    /// The statements that run now, the oldest first. The first column is the session, so
+    /// a signal reaches it.
+    Queries,
+    /// The size of each table of the user, the largest first.
+    TableSizes,
+    /// The indexes of the user that no statement has read since the statistics began.
+    UnusedIndexes,
+    /// The statements that cost the most since the statistics began, by total time. A row
+    /// is a normalized statement, not a session, so no signal reaches it.
+    Statements,
 }
 
 impl Scope {
     /// Returns true for a list of server sessions, where a signal can reach the session
     /// of the first column.
     pub fn takes_signals(self) -> bool {
-        matches!(self, Self::Sessions | Self::Locks)
+        matches!(self, Self::Sessions | Self::Locks | Self::Queries)
+    }
+
+    /// Returns true for a list that reads the server, not the catalog of one object.
+    pub fn is_monitor(self) -> bool {
+        matches!(
+            self,
+            Self::Sessions
+                | Self::Locks
+                | Self::Queries
+                | Self::TableSizes
+                | Self::UnusedIndexes
+                | Self::Statements
+        )
     }
 }
 
@@ -131,6 +154,22 @@ pub fn name_literal(name: &str, dialect: Dialect) -> String {
     }
 }
 
+/// What the server needs before it lists the statements by cost, or `None` when the source
+/// has no such list.
+pub fn statements_setup(dialect: Dialect) -> Option<&'static str> {
+    dialect.sql().statements_setup()
+}
+
+/// The rows that the list of statements reads. The query carries the bound, so a tab that
+/// shows the list asks for no other page.
+pub const STATEMENTS_BOUND: usize = 200;
+
+/// Returns true when the error of the list of statements names the source that the server
+/// does not have, so the steps of the setup help.
+pub fn statements_missing(dialect: Dialect, message: &str) -> bool {
+    dialect.sql().statements_missing(message)
+}
+
 /// Returns the statement of a signal. The number of a session is a `u64`, so no text of
 /// a cell reaches the SQL.
 pub fn signal_sql(dialect: Dialect, signal: SessionSignal, session: u64) -> Option<String> {
@@ -179,6 +218,13 @@ pub fn has_locks(dialect: Dialect) -> bool {
         Section::Columns,
     )
     .is_some()
+}
+
+/// Returns true for a source with the monitor list of `scope`. The scopes of the catalog
+/// have no monitor, so they answer by `has_structure`.
+pub fn has_monitor(dialect: Dialect, scope: Scope) -> bool {
+    scope.is_monitor()
+        && structure_sql(dialect, scope, &RelationRef::default(), Section::Columns).is_some()
 }
 
 /// Returns true for a source with a statistics read of a table.

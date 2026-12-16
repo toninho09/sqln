@@ -96,7 +96,7 @@ fn each_database_receives_its_own_explain() {
     );
     assert_eq!(
         wrap(Dialect::Postgres, true),
-        "EXPLAIN (ANALYZE, FORMAT JSON) SELECT 1"
+        "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT 1"
     );
     assert_eq!(wrap(Dialect::MySql, false), "EXPLAIN FORMAT=TREE SELECT 1");
     assert_eq!(wrap(Dialect::MySql, true), "EXPLAIN ANALYZE SELECT 1");
@@ -194,6 +194,85 @@ fn a_real_run_uses_the_time_for_the_share_and_the_summary() {
         view.summary,
         "3 nodes · cost 2.22 · 0.155 ms · most: Seq Scan 68%"
     );
+}
+
+const POSTGRES_HINTS: &str = r#"[{"Plan": {
+    "Node Type": "Nested Loop", "Total Cost": 5000.0, "Plan Rows": 10,
+    "Actual Total Time": 100.0, "Actual Rows": 5000.0, "Actual Loops": 1,
+    "Plans": [
+        {"Node Type": "Seq Scan", "Relation Name": "events", "Total Cost": 4000.0,
+         "Plan Rows": 200000, "Actual Total Time": 90.0, "Actual Rows": 200000.0,
+         "Actual Loops": 1, "Filter": "(kind = 1)", "Rows Removed by Filter": 800000,
+         "Shared Hit Blocks": 120, "Shared Read Blocks": 3000},
+        {"Node Type": "Index Scan", "Relation Name": "users", "Index Name": "users_pkey",
+         "Total Cost": 8.0, "Plan Rows": 1, "Actual Total Time": 0.01, "Actual Rows": 1.0,
+         "Actual Loops": 5000, "Shared Hit Blocks": 15000}
+    ]
+}}]"#;
+
+#[test]
+fn a_real_run_of_postgres_reads_the_filter_and_the_buffers() {
+    let view = view(Dialect::Postgres, POSTGRES_HINTS);
+    assert_eq!(cells(&view, text::PLAN_REMOVED), ["", "800000", ""]);
+    assert_eq!(
+        cells(&view, text::PLAN_BUFFERS),
+        ["", "120/3000", "15000/0"]
+    );
+}
+
+#[test]
+fn a_hint_is_a_label_of_text() {
+    let view = view(Dialect::Postgres, POSTGRES_HINTS);
+    assert_eq!(
+        cells(&view, text::PLAN_HINT),
+        ["estimate off", "hot, seq scan", ""]
+    );
+}
+
+#[test]
+fn a_small_plan_has_only_the_hot_hint() {
+    let small = view(Dialect::Postgres, POSTGRES_ANALYZE);
+    assert_eq!(cells(&small, text::PLAN_HINT), ["", "", "hot"]);
+}
+
+#[test]
+fn a_real_run_uses_actual_rows_for_seq_scan_and_ignores_unexecuted_nodes() {
+    let stale_low = r#"[{"Plan": {
+        "Node Type": "Seq Scan", "Relation Name": "events", "Total Cost": 1.0,
+        "Plan Rows": 1, "Actual Total Time": 50.0, "Actual Rows": 50000.0, "Actual Loops": 1
+    }}]"#;
+    let view_low = view(Dialect::Postgres, stale_low);
+    assert_eq!(
+        cells(&view_low, text::PLAN_HINT),
+        ["hot, seq scan, estimate off"]
+    );
+
+    let stale_high = r#"[{"Plan": {
+        "Node Type": "Seq Scan", "Relation Name": "events", "Total Cost": 5000.0,
+        "Plan Rows": 50000, "Actual Total Time": 0.1, "Actual Rows": 5.0, "Actual Loops": 1
+    }}]"#;
+    let view_high = view(Dialect::Postgres, stale_high);
+    assert_eq!(cells(&view_high, text::PLAN_HINT), ["hot, estimate off"]);
+
+    let unexecuted = r#"[{"Plan": {
+        "Node Type": "Result", "Total Cost": 100.0, "Plan Rows": 1,
+        "Actual Total Time": 1.0, "Actual Rows": 1.0, "Actual Loops": 1,
+        "Plans": [{
+            "Node Type": "Seq Scan", "Relation Name": "events", "Total Cost": 5000.0,
+            "Plan Rows": 50000, "Actual Total Time": 0.0, "Actual Rows": 0.0, "Actual Loops": 0
+        }]
+    }}]"#;
+    let view_unexecuted = view(Dialect::Postgres, unexecuted);
+    assert_eq!(cells(&view_unexecuted, text::PLAN_HINT), ["hot", ""]);
+}
+
+#[test]
+fn a_mysql_table_scan_of_many_rows_is_a_seq_scan() {
+    let text_plan = "\
+-> Table scan on events  (cost=100.5 rows=50000)
+";
+    let view = view(Dialect::MySql, text_plan);
+    assert_eq!(cells(&view, text::PLAN_HINT), ["hot, seq scan"]);
 }
 
 #[test]

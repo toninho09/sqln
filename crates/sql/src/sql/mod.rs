@@ -3,8 +3,10 @@
 mod classify;
 pub mod clause;
 pub mod cql;
+mod derived;
 pub mod diagnostics;
 pub mod dialect;
+mod fingerprint;
 pub mod format;
 mod lexer;
 pub mod literal;
@@ -17,11 +19,13 @@ mod subquery;
 pub mod window;
 
 pub use classify::{
-    TransactionControl, changes_state, changes_without_result, counts_rows, first_keyword,
-    is_continuous, is_known_kafka_read, is_known_read, is_known_redis_read, is_plain_read,
-    is_secret, reads_or_writes_stdio, removes_prepared_statements, transaction_control,
-    with_row_limit,
+    CopyDirection, CopyStdio, TransactionControl, changes_state, changes_without_result,
+    copy_stdio, counts_rows, first_keyword, is_continuous, is_known_kafka_read, is_known_read,
+    is_known_redis_read, is_plain_read, is_secret, is_session_setup, keeps_session_state,
+    removes_prepared_statements, transaction_control, with_row_limit,
 };
+pub use derived::derived_columns;
+pub use fingerprint::{Fingerprint, fingerprint};
 pub use format::format_statement;
 pub use lexer::{Lexer, Token, TokenKind, tokenize};
 pub use no_where::lacks_where;
@@ -50,6 +54,8 @@ pub enum Dialect {
     /// Databricks SQL on a SQL warehouse.
     Databricks,
     ClickHouse,
+    /// Trino SQL on a coordinator, over the REST protocol.
+    Trino,
     /// The MongoDB shell subset of SQLN. This text is not SQL.
     Mongodb,
     /// Elasticsearch and OpenSearch: REST requests of the Kibana console, and SQL.
@@ -63,7 +69,7 @@ pub enum Dialect {
 }
 
 impl Dialect {
-    pub const ALL: [Dialect; 13] = [
+    pub const ALL: [Dialect; 14] = [
         Dialect::Postgres,
         Dialect::MySql,
         Dialect::Sqlite,
@@ -72,6 +78,7 @@ impl Dialect {
         Dialect::Kafka,
         Dialect::Databricks,
         Dialect::ClickHouse,
+        Dialect::Trino,
         Dialect::Mongodb,
         Dialect::Elasticsearch,
         Dialect::Cassandra,
@@ -93,6 +100,7 @@ impl Dialect {
             Dialect::Kafka => "kafka",
             Dialect::Databricks => "databricks",
             Dialect::ClickHouse => "clickhouse",
+            Dialect::Trino => "trino",
             Dialect::Mongodb => "mongodb",
             Dialect::Elasticsearch => "elasticsearch",
             Dialect::Cassandra => "cassandra",

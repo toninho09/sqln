@@ -8,6 +8,7 @@ mod chords;
 mod clipboard;
 mod cycle;
 mod docs;
+mod filter_list;
 mod grids;
 mod optimizations;
 mod view;

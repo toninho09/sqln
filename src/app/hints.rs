@@ -38,6 +38,7 @@ impl App {
             return HintItem::of(text::HINT_SEQUENCE);
         }
         if self
+            .config
             .persist
             .as_ref()
             .is_some_and(|persist| persist.error.is_some())
@@ -46,15 +47,15 @@ impl App {
             items.extend(self.hint_parts(&[(Action::ReloadConfig, "loads it again")]));
             return items;
         }
-        if self.navigator_focused && self.navigator.filter_is_editing() {
+        if self.workspace.navigator_focused && self.workspace.navigator.filter_is_editing() {
             return HintItem::of(text::HINT_TREE_FILTER);
         }
-        if self.navigator_focused {
+        if self.workspace.navigator_focused {
             return self.with_commands(self.navigator_hint());
         }
         // Without the focus in the explorer, the row names the way to it.
         if self.home() {
-            let explorer = if self.navigator.collapsed {
+            let explorer = if self.workspace.navigator.collapsed {
                 Action::ToggleNavigator
             } else {
                 self.explorer_entry()
@@ -65,6 +66,9 @@ impl App {
                 (Action::Help, "help"),
                 (Action::Quit, "quit"),
             ]);
+        }
+        if self.diagram().is_some_and(DiagramTab::is_searching) {
+            return HintItem::of(text::HINT_DIAGRAM_SEARCH);
         }
         let items = if let Some(tab) = self.diagram() {
             self.diagram_hint(tab)
@@ -119,7 +123,7 @@ impl App {
                 }
             }
         }
-        if self.keymap.lookup(Region::Global, Chord::ctrl('w')) == Lookup::Sequence {
+        if self.config.keymap.lookup(Region::Global, Chord::ctrl('w')) == Lookup::Sequence {
             items.extend(HintItem::of(text::HINT_PREFIX_MENU));
         }
         items.extend(self.hint_parts(&[(Action::OpenPalette, "commands")]));
@@ -167,7 +171,10 @@ impl App {
     }
 
     fn list_hint(&self, others: (text::HintPart, text::HintPart)) -> Vec<HintItem> {
-        HintItem::of(&text::hint_list(self.preferences.suggestion_keys, others))
+        HintItem::of(&text::hint_list(
+            self.config.preferences.suggestion_keys,
+            others,
+        ))
     }
 
     /// The commands that end a run or a transaction. They lead the row of a console,
@@ -254,7 +261,7 @@ impl App {
             (
                 Action::ChangeConnection,
                 "connection",
-                !console.can_run() && !self.connections.is_empty(),
+                !console.can_run() && !self.workspace.connections.is_empty(),
             ),
             (self.explorer_entry(), "navigator", !console.can_run()),
             (Action::FocusDown, "results", !console.results.is_empty()),
@@ -278,6 +285,11 @@ impl App {
             (Action::SqlDiagnostics, "warnings", true),
             (Action::FormatSql, "format", !console.editor.is_blank()),
             (Action::OpenHistory, "history", true),
+            (
+                Action::OpenObject,
+                "open object",
+                !console.editor.is_blank(),
+            ),
             (Action::Explain, "plan", !console.editor.is_blank()),
             (Action::ToggleComment, "comment", !console.editor.is_blank()),
             (Action::EditorSave, "save", true),
@@ -329,6 +341,7 @@ impl App {
             (Action::ChartServerCount, "count on server", true),
             (Action::GridChart, "chart", true),
             (Action::GridComparePrevious, "compare", true),
+            (Action::GridCompareConnection, "other conn", true),
             (Action::GridCloseResult, "close result", true),
         ]);
         self.hints_when(&commands)
@@ -337,7 +350,7 @@ impl App {
     fn diagram_hint(&self, tab: &DiagramTab) -> Vec<HintItem> {
         let boxes = !tab.model.entities.is_empty();
         let chosen = tab.selected.is_some();
-        let keys = if tab.keys_only {
+        let keys = if tab.keys_only() {
             "all columns"
         } else {
             "keys only"
@@ -347,6 +360,9 @@ impl App {
             (Action::DiagramOpen, "data", chosen),
             (Action::DiagramStructure, "struct", chosen),
             (Action::DiagramKeysOnly, keys, boxes),
+            (Action::DiagramSearch, "search", boxes),
+            (Action::DiagramSearchNext, "next", tab.search.is_some()),
+            (Action::DiagramExport, "svg", boxes),
             (Action::DiagramCopy, "mermaid", boxes),
             (Action::DiagramReload, "reload", !tab.is_busy()),
             (Action::Help, "help", true),
@@ -430,6 +446,8 @@ impl App {
             (Action::GridEditCell, "edit", true),
             (Action::GridNewRow, "new row", true),
             (Action::GridDeleteRow, "delete row", true),
+            (Action::GridRevertCell, "revert cell", true),
+            (Action::GridPaste, "paste", true),
             (Action::GridReload, "reload", !tab.takes_signals()),
             (Action::GridSelectAll, "select all", true),
             (Action::GridToggleSelection, "select", true),
@@ -446,7 +464,10 @@ impl App {
     /// many commands, so this row keeps the main ones. `Ctrl+W` lists the others, and
     /// `explorer_commands` is the full list.
     fn navigator_hint(&self) -> Vec<HintItem> {
-        let row = self.navigator.current(&self.connections);
+        let row = self
+            .workspace
+            .navigator
+            .current(&self.workspace.connections);
         let kind = row.as_ref().map(|row| row.kind);
         let console = kind == Some(RowKind::Console);
         let connection = kind == Some(RowKind::Connection);
@@ -505,11 +526,15 @@ impl App {
             (
                 Action::NavigatorFilter,
                 "filter",
-                row.is_some() || self.navigator.is_filtered(),
+                row.is_some() || self.workspace.navigator.is_filtered(),
             ),
             (Action::NavigatorStructure, "struct", !relation),
             (Action::NavigatorSessions, "sessions", true),
             (Action::NavigatorLocks, "locks", true),
+            (Action::NavigatorQueries, "queries", true),
+            (Action::NavigatorTableSizes, "sizes", true),
+            (Action::NavigatorUnusedIndexes, "unused idx", true),
+            (Action::NavigatorStatements, "slow", true),
             (Action::NavigatorCopyName, "copy name", true),
             (Action::NavigatorMoveToFolder, "move to folder", true),
             (Action::NavigatorMoveUp, "move up", true),

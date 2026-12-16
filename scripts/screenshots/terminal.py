@@ -1,6 +1,7 @@
 """Runs SQLN in a pseudo-terminal and draws the screen of that terminal into a PNG file."""
 
 import fcntl
+import hashlib
 import os
 import pty
 import re
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import pyte
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, PngImagePlugin
 
 SIZE = 26
 LINE = 34
@@ -152,7 +153,31 @@ class Painter:
                     draw.text((x, y + 2), glyph, font=self.font(glyph, cell.bold), fill=fg)
                 if cell.underscore:
                     draw.line([x, bottom - 3, right, bottom - 3], fill=fg, width=2)
-        image.quantize(256).save(path, optimize=True)
+        info = PngImagePlugin.PngInfo()
+        info.add_text(SIGNATURE, signature(screen))
+        image.quantize(256).save(path, optimize=True, pnginfo=info)
+
+
+# The PNG text key of the screen signature.
+SIGNATURE = "sqln-screen"
+
+
+def signature(screen):
+    """Returns a hash of the cells of the screen: their text, colors, and styles. Two
+    systems with other fonts draw the same screen with other pixels, and the same hash."""
+    digest = hashlib.sha256(f"{screen.columns}x{screen.lines}".encode())
+    for row in range(screen.lines):
+        for column in range(screen.columns):
+            cell = screen.buffer[row][column]
+            fields = (cell.data, cell.fg, cell.bg, cell.bold, cell.reverse, cell.underscore)
+            digest.update(repr(fields).encode())
+    return digest.hexdigest()
+
+
+def screen_of(path):
+    """Returns the screen signature of an image, or None for an image without one."""
+    with Image.open(path) as image:
+        return image.text.get(SIGNATURE) if hasattr(image, "text") else None
 
 
 def fix_clock(screen):

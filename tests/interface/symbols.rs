@@ -19,6 +19,7 @@ fn the_kind_field_names_each_source() {
         "MySQL",
         "Databricks",
         "ClickHouse",
+        "Trino",
         "SQLite",
         "libSQL/Turso",
         "Redis/Valkey",

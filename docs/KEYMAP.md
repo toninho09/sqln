@@ -1,5 +1,7 @@
 # SQLN — Navigation and shortcuts
 
+<!-- Agents: this file is long. Find a heading with scripts/doc-section.sh --toc docs/KEYMAP.md 2 (or --find 'text'), then read one section: scripts/doc-section.sh [--top] docs/KEYMAP.md 'heading'. -->
+
 ## State of this document
 
 **Defined:** this document is approved.
@@ -129,6 +131,7 @@ Grid Apply controls its own short transaction.
 `Ctrl+W E` and `Ctrl+W A` use uppercase keys and do not replace `Ctrl+W e` and `Ctrl+W a`.
 `Ctrl+W S` uses uppercase `S` and does not replace `Ctrl+W s`. With the focus in the explorer, it uses the connection of the row.
 `Ctrl+W L` uses uppercase `L` and does not replace `Ctrl+W l`. It chooses the connection as `Ctrl+W S` does.
+`Ctrl+W Q` opens the running queries of the connection, `Ctrl+W Z` its table sizes, `Ctrl+W U` its unused indexes, and `Ctrl+W W` its slowest statements. They choose the connection as `Ctrl+W S` does, and they work on PostgreSQL and MySQL only. In the running queries, `q` and `K` act on the session, as in the sessions tab.
 `Ctrl+W D` uses uppercase `D` and does not replace `Ctrl+W d`. With the focus in the explorer, it uses the row, as `d` does. A table tab shows the diagram of its table, and a console shows its current schema.
 `Ctrl+W P` uses uppercase `P` and does not replace `Ctrl+W p`. It focuses the parameters panel when the editor text has parameters.
 `Ctrl+W F` uses uppercase `F`. It acts as `F` in the grid of a table tab, and it gives the reason in another tab.
@@ -177,8 +180,10 @@ For an unbound task, `→` after the palette shortcut means to choose the named 
 | Format the SQL | `Ctrl+W f` | Command palette |
 | Comment or uncomment the lines | `Ctrl+W /` | `Ctrl+/` or command palette |
 | Query history | `Ctrl+W H` | Command palette |
+| Open the table or object under the cursor | `Ctrl+W O` | Command palette |
 | Help | `F1` | `Ctrl+W ?` |
 | Command palette | `Ctrl+P` | `Ctrl+W :` |
+| Search every connection | `Ctrl+W G` | Command palette |
 | Quit | `Ctrl+W q` | Command palette |
 
 **Run subquery** ignores the selection and asks before it runs the smallest complete parenthesized `SELECT` or `WITH` query.
@@ -197,6 +202,10 @@ Type to filter by words in the name, shortcut, action name, or technical aliases
 `Up` and `Down` move the line, `Enter` runs, `Esc` closes, and a click runs the line.
 An action without a key stays in the list. A panel key appears only where it works.
 Explorer row commands appear only with focus in the explorer, and name their target.
+
+**Search every connection** (`Ctrl+W G`) opens the palette window with other rows: the tables, views, columns, and objects of the catalogs in memory, the saved consoles of all connections by name and text, and the history of all connections. The first rows come from memory. A background task reads the console files and the history, and the title says so until it ends.
+The words `@table`, `@column`, `@object`, `@console`, and `@history` narrow the list to one kind of row. A console file above 256 KiB matches by name only, and the history reads its last 2000 statements.
+`Enter` opens a table or a column's table, a saved console, or an object's DDL in a new console. A history row opens a new console with the statement on its connection, and nothing runs. A row of a connection without a loaded catalog does not exist: connect the source to see its tables.
 Add connection and scripts without a connection remain global. `Ctrl+W Tab` remains the explicit cross-panel explorer path.
 Apply filters and Clear filters also appear in the palette, without default shortcuts.
 `Ctrl+P` has priority over the `MoveUp` of EdTUI during input in the Vim mode.
@@ -314,6 +323,10 @@ The type chooses Text, Number, Boolean, or NULL. Values stay in the panel and ne
 | Compare the structure or the data with another source | `c` | `c` |
 | Show the sessions of the server | `S` | `S` |
 | Show the lock waits of the server | `L` | `L` |
+| Show the running queries of the server | `Q` | `Q` |
+| Show the table sizes of the server | `Z` | `Z` |
+| Show the unused indexes of the server | `U` | `U` |
+| Show the statements that cost the most on the server | `W` | `W` |
 | Generate SQL or the DDL | `g` | `g` |
 | Import a file to the table of the row | `I` | `I` |
 | Copy the row name | `y` or `Ctrl+C` | `y` or `Ctrl+C` |
@@ -342,7 +355,7 @@ On a table or a view, `Enter` opens the table view, or selects its tab when it a
 In the grid of a table, `i` opens the structure of that table.
 In the structure tab of a table, `[` and `]` switch the section. In the other table tabs, those keys change the page.
 `S` opens the sessions of the server of the row. SQLite, Redis, and Valkey refuse it with a reason.
-`L` opens the lock waits of the server of the row, with the same sources and refusals as `S`.
+`L` opens the lock waits of the server of the row, with the same sources and refusals as `S`. `Q`, `Z`, `U`, and `W` open its running queries, table sizes, unused indexes, and slowest statements, on PostgreSQL and MySQL only.
 `d` opens the ER diagram of the row. A schema shows all its tables. A table shows the table and the tables that its foreign keys join, one step away. A column shows the diagram of its table. A connection shows its current schema: before its catalog, `d` reads the catalog, and the diagram opens when it arrives. A view, and Redis or Valkey, refuse it with a reason.
 `c` opens the dialog of a compare, with the row as the source: a connection gives its current schema, and a table or a column gives its table. A table starts a data compare, and a connection or a schema starts a structure compare. A view, a console row, and Redis or Valkey refuse it with a reason. The hint line can show `c compare` where the command is available, if the terminal has enough width. The key is also in the `Ctrl+W Tab` page, and `Ctrl+W v` acts from any panel.
 The hint line changes with the cursor row and terminal width. It reserves the palette shortcut and fits whole commands in priority order.
@@ -450,6 +463,7 @@ If the vault fails, the session option does not offer global storage in plain te
 | Profile the current column | `p` | `p` |
 | Draw a bar or line chart | `b` | `b` |
 | Compare with another result tab, console only | `D` | `D` |
+| Run the statement on another connection and compare, console only | `X` | `X` |
 | Search in the loaded rows | `Ctrl+F` | `/` |
 | Shrink and grow the column | `<` and `>` | `<` and `>` |
 | Automatic column width | `=` | `=` |
@@ -470,9 +484,9 @@ In a Loki live grid, Enter on a `labels` cell opens its full value.
 The result that still receives rows does not close, and the **Messages** tab does not either.
 On a PromQL result, `f` goes to **Range** and `o` goes to **Step**. `Tab` changes the field. Press `Esc` or click the grid to move the focus back to the grid. Press `Enter` to run the query again with the clause. `F1` opens the key guide from either field.
 
-The analysis actions are `gridProfile`, `gridChart`, and `gridComparePrevious`.
+The analysis actions are `gridProfile`, `gridChart`, `gridComparePrevious`, and `gridCompareConnection`.
 The palette, panel menu, and hints use the effective shortcuts and the same availability checks.
-Profiles and charts read loaded rows only. Pending edits block them.
+Profiles and charts read loaded rows only. Pending edits block them. `gridComparePrevious` opens its differences in a read-only `Diff` result tab. `gridCompareConnection` first runs the statement of the result on another connection of the same kind, in a new tab named after that connection, then asks for the key columns.
 Charts ask for Bar or Line, then X and Y columns. They preserve order and show repeated X occurrences separately.
 
 In a console result, `gridView` (`V`) switches between the grid and the chart view, and `chartColumns` (`B`) chooses the chart type and its columns.
@@ -488,7 +502,8 @@ In analysis reports, the value window, and the row window, the keys are the same
 | Action | Key |
 |---|---|
 | Scroll | `Up` and `Down`, `j` and `k`, PageUp/PageDown, or the mouse wheel |
-| Toggle JSON formatting, in the value window only | `f` |
+| Toggle JSON formatting, or Hex/Text of a binary value, in the value window | `f` |
+| Edit the cell of a table value or row window | `F2` |
 | Change row, in the row window | `Left` and `Right`, or `h` and `l` |
 | Select text | `Shift` + arrows or a mouse drag |
 | Find text in a value, row, or report window | `Ctrl+F` or the configured editor Find key |
@@ -497,8 +512,10 @@ In analysis reports, the value window, and the row window, the keys are the same
 | Copy selected text, or all text without a selection | `Ctrl+C` |
 | Close | `Esc` or `Enter` |
 
-Grid editing requires a writable table with a primary key. Key, identity, generated, and binary columns remain protected.
-The action names are `gridEditCell`, `gridSetNull`, `gridNewRow`, `gridDeleteRow`, `gridReviewEdits`, `gridSaveEdits`, and `gridDiscardEdits`.
+Grid editing requires a writable table with a primary key. Key, identity, generated, and bit columns remain protected. Binary columns edit as hex text, and a table value or row window edits its cell with `F2`.
+The action names are `gridEditCell`, `gridSetNull`, `gridNewRow`, `gridDeleteRow`, `gridRevertCell`, `gridPaste`, `gridReviewEdits`, `gridSaveEdits`, and `gridDiscardEdits`.
+`u` restores the cell of the cursor to its original value, or clears one column of a pending insert row.
+`Ctrl+V` and a terminal paste read a TSV block and apply it as pending changes at the cursor or the top left of the selection, without writing to the database.
 The palette and panel menu show their effective shortcuts.
 Pending changes disable copy, export, import, filters, sorting, reload, key navigation, and page changes.
 A new pending row shows `+` beside its number, a row marked for delete shows `-`, and an empty cell of a pending row uses the table default.
@@ -545,6 +562,8 @@ In the import:
 | Open the file explorer, in the **File** and **Log file** fields | `Ctrl+O` |
 | Select a table column, in **Columns** | `Up` and `Down` |
 | Change its file column, in **Columns** | `Left` and `Right` |
+| Mark a column of the key, in **Columns** | `Space` |
+| Change the type of a column, in **Columns** with **A new table** | `Left` and `Right` |
 | Scroll the rows and the columns, in **Preview** | Arrows |
 | Press **Import** or **Cancel** | `Enter` on the button |
 | Cancel | `Esc` |
@@ -553,6 +572,10 @@ The file field reads the file when the focus leaves it.
 Only the **Import** button imports.
 
 `Ctrl+O` also opens the explorer in the path fields of the connection form.
+
+In the **Key** field of the transfer window, `Ctrl+O` lists the columns of the target table: `Space` marks a column and `Enter` writes the marked names in the field.
+
+In the **Startup SQL** field of the connection form, `Ctrl+O` opens a window of several lines: `Ctrl+S` keeps the text and `Esc` closes without a change.
 The **Schemas** or **Databases** field opens a server list instead, as described below.
 
 In the file explorer, the keys are the same in both maps:
@@ -634,12 +657,19 @@ In the table grid, `x` and `Delete` also have no effect.
 | Open the data of the selected table | `Enter` | `Enter` |
 | Show the structure of the selected table | `i` | `i` |
 | Show only the key columns, or all the columns | `K` | `K` |
+| Show more or fewer columns in the boxes | `+` and `-` | `+` and `-` |
+| Search the tables and columns by name | `/` | `/` |
+| Go to the next or the previous match | `n` and `N` | `n` and `N` |
+| Save the diagram as an SVG file | `e` | `e` |
 | Copy the diagram as Mermaid text | `y` | `y` |
 | Read the diagram again | `R` | `R` |
 
 An arrow selects the nearest box that starts past the edge of the selected box in that direction. The view follows the selection.
 A key column is a column of the primary key, of a foreign key, or that a foreign key reads.
 `y` copies the `erDiagram` text of the boxes on screen, so with **keys only** the text has only the key columns.
+`+` and `-` step through three levels: names only, key columns, and all columns. `K` toggles between the key columns and all columns.
+`/` opens a search line. It matches the names of the tables and of their columns, without case. While you type, the keys are text: `Enter` keeps the matches and gives the keys back to the diagram, `Enter` without text closes the search, and `Esc` closes it. A box that matches shows its name in `[brackets]`, and `n` and `N` select the next and the previous match. Without a search, they show the reason in the status bar.
+`e` asks for the name of a new SVG file. A file that exists is never overwritten: the prompt stays open with the reason. The picture has the level of detail on screen.
 `Ctrl+W x` stops a read. `Ctrl+W c` closes the diagram tab. The script and transaction actions have no effect.
 
 ## Review
@@ -711,6 +741,17 @@ The initial focus always stays on the option with no effect on the database or t
 | Click on `<` or `>` in the result tab row | Select the nearest hidden tab on that side |
 | Click on the `×` of a tab | Close the tab, with the questions of `Ctrl+W c` |
 | Click on **Quit** | Quit, with the questions of `Ctrl+W q` |
+| Click on **Menu** | Open the command palette, as `Ctrl+P`. The button is also on the home screen |
+| Right click on a panel | Place the cursor as a click (tree row, grid cell, editor, diagram box), then open the commands of the panel in a menu at the pointer, also those without a key. In the editor, a right click inside the selection keeps it. A command that no longer applies when chosen is refused with a message |
+| Right click on the buttons of a console, or on the fields, buttons, or pager of a table | Open the commands of the editor or of the table, and keep the cursor. A running task puts Stop first |
+| Click on the name of a query parameter | Select its row and keep the field in focus |
+| Right click on the query parameters | Select the row under the pointer and open the commands of the panel: Stop while running, Run statement, Run script, Collapse or expand |
+| Right click outside a panel | Open the command palette: tab row, explorer filter, and a panel without commands |
+| Click outside a command menu, a list of choices, the palette, the history, the statement runs, or the help | Close it, as `Esc` |
+| Double click on a connection | Open its console, as `Enter` |
+| Double click on a grid cell | Open the value window, as `Enter`. The header and the row number keep their single click |
+| Click on the filter of the palette, history, statement runs, file browser, or help | Put the cursor under the pointer |
+| Wheel on the list of themes in the settings | Move the selected theme, as `Up` and `Down` |
 | Click on the `EXPLORER` title | Give focus to the explorer |
 | Click on the table header | Apply sorting: ascending, descending, and no order |
 | Click on a row number in a result or table grid | Select all columns of that loaded row, including hidden columns |
@@ -718,9 +759,10 @@ The initial focus always stays on the option with no effect on the database or t
 | Drag a connection or a folder in the explorer | Move it. A folder row takes a connection at its end. The row of its own folder takes a connection out, at the place of the folder. The empty area below the tree shows `> End of global` or `> End of project` and takes the item to the end of its scope, out of its folder. Another row gives the item its place. The target row shows `>`, and the status line says what the release does |
 | Double click on a console row | Open the console, or select its tab |
 | Click on a bar field or button | Give focus to the field, or press the button |
+| Click on the text of a form field (connection, export, import, transfer, compare, settings, password, table filter) | Give focus to the field and put the cursor under the pointer. A path that shows its end without the focus (the URI of a connection, the file of an export, the file and log of an import) gets the focus only; the next click puts the cursor |
 | Click on **Previous** or **Next** | Change page in the table grid |
 | Click on a row of the script question | Change the action of the row, or press the button |
-| Wheel | Scroll lists, editor, and grid |
+| Wheel | Scroll lists, including the list of a compare and the window of file conflicts, the editor, and the grid. The editor scrolls under the pointer without the focus, and the focus stays |
 | Horizontal wheel or touchpad on the grid | Move the cursor one column for each event. The terminal must send horizontal wheel events |
 | Horizontal wheel or touchpad on the editor | Move the view one character for each event. Keep the cursor inside the view |
 | Click on an editor scrollbar track | Move the editor view to that position |
@@ -731,6 +773,11 @@ The initial focus always stays on the option with no effect on the database or t
 | Click on a diagram box | Select the table |
 | Drag on a diagram | Move the view |
 | Wheel on a diagram | Move the view up and down, or to the side with a horizontal wheel |
+| Click on a chart legend item | Select its series |
+| Click on a chart bar, or on the plot of a line chart | Put the chart cursor on that bar, or on the point of the selected series nearest to that column |
+| Wheel on a chart | Move the chart cursor one point: down and right go forward, up and left go back. The hidden grid does not move |
+| Click on the input of a text prompt | Move the cursor there: rename, the file of a picture, and the AI request |
+| Wheel on the prompt of a picture file | Change the scale, as `Up` and `Down` |
 
 A click also answers a dialog and presses the console bar buttons.
 A click anywhere also removes the hint line message.

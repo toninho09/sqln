@@ -33,6 +33,7 @@ impl Console {
                 live,
                 progress,
                 chart,
+                masked,
             }) if self.is_current(key.execution) => {
                 self.on_columns(key, columns, live, progress.map(ReadMeter::new), budget);
                 let auto = self.chart_auto_open;
@@ -40,6 +41,7 @@ impl Console {
                 let mut forced = false;
                 if let Some(result) = self.filling_mut() {
                     result.column_types = types;
+                    result.masked = masked;
                     forced = wanted == Some(result.number);
                     let opens = chart.as_ref().is_some_and(ChartHint::opens_chart);
                     result.chart_hint = chart;
@@ -85,6 +87,14 @@ impl Console {
                             format!("{rows} {}", text::kafka_read_end(&progress))
                         }
                     };
+                    if result.masked > 0 {
+                        result.summary = format!(
+                            "{}{}{}",
+                            result.summary,
+                            text::SUMMARY_GAP,
+                            text::hidden_columns(result.masked)
+                        );
+                    }
                     if let Some(bar) = &result.range {
                         let window = bar.summary();
                         if !window.is_empty() {
@@ -121,6 +131,7 @@ impl Console {
                 end,
                 error_offset,
                 fix,
+                elapsed: _,
             } if self.is_current(key.execution) => {
                 self.message_key = Some(key);
                 self.on_statement_finished(key.index, status, end, budget);

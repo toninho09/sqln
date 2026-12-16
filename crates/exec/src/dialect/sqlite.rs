@@ -1,11 +1,14 @@
 //! The completion words of SQLite.
 
-use super::{CatalogSql, Commands, Engine, Family, Features, ImportStyle, TimeRange, Vocabulary};
+use super::{
+    CatalogSql, Commands, Engine, Family, Features, ImportStyle, TimeRange, Upsert, Vocabulary,
+};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, STARTERS};
 use crate::complete::vocabulary::COMMON_FUNCTIONS;
 use crate::diagram::sql::{sqlite_columns, sqlite_keys};
+use crate::import::infer::Kind;
 use crate::plan::{PlanFormat, PlanSyntax};
 use crate::sql::Statement;
 
@@ -121,6 +124,24 @@ impl Features for Sqlite {
 
     fn import(&self) -> Option<ImportStyle> {
         Some(ImportStyle::Rows)
+    }
+
+    fn upsert(&self) -> Option<Upsert> {
+        Some(Upsert::OnConflict)
+    }
+
+    fn creates_table(&self) -> bool {
+        true
+    }
+
+    fn import_type(&self, kind: Kind) -> &'static str {
+        match kind {
+            Kind::Integer => "INTEGER",
+            Kind::Decimal => "NUMERIC",
+            Kind::Date => "TEXT",
+            Kind::Timestamp => "TEXT",
+            Kind::Text => "TEXT",
+        }
     }
 
     fn time_range(&self) -> Option<&'static dyn TimeRange> {

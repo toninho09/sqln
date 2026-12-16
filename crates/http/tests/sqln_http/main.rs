@@ -7,6 +7,7 @@ mod elasticsearch;
 mod libsql;
 mod loki;
 mod prometheus;
+mod trino;
 
 use sqln_session::connector::target::{NetworkTarget, parse_uri};
 use sqln_session::connector::{Connector, Session};

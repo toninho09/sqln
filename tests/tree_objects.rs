@@ -126,7 +126,7 @@ impl Tree {
 
     fn wait_for_catalog(&mut self, connection: usize) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while self.app.connections()[connection].catalog_state == CatalogState::Loading {
+        while self.app.connections()[connection].catalog_state() == CatalogState::Loading {
             self.app.drain_events();
             assert!(std::time::Instant::now() < deadline, "no catalog");
             std::thread::sleep(std::time::Duration::from_millis(1));

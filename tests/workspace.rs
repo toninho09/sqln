@@ -12,6 +12,7 @@ mod panels;
 mod schemas;
 mod sessions;
 
+use crate::common::mouse;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -23,9 +24,7 @@ use crate::common::Drive as _;
 use crate::common::sample_catalog;
 use crate::common::{ctrl, temp_db};
 use async_trait::async_trait;
-use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -260,15 +259,6 @@ fn rows(buffer: &Buffer) -> Vec<String> {
         .collect()
 }
 
-fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Event {
-    Event::Mouse(MouseEvent {
-        kind,
-        column,
-        row,
-        modifiers: KeyModifiers::NONE,
-    })
-}
-
 const NEW_TABLE: &str = "new_table";
 
 /// A connection that keeps its sessions, as a network database does.
@@ -418,7 +408,7 @@ fn hold_a_session_in_a_catalog_read(f: &mut Fixture, sessions: &Sessions) {
 }
 
 fn has_new_table(f: &Fixture) -> bool {
-    let catalog = f.app.connections()[0].catalog.as_ref();
+    let catalog = f.app.connections()[0].catalog();
     catalog.is_some_and(|item| {
         item.schemas[0]
             .relations

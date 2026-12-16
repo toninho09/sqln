@@ -63,12 +63,16 @@ pub enum KeyboardName {
 /// The start opens the tabs of the last session unless a file says otherwise.
 pub const DEFAULT_REOPEN_TABS: bool = true;
 pub const DEFAULT_QUERY_HISTORY: bool = true;
+/// The audit log of the production connections is off until the user turns it on.
+pub const DEFAULT_AUDIT_PRODUCTION: bool = false;
 pub const DEFAULT_FORMAT_JSON: bool = true;
 /// A range result of PromQL or LogQL opens as a chart.
 pub const DEFAULT_CHART_AUTO_OPEN: bool = true;
 /// A plain read without its own limit receives `LIMIT` with the row cap.
 pub const DEFAULT_CAP_IN_SQL: bool = true;
 pub const DEFAULT_SHOW_SYSTEM_COMMANDS: bool = false;
+/// A new console pins its session when the pool keeps one place free.
+pub const DEFAULT_PIN_SESSIONS: bool = false;
 /// A run of this time or more rings the bell at its end. The value 0 stops the bell.
 pub const DEFAULT_BELL_AFTER_SECONDS: u64 = 10;
 /// The instance opens its MCP endpoint unless a file says otherwise.
@@ -318,11 +322,15 @@ pub struct Preferences {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query_history: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_production: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format_json: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart_auto_open: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_system_commands: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin_sessions: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bell_after_seconds: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -540,6 +548,20 @@ pub struct ConnectionEntry {
     /// `SQLN_LOCAL_PORT` to the database.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pre_connect: Option<String>,
+    /// The command that gives the password at each new session. Its output is the
+    /// password, and SQLN keeps no other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_command: Option<String>,
+    /// The patterns of the names of the columns that the results hide.
+    #[serde(default, rename = "maskColumns", skip_serializing_if = "Vec::is_empty")]
+    pub mask_columns: Vec<String>,
+    /// The statements that each session runs after it connects, separated by `;`.
+    #[serde(
+        default,
+        rename = "startupSql",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub startup_sql: Option<String>,
 }
 
 /// The configuration of a scope that cannot load. The text names the file, and the
@@ -591,12 +613,16 @@ pub struct Config {
     pub reopen_tabs: bool,
     /// True when each statement of a console goes to the history file.
     pub query_history: bool,
+    /// True when each statement on a production connection goes to the audit log.
+    pub audit_production: bool,
     /// True when the value window opens a JSON value in its formatted form.
     pub format_json: bool,
     /// True when a range result of PromQL or LogQL opens as a chart.
     pub chart_auto_open: bool,
     /// True when Messages shows internal and shared commands.
     pub show_system_commands: bool,
+    /// True when a console pins its session when it receives a connection.
+    pub pin_sessions: bool,
     /// A run of this time or more rings the bell at its end. The value 0 stops the bell.
     pub bell_after_seconds: u64,
     /// The keys that accept a suggestion.
@@ -652,6 +678,6 @@ mod tests {
             let name = serde_json::to_string(&kind).unwrap();
             assert_eq!(name, format!("\"{}\"", engine.id()));
         }
-        assert_eq!(engines, 12);
+        assert_eq!(engines, 13);
     }
 }

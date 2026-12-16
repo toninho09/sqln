@@ -200,7 +200,7 @@ impl App {
                 self.refresh_tree_consoles();
             } else {
                 // A new request rings once, so the user sees it in another window.
-                self.notice.bell = true;
+                self.view.notice.bell = true;
             }
         }
         Ok(self.agent_access(session))
@@ -348,6 +348,7 @@ impl App {
         let mut syntax = serde_json::Map::new();
         for (dialect, guide, sent) in guides {
             if !self
+                .workspace
                 .connections
                 .iter()
                 .any(|connection| connection.dialect.base() == dialect)

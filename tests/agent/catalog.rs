@@ -132,3 +132,56 @@ fn a_failed_read_of_the_server_mode_gives_its_reason_to_the_agent() {
     };
     assert_eq!(h.wait_job(&job)["status"], "completed");
 }
+
+#[test]
+fn describe_object_leaves_no_audit_entry_while_query_does() {
+    let base = crate::common::temp_dir!("agent-audit-ddl");
+    let global = sqln::store::Root::global(base.join("global"));
+    std::fs::create_dir_all(&global.dir).unwrap();
+    let database = seeded_db("audit-ddl");
+    let config = format!(
+        r#"{{"version":1,"preferences":{{"auditProduction":true}},"connections":[{{"id":"g1","name":"one","kind":"sqlite","file":"{}","production":true}}]}}"#,
+        database.display()
+    );
+    std::fs::write(global.config_file(), config).unwrap();
+    let mut h = Harness::options(
+        Options {
+            store: Some(sqln::store::Store {
+                global: global.clone(),
+                project: None,
+            }),
+            ..Default::default()
+        },
+        KeyboardMode::Conventional,
+    );
+    assert_eq!(h.access()["status"], "pending");
+    h.click_label("[Review]");
+    h.key(KeyCode::Right);
+    h.key(KeyCode::Enter);
+    assert_eq!(h.access()["status"], "authorized");
+    let connection = h.connection();
+    let reply = h
+        .tool(json!({
+            "method": "describe",
+            "connection_id": connection,
+            "schema": "main",
+            "object": {"name": "things", "kind": "table"}
+        }))
+        .unwrap();
+    let ddl = reply["job_id"].as_str().unwrap().to_owned();
+    let done = h.wait_job(&ddl);
+    assert_eq!(done["status"], "completed", "{done}");
+    assert!(
+        done["artifact"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("CREATE TABLE")
+    );
+    let job = h.query("SELECT count(*) FROM things");
+    assert_eq!(h.wait_job(&job)["status"], "completed");
+    drop(h);
+    let records = sqln::store::audit::load(&global);
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].sql, "SELECT count(*) FROM things");
+    assert_eq!(records[0].source, sqln::store::audit::Source::Agent);
+}

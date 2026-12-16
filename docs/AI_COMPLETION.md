@@ -87,13 +87,13 @@ During a request, an edit of the requested line stops the request at once, and a
 `Run` executes the text without the ghosts, and the ghosts stay.
 The `±N` mark on the tab of the console counts the ghosts that wait.
 The completion never replaces a selection: it works at the cursor only. A request under a selection refuses with a message, and the selection stays.
-An agent proposal can still show an [inline diff](UI.md#inline-review); the AI completion never opens one.
+An agent proposal can still show an [inline diff](ui/inline-review.md); the AI completion never opens one.
 
 An animation identifies schema loading, pool waiting, and model work.
-While a request runs, the requested line shows an animated mark in the first column of the gutter, as the [inline review](UI.md#inline-review) section describes.
+While a request runs, the requested line shows an animated mark in the first column of the gutter, as the [inline review](ui/inline-review.md) section describes.
 With several requests in one console, the bar shows their count, and its **Cancel** button ends them all; `Esc` ends only the request of the line of the cursor.
 SQL execution has its own Stop command.
-Only an edit of the requested line, the end of the console session, or a disabled provider discards a request, as the [inline review](UI.md#inline-review) section describes. An edit of the requested line stops the request at once; the application does not wait for an answer that cannot show.
+Only an edit of the requested line, the end of the console session, or a disabled provider discards a request, as the [inline review](ui/inline-review.md) section describes. An edit of the requested line stops the request at once; the application does not wait for an answer that cannot show.
 A response does not take focus from another dialog.
 
 The `F1` guide lists these keys with their commands. `Tab` moves to its next page.

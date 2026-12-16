@@ -15,7 +15,10 @@ pub mod diagram;
 pub mod dialect;
 pub mod exec;
 pub mod import;
+pub mod navigator;
 pub mod plan;
+pub mod table_sql;
+pub mod transfer;
 
 pub(crate) use sqln_agent as agent;
 pub(crate) use sqln_core::{

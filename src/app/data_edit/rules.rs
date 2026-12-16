@@ -59,14 +59,20 @@ pub(super) fn cell_refusal(tab: &TableTab, writable: bool) -> Option<String> {
     let columns = &tab.result.table.columns;
     if tab.result.edits.is_insert(row) {
         let metadata = tab.edit_metadata.as_ref()?;
-        return metadata.editable_insert(columns, tab.result.view.col).err();
+        return metadata
+            .editable_insert(columns, tab.result.view.col)
+            .err()
+            .map(String::from);
     }
     if tab.result.edits.deletes.contains_key(&row) {
         return Some(text::EDIT_ROW_DELETED.to_owned());
     }
     let metadata = tab.edit_metadata.as_ref()?;
     let row = tab.result.table.rows.get(row)?;
-    metadata.editable(columns, row, tab.result.view.col).err()
+    metadata
+        .editable(columns, row, tab.result.view.col)
+        .err()
+        .map(String::from)
 }
 
 /// Returns true while the tab holds changes that the user must apply or discard first.

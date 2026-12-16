@@ -54,6 +54,15 @@ pub struct Definition {
     /// The command that runs before the connection, such as `ssh -L`. It forwards a
     /// local port that SQLN chooses.
     pub pre_connect: Option<String>,
+    /// The command that gives the password at each new session, such as
+    /// `aws rds generate-db-auth-token`. SQLN keeps no password for the connection.
+    pub password_command: Option<String>,
+    /// The patterns of the names of the columns that every result hides. A pattern can
+    /// hold `*`, and the case does not matter.
+    pub mask_columns: Vec<String>,
+    /// The statements that each session of the pool runs before it is handed out, such as
+    /// `SET search_path = app`. `None` runs nothing.
+    pub startup_sql: Option<String>,
 }
 
 impl Definition {
@@ -73,6 +82,26 @@ impl Definition {
             folder: None,
             schemas: Vec::new(),
             pre_connect: None,
+            password_command: None,
+            mask_columns: Vec::new(),
+            startup_sql: None,
+        }
+    }
+
+    /// Returns the command that the user must trust before it runs: the command before the
+    /// connection, or the password command. A password command has a prefix, so a command
+    /// that moves from one field to the other asks again. A command before the connection
+    /// that starts with the prefix of a password gets a prefix of its own, so each text of
+    /// a field has one key.
+    pub fn trusted_command(&self) -> Option<std::borrow::Cow<'_, str>> {
+        const PASSWORD: &str = "password: ";
+        match (&self.pre_connect, &self.password_command) {
+            (Some(command), _) if command.starts_with(PASSWORD) => {
+                Some(format!("before: {command}").into())
+            }
+            (Some(command), _) => Some(command.as_str().into()),
+            (None, Some(command)) => Some(format!("{PASSWORD}{command}").into()),
+            (None, None) => None,
         }
     }
 
@@ -138,7 +167,7 @@ impl Definition {
                 .unwrap_or(path.as_os_str())
                 .to_string_lossy()
                 .into_owned(),
-            DuckdbSource::DataUrl(url) => url.file_name().to_owned(),
+            DuckdbSource::DataUrl(url) => url.label(),
             DuckdbSource::Memory => ":memory:".to_owned(),
         };
         Self::new(name, Source::Duckdb(target))
@@ -164,6 +193,13 @@ impl Definition {
             connect_timeout: self.connect_timeout,
             sql_timeout: self.sql_timeout,
             idle_timeout: if memory { None } else { self.idle_timeout },
+            mask: sqln_core::mask::ColumnMask::new(&self.mask_columns).map(std::sync::Arc::new),
+            audit: base
+                .audit
+                .as_ref()
+                .filter(|_| self.production)
+                .map(|sink| sink.for_connection(&self.name)),
+            startup_sql: self.startup_sql.clone(),
             ..base.clone()
         }
     }
@@ -427,6 +463,14 @@ pub struct Settings {
     pub cap_in_sql: bool,
     /// The `SCAN` that a Kafka read without its own `SCAN` gets.
     pub max_scan: u64,
+    /// Where the statements of a production connection go. `None` records nothing:
+    /// the preference is off, or the connection is not production.
+    pub audit: Option<super::audit::AuditSink>,
+    /// The columns that the results of this connection hide. `None` hides nothing.
+    pub mask: Option<std::sync::Arc<sqln_core::mask::ColumnMask>>,
+    /// The statements that each new session runs, before the context of a console.
+    /// `None` runs nothing.
+    pub startup_sql: Option<String>,
 }
 
 impl Default for Settings {
@@ -443,6 +487,9 @@ impl Default for Settings {
             read_only: false,
             cap_in_sql: DEFAULT_CAP_IN_SQL,
             max_scan: sqln_lang::kafka::command::DEFAULT_SCAN,
+            audit: None,
+            mask: None,
+            startup_sql: None,
         }
     }
 }

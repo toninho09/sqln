@@ -1,6 +1,120 @@
 # Decisions — Execution
 
+<!-- Agents: newest first. List the headings with scripts/doc-section.sh --toc docs/decisions/execution.md, then read one: scripts/doc-section.sh docs/decisions/execution.md 'heading'. -->
+
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
+
+## Startup SQL of a connection — 2026-12-15
+
+The owner approved statements that each session of a connection runs, so `SET` and `USE` hold without a pin.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Place | `startupSql` of the connection; `Pool::acquire_traced` runs it on each session it hands out, new or idle | Running it in the runner, or only on a new session | One place covers consoles, table tabs, catalog reads, and the command line; the cleanup of a release removes the settings, so an idle session needs them again |
+| Order | Before `apply_context` | After it | Read-only mode and the schema of the console win over a `SET` of the startup |
+| Sources | `Capabilities::startup_sql`: PostgreSQL, MySQL, SQLite, DuckDB; a single-session source runs it only on connect | Every SQL source | The other sources keep no session state, or run no SQL |
+| Failure | The acquire fails with the number of the statement, and the session closes | Running the console without the setting | A console must not run on a session without the settings the user asked for |
+| Guard | A read-only or production connection accepts only `SET`, `RESET`, and `USE` of the session | Any statement | The startup runs before the session turns read-only |
+| Hint | A run without a pin, a transaction, or startup SQL that holds a session `SET`, a `USE`, or `CREATE TEMP TABLE` says once for each console that the session does not stay | Silence, or a refusal | The lost state surprised users, and the run itself is valid |
+| Editor | `Ctrl+O` on the field opens a window with the SQL editor; `Ctrl+S` keeps the text, `Esc` leaves the field unchanged | A one-line field only | A script of several statements is hard to read on one line |
+
+## Pin by default — 2026-12-15
+
+The owner approved a preference that pins consoles without the command.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Preference | `pinSessions` (global or project, off by default) pins a console when it receives a connection: a new console, an opened file, a reopened tab, or the consoles of a connection after **Disconnect** | A field of each connection | The owner asked for one switch; the pin stays a choice of the console |
+| Pool | The preference pins while the pinned consoles of the connection stay below the pool limit minus one; a pool of 1 never pins. A console beyond that runs on the pool, and its first run says why once | Pinning up to the limit | Table tabs, catalog reads, and grid edits need a free place |
+| Command | `pinSession` keeps its own rule: it refuses only with a limit of 1 | The same reserve for the command | The user who pins by hand chooses the pool use |
+| Other tabs | Agent tabs and table tabs never pin by default | Pinning every console task | Agents open many short tasks, and table tabs must not hold pool places |
+
+## Pinned session per console — 2026-12-15
+
+Partly replaced by [Pin by default — 2026-12-15](#pin-by-default--2026-12-15).
+
+The owner approved an optional pin that keeps one console's session open between executions.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Scope | `pinSession` toggles the pin of the console on screen, for the session of the application only | A connection field or every console of a connection | Pinning is the exception; table tabs must not hold pool places |
+| Pool | The pinned lease counts in the pool limit; the command refuses when the limit is 1 | Opening a connection outside the pool | Keeps the pool budget invariant and the single-session sources safe |
+| Lifecycle | Turning the pin off releases with the normal cleanup; an open transaction releases after commit or rollback; close, rebind, unknown state, and disconnect end the pinned session | Cleaning between pinned executions | Cleanup would remove the session state the pin exists to keep |
+| Context | A pinned session with no open transaction applies the context again when it runs | Skipping `apply_context` as an open transaction does | Schema and read-only changes must still apply |
+| Other work | Grid edit and agent runs may reuse an idle pinned session | Refusing every other operation | The console would become a read-only script tab |
+| Unknown state | An unknown transaction state ends the pinned session and keeps the pin; the next run pins a new session and applies the context again | Clearing the pin | The pin is the choice of the console, and the next session serves it |
+| Connection screens | An idle console pinned to a connection counts as a session in use: changing the definition, the password, or the DuckDB source refuses with a message that names the pinned console | Silently releasing the pin | Explains every refusal; the user releases the pin when ready |
+
+The `docs/plan/07-pool-and-concurrent-execution.md` rule against reserving an idle session stays for the default pooled mode; this decision adds the explicit per-console mode.
+
+## Import by `COPY` on PostgreSQL — 2026-12-13
+
+The owner approved the speed gain of `COPY ... FROM STDIN` for the import of PostgreSQL.
+
+| Item | Point | Decision | Rejected | Reason |
+|---|---|---|---|---|
+| Send | Statement | Each batch goes as one `COPY table (columns) FROM STDIN` in the text format, with the bytes in memory (`CopyInput::Bytes`), when the import fails on a known key | A second reader of the file for `COPY`; the binary format | The reader, the mapping, the encoding, `NULL`, and the JSON stay the same, and the form does not change |
+| Send | Choice | `Features::copy_import` says which dialect copies; `Target::copies` adds the rule that **Existing key** is **Fail** | A mode in the form | `COPY` cannot skip or update a row, so those choices use `INSERT` |
+| Rows | Refused batch | A batch that the server refuses goes row by row as an `INSERT`, as an `INSERT` batch does, so **Log errors** and the line numbers do not change | Reading the line of the error in the message | The text of the message has no line of the file |
+| Values | Format | A tab, a line break, and a backslash have an escape, `NULL` is `\N`, and bytes go as `\x` and hexadecimal digits. A NUL byte refuses the row, as in the `INSERT` | | The text format reads no other form |
+
+## Import: a new table, a known key, and a SQL file — 2026-12-13
+
+The owner chose to close three limits of the import: it could not create a table, update rows, or run a `.sql` file.
+
+| Item | Point | Decision | Rejected | Reason |
+|---|---|---|---|---|
+| Known key | Choice | **Existing key**: Fail (the start), Skip the row, Update the row, with the key columns marked in **Columns** | A mode that replaces the whole table | The three actions cover the uses, and Fail keeps the old behavior |
+| Known key | SQL | `ON CONFLICT` (PostgreSQL, SQLite, DuckDB) and `ON DUPLICATE KEY UPDATE` (MySQL; skip is `c = c`, not `INSERT IGNORE`, which turns every row error into a warning), chosen by `Features::upsert` | A select and an update from the application | One statement is atomic and keeps the batch logic |
+| Known key | Other databases | The form shows the reason, and the choice stays at Fail | A silent fallback | A fallback could change rows that the user did not choose |
+| New table | Types | Read from the first rows of the file: integer, decimal, date, timestamp, text. A value that does not fit makes the column text | Text for each column | Text hides the type of the data |
+| New table | Names | The column names come from the file, and only the type is editable | Edit each name | A name edit needs a second mapping |
+| New table | DDL | Runs after `BEGIN` of the import, so All or nothing undoes it. MySQL commits it at once, and the form says so. There, **All or nothing** creates the table before `BEGIN`, so its lots stay in one transaction and an undo keeps the empty table | Refuse MySQL | MySQL users need the feature, and the text states the effect |
+| SQL file | Run | The question of the open has a third choice, **Copy and run**, with the number of statements. The copy runs through the normal run path | A separate runner for files | The run keeps the guards, the transaction question, and the read-only refusal. Nothing runs before the choice |
+| COPY-based import | Scope | Not done | `COPY FROM STDIN` under the form | The `INSERT` path keeps the log mode and the preview rules; a later task can add it |
+
+## PostgreSQL COPY with the client — 2026-12-13
+
+The owner asked to run `COPY TO STDOUT` and `COPY FROM STDIN` in a console, which the README listed as a limit.
+
+| Item | Point | Decision | Rejected | Reason |
+|---|---|---|---|---|
+| `TO STDOUT` | Result | One column `data`, one row for each line, the row cap applies | Refuse, or a column for each field | The text keeps the bytes of the server, and the cap keeps the memory flat |
+| `FORMAT binary` | Result | Refused with the next action | Hex rows | The grid shows only text |
+| `FROM STDIN` | Source of the data | A file that the user chooses before the run, sent in 64 KiB blocks | The text of the console as the data | The data of a table can be large, and the console holds statements |
+| `FROM STDIN` | Script | Runs alone. Another statement in the plan is refused with the reason | Run the rest in order | The file belongs to one statement, and an error must not leave half a script |
+| Stop | During the transfer | The copy aborts and the server undoes the rows | Wait for the end | The user asked to stop |
+
+## `sqln watch` — 2026-12-12
+
+The owner asked for a command that runs one read again and reacts to its result, for scripts and for a terminal beside the work.
+
+| Item | Point | Decision | Rejected | Reason |
+|---|---|---|---|---|
+| Command | Name and form | `sqln watch <target> --execute <SQL>`, with `--interval`, `--when`, `--exec`, `--exit-on-match` | A flag of `--execute` | Its exit codes and its loop differ from a run that ends |
+| Session | Access | One read-only session. A statement that changes state and a script are invalid arguments (exit 2) | Run any statement | A loop that writes at each interval is a risk |
+| Condition | Forms | `rows>0` (default), `rows=0`, `changed`, `<column> <op> <number>` on the first row | An expression language | Four forms cover the use. A language is a larger surface |
+| Result | Storage | None. It keeps the row count, the first row, and a hash | Keep the last result | The command can run for days. Memory stays flat |
+| Command | `--exec` | Runs once when the condition goes from false to true, with standard output sent to standard error and stopped on SIGINT/SIGTERM. The values go by `SQLN_WATCH_*` variables | Run at each match. Put the values in the text | A repeated alert is noise. A value in the text is an injection |
+| Reconnection | Each round takes a session from the pool, so a connection that dropped opens again at the next round | A session that the command holds for all rounds | A held session would stay dead after a drop. The pool already replaces a stopped session |
+| Failure | Limit | A failed run is reported. The third in a row ends with exit code 1 | Stop at the first. Never stop | One failure is often a network drop. A watch that never ends hides a broken check |
+| Output | Line | `time`, `rows`, and `match` or `no match`, separated by tabs, time in UTC | JSON | One line a run is easy to read with `cut` and `awk` |
+| Audit | Source | A production connection records each run with the source `watch` | No record | The audit log covers each run of SQL on a production connection |
+
+## Richer plan grid — 2026-12-12
+
+The owner asked for a visual query plan. The 2026-11-02 choice of "Query plan and server sessions" in [connectors.md](connectors.md) stays: the plan is a grid, with no widget and no expand or collapse. This adds columns and labels only.
+
+| Item | Point | Decision | Rejected | Reason |
+|---|---|---|---|---|
+| Columns | New | `Removed` (rows that a filter threw away), `Buffers hit/read` (shared blocks), and `Hint`. A column without a value in any node stays out | A column that is always there | Same rule as the other plan columns |
+| Columns | Index name | Stays in `Object`, as `table (index)` | A column of its own | It already shows there |
+| Hint | `hot` | The node with the largest own share, when the share is at least 30% | Mark every plan | A plan that spreads its work has no hot node |
+| Hint | `seq scan` | A full scan of a table with 10 000 estimated rows or more. PostgreSQL `Seq Scan`, MySQL `Table scan on`, and SQLite `SCAN` without `USING`. SQLite gives no row count, so it never raises it | Any full scan | A scan of a small table is normal |
+| Hint | `estimate off` | Estimated and real rows differ by more than 10 times, and the larger one has 100 rows or more | Any difference | Small counts differ all the time |
+| Hint | Form | A text label. Never color only | A color | Terminals without color |
+| PostgreSQL | Run | `Ctrl+W A` sends `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` | Without `BUFFERS` | PostgreSQL 17 and older report buffers only with the option, and the cost is small |
+| MySQL | JSON | Stays out | `FORMAT=JSON` | `EXPLAIN ANALYZE` supports only `TREE` |
 
 ## Stop after "Keep waiting" — 2026-12-03
 

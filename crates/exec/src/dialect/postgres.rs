@@ -1,11 +1,14 @@
 //! The completion words of PostgreSQL. DuckDB shares most of them.
 
-use super::{CatalogSql, Commands, Engine, Family, Features, ImportStyle, TimeRange, Vocabulary};
+use super::{
+    CatalogSql, Commands, Engine, Family, Features, ImportStyle, TimeRange, Upsert, Vocabulary,
+};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, STARTERS};
 use crate::complete::vocabulary::COMMON_FUNCTIONS;
 use crate::diagram::sql::{postgres_columns, postgres_keys};
+use crate::import::infer::Kind;
 use crate::plan::{PlanFormat, PlanSyntax};
 use crate::sql::Statement;
 
@@ -96,7 +99,7 @@ pub(super) const ALTER_TABLE_ACTIONS: &[&str] = &[
 
 const PLAN: PlanSyntax = PlanSyntax {
     explain: "EXPLAIN (FORMAT JSON) ",
-    analyze: Some("EXPLAIN (ANALYZE, FORMAT JSON) "),
+    analyze: Some("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "),
     format: PlanFormat::PostgresJson,
 };
 
@@ -159,6 +162,28 @@ impl Features for Postgres {
 
     fn import(&self) -> Option<ImportStyle> {
         Some(ImportStyle::Rows)
+    }
+
+    fn upsert(&self) -> Option<Upsert> {
+        Some(Upsert::OnConflict)
+    }
+
+    fn copy_import(&self) -> bool {
+        true
+    }
+
+    fn creates_table(&self) -> bool {
+        true
+    }
+
+    fn import_type(&self, kind: Kind) -> &'static str {
+        match kind {
+            Kind::Integer => "bigint",
+            Kind::Decimal => "numeric",
+            Kind::Date => "date",
+            Kind::Timestamp => "timestamp",
+            Kind::Text => "text",
+        }
     }
 
     fn time_range(&self) -> Option<&'static dyn TimeRange> {

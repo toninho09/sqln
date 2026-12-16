@@ -6,7 +6,7 @@ use crate::catalog::RelationRef;
 use crate::exec::{ConnectionId, ConsoleId};
 use crate::navigator::{Row, RowKind};
 use crate::structure::{
-    Scope, Section, SessionSignal, Structure, has_locks, has_sessions, structure_sql,
+    Scope, Section, SessionSignal, Structure, has_locks, has_monitor, has_sessions, structure_sql,
 };
 use crate::table::TableTab;
 use crate::ui::text;
@@ -14,12 +14,12 @@ use crate::ui::text;
 impl App {
     /// Opens the structure of a navigator row. A column shows the structure of its table.
     pub(in crate::app) fn open_row_structure(&mut self, row: &Row) {
-        let item = &self.connections[row.connection];
+        let item = &self.workspace.connections[row.connection];
         let connection = item.id;
         let (scope, relation, name) = match row.kind {
             RowKind::Connection => (Scope::Connection, RelationRef::default(), item.name.clone()),
             RowKind::Schema => {
-                let schema = row.name(&self.connections).to_owned();
+                let schema = row.name(&self.workspace.connections).to_owned();
                 let relation = RelationRef {
                     schema: schema.clone(),
                     relation: String::new(),
@@ -27,7 +27,7 @@ impl App {
                 (Scope::Schema, relation, schema)
             }
             RowKind::Table | RowKind::View | RowKind::Column => {
-                let Some(relation) = row.relation_ref(&self.connections) else {
+                let Some(relation) = row.relation_ref(&self.workspace.connections) else {
                     return;
                 };
                 let name = relation.relation.clone();
@@ -44,11 +44,11 @@ impl App {
 
     /// Opens the sessions of the server of a navigator row.
     pub(in crate::app) fn open_row_sessions(&mut self, row: &Row) {
-        self.open_sessions_of(self.connections[row.connection].id);
+        self.open_sessions_of(self.workspace.connections[row.connection].id);
     }
 
     pub(in crate::app) fn open_row_locks(&mut self, row: &Row) {
-        self.open_locks_of(self.connections[row.connection].id);
+        self.open_locks_of(self.workspace.connections[row.connection].id);
     }
 
     /// Opens the lock waits of the connection that `Ctrl+W L` names.
@@ -68,9 +68,50 @@ impl App {
 
     /// Returns true when the navigator row belongs to a source with lock waits.
     pub(in crate::app) fn can_open_locks(&self) -> bool {
-        self.navigator
-            .current(&self.connections)
-            .is_some_and(|row| has_locks(self.connections[row.connection].dialect))
+        self.workspace
+            .navigator
+            .current(&self.workspace.connections)
+            .is_some_and(|row| has_locks(self.workspace.connections[row.connection].dialect))
+    }
+
+    /// Opens the monitor list of `scope` for the server of a navigator row.
+    pub(in crate::app) fn open_row_monitor(&mut self, row: &Row, scope: Scope) {
+        let connection = self.workspace.connections[row.connection].id;
+        let Some(name) = self.connection(connection).map(|item| item.name.clone()) else {
+            return;
+        };
+        self.open_structure(connection, scope, RelationRef::default(), name);
+    }
+
+    /// Returns true when the navigator row belongs to a source with the list of `scope`.
+    pub(in crate::app) fn can_open_row_monitor(&self, scope: Scope) -> bool {
+        self.workspace
+            .navigator
+            .current(&self.workspace.connections)
+            .is_some_and(|row| {
+                has_monitor(self.workspace.connections[row.connection].dialect, scope)
+            })
+    }
+
+    /// Opens the monitor list of `scope` for the connection that `Ctrl+W Q`, `Ctrl+W Z`,
+    /// and `Ctrl+W U` name.
+    pub(in crate::app) fn open_monitor(&mut self, scope: Scope) {
+        let Some(connection) = self.sessions_connection() else {
+            self.status = Some(text::NO_SELECTED_CONNECTION.to_owned());
+            return;
+        };
+        let Some(name) = self.connection(connection).map(|item| item.name.clone()) else {
+            return;
+        };
+        self.open_structure(connection, scope, RelationRef::default(), name);
+    }
+
+    /// Returns true when the connection of `sessions_connection` has the list of `scope`.
+    pub(in crate::app) fn can_open_monitor(&self, scope: Scope) -> bool {
+        self.sessions_connection().is_some_and(|id| {
+            self.connection(id)
+                .is_some_and(|item| has_monitor(item.dialect, scope))
+        })
     }
 
     /// Opens the sessions of the connection that `Ctrl+W S` names.
@@ -91,9 +132,12 @@ impl App {
     /// Returns the connection of the open tab. With the focus in the navigator, or
     /// without a connection in the tab, the row decides.
     pub(in crate::app) fn sessions_connection(&self) -> Option<ConnectionId> {
-        let row = self.navigator.current(&self.connections);
-        let row = row.map(|row| self.connections[row.connection].id);
-        if self.navigator_focused {
+        let row = self
+            .workspace
+            .navigator
+            .current(&self.workspace.connections);
+        let row = row.map(|row| self.workspace.connections[row.connection].id);
+        if self.workspace.navigator_focused {
             return row;
         }
         self.tab_connection().map(|item| item.id).or(row)
@@ -101,9 +145,10 @@ impl App {
 
     /// Returns true when the navigator row belongs to a source with sessions.
     pub(in crate::app) fn can_open_sessions(&self) -> bool {
-        self.navigator
-            .current(&self.connections)
-            .is_some_and(|row| has_sessions(self.connections[row.connection].dialect))
+        self.workspace
+            .navigator
+            .current(&self.workspace.connections)
+            .is_some_and(|row| has_sessions(self.workspace.connections[row.connection].dialect))
     }
 
     /// Returns true when a key can send a signal to the session under the cursor.
@@ -146,7 +191,22 @@ impl App {
         let user = cell(1).unwrap_or_default();
         let query = cell(row.columns().saturating_sub(1)).unwrap_or_default();
         let blocking = tab.shows_locks();
-        let body = text::session_signal_body(signal, session, &user, &short(&query), blocking);
+        let chain = tab
+            .result
+            .table
+            .columns
+            .iter()
+            .position(|name| name == "chain")
+            .and_then(cell)
+            .filter(|_| blocking);
+        let body = text::session_signal_body(
+            signal,
+            session,
+            &user,
+            &short(&query),
+            blocking,
+            chain.as_deref(),
+        );
         let (title, option) = match signal {
             SessionSignal::CancelQuery => (text::TITLE_CANCEL_QUERY, text::OPTION_CANCEL_QUERY),
             SessionSignal::EndSession => (text::TITLE_END_SESSION, text::OPTION_END_SESSION),
@@ -236,6 +296,10 @@ impl App {
             let reason = match scope {
                 Scope::Sessions => text::SESSIONS_REFUSED,
                 Scope::Locks => text::LOCKS_REFUSED,
+                Scope::Queries => text::QUERIES_REFUSED,
+                Scope::TableSizes => text::TABLE_SIZES_REFUSED,
+                Scope::UnusedIndexes => text::UNUSED_INDEXES_REFUSED,
+                Scope::Statements => text::STATEMENTS_REFUSED,
                 _ => text::STRUCTURE_REFUSED,
             };
             self.status = Some(reason.to_owned());
@@ -248,10 +312,11 @@ impl App {
             .position(|tab| tab.shows_structure(connection, scope, &relation))
         {
             self.select_table(index);
-            self.navigator_focused = false;
+            self.workspace.navigator_focused = false;
             return;
         }
         let Some(id) = self
+            .runtime
             .manager
             .as_mut()
             .and_then(|manager| manager.open_console(connection))
@@ -264,7 +329,7 @@ impl App {
         self.tabs.tables.push(tab);
         let index = self.tabs.tables.len() - 1;
         self.select_table(index);
-        self.navigator_focused = false;
+        self.workspace.navigator_focused = false;
         self.apply_table();
     }
 

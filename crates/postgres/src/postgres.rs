@@ -30,6 +30,7 @@ use crate::sql::{Dialect, counts_rows, is_plain_read};
 
 mod cells;
 mod connect;
+mod copy;
 mod error;
 mod session;
 
@@ -167,6 +168,7 @@ impl Connector for PostgresConnector {
             namespace: Namespace::Schema,
             transactions: true,
             parameters: true,
+            startup_sql: true,
             ..Capabilities::default()
         }
     }
@@ -179,6 +181,10 @@ impl Connector for PostgresConnector {
 
     async fn release(&self) {
         self.auto_tls.forget();
+    }
+
+    fn allow_plain_tls(&self) {
+        self.auto_tls.allow_plain();
     }
 }
 

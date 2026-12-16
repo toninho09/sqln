@@ -57,11 +57,21 @@ impl App {
     /// Returns true when the history works for this connection. A connection without
     /// a saved definition lasts for one session, so it leaves no notes.
     pub(super) fn history_is_open_to(&self, connection: Option<&Connection>) -> bool {
-        connection.is_some_and(|item| item.key.is_some())
-            && self
-                .persist
-                .as_ref()
-                .is_some_and(|persist| persist.query_history)
+        self.history_refusal(connection).is_none()
+    }
+
+    /// The reason for which SQLN saves no statement for this connection, or none.
+    pub(super) fn history_refusal(&self, connection: Option<&Connection>) -> Option<&'static str> {
+        let Some(connection) = connection else {
+            return Some(text::NO_CONNECTION);
+        };
+        if connection.key().is_none() {
+            return Some(text::HISTORY_NOT_SAVED);
+        }
+        let Some(persist) = self.config.persist.as_ref() else {
+            return Some(text::HISTORY_NO_STORE);
+        };
+        (!persist.query_history).then_some(text::HISTORY_OFF)
     }
 
     /// Notes a statement that reached the database.
@@ -86,12 +96,12 @@ impl App {
             return;
         }
         let Some(connection) = connection else { return };
-        let Some(id) = connection.key.as_ref().map(|key| key.id.clone()) else {
+        let Some(id) = connection.key().map(|key| key.id.clone()) else {
             return;
         };
         let dialect = connection.dialect;
         let sql = sql.to_owned();
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return;
         };
         let at = SystemTime::now()
@@ -110,24 +120,33 @@ impl App {
 
     /// Writes the notes of this frame. A failed write never stops a run.
     pub(super) fn flush_history(&mut self) {
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return;
         };
         let effect = persist
             .history
             .write(|lines| history::append(&persist.store.global, lines));
+        let warning = persist.audit_warning();
         self.apply(effect);
+        self.flush_profile();
+        if let Some(message) = warning {
+            self.apply(Some(Effect::Status(message)));
+        }
     }
 
     pub(super) fn open_history(&mut self) {
         let connection = self.active_connection();
-        if !self.console_on_screen() || !self.history_is_open_to(connection) {
+        if !self.console_on_screen() {
             return;
         }
-        let Some(id) = connection.and_then(|item| item.key.as_ref()) else {
+        if let Some(reason) = self.history_refusal(connection) {
+            self.status = Some(reason.to_owned());
+            return;
+        }
+        let Some(id) = connection.and_then(|item| item.key()) else {
             return;
         };
-        let Some(persist) = &self.persist else {
+        let Some(persist) = &self.config.persist else {
             return;
         };
         let entries = history::load(&persist.store.global, &id.id, LOAD_LIMIT);

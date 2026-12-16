@@ -25,17 +25,20 @@ pub(super) const VIEW: ModalView = ModalView {
 
 fn draw(app: &mut App, frame: &mut Frame) {
     if let Some(window) = &mut app.modals.help {
-        draw_help(frame, window, &app.theme);
+        draw_help(frame, window, &app.view.theme);
     }
 }
 
 fn mouse(app: &mut App, mouse: MouseEvent) {
     if let Some(help) = &mut app.modals.help {
+        let outside = !help.window.contains((mouse.column, mouse.row).into());
         match mouse.kind {
+            // The help holds no typed value but its filter, so a click outside closes it.
+            MouseEventKind::Down(_) if outside => app.modals.help = None,
             MouseEventKind::ScrollUp => help.scroll = help.scroll.saturating_sub(3),
             MouseEventKind::ScrollDown => help.scroll = help.scroll.saturating_add(3),
             MouseEventKind::Down(MouseButton::Left) => {
-                help.click(mouse.column, mouse.row);
+                help.click(mouse.column, mouse.row, &app.view.theme);
             }
             _ => {}
         }

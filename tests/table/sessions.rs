@@ -142,6 +142,21 @@ fn the_key_opens_a_tab_with_the_lock_waits_of_the_server() {
 }
 
 #[test]
+fn the_question_names_the_chain_of_waits_only_for_a_session_in_a_line() {
+    use sqln::ui::text::session_signal_body;
+    let end = sqln::structure::SessionSignal::EndSession;
+    let line = session_signal_body(end, 7, "ana", "UPDATE t", true, Some("5 > 7 > 9"));
+    assert!(
+        line.contains("It is in the chain of waits 5 > 7 > 9."),
+        "{line}"
+    );
+    let pair = session_signal_body(end, 5, "ana", "UPDATE t", true, Some("5 > 7"));
+    assert!(!pair.contains("chain of waits"), "{pair}");
+    let none = session_signal_body(end, 5, "ana", "UPDATE t", true, None);
+    assert!(!none.contains("chain of waits"), "{none}");
+}
+
+#[test]
 fn the_end_of_a_blocking_session_names_it_and_reads_the_waits_again() {
     let (mut f, recorder) = Fixture::recorded(two_sessions());
     f.open_locks();
@@ -236,6 +251,30 @@ fn a_refused_signal_shows_the_error_and_keeps_the_rows() {
 }
 
 #[test]
+fn a_failed_list_of_statements_says_what_the_server_needs() {
+    let (mut f, recorder) = Fixture::recorded(two_sessions());
+    *recorder.fail_when.lock().unwrap() = Some("pg_stat_statements".to_owned());
+    f.press(ctrl('w'));
+    f.press(shift(KeyCode::Char('W')));
+    f.loaded();
+    let screen = f.screen_at(100, 40);
+    assert!(screen.contains("shared_preload_libraries"), "{screen}");
+    assert!(screen.contains("syntax error near the filter"), "{screen}");
+}
+
+#[test]
+fn a_failed_list_of_statements_without_the_source_adds_no_setup() {
+    let (mut f, recorder) = Fixture::recorded(two_sessions());
+    *recorder.fail_when.lock().unwrap() = Some("LIMIT 200".to_owned());
+    f.press(ctrl('w'));
+    f.press(shift(KeyCode::Char('W')));
+    f.loaded();
+    let screen = f.screen_at(100, 40);
+    assert!(screen.contains("syntax error near the filter"), "{screen}");
+    assert!(!screen.contains("shared_preload_libraries"), "{screen}");
+}
+
+#[test]
 fn a_busy_tab_refuses_a_signal_before_the_question() {
     let (mut f, recorder) = Fixture::recorded(two_sessions());
     f.open_sessions();
@@ -327,4 +366,175 @@ fn the_reload_key_does_nothing_in_a_table_with_a_filter() {
     f.loaded();
     assert_eq!(recorder.count(), before);
     assert!(!f.app.hint().contains("reload"));
+}
+
+// ---------------------------------------------------------------------------
+// The monitor lists: running queries, table sizes, and unused indexes.
+
+fn reads(recorder: &Recorder, word: &str) -> usize {
+    let statements = recorder.statements();
+    statements.iter().filter(|sql| sql.contains(word)).count()
+}
+
+impl Fixture {
+    /// Runs a command of the palette in the connection of the schema row.
+    fn palette(&mut self, text: &str) {
+        crate::common::select_row(&mut self.app, 0, &[RowKind::Schema], "public");
+        self.press(ctrl('p'));
+        self.type_text(text);
+        self.code(KeyCode::Enter);
+        self.loaded();
+    }
+}
+
+#[test]
+fn the_chords_open_each_monitor_list_once() {
+    for (key, word, title, kind) in [
+        (
+            'Q',
+            "a.state = 'active'",
+            "server · running queries",
+            "(queries)",
+        ),
+        (
+            'Z',
+            "pg_total_relation_size",
+            "server · table sizes",
+            "(sizes)",
+        ),
+        (
+            'U',
+            "idx_scan = 0",
+            "server · unused indexes",
+            "(unused indexes)",
+        ),
+        (
+            'W',
+            "pg_stat_statements",
+            "server · slowest statements",
+            "(statements)",
+        ),
+    ] {
+        let (mut f, recorder) = Fixture::recorded(two_sessions());
+        crate::common::select_row(&mut f.app, 0, &[RowKind::Schema], "public");
+        for _ in 0..2 {
+            f.press(ctrl('w'));
+            f.press(shift(KeyCode::Char(key)));
+            f.loaded();
+        }
+        assert_eq!(f.app.tables().len(), 1, "{key}");
+        assert_eq!(
+            reads(&recorder, word),
+            1,
+            "{key} {:?}",
+            recorder.statements()
+        );
+        let screen = f.screen();
+        assert!(screen.contains(title), "{key}\n{screen}");
+        assert!(screen.contains(kind), "{key}\n{screen}");
+    }
+}
+
+#[test]
+fn the_palette_opens_the_running_queries_and_they_take_a_signal() {
+    let (mut f, recorder) = Fixture::recorded(two_sessions());
+    f.palette("running queries");
+    assert_eq!(reads(&recorder, "a.state = 'active'"), 1);
+    assert!(f.app.table().is_some_and(|tab| tab.takes_signals()));
+    f.code(KeyCode::Char('q'));
+    let screen = f.screen();
+    assert!(screen.contains("Session 0 of name0."), "{screen}");
+    f.confirm();
+    f.loaded();
+    assert_eq!(
+        signals(&recorder),
+        ["SELECT pg_catalog.pg_cancel_backend(0)"]
+    );
+    assert_eq!(reads(&recorder, "a.state = 'active'"), 2);
+}
+
+#[test]
+fn the_sizes_and_the_unused_indexes_take_no_signal() {
+    for text in ["table sizes", "unused indexes", "statements"] {
+        let (mut f, recorder) = Fixture::recorded(two_sessions());
+        f.palette(text);
+        assert!(
+            f.app.table().is_some_and(|tab| !tab.takes_signals()),
+            "{text}"
+        );
+        f.code(KeyCode::Char('q'));
+        assert!(signals(&recorder).is_empty(), "{text}");
+    }
+}
+
+#[test]
+fn the_monitor_lists_fit_the_smallest_terminal() {
+    let (mut f, _) = Fixture::recorded(two_sessions());
+    f.palette("table sizes");
+    let screen = f.screen_at(80, 24);
+    assert!(screen.contains("(sizes)"), "{screen}");
+}
+
+#[test]
+fn sqlite_refuses_each_monitor_list_with_a_reason() {
+    for (key, reason) in [
+        ('Q', sqln::ui::text::QUERIES_REFUSED),
+        ('Z', sqln::ui::text::TABLE_SIZES_REFUSED),
+        ('U', sqln::ui::text::UNUSED_INDEXES_REFUSED),
+        ('W', sqln::ui::text::STATEMENTS_REFUSED),
+    ] {
+        let mut f = Fixture::sqlite(
+            "monitor-sqlite.db",
+            "CREATE TABLE users (id INT);",
+            Settings::default(),
+        );
+        f.press(ctrl('w'));
+        f.code(KeyCode::Char('h'));
+        f.press(ctrl('w'));
+        f.press(shift(KeyCode::Char(key)));
+        assert!(f.app.tables().is_empty(), "{key}");
+        f.assert_sees(reason);
+    }
+}
+
+#[test]
+fn the_keys_of_the_explorer_open_each_monitor_list_once() {
+    for (key, word, kind) in [
+        ('Q', "a.state = 'active'", "(queries)"),
+        ('Z', "pg_total_relation_size", "(sizes)"),
+        ('U', "idx_scan = 0", "(unused indexes)"),
+        ('W', "pg_stat_statements", "(statements)"),
+    ] {
+        let (mut f, recorder) = Fixture::recorded(two_sessions());
+        crate::common::select_row(&mut f.app, 0, &[RowKind::Schema], "public");
+        for _ in 0..2 {
+            f.press(shift(KeyCode::Char(key)));
+            f.loaded();
+        }
+        assert_eq!(f.app.tables().len(), 1, "{key}");
+        assert_eq!(reads(&recorder, word), 1, "{key}");
+        let screen = f.screen();
+        assert!(screen.contains(kind), "{key}\n{screen}");
+    }
+}
+
+#[test]
+fn sqlite_refuses_the_keys_of_the_explorer_with_a_reason() {
+    for (key, reason) in [
+        ('Q', sqln::ui::text::QUERIES_REFUSED),
+        ('Z', sqln::ui::text::TABLE_SIZES_REFUSED),
+        ('U', sqln::ui::text::UNUSED_INDEXES_REFUSED),
+        ('W', sqln::ui::text::STATEMENTS_REFUSED),
+    ] {
+        let mut f = Fixture::sqlite(
+            "monitor-keys-sqlite.db",
+            "CREATE TABLE users (id INT);",
+            Settings::default(),
+        );
+        f.press(ctrl('w'));
+        f.code(KeyCode::Char('h'));
+        f.press(shift(KeyCode::Char(key)));
+        assert!(f.app.tables().is_empty(), "{key}");
+        f.assert_sees(reason);
+    }
 }

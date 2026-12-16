@@ -10,7 +10,12 @@ use crate::ui::text;
 impl App {
     /// Writes the scope of the dialog. The caller built and validated the values.
     pub(super) fn write_settings(&mut self, preferences: config::Preferences, scope: Scope) {
-        let Some(store) = self.persist.as_ref().map(|persist| persist.store.clone()) else {
+        let Some(store) = self
+            .config
+            .persist
+            .as_ref()
+            .map(|persist| persist.store.clone())
+        else {
             return;
         };
         // Use the current files for the other scope, not only the dialog snapshot.
@@ -55,7 +60,7 @@ impl App {
             .and_then(|(_, hash)| *hash);
         match config::change_preferences(root, scope, preferences, known) {
             Ok(hash) => {
-                if let Some(persist) = &mut self.persist
+                if let Some(persist) = &mut self.config.persist
                     && let Some((_, known)) =
                         persist.hashes.iter_mut().find(|(item, _)| *item == scope)
                 {
@@ -72,6 +77,7 @@ impl App {
                 self.modals.settings_form = None;
                 self.reload_config();
                 if self
+                    .config
                     .persist
                     .as_ref()
                     .is_some_and(|persist| persist.error.is_none())
@@ -81,7 +87,7 @@ impl App {
             }
             Err(message) => {
                 if let Some(form) = &mut self.modals.settings_form {
-                    form.note = Some(message);
+                    form.note = Some(message.to_string());
                 }
             }
         }
@@ -90,7 +96,12 @@ impl App {
     /// Writes the theme files of the dialog. Record each success immediately so
     /// that a retry after a later failure does not conflict with our own write.
     pub(super) fn write_theme_files(&mut self, changes: &ThemeChanges) -> Result<(), String> {
-        let Some(store) = self.persist.as_ref().map(|persist| persist.store.clone()) else {
+        let Some(store) = self
+            .config
+            .persist
+            .as_ref()
+            .map(|persist| persist.store.clone())
+        else {
             return Ok(());
         };
         let root = |scope: Scope| -> Result<crate::store::Root, String> {
@@ -112,14 +123,14 @@ impl App {
                 form.theme_written(&theme.id, hash);
             }
         }
-        if let Some(persist) = &mut self.persist {
+        if let Some(persist) = &mut self.config.persist {
             persist.theme_hashes = super::persist::theme_manifests(&persist.store);
         }
         Ok(())
     }
 
     pub(super) fn remove_theme_files(&mut self, changes: &ThemeChanges) -> Result<(), String> {
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return Ok(());
         };
         for theme in &changes.removed {

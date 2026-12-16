@@ -58,6 +58,7 @@ impl Connector for PrometheusConnector {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            startup_sql: false,
             namespace: Namespace::None,
             transactions: false,
             table_filters: false,

@@ -17,6 +17,7 @@ mod kafka;
 mod menus;
 mod results;
 mod settings;
+mod transfer;
 mod workspace;
 
 pub use agent::*;
@@ -36,4 +37,5 @@ pub use kafka::*;
 pub use menus::*;
 pub use results::*;
 pub use settings::*;
+pub use transfer::*;
 pub use workspace::*;

@@ -43,13 +43,13 @@ Formatting changes only line breaks and spaces. One undo reverts it.
 
 ![Autocomplete list with the columns of the customers table](images/autocomplete.png)
 
-Suggestions use the catalog of the connection: schemas, tables, views, columns, aliases, keywords, types, and functions.
+Suggestions use the catalog of the connection: schemas, tables, views, columns, aliases, keywords, types, and functions (the built-in ones and, on PostgreSQL and MySQL, yours). After `JOIN`, a table that a foreign key relates to the ones in the query comes with its alias and the condition.
 
 ### Syntax warnings
 
 SQLN checks SQL syntax 400 ms after you stop typing. The check runs locally and runs no SQL.
 A row below the editor shows the warning. Warnings never block a run.
-The parser can be wrong. See [the limits](UI.md#local-sql-syntax-warnings).
+The parser can be wrong. See [the limits](ui/02-console-view-2.md#local-sql-syntax-warnings).
 Use **Show SQL syntax warnings** in the palette to read the full report.
 
 ## Run
@@ -69,6 +69,12 @@ The **Messages** tab shows the commands, the results, the notices, and each adde
 SQLN keeps that history in memory while the console is open.
 
 ![Console after a script whose second statement failed](images/run-error.png)
+
+### COPY with the client
+
+On PostgreSQL, `COPY ... TO STDOUT` shows its text in a result with one column, `data`, and one row for each line. The row cap of the connection applies. The `FORMAT binary` option is refused, because the grid shows only text. A connection with **Hide columns** refuses `COPY ... TO STDOUT`, because SQLN cannot apply the hidden columns to the values of the one `data` column. A line that is not valid UTF-8 shows as binary.
+
+`COPY ... FROM STDIN` sends a file of your computer to the table. Run it alone in the console: SQLN asks for the file when you run it, after the checks and the confirmation of the run, and a script that mixes it with other statements is refused. **Stop** ends the transfer, and the server undoes the rows that it received. A read-only connection refuses it before it asks for the file, as it refuses any write. The result gives the number of rows that the server copied.
 
 ### Tab badges
 
@@ -135,11 +141,19 @@ Press `Ctrl+W H`.
 - It leaves out statements that it recognizes as secrets. Other literals can still hold private data.
 - Turn it off with **Query history** in Settings. Old entries stay in `history.jsonl`.
 
+### Profile of the statements
+
+With **Query history** on, each statement that succeeded also leaves its time in `profiles.jsonl`, under a fingerprint of its text: lower case, one space between tokens, and `?` in place of each number and string. The file holds no value.
+
+- A run that takes 1.5 times the last run of the same statement, and at least 50 ms more, adds **Slower than the last run** to **Messages**. A run that is faster by the same measure adds **Faster than the last run**.
+- A plan (`Ctrl+W Shift+E`) saves its steps. When the steps differ from the last plan of the same statement, **Messages** names the first step that changed, such as `SCAN t -> SEARCH t USING COVERING INDEX t_a (a=?)`.
+- The file stays under 2 MiB: the start of the file goes first. A statement with a recognized secret never enters it, and a command of a language without SQL, such as Redis, never enters it: its values are bare words.
+
 ## Query plans
 
 ![Plan tab with the steps of a SQLite query](images/query-plan.png)
 
-`Ctrl+W E` shows the plan without running the statement. `Ctrl+W A` runs it and shows real time and rows.
+`Ctrl+W E` shows the plan without running the statement. `Ctrl+W A` runs it and shows real time and rows. The **Hint** column marks `hot`, `seq scan`, and `estimate off` nodes.
 See [Query plans](../README.md#query-plans) for the support of each database.
 
 ## Transactions
@@ -156,6 +170,12 @@ See [Query plans](../README.md#query-plans) for the support of each database.
 Closing a console with an open transaction asks you to commit, roll back, or cancel.
 The status line shows the age of an open transaction after 1 minute. It uses the error color after 5 minutes.
 See [Transactions and execution](../README.md#transactions-and-execution) for the pool and row limits.
+
+### Keep the session between runs
+
+Each run takes a session from the pool and returns it cleaned, so a `SET`, a `USE`, or a temporary table does not reach the next run. The `pinSession` command of the palette keeps the session of the console on screen open between runs; run it again to release it. **Pin sessions** in [Settings](SETTINGS.md) pins each console when it receives a connection. That preference keeps one place of the pool free for table tabs and other work: a console beyond that runs on the pool, and its first run says so. A pinned session holds a place of the pool, and **Disconnect** releases it.
+
+When a console that is not pinned, holds no transaction, and has no startup SQL runs a session `SET`, a `USE`, or `CREATE TEMP TABLE`, the status bar says once that the session does not stay between runs. The **Startup SQL** of a [connection](CONNECTIONS.md) runs the same statements on each session.
 
 ## Repeat a run
 

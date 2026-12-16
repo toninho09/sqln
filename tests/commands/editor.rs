@@ -230,6 +230,10 @@ fn the_palette_offers_the_commands_of_a_session_source() {
         Action::ExplainAnalyze,
         Action::OpenSessions,
         Action::OpenLocks,
+        Action::OpenQueries,
+        Action::OpenTableSizes,
+        Action::OpenUnusedIndexes,
+        Action::OpenStatements,
         Action::ChooseSchema,
     ] {
         assert!(palette_offers(&mut app, action), "{action:?} missing");
@@ -248,8 +252,23 @@ fn the_palette_offers_the_commands_of_a_session_source() {
         Action::NavigatorDisconnect,
         Action::NavigatorSessions,
         Action::NavigatorLocks,
+        Action::NavigatorQueries,
+        Action::NavigatorTableSizes,
+        Action::NavigatorUnusedIndexes,
+        Action::NavigatorStatements,
     ] {
         assert!(palette_offers(&mut app, action), "{action:?} missing");
+    }
+    // The navigator commands replace the global equivalents so the palette shows no duplicates.
+    for action in [
+        Action::OpenSessions,
+        Action::OpenLocks,
+        Action::OpenQueries,
+        Action::OpenTableSizes,
+        Action::OpenUnusedIndexes,
+        Action::OpenStatements,
+    ] {
+        assert!(!palette_offers(&mut app, action), "{action:?} duplicated");
     }
     // The sessions tab: the signals that act on the session of a row.
     app.on_event(Event::Key(ctrl('p')));
@@ -267,4 +286,57 @@ fn the_palette_offers_the_commands_of_a_session_source() {
     for action in [Action::GridCancelQuery, Action::GridEndSession] {
         assert!(palette_offers(&mut app, action), "{action:?} missing");
     }
+}
+
+#[test]
+fn the_join_candidate_fits_the_list_at_the_smallest_size() {
+    use sqln::connection::CatalogState;
+
+    let path = crate::common::temp_db!("commands-join-candidate");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT);
+             CREATE TABLE a_table_with_a_long_name_for_the_list(
+                 id INTEGER PRIMARY KEY,
+                 customer_id INTEGER REFERENCES customers(id));",
+        )
+        .unwrap();
+    let mut s = Screen {
+        app: App::new(
+            Options {
+                database: Some(path),
+                ..Options::default()
+            },
+            Rc::new(RefCell::new(MemoryClipboard::default())),
+            Theme::plain(),
+        ),
+        clipboard: Rc::new(RefCell::new(MemoryClipboard::default())),
+    };
+    // The navigator reads the catalog when its rows open.
+    crate::common::select_row(
+        &mut s.app,
+        0,
+        &[sqln::navigator::RowKind::Table],
+        "customers",
+    );
+    s.wait(|app| app.connections()[0].catalog_state() == CatalogState::Loaded);
+    s.prefix('l');
+    s.paste("SELECT * FROM a_table_with_a_long_name_for_the_list t JOIN ");
+    s.control(' ');
+    // The columns of the table arrive after the first list, with their keys.
+    s.wait(|app| {
+        app.console().editor.suggestions().is_some_and(|list| {
+            list.completion
+                .items
+                .iter()
+                .any(|item| item.detail.as_deref() == Some("fk"))
+        })
+    });
+    let screen = s.draw(80, 24);
+    let row = screen
+        .lines()
+        .find(|line| line.contains("customers") && line.contains("fk"))
+        .unwrap_or_else(|| panic!("the candidate is not on the screen:\n{screen}"));
+    assert!(row.chars().count() <= 80, "{row}");
 }

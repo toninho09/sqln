@@ -247,7 +247,7 @@ fn a_refusal_stops_the_catalog_until_an_action_of_the_user() {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(!f.screen().contains("refused the last password"));
-        assert_eq!(f.app.connections()[0].catalog_state, CatalogState::Failed);
+        assert_eq!(f.app.connections()[0].catalog_state(), CatalogState::Failed);
         // The navigator refresh is an action of the user, so it asks for a password.
         f.app.on_event(Event::Key(crate::common::ctrl('w')));
         f.code(KeyCode::Char('h'));

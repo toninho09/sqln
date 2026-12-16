@@ -1,6 +1,76 @@
 # Decisions — Files and persistence
 
+<!-- Agents: newest first. List the headings with scripts/doc-section.sh --toc docs/decisions/files-and-persistence.md, then read one: scripts/doc-section.sh docs/decisions/files-and-persistence.md 'heading'. -->
+
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
+
+## XLSX limits and Parquet types — 2026-12-15
+
+The owner approved the following rules for the binary export formats.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| XLSX rows | More than 1,048,576 rows, header included, fails the export with a message that suggests CSV or Parquet; more than 16,384 columns fails too | A second sheet, or a silent cut | Excel cannot open a larger sheet, and a cut loses rows without notice |
+| XLSX cells | A cell longer than 32,767 UTF-16 units is cut on a character, and the end message counts the cut cells | A failure | The rest of the file is still useful |
+| XLSX numbers | A number with more than 15 significant digits is written as text | A number cell | Excel keeps 15 digits, so a large `bigint` would change |
+| Parquet types | The declared type of a column chooses the Arrow type, including booleans, dates, timestamps, and unsigned integers; a column without a known type is `Utf8` | Guess a numeric type from the first 1,024 rows | A guess failed a later row in the middle of the export, or lost digits |
+| Parquet refusal | A value that the declared type cannot hold, such as `NaN` in `numeric(p,s)`, fails the export with the column, the value, and a `CAST` hint | Write it as null | A null changes data without notice |
+| Transfer key | An upsert takes a key from the `Key` field of the transfer window, empty for the primary key; each name must be an inserted column of the target | Only the primary key | A table often matches rows by a unique code, not by its generated id |
+| MySQL upsert | MySQL 8.0.19 or newer, read with `VERSION()` together with the target columns, gets `AS sqln_new ... col = sqln_new.col`; older MySQL, MariaDB, and TiDB keep `VALUES(col)` | Always `VALUES()` | `VALUES()` in `ON DUPLICATE KEY UPDATE` is deprecated in MySQL 8.0.20 |
+| Key check | The transfer read of the target lists its unique indexes without a predicate or an expression; a key that is neither the primary key nor one of them is refused before the script | Let the database refuse at run time | MySQL accepts any key and matches rows by another unique key without a message |
+| Key list and form | `Ctrl+O` in **Key** marks columns of the catalog, read on demand; the summary line names the upsert form before `F5` | Typing names only | The user sees the column names and what the statement will do |
+
+## Statement runs window — 2026-12-15
+
+The owner approved a window that shows the recorded profile of each statement.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Source | The window reads `profiles.jsonl` for the connection of the console, up to 5,000 entries | A new file or a database | The profile already records the runs without values |
+| Views | The list groups by fingerprint; `Enter` shows the runs, the relative speed against the previous run, and the first changed plan step | A grid tab per statement | The modal list reuses the history window and the same filters |
+| Navigation | `statementRuns` has no default key; it is a palette command with the history rules | A new default key | Keys stay with the most frequent commands |
+| Limits | Values never appear; a secret keeps out as the profile writer already enforces; the query history option gates the window | A new setting | The profile already follows `queryHistory` |
+
+## Catalog cache on disk — 2026-12-15
+
+The owner approved storing the loaded catalog in the global folder.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Place and format | `catalog/<scope>-<id>.json` under the global folder, private `0600`, atomic writes, versioned JSON with a key of the connection identity | A project file or a database | The cache is local state outside Git and holds no credentials |
+| Key | Engine, normalized source, user, database, TLS, and visible schemas; a local SQLite or DuckDB file adds its size and change time, so a change by another program reads the file again (its write-ahead log stays out, as it comes and goes with each connection); the password and other secrets stay out | The connection ID alone | An edited destination must not reuse another catalog |
+| Read | The catalog loads out of the interface thread without opening a connection or asking credentials, and a miss reads the server; `r` and DDL/import refresh still read the server | Reading from the server on each start | The cache makes large catalogs appear at once |
+| Writes | After a catalog read and after a column read, the write runs out of the interface thread; a failed write gives a warning and never stops work | A cache error that blocks the explorer | The cache is disposable |
+| Exclusions | Redis/Valkey, memory databases, and partial catalogs are not cached; corrupted or oversized files are ignored and removed | Caching data keys or truncated lists | Keys are data and partial lists mislead |
+| Option | The cache is always on for eligible saved connections; `catalog::trim` runs at start | A separate setting in this first version | Metadata only, with no values |
+
+## COPY TO STDOUT refuses hidden columns — 2026-12-14
+
+## The profile of the statements — 2026-12-13
+
+The owner wanted to know that a statement became slower, or that its plan changed, without keeping the values of the queries.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Key | A fingerprint of the statement: lower case, single spaces, no comment, `?` for each number and string and one `?` for an `IN` list, and a 64-bit hash of that text | The statement text; the history entry | The text of a statement can hold private values, and a literal changes the text of the same query |
+| File | Global `profiles.jsonl`, one line for each statement that succeeded: `at`, `connection`, `fingerprint`, `text` (the normalized text), `ms`, and `plan` (depth, name, and object of each step, only for a plan). Written at the end of the frame with one append, as the history does; a failed write shows one warning and never stops a run | Write in the history file; a database | The history has other rules and readers. The profile is small and append-only |
+| Retention | The file stays under 2 MiB: at the start of the application, a larger file loses its first half, at a line boundary | 20 entries for each fingerprint | A size bound needs no read of the whole file on each write; the last run of a statement is all that the comparison reads |
+| Switch | The profile follows **Query history**; a statement with a recognized secret or over 64 KiB never enters it, and a command of a language without SQL never enters it, because its values are bare words | A new setting | The user already chose to keep a record of the statements; a second switch would say the same thing |
+| Report | A run slower than 1.5 times the last run of the statement and at least 50 ms more adds a warning to **Messages**; a run faster by the same measure adds an info note; a plan whose steps differ from the last plan of the statement names the first step that changed | A dialog; a grid of differences | A note needs no step from the user and stays in the log of the console. A grid of the differences by step is future work |
+
+## The audit log of production connections — 2026-12-12
+
+The owner needed a record of what ran on a production connection, apart from the query history, which skips imports, internal reads, and recognized secrets.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Trigger | Automatic, for each connection with `"production": true`, behind one global-or-project option, **Audit log** (`auditProduction`, default Off) | One option for each connection; always on | The option is one switch; the connection already says whether it is production |
+| File | Global `audit.jsonl`, one JSON line for each statement: `at`, `connection` (the name when the statement ran), `source` (`interface`, `agent`, `batch`, `watch`, `edit`, `import`), `sql`, `truncated` (only when true), `status` (`ok`, `error`, `cancelled`), `rows` (when known), `elapsedMs`. It keeps no result value, no database error text, and no bound parameter | Reuse `history.jsonl`; store the error text | The history has other rules (secret filter, immediate repeats). Error text can echo values |
+| What records | Every statement that SQLN sends through the execution task: console and table reads, the data edit writes (`INSERT`, `UPDATE`, `DELETE`, `COMMIT`, `ROLLBACK`), imports, the agent, and the command line. Plans, the reads of the navigator, the lock reads of the edit, and internal catalog reads (DDL, diagrams, schema compare, and import columns) stay out. A statement that a protection refuses before it reaches the task leaves no line. A signal to a session shows as `interface`, and its SQL names the kill | Record the reads of the catalog too | Those reads are not the user's statements and would hide them |
+| Secrets | The SQL is kept as typed, with no secret filter: an audit that hides statements proves nothing. Statements over 64 KiB keep their first 64 KiB and the line says `truncated`. The C1 control characters leave the line escaped | Filter like the history | Same reason. Documented in `docs/SECURITY.md` |
+| Rotation | A file of 8 MiB or more moves to `audit.jsonl.1` before the next write, and each older file moves up one number. Ten rotated files stay, and the next rotation removes the oldest. A lock in `locks/audit.lock` orders the instances | Never rotate; rotate by date | The file stays bounded. Copy the files before a removal if you must keep them |
+| Writing | A writer thread owns the file and flushes at the end of the application and of a command line run. The first failed write shows one status warning. A failed write never stops a statement | Write on the execution task | No statement waits for the disk |
+| Command line | A run of `--execute` on a saved production connection records when the option is on. `describe` and `check` write nothing. A connection of the command line without a saved definition has no production mark | — | The mode keeps its other rules: no workspace, console, history, or preference file |
 
 ## An export whose file does not get its name — 2026-12-04
 

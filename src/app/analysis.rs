@@ -32,13 +32,17 @@ impl App {
             .table()
             .map_or_else(|| !self.console().is_busy(), |tab| !tab.is_busy());
         let result = self.active_result();
-        let usable = idle && result.is_some_and(|result| !result.plan && result.edits.is_empty());
+        let usable = idle
+            && result.is_some_and(|result| !result.plan && !result.diff && result.edits.is_empty());
         match action {
             Action::GridComparePrevious => {
                 usable
                     && self.console_on_screen()
                     && result.is_some_and(|result| result.is_complete())
                     && !self.comparison_tabs().is_empty()
+            }
+            Action::GridCompareConnection => {
+                usable && self.console_on_screen() && result.is_some_and(|r| r.is_complete())
             }
             Action::GridProfile => usable,
             Action::GridChart => {
@@ -51,7 +55,17 @@ impl App {
         }
     }
 
+    /// Opens the choice of the key columns to compare the active result with the rows
+    /// of the table `other`.
+    pub(super) fn start_compare_with(&mut self, other: u64) {
+        self.analysis_picker(Step::Keys(other, Vec::new()), 0);
+    }
+
     pub(super) fn perform_analysis(&mut self, action: Action) {
+        if action == Action::GridCompareConnection {
+            self.start_remote_pick();
+            return;
+        }
         if !self.analysis_available(action) {
             self.status = Some(text::ANALYSIS_UNAVAILABLE.into());
             return;
@@ -65,7 +79,7 @@ impl App {
                     &result.table,
                     result.view.col,
                     self.analysis_complete(),
-                    &self.budget,
+                    &self.runtime.budget,
                 );
                 self.start_analysis(job);
             }
@@ -90,6 +104,7 @@ impl App {
             .filter(|result| {
                 result.table.generation != active.table.generation
                     && !result.plan
+                    && !result.diff
                     && result.is_complete()
                     && result.table.columns == active.table.columns
             })
@@ -200,7 +215,7 @@ impl App {
                     cursor,
                     kind,
                     self.analysis_complete(),
-                    &self.budget,
+                    &self.runtime.budget,
                 );
                 self.start_analysis(job);
             }
@@ -238,7 +253,7 @@ impl App {
                     &previous.table,
                     keys,
                     (&names.0, &names.1),
-                    &self.budget,
+                    &self.runtime.budget,
                 ) {
                     Ok(job) => self.start_analysis(job),
                     Err(reason) => self.status = Some(reason.into()),
@@ -258,7 +273,9 @@ impl App {
             scroll: 0,
             dragging: false,
             other: None,
+            showing_json: false,
             row: None,
+            edit: None,
         });
     }
 
@@ -281,6 +298,18 @@ impl App {
             Ok(false) => self.background.analysis = Some(job),
             Ok(true) => {
                 let report = job.finish();
+                if let Some(diff) = report.table {
+                    self.modals.overlay = None;
+                    let number = self.active_result().map_or(1, |result| result.number);
+                    self.console_mut().show_diff(
+                        number,
+                        diff.columns,
+                        diff.rows,
+                        diff.bytes,
+                        diff.summary,
+                    );
+                    return;
+                }
                 self.modals.overlay = Some(Overlay {
                     _analysis_memory: Some(report.memory),
                     _ai_memory: None,
@@ -290,7 +319,9 @@ impl App {
                     scroll: 0,
                     dragging: false,
                     other: None,
+                    showing_json: false,
                     row: None,
+                    edit: None,
                 });
             }
             Err(reason) => {

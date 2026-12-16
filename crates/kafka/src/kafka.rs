@@ -104,6 +104,7 @@ impl Connector for KafkaConnector {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            startup_sql: false,
             namespace: Namespace::None,
             transactions: false,
             table_filters: false,

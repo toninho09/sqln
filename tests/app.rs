@@ -18,6 +18,7 @@ mod stop;
 mod transactions;
 mod value_window;
 
+use crate::common::mouse;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -25,9 +26,7 @@ use std::time::{Duration, Instant};
 
 use crate::common::Drive as _;
 use crate::common::{ctrl, key, shift, temp_db};
-use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use edtui::Index2;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -76,15 +75,6 @@ impl Fixture {
 
     fn new(name: &str) -> Self {
         Self::with(name, KeyboardMode::Conventional, Settings::default(), "")
-    }
-
-    fn wheel(&mut self, kind: MouseEventKind, column: u16, row: u16) {
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind,
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        }));
     }
 
     fn message_history(name: &str) -> Self {
@@ -195,16 +185,7 @@ fn quit_column(f: &mut Fixture) -> u16 {
 }
 
 fn click(f: &mut Fixture, column: u16, row: u16) {
-    f.wheel(MouseEventKind::Down(MouseButton::Left), column, row);
-}
-
-fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Event {
-    Event::Mouse(MouseEvent {
-        kind,
-        column,
-        row,
-        modifiers: KeyModifiers::NONE,
-    })
+    f.mouse(MouseEventKind::Down(MouseButton::Left), column, row);
 }
 
 fn grid_of(f: &mut Fixture, sql: &str) {
@@ -249,13 +230,7 @@ fn finish_with_stop(f: &mut Fixture, statuses: Vec<sqln::exec::StatementStatus>)
             index,
         };
         let end = Some(Default::default());
-        let event = ExecEvent::StatementFinished {
-            fix: None,
-            key,
-            status,
-            end,
-            error_offset: None,
-        };
+        let event = ExecEvent::statement_ended(key, status, end);
         f.app.console_mut().on_event(event, &budget);
     }
     let event = ExecEvent::ExecutionFinished {
@@ -352,12 +327,11 @@ impl Fixture {
             .find(|(_, row)| row.contains(text))
             .unwrap_or_else(|| panic!("{text:?} is not on the screen:\n{screen}"));
         let byte = row.find(text).unwrap();
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: row[..byte].chars().count() as u16,
-            row: y as u16,
-            modifiers: KeyModifiers::NONE,
-        }));
+        self.app.on_event(mouse(
+            MouseEventKind::Down(MouseButton::Left),
+            row[..byte].chars().count() as u16,
+            y as u16,
+        ));
     }
 }
 

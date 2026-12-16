@@ -68,12 +68,11 @@ fn subquery_commands_use_custom_keys_and_confirm_only_the_inner_sql_in_both_mode
                 .find(|(_, line)| line.contains("[Run]"))
                 .unwrap();
             let column = line[..line.find("[Run]").unwrap()].chars().count();
-            s.app.on_event(Event::Mouse(crossterm::event::MouseEvent {
-                kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
-                column: column as u16,
-                row: row as u16,
-                modifiers: KeyModifiers::NONE,
-            }));
+            s.app.on_event(mouse(
+                crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+                column as u16,
+                row as u16,
+            ));
         } else {
             s.code(KeyCode::Right);
             s.code(KeyCode::Enter);

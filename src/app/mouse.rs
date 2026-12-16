@@ -13,13 +13,14 @@ use crate::export_form::Field;
 use crate::filter_list::ListRequest;
 use crate::form::FormRequest;
 use crate::input::Action;
-use crate::navigator::{MIN_MAIN_WIDTH, MIN_WIDTH, Navigator, RowKind};
+use crate::navigator::{MIN_MAIN_WIDTH, MIN_WIDTH, Navigator, Row, RowKind};
 use crate::result::ResultTab;
 use crate::settings::{Field as SettingsField, SettingsRequest};
 use crate::store::Scope;
 use crate::store::config::ExplorerSide;
 use crate::table::TableFocus;
 use crate::ui::console::Control;
+use crate::ui::kit::input::click_char;
 use crate::ui::navigator::TREE_PAD;
 use crate::ui::text;
 use crate::ui::{
@@ -27,6 +28,7 @@ use crate::ui::{
     section_at, tab_at,
 };
 
+mod context;
 mod windows;
 
 const WHEEL_ROWS: isize = 3;
@@ -72,7 +74,7 @@ pub(super) enum DropAt {
 
 impl App {
     pub(super) fn on_overlay_mouse(&mut self, mouse: MouseEvent) {
-        let area = self.layout.overlay;
+        let area = self.view.layout.overlay;
         let Some(overlay) = &mut self.modals.overlay else {
             return;
         };
@@ -116,17 +118,18 @@ impl App {
             return;
         }
         let position = Position::new(mouse.column, mouse.row);
-        if !self.layout.agent_card.area.contains(position) && self.on_review_mouse(mouse) {
+        if !self.view.layout.agent_card.area.contains(position) && self.on_review_mouse(mouse) {
             return;
         }
         match mouse.kind {
             // The access card is above the panels, so it takes their clicks.
             MouseEventKind::Down(MouseButton::Left)
-                if self.layout.agent_card.area.contains(position) =>
+                if self.view.layout.agent_card.area.contains(position) =>
             {
                 self.on_agent_card(position);
             }
             MouseEventKind::Down(MouseButton::Left) => self.on_press(mouse, position),
+            MouseEventKind::Down(MouseButton::Right) => self.on_context_press(mouse, position),
             MouseEventKind::Drag(MouseButton::Left) if self.input.drag.is_some() => {
                 self.on_drag(mouse)
             }
@@ -138,7 +141,7 @@ impl App {
             | MouseEventKind::ScrollDown
             | MouseEventKind::ScrollLeft
             | MouseEventKind::ScrollRight => self.on_wheel(mouse, position),
-            _ if self.layout.console.editor.contains(position) && self.editor_has_focus() => {
+            _ if self.view.layout.console.editor.contains(position) && self.editor_has_focus() => {
                 self.console_mut().editor.on_mouse(mouse);
             }
             _ => {}
@@ -151,25 +154,45 @@ impl App {
             Screen::Diagram(_) => return None,
             Screen::Compare(index) => {
                 let tab = &mut self.tabs.compares[index];
-                return tab.done.then_some((&mut tab.result, self.layout.compare));
+                return tab
+                    .done
+                    .then_some((&mut tab.result, self.view.layout.compare));
+            }
+            Screen::Transfer(index) => {
+                let tab = &mut self.tabs.transfers[index];
+                return tab
+                    .done
+                    .then_some((&mut tab.result, self.view.layout.transfer));
             }
             Screen::Table(index) => {
-                return Some((&mut self.tabs.tables[index].result, self.layout.table.grid));
+                return Some((
+                    &mut self.tabs.tables[index].result,
+                    self.view.layout.table.grid,
+                ));
             }
             Screen::Console => {}
         }
-        let area = self.layout.console.results;
+        let area = self.view.layout.console.results;
         let console = &mut self.tabs.consoles[self.tabs.active];
         let active = console.active;
-        console.results.get_mut(active).map(|result| (result, area))
+        // A chart covers the grid, so the mouse must not move the hidden cells.
+        console
+            .results
+            .get_mut(active)
+            .filter(|result| result.chart.is_none())
+            .map(|result| (result, area))
     }
 
     fn on_press(&mut self, mouse: MouseEvent, position: Position) {
-        let layout = &self.layout;
+        let layout = &self.view.layout;
         if layout.divider == Some(mouse.column) && layout.body.contains(position) {
             self.input.drag = Some(Drag::Navigator);
         } else if layout.quit.contains(position) {
             self.request_exit();
+        } else if layout.menu.contains(position) {
+            self.input.pending_key = None;
+            self.input.command_page = None;
+            self.perform(Action::OpenPalette, false);
         } else if layout.agent_bar.review.contains(position) {
             self.input.pending_key = None;
             self.input.command_page = None;
@@ -188,7 +211,7 @@ impl App {
             }
         } else if layout.navigator_filter.contains(position) {
             self.focus_navigator();
-            self.navigator.open_filter();
+            self.workspace.navigator.open_filter();
         } else if layout.navigator.contains(position) {
             self.on_navigator_press(mouse);
         } else if layout.navigator_title.contains(position) {
@@ -196,7 +219,7 @@ impl App {
         } else {
             match self.tabs.screen {
                 Screen::Diagram(_) => self.on_diagram_press(mouse, position),
-                Screen::Compare(_) => self.on_compare_press(mouse, position),
+                Screen::Compare(_) | Screen::Transfer(_) => self.on_result_press(mouse, position),
                 Screen::Table(_) => self.on_table_press(mouse, position),
                 Screen::Console => self.on_console_press(mouse, position),
             }
@@ -204,14 +227,38 @@ impl App {
     }
 
     fn on_console_press(&mut self, mouse: MouseEvent, position: Position) {
-        let layout = &self.layout;
+        let layout = &self.view.layout;
         let in_tabs = layout.console.tabs.contains(position);
         let in_results = layout.console.results.contains(position);
         let in_editor = layout.console.editor.contains(position);
         let in_controls = layout.console.controls.contains(position);
-        if self.layout.console.parameters.header.contains(position) {
+        if self
+            .view
+            .layout
+            .console
+            .parameters
+            .header
+            .contains(position)
+        {
             self.perform(Action::ToggleParameters, false);
+        } else if let Some(index) = self
+            .view
+            .layout
+            .console
+            .parameters
+            .names
+            .iter()
+            .find(|(_, area)| area.contains(position))
+            .map(|(index, _)| *index)
+        {
+            // The name selects the row and keeps the field in focus and its text.
+            self.workspace.navigator_focused = false;
+            let console = self.console_mut();
+            console.focus = Focus::Parameters;
+            console.editor.close_suggestions();
+            console.parameters.selected = index;
         } else if let Some((index, column, rect)) = self
+            .view
             .layout
             .console
             .parameters
@@ -225,11 +272,11 @@ impl App {
                     .map(|(column, rect)| (*index, column, *rect))
             })
         {
-            let was_editing = !self.navigator_focused
+            let was_editing = !self.workspace.navigator_focused
                 && self.console().focus == Focus::Parameters
                 && self.console().parameters.selected == index
                 && self.console().parameters.column == 1;
-            self.navigator_focused = false;
+            self.workspace.navigator_focused = false;
             let console = self.console_mut();
             console.focus = Focus::Parameters;
             console.editor.close_suggestions();
@@ -263,13 +310,13 @@ impl App {
         } else if in_controls {
             self.on_control_press(position);
         } else if in_tabs {
-            match tab_at(self.console(), self.layout.console.tabs, mouse.column) {
+            match tab_at(self.console(), self.view.layout.console.tabs, mouse.column) {
                 Some(tab) => self.console_mut().active = tab,
                 None => self.input.drag = Some(Drag::Editor),
             }
-        } else if self.layout.console.range.contains(position) {
-            self.navigator_focused = false;
-            let layout = self.layout.console.range;
+        } else if self.view.layout.console.range.contains(position) {
+            self.workspace.navigator_focused = false;
+            let layout = self.view.layout.console.range;
             let console = self.console_mut();
             console.focus = Focus::Results;
             let field = console.results.get(console.active).and_then(|result| {
@@ -287,7 +334,7 @@ impl App {
                 bar.focus = field;
             }
         } else if in_results {
-            self.navigator_focused = false;
+            self.workspace.navigator_focused = false;
             let console = self.console_mut();
             console.focus = Focus::Results;
             if let Some(bar) = console
@@ -297,11 +344,11 @@ impl App {
             {
                 bar.focus = crate::result::RangeFocus::None;
             }
-            if !self.start_column_drag(mouse) {
-                self.point_at_cell(mouse, false);
+            if !self.on_chart_press(position) && !self.start_column_drag(mouse) {
+                self.press_cell(mouse);
             }
         } else if in_editor {
-            self.navigator_focused = false;
+            self.workspace.navigator_focused = false;
             self.console_mut().focus = Focus::Editor;
             self.console_mut().editor.on_mouse(mouse);
         }
@@ -322,7 +369,7 @@ impl App {
     }
 
     fn on_table_press(&mut self, mouse: MouseEvent, position: Position) {
-        let layout = &self.layout.table;
+        let layout = &self.view.layout.table;
         let area = layout.grid;
         if layout.controls.contains(position) {
             self.on_table_control_press(mouse.column);
@@ -334,10 +381,19 @@ impl App {
             }
         } else if layout.summary.contains(position) {
             self.on_pager_press(mouse.column);
-        } else if layout.filter.contains(position) {
-            self.focus_table(TableFocus::Filter);
-        } else if layout.order.contains(position) {
-            self.focus_table(TableFocus::Order);
+        } else if layout.filter.contains(position) || layout.order.contains(position) {
+            let (focus, spot) = if layout.filter.contains(position) {
+                (TableFocus::Filter, &layout.filter_text)
+            } else {
+                (TableFocus::Order, &layout.order_text)
+            };
+            let cursor = spot.as_ref().and_then(|spot| spot.char_under(position));
+            self.focus_table(focus);
+            if let Some(cursor) = cursor
+                && let Some(field) = self.table_mut().and_then(|tab| tab.focused_field())
+            {
+                field.set_cursor(cursor);
+            }
         } else if area.contains(position) {
             self.focus_table(TableFocus::Grid);
             if self.start_column_drag(mouse) {
@@ -348,25 +404,28 @@ impl App {
                 .and_then(|tab| header_column_at(&tab.result, area, mouse.column, mouse.row));
             match header {
                 Some(column) => self.sort_table(column),
-                None => self.point_at_cell(mouse, false),
+                None => self.press_cell(mouse),
             }
         }
     }
 
-    /// Puts the focus on the grid of the compare and the cursor on the cell under the
-    /// pointer. A drag of a column edge changes its width.
-    fn on_compare_press(&mut self, mouse: MouseEvent, position: Position) {
-        if !self.layout.compare.contains(position) {
+    /// A click on the grid of a finished compare or transfer: a column border starts a
+    /// width drag, and a cell or a row number moves the cursor.
+    fn on_result_press(&mut self, mouse: MouseEvent, position: Position) {
+        if !self
+            .active_grid()
+            .is_some_and(|(_, area)| area.contains(position))
+        {
             return;
         }
-        self.navigator_focused = false;
+        self.workspace.navigator_focused = false;
         if !self.start_column_drag(mouse) {
-            self.point_at_cell(mouse, false);
+            self.press_cell(mouse);
         }
     }
 
     fn on_table_control_press(&mut self, column: u16) {
-        let buttons = &self.layout.table.buttons;
+        let buttons = &self.view.layout.table.buttons;
         let control = buttons
             .iter()
             .find(|(_, rect)| column >= rect.x && column < rect.right());
@@ -389,7 +448,7 @@ impl App {
     }
 
     fn on_pager_press(&mut self, column: u16) {
-        let buttons = &self.layout.table.pager;
+        let buttons = &self.view.layout.table.pager;
         let control = buttons
             .iter()
             .find(|(_, rect)| column >= rect.x && column < rect.right());
@@ -404,15 +463,25 @@ impl App {
         }
     }
 
+    /// Focuses the explorer and selects the row under the pointer. It returns the index
+    /// and the row, or `None` below the last row.
+    fn select_navigator_row(&mut self, mouse: MouseEvent) -> Option<(usize, Row)> {
+        self.workspace.navigator_focused = true;
+        let area = self.view.layout.navigator;
+        let index = self.workspace.navigator.top + usize::from(mouse.row - area.y);
+        let rows = self.workspace.navigator.rows(&self.workspace.connections);
+        let row = rows.get(index).copied()?;
+        self.workspace
+            .navigator
+            .select_index(index, &self.workspace.connections);
+        Some((index, row))
+    }
+
     fn on_navigator_press(&mut self, mouse: MouseEvent) {
-        self.navigator_focused = true;
-        let area = self.layout.navigator;
-        let index = self.navigator.top + usize::from(mouse.row - area.y);
-        let rows = self.navigator.rows(&self.connections);
-        let Some(row) = rows.get(index).copied() else {
+        let area = self.view.layout.navigator;
+        let Some((index, row)) = self.select_navigator_row(mouse) else {
             return;
         };
-        self.navigator.select_index(index, &self.connections);
         // The mark of a branch stands after the indent of its row.
         let mark = usize::from(area.x + TREE_PAD) + row.indent() * 2;
         if usize::from(mouse.column) == mark && Navigator::is_branch(&row) {
@@ -421,7 +490,7 @@ impl App {
         }
         if matches!(row.kind, RowKind::Connection | RowKind::Folder) {
             self.input.drag = Some(Drag::Tree {
-                connection: self.connections[row.connection].id,
+                connection: self.workspace.connections[row.connection].id,
                 folder: row.kind == RowKind::Folder,
                 origin: index,
                 over: None,
@@ -432,6 +501,8 @@ impl App {
                 RowKind::Table | RowKind::View => self.open_table(&row),
                 RowKind::Console => self.open_tree_console(&row),
                 RowKind::Object(_) => self.open_row_definition(&row),
+                // As `Enter`: the console of the connection opens.
+                RowKind::Connection => self.perform(Action::NavigatorOpen, false),
                 _ => {}
             }
         }
@@ -439,6 +510,7 @@ impl App {
 
     fn on_control_press(&mut self, position: Position) {
         let control = self
+            .view
             .layout
             .console
             .control_buttons
@@ -478,26 +550,33 @@ impl App {
         let vertical = columns == 0;
         if vertical
             && self.console_on_screen()
-            && self.layout.console.parameters.area.contains(position)
+            && self.view.layout.console.parameters.area.contains(position)
         {
             let panel = &mut self.console_mut().parameters;
             panel.selected = panel
                 .selected
                 .saturating_add_signed(rows)
                 .min(panel.fields.len().saturating_sub(1));
-        } else if vertical && self.layout.navigator.contains(position) {
-            self.navigator.move_by(rows, &self.connections);
+        } else if vertical && self.view.layout.navigator.contains(position) {
+            self.workspace
+                .navigator
+                .move_by(rows, &self.workspace.connections);
         } else if vertical
             && self.console_on_screen()
             && self.console().showing_messages()
-            && self.layout.console.results.contains(position)
+            && self.view.layout.console.results.contains(position)
         {
             self.console_mut().scroll_messages(rows);
+        } else if self.console_on_screen()
+            && self.view.layout.console.results.contains(position)
+            && self.on_chart_wheel(rows > 0 || columns > 0)
+        {
         } else if let Some((result, area)) = self.active_grid()
             && area.contains(position)
         {
             result.view.move_by(rows, columns, &result.table, false);
-        } else if self.layout.console.editor.contains(position) && self.editor_has_focus() {
+        } else if self.console_on_screen() && self.view.layout.console.editor.contains(position) {
+            // The wheel scrolls the editor under the pointer and keeps the focus, as on the grid.
             self.console_mut().editor.on_mouse(mouse);
         }
     }
@@ -506,26 +585,26 @@ impl App {
         match self.input.drag {
             Some(Drag::Column { .. }) => self.drag_column(mouse),
             Some(Drag::Navigator) => {
-                let body = self.layout.body;
+                let body = self.view.layout.body;
                 let limit = body.width.saturating_sub(MIN_MAIN_WIDTH);
-                let width = match self.preferences.explorer_side {
+                let width = match self.config.preferences.explorer_side {
                     ExplorerSide::Left => mouse.column.saturating_sub(body.x),
                     // The divider is the column before the explorer.
                     ExplorerSide::Right => {
                         body.right().saturating_sub(mouse.column.saturating_add(1))
                     }
                 };
-                self.navigator.width = width.clamp(MIN_WIDTH.min(limit), limit);
+                self.workspace.navigator.width = width.clamp(MIN_WIDTH.min(limit), limit);
             }
             Some(Drag::Diagram { .. }) => self.drag_diagram(mouse),
             Some(Drag::Tree { .. }) => self.drag_tree(mouse),
             Some(Drag::Editor) => {
-                let area = self.layout.console.split;
+                let area = self.view.layout.console.split;
                 if area.height > 0 {
                     let rows = mouse.row.saturating_sub(area.y);
                     let ratio = u32::from(rows) * 100 / u32::from(area.height);
                     let ratio = u16::try_from(ratio).unwrap_or(MAX_EDITOR_RATIO);
-                    self.editor_ratio = ratio.clamp(MIN_EDITOR_RATIO, MAX_EDITOR_RATIO);
+                    self.view.editor_ratio = ratio.clamp(MIN_EDITOR_RATIO, MAX_EDITOR_RATIO);
                 }
             }
             None => {}
@@ -542,7 +621,7 @@ impl App {
         };
         let index = self.connection_index(connection)?;
         if folder {
-            arrange::folder_of(&self.connections[index]).map(Target::Folder)
+            arrange::folder_of(&self.workspace.connections[index]).map(Target::Folder)
         } else {
             Some(Target::Connection(index))
         }
@@ -550,11 +629,11 @@ impl App {
 
     /// Marks the place under the pointer, and says what the release does.
     fn drag_tree(&mut self, mouse: MouseEvent) {
-        let area = self.layout.navigator;
-        let rows = self.navigator.rows(&self.connections);
+        let area = self.view.layout.navigator;
+        let rows = self.workspace.navigator.rows(&self.workspace.connections);
         let place = area
             .contains(Position::new(mouse.column, mouse.row))
-            .then(|| self.navigator.top + usize::from(mouse.row - area.y))
+            .then(|| self.workspace.navigator.top + usize::from(mouse.row - area.y))
             .map(|index| {
                 if index < rows.len() {
                     DropAt::Row(index)
@@ -573,13 +652,13 @@ impl App {
         let source = self.drag_source();
         let global = source
             .as_ref()
-            .and_then(|source| arrange::scope_of(&self.connections, source).ok())
+            .and_then(|source| arrange::scope_of(&self.workspace.connections, source).ok())
             .map(|scope| scope == Scope::Global);
-        self.navigator.drop_target = match place {
+        self.workspace.navigator.drop_target = match place {
             Some(DropAt::Row(index)) => Some(index),
             _ => None,
         };
-        self.navigator.drop_end = match (place, global) {
+        self.workspace.navigator.drop_end = match (place, global) {
             (Some(DropAt::End), Some(global)) => Some(text::drop_end_row(global)),
             _ => None,
         };
@@ -588,12 +667,15 @@ impl App {
             return;
         };
         let name = |target: &Target| match target {
-            Target::Connection(index) => self.connections[*index].name.clone(),
-            Target::Folder(folder) => arrange::folder_label(&self.connections, folder),
+            Target::Connection(index) => self.workspace.connections[*index].name.clone(),
+            Target::Folder(folder) => arrange::folder_label(&self.workspace.connections, folder),
         };
         let DropAt::Row(index) = place else {
             self.status = Some(
-                match (arrange::drop_at_end(&self.connections, &source), global) {
+                match (
+                    arrange::drop_at_end(&self.workspace.connections, &source),
+                    global,
+                ) {
                     (Ok(_), Some(global)) => text::drop_end(&name(&source), global),
                     (Err(reason), _) => reason.to_owned(),
                     (Ok(_), None) => text::MOVE_NOT_SAVED.to_owned(),
@@ -603,14 +685,14 @@ impl App {
         };
         let row = rows[index];
         let target = row
-            .folder(&self.connections)
+            .folder(&self.workspace.connections)
             .map_or(Target::Connection(row.connection), Target::Folder);
         self.status = Some(
-            match arrange::drop_on(&self.connections, &source, &target) {
+            match arrange::drop_on(&self.workspace.connections, &source, &target) {
                 Err(reason) => reason.to_owned(),
                 Ok(_) => match (&source, &target) {
                     (Target::Connection(index), Target::Folder(folder))
-                        if arrange::leaves_folder(&self.connections, *index, folder) =>
+                        if arrange::leaves_folder(&self.workspace.connections, *index, folder) =>
                     {
                         text::drop_out(&name(&source), &name(&target))
                     }
@@ -630,8 +712,8 @@ impl App {
             Some(Drag::Tree { over, .. }) => over,
             _ => return,
         };
-        self.navigator.drop_target = None;
-        self.navigator.drop_end = None;
+        self.workspace.navigator.drop_target = None;
+        self.workspace.navigator.drop_end = None;
         let (Some(source), Some(place)) = (source, over) else {
             if over.is_none() && self.status.as_deref() == Some(text::DROP_OUTSIDE) {
                 self.status = None;
@@ -639,7 +721,12 @@ impl App {
             return;
         };
         let row = match place {
-            DropAt::Row(index) => match self.navigator.rows(&self.connections).get(index) {
+            DropAt::Row(index) => match self
+                .workspace
+                .navigator
+                .rows(&self.workspace.connections)
+                .get(index)
+            {
                 Some(row) => Some(*row),
                 None => return,
             },
@@ -691,6 +778,19 @@ impl App {
             result.view.move_to(row, col, &result.table, extend);
         }
     }
+
+    /// A click on a cell of the grid: it moves the cursor, and a second click on the same
+    /// cell opens the value as `Enter`.
+    fn press_cell(&mut self, mouse: MouseEvent) {
+        let on_cell = self.active_grid().is_some_and(|(result, area)| {
+            grid_row_number_at(result, area, mouse.column, mouse.row).is_none()
+                && grid_cell_at(result, area, mouse.column, mouse.row).is_some()
+        });
+        self.point_at_cell(mouse, false);
+        if on_cell && self.is_double_click(mouse) && self.command_available(Action::GridOpenValue) {
+            self.perform(Action::GridOpenValue, false);
+        }
+    }
 }
 
 impl App {
@@ -699,7 +799,7 @@ impl App {
             return;
         }
         let position = Position::new(mouse.column, mouse.row);
-        let layout = &self.layout.export;
+        let layout = &self.view.layout.export;
         let browse = layout.browse.is_some_and(|area| area.contains(position));
         let format = layout
             .formats
@@ -710,6 +810,7 @@ impl App {
             .iter()
             .find(|(_, area)| area.contains(position))
             .map(|(field, _)| *field);
+        let cursor = field.and_then(|field| click_char(&layout.texts, &field, position));
         let Some(form) = &mut self.modals.export_form else {
             return;
         };
@@ -720,6 +821,11 @@ impl App {
             form.open_format(format);
         } else if let Some(field) = field {
             form.focus_on(field);
+            if let Some(cursor) = cursor
+                && form.focus == field
+            {
+                form.set_cursor(cursor);
+            }
             let request = form.press();
             self.on_export_request(request);
         }
@@ -732,7 +838,7 @@ impl App {
             return;
         }
         let position = Position::new(mouse.column, mouse.row);
-        let layout = &self.layout.import;
+        let layout = &self.view.layout.import;
         let browse = layout.browse.filter(|(_, area)| area.contains(position));
         let section = layout
             .sections
@@ -748,6 +854,7 @@ impl App {
             .iter()
             .find(|(_, area)| area.contains(position))
             .map(|(field, _)| *field);
+        let cursor = field.and_then(|field| click_char(&layout.texts, &field, position));
         let Some(form) = &mut self.modals.import_form else {
             return;
         };
@@ -760,6 +867,11 @@ impl App {
             form.select_column(column);
         } else if let Some(field) = field {
             form.focus_on(field);
+            if let Some(cursor) = cursor
+                && form.focus == field
+            {
+                form.set_cursor(cursor);
+            }
             let action = form.press();
             self.on_import_action(action);
         }

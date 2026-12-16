@@ -8,15 +8,47 @@ mod rules;
 use super::auth::Use;
 use super::{App, DialogAction};
 use crate::console::Phase;
-use crate::data_edit::{DeleteToggle, Job, Outcome, Restore, SavedRow};
+use crate::data_edit::{DeleteToggle, Job, Outcome, Restore, SavedRow, keeps_number};
 use crate::edit_form::{Body, EditForm};
-use crate::exec::{ConsoleId, ExecEvent, ExecutionEnd};
-use crate::grid::Value;
+use crate::exec::{ConnectionId, ConsoleId, ExecEvent, ExecutionEnd};
+use crate::grid::paste::{PasteError, parse as parse_tsv};
+use crate::grid::{Value, hex, parse_hex};
 use crate::input::{Action, Chord, Lookup, Region};
+use crate::mask::ColumnMask;
 use crate::sql::literal::is_number;
-use crate::table::EditAfter;
+use crate::table::{EditAfter, TableFocus};
 use crate::ui::text;
 use crate::ui::wrap::WrappedText;
+
+/// The value that the cell form gives back.
+enum CellValue {
+    Text(String),
+    Binary(Vec<u8>),
+}
+
+/// The decision of a press of the buttons of the cell form.
+enum EditPress {
+    Review {
+        id: ConsoleId,
+        apply: bool,
+    },
+    Cancel(ConsoleId),
+    Set {
+        id: ConsoleId,
+        row: usize,
+        col: usize,
+        value: Option<CellValue>,
+    },
+    Note(String),
+}
+
+fn paste_error_text(error: PasteError) -> &'static str {
+    match error {
+        PasteError::Empty => text::EDIT_PASTE_EMPTY,
+        PasteError::TooLarge => text::EDIT_PASTE_TOO_LARGE,
+        PasteError::BadQuote => text::EDIT_PASTE_BAD_QUOTE,
+    }
+}
 
 impl App {
     /// True when the connection of the table tab is not read only and its source edits
@@ -30,18 +62,41 @@ impl App {
         })
     }
 
+    /// The reason that blocks every edit of a table that has a hidden column: the grid
+    /// holds `********`, so a write or a key of a `WHERE` would use the wrong value. The
+    /// mask that produced the rows counts, as Hide columns can change while the grid is
+    /// open, and so does the current one, which hides the column at the next read.
+    pub(super) fn masked_refusal(&self) -> Option<String> {
+        let tab = self.table()?;
+        let hidden_now = || {
+            self.connection(tab.connection)
+                .and_then(|connection| connection.definition())
+                .and_then(|definition| ColumnMask::new(&definition.mask_columns))
+                .is_some_and(|mask| {
+                    tab.result
+                        .table
+                        .columns
+                        .iter()
+                        .any(|column| mask.hides(column))
+                })
+        };
+        (tab.result.masked > 0 || hidden_now()).then(|| text::EDIT_MASKED.to_owned())
+    }
+
     /// The reasons that block a new pending insert row.
     pub(super) fn new_row_refusal(&self) -> Option<String> {
         rules::new_row_refusal(self.table(), self.table_writable())
+            .or_else(|| self.masked_refusal())
     }
 
     /// The reasons that block the delete mark of the row of the cursor.
     pub(super) fn delete_row_refusal(&self) -> Option<String> {
         rules::delete_row_refusal(self.table(), self.table_writable())
+            .or_else(|| self.masked_refusal())
     }
 
     pub(super) fn edit_refusal(&self) -> Option<String> {
-        rules::cell_refusal(self.table()?, self.table_writable())
+        rules::cell_refusal(self.table()?, self.table_writable()).or_else(|| self.masked_refusal())
     }
 
     pub(super) fn can_edit_cell(&self) -> bool {
@@ -91,6 +146,149 @@ impl App {
         }
     }
 
+    pub(super) fn revert_cell(&mut self) {
+        if self.config_blocked() {
+            return;
+        }
+        if let Some(reason) = self.edit_refusal() {
+            self.status = Some(reason.to_owned());
+            return;
+        }
+        let Some(tab) = self.table() else {
+            self.status = Some(text::EDIT_UNAVAILABLE.to_owned());
+            return;
+        };
+        let (id, row, col) = (tab.id, tab.result.view.row, tab.result.view.col);
+        let budget = &self.runtime.budget;
+        let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        let tab = &mut self.tabs.tables[index];
+        match tab
+            .result
+            .edits
+            .revert_cell(&mut tab.result.table, row, col, budget)
+        {
+            Ok(()) => {
+                self.reset_table_search(index);
+                self.status = Some(text::EDIT_CELL_REVERTED.to_owned());
+            }
+            Err(reason) => self.status = Some(reason.to_string()),
+        }
+    }
+
+    pub(super) fn paste_grid_from_clipboard(&mut self) {
+        let Some(place) = self.paste_place() else {
+            return;
+        };
+        let Some(text) = self.clipboard.borrow_mut().paste() else {
+            self.status = Some(text::EDIT_PASTE_EMPTY.to_owned());
+            return;
+        };
+        self.paste_grid_at(place, &text);
+    }
+
+    pub(super) fn paste_grid(&mut self, text: &str) {
+        let Some(place) = self.paste_place() else {
+            return;
+        };
+        self.paste_grid_at(place, text);
+    }
+
+    /// The console, connection, and top-left cell of the block, or none after a refusal.
+    fn paste_place(&mut self) -> Option<(ConsoleId, ConnectionId, (usize, usize))> {
+        if self.config_blocked() {
+            return None;
+        }
+        if let Some(reason) = self.edit_refusal() {
+            self.status = Some(reason.to_owned());
+            return None;
+        }
+        let Some(tab) = self.table() else {
+            self.status = Some(text::EDIT_UNAVAILABLE.to_owned());
+            return None;
+        };
+        if tab.focus != TableFocus::Grid || tab.result.search.is_some() {
+            return None;
+        }
+        let anchor = tab
+            .result
+            .view
+            .selection()
+            .map_or((tab.result.view.row, tab.result.view.col), |range| {
+                (range.top, range.left)
+            });
+        Some((tab.id, tab.connection, anchor))
+    }
+
+    fn paste_grid_at(
+        &mut self,
+        (id, connection, (row, col)): (ConsoleId, ConnectionId, (usize, usize)),
+        text: &str,
+    ) {
+        let block = match parse_tsv(text) {
+            Ok(block) => block,
+            Err(reason) => {
+                self.status = Some(paste_error_text(reason).to_owned());
+                return;
+            }
+        };
+        let Some(tab) = self.tabs.tables.iter().find(|tab| tab.id == id) else {
+            return;
+        };
+        if tab.edit_metadata.is_none() {
+            let Some(dialect) = self.connection(connection).map(|item| item.dialect) else {
+                return;
+            };
+            let job = Job::Inspect {
+                relation: tab.relation.clone(),
+                dialect,
+            };
+            if let Some(tab) = self.tabs.tables.iter_mut().find(|tab| tab.id == id) {
+                tab.edit_after = Some(EditAfter::Paste { row, col, block });
+            }
+            self.authorize(connection, Use::Edit { console: id, job });
+        } else {
+            self.apply_paste_grid(id, row, col, &block);
+        }
+    }
+
+    fn apply_paste_grid(&mut self, id: ConsoleId, row: usize, col: usize, block: &[Vec<String>]) {
+        let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        let Some(metadata) = self.tabs.tables[index].edit_metadata.clone() else {
+            self.status = Some(text::EDIT_UNAVAILABLE.to_owned());
+            return;
+        };
+        let budget = &self.runtime.budget;
+        let result = {
+            let tab = &mut self.tabs.tables[index];
+            tab.result
+                .edits
+                .paste_block(&mut tab.result.table, &metadata, row, col, block, budget)
+        };
+        match result {
+            Ok(0) => self.status = Some(text::EDIT_PASTE_UNCHANGED.to_owned()),
+            Ok(cells) => {
+                let height = block.len();
+                let width = block.iter().map(Vec::len).max().unwrap_or(1);
+                if let Some(tab) = self.tabs.tables.get_mut(index) {
+                    tab.result.view.move_to(
+                        row + height - 1,
+                        col + width - 1,
+                        &tab.result.table,
+                        false,
+                    );
+                    tab.result.view.anchor = Some((row, col));
+                }
+                self.reset_table_search(index);
+                self.status = Some(text::edit_pasted(cells));
+            }
+            Err(reason) => self.status = Some(reason.to_string()),
+        }
+    }
+
     /// Appends one pending insert row, after the metadata read when needed.
     pub(super) fn new_row(&mut self) {
         if self.config_blocked() {
@@ -126,19 +324,19 @@ impl App {
         if self.table().is_none_or(|tab| tab.id != id) {
             return;
         }
-        let budget = self.budget.clone();
+        let budget = &self.runtime.budget;
         let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
             return;
         };
         let tab = &mut self.tabs.tables[index];
-        match tab.result.edits.new_row(&mut tab.result.table, &budget) {
+        match tab.result.edits.new_row(&mut tab.result.table, budget) {
             Ok(row) => {
                 let col = tab.result.view.col;
                 tab.result.view.move_to(row, col, &tab.result.table, false);
                 self.reset_table_search(index);
                 self.status = Some(text::EDIT_ROW_ADDED.to_owned());
             }
-            Err(reason) => self.status = Some(reason),
+            Err(reason) => self.status = Some(reason.to_string()),
         }
     }
 
@@ -178,7 +376,7 @@ impl App {
         if self.table().is_none_or(|tab| tab.id != id) {
             return;
         }
-        let budget = self.budget.clone();
+        let budget = &self.runtime.budget;
         let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
             return;
         };
@@ -186,7 +384,7 @@ impl App {
         let result = tab
             .result
             .edits
-            .toggle_delete(&mut tab.result.table, row, &budget);
+            .toggle_delete(&mut tab.result.table, row, budget);
         let note = match result {
             Ok(DeleteToggle::Marked) => Some(text::EDIT_ROW_MARKED),
             Ok(DeleteToggle::Unmarked) => Some(text::EDIT_ROW_UNMARKED),
@@ -197,7 +395,7 @@ impl App {
                 Some(text::EDIT_INSERT_REMOVED)
             }
             Err(reason) => {
-                self.status = Some(reason);
+                self.status = Some(reason.to_string());
                 None
             }
         };
@@ -233,14 +431,23 @@ impl App {
             metadata.editable(&tab.result.table.columns, values, col)
         };
         if let Err(reason) = check {
-            self.status = Some(reason);
+            self.status = Some(reason.to_string());
             return;
         }
         if null {
             self.set_cell_value(id, row, col, None);
             return;
         }
-        let value = values.text(col).unwrap_or_default();
+        let cell = values.get(col);
+        let binary = metadata.binary(col) || matches!(cell, Some(Value::Binary(_)));
+        let value = if binary {
+            match cell {
+                Some(Value::Binary(bytes)) => hex(bytes.bytes()),
+                _ => String::new(),
+            }
+        } else {
+            values.text(col).unwrap_or_default()
+        };
         let title = format!(
             "{} · {}.{}",
             text::EDIT_TITLE,
@@ -248,7 +455,11 @@ impl App {
             tab.result.table.columns[col]
         );
         let mut editor = self.new_editor(&value, metadata.dialect);
-        editor.use_literal_text(&value);
+        if binary {
+            editor.use_hex_text(&value);
+        } else {
+            editor.use_literal_text(&value);
+        }
         self.modals.edit_form = Some(EditForm {
             console: id,
             title,
@@ -256,6 +467,8 @@ impl App {
                 row,
                 col,
                 editor: Box::new(editor),
+                hex: binary,
+                hex_supported: binary,
             },
             focus: 0,
             keys: Vec::new(),
@@ -269,9 +482,9 @@ impl App {
         id: ConsoleId,
         row: usize,
         col: usize,
-        value: Option<&str>,
+        value: Option<CellValue>,
     ) -> bool {
-        let budget = self.budget.clone();
+        let budget = &self.runtime.budget;
         let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
             return false;
         };
@@ -283,46 +496,49 @@ impl App {
             if insert {
                 metadata
                     .editable_insert(&tab.result.table.columns, col)
-                    .map_err(|_| text::EDIT_PROTECTED)?;
+                    .map_err(|error| error.to_string())?;
             } else {
                 metadata
                     .editable(&tab.result.table.columns, values, col)
-                    .map_err(|_| text::EDIT_PROTECTED)?;
+                    .map_err(|error| error.to_string())?;
             }
             if value.is_none() && !metadata.table.columns[col].nullable {
-                return Err(text::EDIT_NOT_NULL);
+                return Err(text::EDIT_NOT_NULL.to_owned());
             }
             Ok(())
         })();
         if let Err(reason) = result {
-            self.edit_error(reason.to_owned());
+            self.edit_error(reason);
             return false;
         }
         let tab = &mut self.tabs.tables[index];
-        let insert = tab.result.edits.is_insert(row);
-        let value = match value {
-            None => Value::Null,
-            Some(value)
-                if (if insert {
-                    tab.edit_metadata
-                        .as_ref()
-                        .is_some_and(|metadata| metadata.numeric(col))
-                } else {
-                    matches!(tab.result.table.rows[row].get(col), Some(Value::Number(_)))
-                }) && is_number(value) =>
-            {
-                Value::Number(value)
-            }
-            Some(value) => Value::Text(value),
+        // A number follows the column in a NULL cell or a pending insert row, and
+        // the shape of the cell otherwise.
+        let number_column = if insert {
+            tab.edit_metadata
+                .as_ref()
+                .is_some_and(|metadata| metadata.numeric(col))
+        } else {
+            keeps_number(
+                tab.edit_metadata.as_ref(),
+                tab.result.table.rows[row].get(col).as_ref(),
+                col,
+            )
         };
-        let result = if insert {
+        let value = match &value {
+            None => Value::Null,
+            Some(CellValue::Binary(bytes)) => Value::binary(bytes),
+            Some(CellValue::Text(text)) if number_column && is_number(text) => Value::Number(text),
+            Some(CellValue::Text(text)) => Value::Text(text),
+        };
+        let result = if tab.result.edits.is_insert(row) {
             tab.result
                 .edits
-                .set_insert(&mut tab.result.table, row, col, value, &budget)
+                .set_insert(&mut tab.result.table, row, col, value, budget)
         } else {
             tab.result
                 .edits
-                .set(&mut tab.result.table, row, col, value, &budget)
+                .set(&mut tab.result.table, row, col, value, budget)
         };
         match result {
             Ok(()) => {
@@ -335,7 +551,7 @@ impl App {
                 true
             }
             Err(reason) => {
-                self.edit_error(reason);
+                self.edit_error(reason.to_string());
                 false
             }
         }
@@ -423,20 +639,19 @@ impl App {
             return;
         }
         let connection = tab.connection;
-        let snapshot = |index: usize| {
-            tab.result
-                .edits
-                .rows
-                .get(&index)
-                .map(|pending| pending.current.clone())
-                .or_else(|| {
-                    tab.result
-                        .table
-                        .rows
-                        .get(index)
-                        .and_then(|row| SavedRow::reserve(row.clone(), &self.budget).ok())
-                })
-        };
+        let snapshot =
+            |index: usize| {
+                tab.result
+                    .edits
+                    .rows
+                    .get(&index)
+                    .map(|pending| pending.current.clone())
+                    .or_else(|| {
+                        tab.result.table.rows.get(index).and_then(|row| {
+                            SavedRow::reserve(row.clone(), &self.runtime.budget).ok()
+                        })
+                    })
+            };
         let restore = snapshot(tab.result.view.row).map(|cursor| Restore {
             view: tab.result.view,
             cursor,
@@ -470,7 +685,9 @@ impl App {
             self.status = Some(text::EDIT_UNAVAILABLE.to_owned());
             return;
         }
-        let Some(manager) = &self.manager else { return };
+        let Some(manager) = &self.runtime.manager else {
+            return;
+        };
         let tab = &mut self.tabs.tables[index];
         let execution = manager.edit(id, job);
         tab.edit_execution = Some(execution);
@@ -522,6 +739,9 @@ impl App {
                             Some(EditAfter::NewRow) => self.append_new_row(id),
                             Some(EditAfter::Delete { row }) => {
                                 self.toggle_delete_row_at(id, row);
+                            }
+                            Some(EditAfter::Paste { row, col, block }) => {
+                                self.apply_paste_grid(id, row, col, &block);
                             }
                             None => {}
                         }
@@ -596,7 +816,7 @@ impl App {
     }
 
     pub(super) fn discard_edits(&mut self, id: ConsoleId) {
-        let budget = self.budget.clone();
+        let budget = &self.runtime.budget;
         let Some(index) = self.tabs.tables.iter().position(|tab| tab.id == id) else {
             return;
         };
@@ -605,8 +825,8 @@ impl App {
             self.status = Some(text::TABLE_BUSY.to_owned());
             return;
         }
-        match tab.result.edits.discard(&mut tab.result.table, &budget) {
-            Err(reason) => self.status = Some(reason),
+        match tab.result.edits.discard(&mut tab.result.table, budget) {
+            Err(reason) => self.status = Some(reason.to_string()),
             Ok(()) => {
                 // The removed rows of an insert can hold the cursor or the selection.
                 let (at, col) = (tab.result.view.row, tab.result.view.col);
@@ -735,7 +955,12 @@ impl App {
         }
         if let Some(form) = &mut self.modals.edit_form {
             match &mut form.body {
-                Body::Cell { editor, .. } if form.focus == 0 => {
+                Body::Cell {
+                    editor,
+                    hex,
+                    hex_supported,
+                    ..
+                } if form.focus == 0 => {
                     let text_key = editor.is_inserting()
                         && (key.modifiers - KeyModifiers::SHIFT).is_empty()
                         && matches!(key.code, KeyCode::Char(_));
@@ -744,13 +969,21 @@ impl App {
                     } else {
                         let mut keys = std::mem::take(&mut form.keys);
                         keys.push(Chord::from_event(key));
-                        let lookup = match self.keymap.sequence(Region::Editor, &keys) {
-                            Lookup::None => self.keymap.sequence(Region::Global, &keys),
+                        let lookup = match self.config.keymap.sequence(Region::Editor, &keys) {
+                            Lookup::None => self.config.keymap.sequence(Region::Global, &keys),
                             found => found,
                         };
                         match lookup {
                             Lookup::Action(Action::FormatSql) => {
-                                form.note = editor.format_json().err().map(str::to_owned);
+                                if *hex {
+                                    *hex = false;
+                                    form.note = None;
+                                } else if *hex_supported {
+                                    *hex = true;
+                                    form.note = None;
+                                } else {
+                                    form.note = editor.format_json().err().map(str::to_owned);
+                                }
                             }
                             Lookup::Action(action) => editor.on_command(action, None),
                             Lookup::Sequence => form.keys = keys,
@@ -772,36 +1005,114 @@ impl App {
 
     fn edit_button(&mut self, button: usize) {
         if button == 4 {
-            if let Some(form) = &mut self.modals.edit_form
-                && let Body::Cell { editor, .. } = &mut form.body
-            {
-                form.note = editor.format_json().err().map(str::to_owned);
+            if let Some(form) = &mut self.modals.edit_form {
+                let mut note = None;
+                if let Body::Cell {
+                    editor,
+                    hex,
+                    hex_supported,
+                    ..
+                } = &mut form.body
+                {
+                    if *hex {
+                        *hex = false;
+                    } else if *hex_supported {
+                        *hex = true;
+                    } else {
+                        note = editor.format_json().err().map(str::to_owned);
+                    }
+                }
+                form.note = note;
             }
             return;
         }
-        let Some(form) = &self.modals.edit_form else {
-            return;
+        let press = match &self.modals.edit_form {
+            None => return,
+            Some(form) => match &form.body {
+                Body::Review { .. } => EditPress::Review {
+                    id: form.console,
+                    apply: button == 1,
+                },
+                Body::Cell {
+                    row,
+                    col,
+                    editor,
+                    hex,
+                    ..
+                } => {
+                    let id = form.console;
+                    let (row, col) = (*row, *col);
+                    if button == 3 {
+                        EditPress::Cancel(id)
+                    } else if button == 1 {
+                        let value = editor.text();
+                        if *hex {
+                            match parse_hex(&value) {
+                                Ok(bytes) => EditPress::Set {
+                                    id,
+                                    row,
+                                    col,
+                                    value: Some(CellValue::Binary(bytes)),
+                                },
+                                Err(error) => {
+                                    EditPress::Note(text::edit_hex_error(error.index, error.reason))
+                                }
+                            }
+                        } else {
+                            EditPress::Set {
+                                id,
+                                row,
+                                col,
+                                value: Some(CellValue::Text(value)),
+                            }
+                        }
+                    } else {
+                        EditPress::Set {
+                            id,
+                            row,
+                            col,
+                            value: None,
+                        }
+                    }
+                }
+            },
         };
-        let id = form.console;
-        match &form.body {
-            Body::Review { .. } => {
-                if button == 1 {
+        match press {
+            EditPress::Review { id, apply } => {
+                if apply {
                     self.request_apply_edits(id);
                 } else {
                     self.cancel_edits(id);
                 }
             }
-            Body::Cell { row, col, editor } => {
-                let (row, col) = (*row, *col);
-                let value = editor.text();
-                if button == 3 {
-                    self.cancel_edits(id);
-                } else if self.set_cell_value(id, row, col, (button == 1).then_some(value.as_str()))
-                {
+            EditPress::Cancel(id) => self.cancel_edits(id),
+            EditPress::Set {
+                id,
+                row,
+                col,
+                value,
+            } => {
+                if self.set_cell_value(id, row, col, value) {
                     self.modals.edit_form = None;
                 }
             }
+            EditPress::Note(message) => self.edit_error(message),
         }
+    }
+
+    /// Opens the editor of the cell that the value window shows.
+    pub(crate) fn edit_overlay_cell(&mut self, cell: super::CellRef) {
+        if let Some(index) = self
+            .tabs
+            .tables
+            .iter()
+            .position(|tab| tab.id == cell.console)
+        {
+            let tab = &mut self.tabs.tables[index];
+            let table = &tab.result.table;
+            tab.result.view.move_to(cell.row, cell.col, table, false);
+        }
+        self.edit_cell(false);
     }
 
     pub(super) fn on_edit_mouse(&mut self, mouse: MouseEvent) {
@@ -814,9 +1125,10 @@ impl App {
         }
         let position = Position::new(mouse.column, mouse.row);
         if mouse.kind == MouseEventKind::Down(MouseButton::Left)
-            && self.layout.edit.controls.contains(position)
+            && self.view.layout.edit.controls.contains(position)
         {
             if let Some((button, _)) = self
+                .view
                 .layout
                 .edit
                 .buttons
@@ -829,7 +1141,7 @@ impl App {
         }
         if let Some(form) = &mut self.modals.edit_form {
             match &mut form.body {
-                Body::Cell { editor, .. } if self.layout.edit.contents.contains(position) => {
+                Body::Cell { editor, .. } if self.view.layout.edit.contents.contains(position) => {
                     form.focus = 0;
                     editor.on_mouse(mouse);
                 }

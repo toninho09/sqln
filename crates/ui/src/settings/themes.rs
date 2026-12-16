@@ -601,6 +601,15 @@ impl SettingsForm {
         self.themes.move_cursor(delta);
     }
 
+    /// Moves the selected theme of the list, as the scroll wheel does. The editor of a
+    /// theme keeps its draft, so the list does not move while it is open.
+    pub fn scroll_theme_list(&mut self, delta: isize) {
+        if !self.themes.is_editing() {
+            self.themes.move_selection(delta);
+            self.focus = Field::Themes;
+        }
+    }
+
     /// True when either saved scope, the current draft, or a connection refers
     /// to the theme. A shadowed global reference still needs its file.
     fn theme_used(&self, id: &str) -> bool {

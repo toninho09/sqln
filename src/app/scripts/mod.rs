@@ -16,7 +16,6 @@ use crate::exec::{ConnectionId, ConsoleId};
 use crate::navigator::Row;
 use crate::prompt::{NamePrompt, NameTarget};
 use crate::script_file::ScriptFile;
-use crate::store::file::Expect;
 use crate::store::scripts::{self, ScriptEntry};
 use crate::store::workspace;
 use crate::store::{Root, Scope};
@@ -37,7 +36,7 @@ impl App {
     /// Lists the saved consoles of a scope, the newest first. It reads the disk only when
     /// the folder changed since the last list.
     fn saved_consoles(&self, scope: Scope) -> Vec<ScriptEntry> {
-        let Some(persist) = &self.persist else {
+        let Some(persist) = &self.config.persist else {
             return Vec::new();
         };
         persist
@@ -48,10 +47,7 @@ impl App {
 
     /// Lists the saved consoles of a connection, the newest first.
     pub(super) fn consoles_of(&self, connection: ConnectionId) -> Vec<ScriptEntry> {
-        let Some(key) = self
-            .connection(connection)
-            .and_then(|item| item.key.as_ref())
-        else {
+        let Some(key) = self.connection(connection).and_then(|item| item.key()) else {
             return Vec::new();
         };
         saved_of(&self.saved_consoles(key.scope), key)
@@ -92,26 +88,25 @@ impl App {
     /// The open connections of one scope share one read of its folder.
     pub(super) fn refresh_tree_consoles(&mut self) {
         let mut folders: HashMap<Scope, Vec<ScriptEntry>> = HashMap::new();
-        for index in 0..self.connections.len() {
-            let id = self.connections[index].id;
-            if !self.navigator.is_connection_open(id) {
+        for index in 0..self.workspace.connections.len() {
+            let id = self.workspace.connections[index].id;
+            if !self.workspace.navigator.is_connection_open(id) {
                 continue;
             }
-            let saved = self.connections[index]
-                .key
-                .as_ref()
+            let saved = self.workspace.connections[index]
+                .key()
                 .map_or_else(Vec::new, |key| {
                     let folder = folders
                         .entry(key.scope)
                         .or_insert_with(|| self.saved_consoles(key.scope));
                     saved_of(folder, key)
                 });
-            self.connections[index].consoles = self.tree_consoles(id, saved);
+            self.workspace.connections[index].consoles = self.tree_consoles(id, saved);
         }
     }
 
     fn tree_console(&self, row: &Row) -> Option<TreeConsole> {
-        let consoles = &self.connections[row.connection].consoles;
+        let consoles = &self.workspace.connections[row.connection].consoles;
         consoles.get(row.relation).cloned()
     }
 
@@ -264,7 +259,7 @@ impl App {
         let connection = self
             .connection_by_key(entry.scope, &entry.meta.connection_id)
             .map(|item| (item.id, item.dialect));
-        let dialect = connection.map_or(self.fallback_dialect, |(_, dialect)| dialect);
+        let dialect = connection.map_or(self.workspace.fallback_dialect, |(_, dialect)| dialect);
         let mut console = self.unbound_console(dialect);
         console.editor = self.new_editor(&text, dialect);
         console.name.clone_from(&entry.meta.name);
@@ -463,7 +458,7 @@ impl App {
         if result.is_ok()
             && let Some(old) = old
         {
-            self.navigator.rename_console(&old, &name);
+            self.workspace.navigator.rename_console(&old, &name);
         }
         self.refresh_tree_consoles();
         match result {
@@ -505,9 +500,7 @@ impl App {
             Ok(None) => return Err(text::SCRIPT_BUSY.to_owned()),
             Err(error) => return Err(error.to_string()),
         };
-        let mut meta = entry.meta.clone();
-        meta.name = name.to_owned();
-        scripts::write_meta(&root, &meta, Expect::Any)
+        scripts::rename(&root, &entry.meta, name)
     }
 
     // ---- change of connection ----
@@ -524,6 +517,7 @@ impl App {
         }
         let current = console.connection;
         let list: Vec<(ConnectionId, String)> = self
+            .workspace
             .connections
             .iter()
             .filter(|item| Some(item.id) != current)
@@ -570,7 +564,7 @@ impl App {
         connection: ConnectionId,
         dialect: crate::sql::Dialect,
     ) {
-        let budget = self.budget.clone();
+        let budget = self.runtime.budget.clone();
         let name = self.tabs.consoles[index].name.clone();
         if self.tabs.consoles[index].connection.is_some() {
             self.unbind_console(index);
@@ -593,6 +587,7 @@ impl App {
             return;
         }
         let list: Vec<(ConnectionId, String)> = self
+            .workspace
             .connections
             .iter()
             .filter_map(|item| {
@@ -626,15 +621,12 @@ impl App {
             return;
         };
         let item = &self.tabs.consoles[index];
-        let root = target
-            .key
-            .as_ref()
-            .and_then(|key| self.persist_root(key.scope));
+        let root = target.key().and_then(|key| self.persist_root(key.scope));
         let place = root.map_or_else(
             || text::NO_STORE.to_owned(),
             |root| root.consoles_dir().display().to_string(),
         );
-        let moves = match (&item.file, &target.key) {
+        let moves = match (&item.file, &target.key()) {
             (Some(file), Some(key)) => file.scope != key.scope,
             _ => false,
         };
@@ -654,7 +646,7 @@ impl App {
             );
             return;
         }
-        let body = match (&item.file, &target.key) {
+        let body = match (&item.file, &target.key()) {
             (Some(_), Some(key)) if moves => {
                 text::associate_move(&item.name, &target.name, scope_word(key.scope), &place)
             }
@@ -690,7 +682,7 @@ impl App {
         }
         if self
             .connection(connection)
-            .and_then(|target| target.key.as_ref())
+            .and_then(|target| target.key())
             .is_none()
         {
             return;

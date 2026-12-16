@@ -500,6 +500,22 @@ fn an_unknown_session_state_stops_the_script_with_a_message() {
 }
 
 #[test]
+fn a_run_after_an_unknown_state_opens_a_transaction_on_the_new_session() {
+    let fake = works();
+    fake.lose_transaction_state();
+    let mut w = Watched::with(fake.clone(), None);
+    w.run(true);
+    w.run(true);
+    assert_eq!(fake.contexts(), 2, "each new session applies the context");
+    assert_eq!(
+        fake.controls(),
+        vec![TransactionCommand::Begin, TransactionCommand::Begin],
+        "an unknown state does not hold the transaction of the next run"
+    );
+    w.manager.shutdown();
+}
+
+#[test]
 fn a_disconnect_and_a_removal_release_the_connector() {
     let fake = works();
     let mut w = Watched::with(fake.clone(), None);
@@ -641,4 +657,57 @@ fn a_kafka_read_without_scan_gets_max_scan_except_a_stream() {
         fake.statements(),
         ["SELECT * FROM orders SCAN 40", "SELECT * FROM orders"]
     );
+}
+
+fn startup_pool(fake: &Arc<Fake>, statements: &[&str]) -> Pool {
+    let startup: Arc<[String]> = statements.iter().map(|s| (*s).to_owned()).collect();
+    Pool::with_startup(fake.clone(), 2, Duration::from_millis(100), startup)
+}
+
+#[tokio::test]
+async fn the_startup_sql_runs_on_a_new_session_and_on_one_from_the_idle_list() {
+    let fake = works();
+    let pool = startup_pool(&fake, &["SET a = 1", "SET b = 2"]);
+    take(&pool).await.release().await;
+    take(&pool).await.release().await;
+    assert_eq!(fake.opened(), 1, "the second lease reuses the idle session");
+    assert_eq!(
+        fake.setup_log(),
+        ["SET a = 1", "SET b = 2", "SET a = 1", "SET b = 2"],
+        "the cleanup of a release removes the settings, so each lease runs them again"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_startup_statement_names_it_and_closes_the_session() {
+    let fake = works();
+    let pool = startup_pool(&fake, &["SET a = 1", "SET fail = 1"]);
+    let error = match pool.acquire().await {
+        Ok(_) => panic!("the startup failed"),
+        Err(error) => error,
+    };
+    let message = format!("{error:?}");
+    assert!(message.contains("Startup statement 2 failed"), "{message}");
+    assert_eq!(pool.usage().0, 0, "the place returns to the pool");
+}
+
+#[test]
+fn the_startup_sql_runs_before_the_context_of_the_console() {
+    let fake = works();
+    let settings = Settings {
+        startup_sql: Some("SET a = 1; SET b = 2;".to_owned()),
+        ..Settings::default()
+    };
+    let (mut manager, events) = Manager::new(Arc::new(Budget::new(1 << 20))).unwrap();
+    let connection = manager.add_connection(fake.clone(), settings);
+    let console = manager.open_console(connection).unwrap();
+    let mut w = Watched {
+        manager,
+        events,
+        connection,
+        console,
+    };
+    w.run(false);
+    assert_eq!(fake.setup_log(), ["SET a = 1", "SET b = 2", "<context>"]);
+    w.manager.shutdown();
 }

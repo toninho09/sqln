@@ -44,6 +44,7 @@ fn run_point(editor: &crate::editor::SqlEditor) -> RunPoint {
 
 impl App {
     pub(super) fn run(&mut self, target: RunTarget) {
+        self.pending.copy_file.forget();
         let console = self.console();
         if console.connection.is_none() {
             if console.file.is_some() {
@@ -145,7 +146,7 @@ impl App {
             self.status = Some(text::range_needs_question(&warning));
             return false;
         }
-        if console.run_blocked(&plan, false, &self.budget) {
+        if console.run_blocked(&plan, false, &self.runtime.budget) {
             self.status = Some(text::RUN_BUDGET_FULL.to_owned());
             return false;
         }
@@ -162,6 +163,8 @@ impl App {
             untimed: false,
             parameters: Vec::new(),
             live: false,
+            skip_audit: false,
+            copy_input: None,
         };
         let revision = console.editor.revision();
         let console = console.id;
@@ -286,7 +289,7 @@ impl App {
                 {
                     Ok(parameters) => parameters,
                     Err(reason) => {
-                        self.navigator_focused = false;
+                        self.workspace.navigator_focused = false;
                         self.tabs.consoles[index].focus = Focus::Parameters;
                         self.status = Some(reason);
                         return;
@@ -308,7 +311,11 @@ impl App {
                         return;
                     }
                 };
-                if self.tabs.consoles[index].run_blocked(&plan, explain.is_some(), &self.budget) {
+                if self.tabs.consoles[index].run_blocked(
+                    &plan,
+                    explain.is_some(),
+                    &self.runtime.budget,
+                ) {
                     self.status = Some(text::RUN_BUDGET_FULL.to_owned());
                     return;
                 }
@@ -322,6 +329,10 @@ impl App {
                             (text::OPTION_RUN, DialogAction::RunConfirmed(id, target)),
                         ],
                     );
+                    return;
+                }
+                // The file of a COPY comes last: a refusal above does not ask for it.
+                if self.copy_waits_for_file(index, &plan, target) {
                     return;
                 }
                 let console = &self.tabs.consoles[index];
@@ -341,6 +352,8 @@ impl App {
                     untimed: false,
                     parameters,
                     live: true,
+                    skip_audit: false,
+                    copy_input: self.pending.copy_file.take(console.id),
                 };
                 let console = &self.tabs.consoles[index];
                 let revision = console.editor.revision();
@@ -392,7 +405,9 @@ impl App {
             scroll: 0,
             dragging: false,
             other: None,
+            showing_json: false,
             row: None,
+            edit: None,
         });
     }
 
@@ -439,7 +454,7 @@ impl App {
         }
         let console = &mut self.tabs.consoles[index];
         if console.is_busy()
-            && let Some(manager) = &self.manager
+            && let Some(manager) = &self.runtime.manager
         {
             manager.stop(console.id);
             console.phase = Phase::Stopping;
@@ -451,7 +466,8 @@ impl App {
     /// Returns false until a session of the connection reads the part of the dialect that
     /// the server gives.
     pub(super) fn dialect_known(&self, connection: ConnectionId) -> bool {
-        self.manager
+        self.runtime
+            .manager
             .as_ref()
             .is_none_or(|manager| manager.dialect_known(connection))
     }
@@ -478,7 +494,7 @@ impl App {
             self.pending.dialects.push(wait);
             self.status = Some(text::DIALECT_READING.to_owned());
         }
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.read_dialect(connection);
         }
     }
@@ -559,7 +575,7 @@ impl App {
             self.status = Some(text::NO_TRANSACTION.to_owned());
             return;
         }
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.transaction(console.id, command);
         }
     }

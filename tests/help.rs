@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::common::{alt, ctrl, key};
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+use crate::common::{alt, ctrl, key, mouse};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use sqln::app::{App, Options};
@@ -129,10 +129,10 @@ fn a_click_on_the_sidebar_opens_the_page() {
     let mut help = Help::new("Keys".to_owned(), guide(), groups());
     draw(&mut help, 80, 24);
     let (_, row) = help.page_rows[1];
-    assert!(help.click(row.x + 2, row.y));
+    assert!(help.click(row.x + 2, row.y, &Theme::plain()));
     assert_eq!(help.view(), View::Topic(1));
     assert!(draw(&mut help, 80, 24).contains("2. Kafka"));
-    assert!(!help.click(0, 0));
+    assert!(!help.click(0, 0, &Theme::plain()));
     assert_eq!(help.view(), View::Topic(1));
 }
 
@@ -420,12 +420,7 @@ fn help_captures_typing_paste_command_keys_and_mouse_events() {
     assert!(!app.console().is_busy());
     app.on_event(Event::Key(ctrl('u')));
     let first = app_screen(&mut app);
-    app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::ScrollDown,
-        column: 10,
-        row: 10,
-        modifiers: KeyModifiers::NONE,
-    }));
+    app.on_event(mouse(MouseEventKind::ScrollDown, 10, 10));
     assert_ne!(app_screen(&mut app), first);
     assert_eq!(app.console().editor.text(), before);
     app.on_event(Event::Key(key(KeyCode::Esc)));
@@ -434,6 +429,29 @@ fn help_captures_typing_paste_command_keys_and_mouse_events() {
     assert!(app_screen(&mut app).contains(text::HELP_GUIDE_SEARCH));
     app.on_event(Event::Key(key(KeyCode::F(1))));
     assert!(!app_screen(&mut app).contains("Help · Conventional"));
+}
+
+#[test]
+fn a_click_on_the_filter_of_the_help_puts_the_cursor_under_the_pointer() {
+    let mut app = app(Options::default());
+    app.on_event(Event::Key(key(KeyCode::F(1))));
+    app.on_event(Event::Paste("日本abc".to_owned()));
+    let shown = app_screen(&mut app);
+    let (row, line) = shown
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("> 日 本 abc"))
+        .unwrap_or_else(|| panic!("{shown}"));
+    // The screen text gives each wide character two cells.
+    let column = line[..line.find("abc").unwrap()].chars().count() as u16;
+    app.on_event(mouse(
+        MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        column,
+        row as u16,
+    ));
+    app.on_event(Event::Paste("X".to_owned()));
+    let shown = app_screen(&mut app);
+    assert!(shown.contains("> 日 本 Xabc"), "{shown}");
 }
 
 #[test]
@@ -674,7 +692,7 @@ fn the_sidebar_shows_a_heading_before_each_group_and_a_heading_is_not_a_page() {
     assert_eq!(pages, [0, 1, 2, 3, 4]);
     // A click on a heading opens nothing.
     let heading_row = help.page_rows[1].1.y - 1;
-    assert!(!help.click(help.page_rows[1].1.x + 2, heading_row));
+    assert!(!help.click(help.page_rows[1].1.x + 2, heading_row, &Theme::plain()));
     assert_eq!(help.view(), View::Topic(0));
 }
 
@@ -718,4 +736,29 @@ fn the_app_sidebar_groups_the_topics_at_the_minimum_size() {
     }
     let shown = screen(80, 24, |frame| app.draw(frame));
     assert!(shown.contains("> Query"), "{shown}");
+}
+
+#[test]
+fn a_click_outside_the_help_closes_it_and_a_click_on_its_border_does_not() {
+    let mut app = app(Options::default());
+    app.on_event(Event::Key(key(KeyCode::F(1))));
+    let screen = app_screen(&mut app);
+    let (row, line) = screen
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains('╭'))
+        .unwrap_or_else(|| panic!("{screen}"));
+    let left = line[..line.find('╭').unwrap()].chars().count() as u16;
+    app.on_event(mouse(
+        MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        left,
+        row as u16,
+    ));
+    assert_eq!(app_screen(&mut app), screen, "the border keeps the help");
+    app.on_event(mouse(
+        MouseEventKind::Down(crossterm::event::MouseButton::Right),
+        0,
+        29,
+    ));
+    assert!(!app_screen(&mut app).contains('╭'), "the help is closed");
 }

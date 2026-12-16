@@ -3,11 +3,37 @@
 use super::BUTTON_RELOAD;
 
 pub const TITLE_HISTORY: &str = "Query history";
+pub const TITLE_STATEMENT_RUNS: &str = "Statement runs";
+pub const NO_RUNS: &str = "No statement run was recorded for this connection.";
+pub const NO_RUNS_MATCH: &str = "No recorded run matches the filter.";
 pub const NO_HISTORY: &str = "This connection has no history.";
 pub const NO_HISTORY_MATCH: &str = "No statement has this text.";
+pub const HISTORY_NOT_SAVED: &str = "This connection is not saved, so it keeps no statements.";
+pub const HISTORY_NO_STORE: &str = "SQLN has no store, so it saves no statements.";
+pub const HISTORY_OFF: &str = "The query history setting is off, so SQLN saves no statements.";
 
 pub fn history_failed(message: &str) -> String {
     format!("The query history did not save: {message}")
+}
+
+pub fn profile_failed(message: &str) -> String {
+    format!("The profile of the statements did not save: {message}")
+}
+
+pub fn slower_than_last(before: u64, now: u64) -> String {
+    format!("Slower than the last run of this statement: {before} ms -> {now} ms.")
+}
+
+pub fn faster_than_last(before: u64, now: u64) -> String {
+    format!("Faster than the last run of this statement: {before} ms -> {now} ms.")
+}
+
+pub fn plan_changed(change: &str) -> String {
+    format!("The plan of this statement changed since its last plan: {change}.")
+}
+
+pub fn audit_failed(message: &str) -> String {
+    format!("The audit log of production did not save: {message}")
 }
 
 pub const FORMAT_UNCHANGED: &str = "The SQL has this format already.";
@@ -115,6 +141,7 @@ pub const SCRIPT_REMOVED: &str = "Script removed.";
 pub const TITLE_CONFLICTS: &str = "Scripts changed outside SQLN";
 pub const TITLE_SQL_FILE: &str = "Open a SQL file";
 pub const OPTION_SQL_FILE_COPY: &str = "Copy";
+pub const OPTION_SQL_FILE_RUN: &str = "Copy and run";
 pub const OPTION_SQL_FILE_LINKED: &str = "Linked to the file";
 pub const TITLE_SQL_FILE_CHANGED: &str = "File changed outside SQLN";
 pub const TITLE_SQL_FILE_REMOVED: &str = "File removed";
@@ -170,9 +197,14 @@ pub fn unsaved_removed(name: &str) -> String {
     )
 }
 
-pub fn sql_file_question(path: &str) -> String {
+pub fn sql_file_question(path: &str, statements: usize, connection: &str) -> String {
     format!(
-        "{path}\n\nOpen the file as a copy of its text, or link the console to the file? A linked console writes the file on each save."
+        "{path}\n{statements} {} for {connection}.\n\nOpen the file as a copy of its text, or link the console to the file? A linked console writes the file on each save. Copy and run opens the copy and runs all its statements with the protections of the console. Nothing runs before you choose it.",
+        if statements == 1 {
+            "statement"
+        } else {
+            "statements"
+        }
     )
 }
 

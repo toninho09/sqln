@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use super::common::{ctrl, screen, temp_db, temp_dir};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
 use sqln::clipboard::MemoryClipboard;
 use sqln::console::Focus;
@@ -20,6 +20,7 @@ struct Fixture {
     app: App,
     sql: PathBuf,
 }
+use crate::common::mouse;
 
 impl Fixture {
     /// Starts the application with a database and a `.sql` file that asks to open.
@@ -138,6 +139,30 @@ fn an_open_as_a_copy_creates_a_console_with_the_text_of_the_file() {
     f.write("SELECT 2;\n");
     f.save();
     assert_eq!(fs::read_to_string(&f.sql).unwrap(), "SELECT 1;\n");
+}
+
+#[test]
+fn copy_and_run_executes_the_file_only_after_the_choice() {
+    let mut f = Fixture::new("run", "SELECT 7 AS seven;\nSELECT 8 AS eight;\n");
+    // The question names the number of statements, and nothing ran before the answer.
+    f.assert_sees("2 statements");
+    assert!(f.app.console().results.is_empty());
+    f.choose(3);
+    assert!(f.app.console().external.is_none());
+    f.pump_until(|f| f.app.console().results.len() == 2 && !f.app.console().is_busy());
+    let screen = f.screen();
+    assert!(
+        screen.contains("seven") || screen.contains("eight"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_copy_does_not_run_the_file() {
+    let mut f = Fixture::new("norun", "SELECT 7 AS seven;\n");
+    f.choose(1);
+    assert!(f.app.console().results.is_empty());
+    assert!(!f.app.console().is_busy());
 }
 
 #[test]
@@ -353,12 +378,11 @@ fn a_second_click_before_the_next_frame_does_not_answer_the_next_question() {
         + 1;
     // A double click: the second click comes before a frame draws the next question.
     for _ in 0..2 {
-        f.app.on_event(Event::Mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: column as u16,
-            row: row as u16,
-            modifiers: KeyModifiers::NONE,
-        }));
+        f.app.on_event(mouse(
+            MouseEventKind::Down(MouseButton::Left),
+            column as u16,
+            row as u16,
+        ));
     }
     f.assert_sees("File changed outside SQLN");
     assert_eq!(f.app.console().editor.text(), "SELECT 2;\n");

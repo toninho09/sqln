@@ -47,24 +47,25 @@ impl App {
             .filter(|item| item.layout.is_some())
             .or(global.filter(|item| item.layout.is_some()));
         if let Some(saved) = &saved {
-            self.navigator
+            self.workspace
+                .navigator
                 .set_closed_folders(saved.closed_folders.iter().cloned());
         }
         let layout = saved.and_then(|item| item.layout);
         let Some(layout) = layout else { return };
-        self.navigator.collapsed = layout.navigator_collapsed;
-        self.navigator.width = layout.navigator_width.max(crate::navigator::MIN_WIDTH);
+        self.workspace.navigator.collapsed = layout.navigator_collapsed;
+        self.workspace.navigator.width = layout.navigator_width.max(crate::navigator::MIN_WIDTH);
         let percent = (layout.editor_ratio * 100.0).round().clamp(0.0, 100.0);
         // The value is between 0 and 100, so the conversion keeps it.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let percent = percent as u16;
-        self.editor_ratio =
+        self.view.editor_ratio =
             percent.clamp(crate::app::MIN_EDITOR_RATIO, crate::app::MAX_EDITOR_RATIO);
     }
 
     /// Writes the state of the session. The application calls it once, at the end.
     pub(in crate::app) fn save_session(&mut self) {
-        if self.persist.is_none() {
+        if self.config.persist.is_none() {
             return;
         }
         self.save_editor_states(None);
@@ -73,11 +74,14 @@ impl App {
             return;
         };
         let layout = workspace::Layout {
-            navigator_collapsed: self.navigator.collapsed,
-            navigator_width: self.navigator.width,
-            editor_ratio: f64::from(self.editor_ratio) / 100.0,
+            navigator_collapsed: self.workspace.navigator.collapsed,
+            navigator_width: self.workspace.navigator.width,
+            editor_ratio: f64::from(self.view.editor_ratio) / 100.0,
         };
-        let closed = self.navigator.closed_folders(&self.connections);
+        let closed = self
+            .workspace
+            .navigator
+            .closed_folders(&self.workspace.connections);
         let _ = workspace::update(&root, |workspace| {
             workspace.layout = Some(layout);
             workspace.closed_folders = closed;
@@ -92,6 +96,7 @@ impl App {
         };
         file.meta.schema.clone_from(&console.schema);
         let Some(root) = self
+            .config
             .persist
             .as_ref()
             .and_then(|persist| persist.store.root(file.scope))
@@ -111,6 +116,7 @@ impl App {
             return;
         };
         let Some(root) = self
+            .config
             .persist
             .as_ref()
             .and_then(|persist| persist.store.root(file.scope))
@@ -133,6 +139,7 @@ impl App {
             return;
         };
         let Some(root) = self
+            .config
             .persist
             .as_ref()
             .and_then(|persist| persist.store.root(file.scope))
@@ -140,7 +147,7 @@ impl App {
             return;
         };
         let _ = root;
-        if let Some(persist) = self.persist.as_mut() {
+        if let Some(persist) = self.config.persist.as_mut() {
             persist
                 .saves
                 .entry(self.tabs.consoles[index].id)
@@ -151,9 +158,8 @@ impl App {
     }
 
     pub(in crate::app) fn connection_by_key(&self, scope: Scope, id: &str) -> Option<&Connection> {
-        self.connections.iter().find(|c| {
-            c.key
-                .as_ref()
+        self.workspace.connections.iter().find(|c| {
+            c.key()
                 .is_some_and(|key| key.scope == scope && key.id == id)
         })
     }

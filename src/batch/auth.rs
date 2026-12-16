@@ -78,7 +78,8 @@ fn password(
             .filter(|_| identity.scope() == Scope::Project)
             .map(|root| root.base.as_path());
         let trust = Trust::new(&access.store);
-        let command = definition.pre_connect.as_deref();
+        let trusted = definition.trusted_command();
+        let command = trusted.as_deref();
         if trust
             .required(identity, project, command)
             .map_err(|error| Error::failed(error.to_string()))?
@@ -100,6 +101,10 @@ fn password(
                 .confirm(identity, project, command)
                 .map_err(|error| Error::failed(error.to_string()))?;
         }
+    }
+    if definition.password_command.is_some() {
+        // The command gives the password at each session, after the trust above.
+        return Ok(());
     }
     let Source::Network(target) = &mut definition.source else {
         return Ok(());

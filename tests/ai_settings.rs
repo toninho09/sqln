@@ -1,5 +1,6 @@
 use super::*;
-use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use crate::common::mouse;
+use crossterm::event::{MouseButton, MouseEventKind};
 use sqln::store::{Root, Store};
 use std::{
     any::Any,
@@ -95,12 +96,11 @@ impl SettingsSession {
             .find(|(_, row)| row.contains(label))
             .unwrap_or_else(|| panic!("{label:?} is not on the screen:\n{}", rows.join("\n")));
         let column = row[..row.find(label).unwrap()].width() as u16;
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
+        self.app.on_event(mouse(
+            MouseEventKind::Down(MouseButton::Left),
             column,
-            row: y as u16,
-            modifiers: KeyModifiers::NONE,
-        }));
+            y as u16,
+        ));
     }
 
     /// Opens the settings on the autocomplete section.

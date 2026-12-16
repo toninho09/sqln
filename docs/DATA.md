@@ -98,7 +98,8 @@ Redis, Kafka, MongoDB, Elasticsearch, Cassandra/ScyllaDB, Prometheus, and Loki o
 ## Edit table values
 
 Editing works in SQLite, PostgreSQL, and MySQL InnoDB tables with a primary key.
-Views, console results, binary values, key columns, identities, and generated columns stay protected.
+Views, console results, bit columns, key columns, identities, and generated columns stay protected.
+Binary columns (`blob`, `binary`, `bytea`) open the cell editor as hex text, with an optional `0x` prefix and ASCII whitespace ignored. The status shows the byte count or the first invalid position. A **Use text** / **Use hex** button switches the form of the cell. In the value window or row window of a table cell, `F2` opens the same editor. In a binary value window, `f` switches between the hex and text forms.
 
 | You want to | Key |
 |---|---|
@@ -143,7 +144,8 @@ These keys use only the loaded rows. They run no new query.
 |---|---|
 | `p` | Profile of the current column |
 | `b` | Bar or line chart of two numeric columns |
-| `D` | Compare with another result tab of the console |
+| `D` | Compare with another result tab of the console. The differences open in a `Diff` result tab |
+| `X` | Run the statement of the result on another connection of the same kind, then compare the two grids. The rows of the other connection open in a new tab named after it |
 | `V` | Switch between the grid and the chart view of a console result |
 | `B` | Choose the type and the columns of the chart view |
 
@@ -163,12 +165,12 @@ Press `e` in a grid, or run **Export the result to a file** from the palette.
 
 | Field | Formats | Default | Rules |
 |---|---|---|---|
-| Format (left list) | All | CSV | CSV, TSV, JSON, JSON Lines, SQL INSERT. |
+| Format (left list) | All | CSV | CSV, TSV, JSON, JSON Lines, Markdown, Parquet, XLSX, SQL INSERT. |
 | **Rows** | All | Selection, if one exists. Then all rows, if possible. Then loaded rows. | **Selection**, **Loaded rows**, or **All rows**. |
 | **File** | All | Name from the tab and the time | Accepts `~` and relative paths. SQLN makes missing folders. `Ctrl+O` browses. |
-| **Header** | CSV, TSV | On | |
+| **Header** | CSV, TSV, Markdown, XLSX | On | |
 | **Delimiter** | CSV | `,` | `,`, `;`, or `\|`. |
-| **NULL text** | CSV, TSV | Empty | Empty or `NULL`. |
+| **NULL text** | CSV, TSV, Markdown | Empty | Empty or `NULL`. |
 | **UTF-8 BOM** | CSV, TSV | Off | |
 | **Table** | SQL INSERT | | Required. |
 | **INSERT** | SQL INSERT | One per row | **One per row** or **Grouped**. |
@@ -182,11 +184,23 @@ Press `e` in a grid, or run **Export the result to a file** from the palette.
 - A quit waits for the answer of an export question. When a signal or a closed terminal ends SQLN first, the rows go to `<file>.partial` (or `<file>.partial-2`, and so on) beside the destination.
 - A close of the tab, or a quit, during the export asks **Cancel** or **Stop and close**.
 - Redis and Kafka export loaded rows only, without SQL INSERT.
+- Parquet takes the type of each column from the type that the database declares: integers become `Int64` (an unsigned 64-bit integer becomes `Decimal(20,0)`), floats `Float64`, `numeric(p,s)` `Decimal`, booleans `Boolean`, dates `Date32`, and timestamps `Timestamp` in microseconds (UTC for a type with a time zone). Any other column keeps the text of the database, or the bytes of a binary column. A value that its declared type cannot hold, such as `NaN` in a `numeric(10,2)` column or `infinity` in a PostgreSQL timestamp, fails the export, and the message names the column and suggests a `CAST` to text.
+- XLSX follows the limits of Excel. A result with more than 1,048,576 rows, header included, or more than 16,384 columns fails, and the message suggests CSV or Parquet. A cell longer than 32,767 characters is cut, and the end message counts the cut cells. A number with more than 15 significant digits, such as a large `bigint`, is written as text, so Excel keeps every digit.
+
+## Transfer
+
+Run the `transfer` command from the palette in a grid to copy its rows into a table of another connection, in one transaction.
+
+- Each source column goes to the target column of the same name. Without an exact match, the one target column with the same name in another case takes it, so `ID` reaches `id`. Two such columns, or two source columns for one target column, refuse the transfer and name them.
+- The values follow the target. A boolean such as PostgreSQL `t` or MySQL `1` becomes `TRUE` or `FALSE` for a `boolean`, `tinyint(1)`, or `bit(1)` column, and a timestamp offset such as `+00` becomes `+00:00` for a MySQL `datetime` or `timestamp` column.
+- **Mode** is **Insert** or **Upsert**. An upsert updates the row that already holds the key. **Key** names the key columns, separated by commas; empty uses the primary key. Each key column must be among the transferred columns, and its values stay unchanged. `Ctrl+O` in **Key**, or a click on its `...` button, lists the columns of the target table to mark; a click marks a column and the wheel moves. A click selects a field, changes **Target** or **Mode**, or presses a button. Before the run, a key that is neither the primary key nor the columns of one unique index is refused with a message, because `ON CONFLICT` needs such an index and MySQL would match rows by another key. On MySQL any unique key of the row triggers the update, and **Key** decides only which columns stay unchanged.
+- MySQL 8.0.19 or later gets the row alias form, `INSERT ... AS sqln_new ON DUPLICATE KEY UPDATE note = sqln_new.note`, because `VALUES()` there is deprecated. An older MySQL, MariaDB, and TiDB keep `VALUES(note)`. The transfer reads the version with the target table. The line under the preview names the form, such as `Upsert by (id): ON CONFLICT DO UPDATE`.
 
 ## Import
 
 Press `I` on a table in the explorer or in a table grid.
-Import only adds rows to an existing table. It accepts CSV, TSV, JSON, and JSON Lines.
+Import adds rows to the table of the tab, or to a new table. It accepts CSV, TSV, JSON, and JSON Lines. To run a `.sql` file, open it with **Open a SQL file** and choose **Copy and run**.
+On PostgreSQL, each batch goes as one `COPY ... FROM STDIN` when **Existing key** is **Fail**. A batch that the server refuses goes row by row as an `INSERT`, so the modes and the log do not change.
 
 ### File and Format
 
@@ -210,6 +224,8 @@ A JSON file holds an array of objects. JSON and JSON Lines have no format option
 SQLN maps columns by name, or by position without a header.
 Choose **ignore** to leave a table column at its default. Map one column or more.
 
+**Destination** chooses **The table of the tab** or **A new table**. A new table needs a file and a name. SQLN reads the types from the first rows of the file (integer, decimal, date, timestamp, or text; a value that does not fit makes the column text) and `Left` and `Right` change the type of a column. The `CREATE TABLE` runs inside the import transaction, except on MySQL, which commits it at once: a failed import keeps the empty table.
+
 ### Options
 
 ![Import options](images/import-options.png)
@@ -219,6 +235,7 @@ Choose **ignore** to leave a table column at its default. Map one column or more
 | **On failure** | All or nothing | See the table below. |
 | **Rows per batch** | 100 | 1 or more. |
 | **Record (MiB)** | 16 | 1 or more. A larger record ends the import with its line number. |
+| **Existing key** | Fail | **Fail**, **Skip the row**, or **Update the row**, for a row whose key is in the table. PostgreSQL, SQLite, DuckDB, and MySQL only. Mark the key columns with `Space` in **Columns**. |
 | **Log file** | Name from the source file | **Log errors** only. It holds file rows in plain text. |
 | **Error limit** | 1000 | **Log errors** only. 1 or more. |
 

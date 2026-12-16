@@ -1,7 +1,7 @@
 //! The import dialog.
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
@@ -9,16 +9,18 @@ use unicode_width::UnicodeWidthStr;
 
 use super::kit::buttons::{self, RowOptions};
 use super::kit::feedback::draw_note;
-use super::kit::form::{browse_width, choice_line, draw_browse_button, draw_row, value_width};
+use super::kit::form::{
+    browse_width, choice_line, draw_browse_button, draw_row, value_start, value_width,
+};
 use super::kit::geometry::{FOOTER_ROWS, LEFT, RIGHT, modal_width};
-use super::kit::input::{self, FieldMode, FieldText};
+use super::kit::input::{self, FieldMode, FieldText, TextSpot};
 use super::kit::modal::{Modal, SidebarSpec};
 use super::text;
 use super::theme::Theme;
 use crate::export::NullText;
 use crate::grid::printable_start;
 use crate::import::{Encoding, ImportMode, Item};
-use crate::import_form::{Field, ImportForm, Section};
+use crate::import_form::{Destination, Field, ImportForm, OnKey, Section};
 
 const WIDTH: u16 = 78;
 /// The columns of a label. `Rows per batch` needs them, with one space.
@@ -44,6 +46,8 @@ pub struct ImportLayout {
     pub browse: Option<(Field, Rect)>,
     /// The rows of the column list, with the index of each column.
     pub columns: Vec<(usize, Rect)>,
+    /// The text values on screen. A click puts the cursor under the pointer.
+    pub texts: Vec<(Field, TextSpot)>,
 }
 
 fn label(field: Field) -> &'static str {
@@ -54,7 +58,10 @@ fn label(field: Field) -> &'static str {
         Field::Header => text::FIELD_EXPORT_HEADER,
         Field::Delimiter => text::FIELD_EXPORT_DELIMITER,
         Field::NullText => text::FIELD_EXPORT_NULL,
+        Field::Destination => text::FIELD_IMPORT_DESTINATION,
+        Field::NewName => text::FIELD_IMPORT_NEW_NAME,
         Field::Mode => text::FIELD_IMPORT_MODE,
+        Field::Conflict => text::FIELD_IMPORT_CONFLICT,
         Field::Batch => text::FIELD_IMPORT_BATCH,
         Field::Record => text::FIELD_IMPORT_RECORD,
         Field::Log => text::FIELD_IMPORT_LOG,
@@ -77,16 +84,33 @@ fn choice(form: &ImportForm, field: Field) -> String {
             NullText::Empty => text::VALUE_EXPORT_NULL_EMPTY.to_owned(),
             NullText::Word => text::VALUE_EXPORT_NULL_WORD.to_owned(),
         },
+        Field::Destination => match form.destination() {
+            Destination::Existing => text::VALUE_IMPORT_EXISTING.to_owned(),
+            Destination::New => text::VALUE_IMPORT_NEW.to_owned(),
+        },
         Field::Mode => match form.mode {
             ImportMode::AllOrNothing => text::VALUE_IMPORT_ALL.to_owned(),
             ImportMode::ByBatch => text::VALUE_IMPORT_BATCH.to_owned(),
             ImportMode::LogErrors => text::VALUE_IMPORT_LOG.to_owned(),
         },
+        Field::Conflict => match form.on_key {
+            OnKey::Fail => text::VALUE_IMPORT_KEY_FAIL.to_owned(),
+            OnKey::Skip => text::VALUE_IMPORT_KEY_SKIP.to_owned(),
+            OnKey::Update => text::VALUE_IMPORT_KEY_UPDATE.to_owned(),
+        },
         _ => String::new(),
     }
 }
 
-fn value(form: &ImportForm, field: Field, width: usize, theme: &Theme) -> Line<'static> {
+/// The value of a field, with the spot of a text. `start` is the cell of its first
+/// character.
+fn value(
+    form: &ImportForm,
+    field: Field,
+    width: usize,
+    start: Position,
+    theme: &Theme,
+) -> (Line<'static>, Option<TextSpot>) {
     let focused = form.focus == field;
     if let Some(input) = form.input(field) {
         let mode = if matches!(field, Field::File | Field::Log) {
@@ -94,7 +118,7 @@ fn value(form: &ImportForm, field: Field, width: usize, theme: &Theme) -> Line<'
         } else {
             FieldMode::Text
         };
-        return input::line(
+        return input::line_spot(
             FieldText {
                 text: input.text(),
                 cursor: input.cursor(),
@@ -102,10 +126,11 @@ fn value(form: &ImportForm, field: Field, width: usize, theme: &Theme) -> Line<'
                 focused,
                 mode,
             },
+            start,
             theme,
         );
     }
-    choice_line(&choice(form, field), focused, theme)
+    (choice_line(&choice(form, field), focused, theme), None)
 }
 
 /// Writes text in exactly `width` columns.
@@ -134,7 +159,11 @@ fn draw_fields(
     layout: &mut ImportLayout,
     theme: &Theme,
 ) {
-    for (y, field) in (pane.y + FIRST_FIELD_ROW..).zip(form.fields()) {
+    let fields = form
+        .fields()
+        .into_iter()
+        .filter(|field| *field != Field::Columns);
+    for (y, field) in (pane.y + FIRST_FIELD_ROW..).zip(fields) {
         let row = Rect {
             y,
             height: 1,
@@ -143,7 +172,9 @@ fn draw_fields(
         let is_path = field.is_path();
         let button = if is_path { browse_width(theme) } else { 0 };
         let width = value_width(row, LABEL_WIDTH).saturating_sub(usize::from(button));
-        let line = value(form, field, width, theme);
+        let start = Position::new(value_start(row, LABEL_WIDTH), row.y);
+        let (line, spot) = value(form, field, width, start, theme);
+        layout.texts.extend(spot.map(|spot| (field, spot)));
         draw_row(
             frame,
             row,
@@ -211,21 +242,34 @@ fn draw_columns(
     layout.fields.push((
         Field::Columns,
         Rect {
+            y: pane.y + FIRST_FIELD_ROW,
             height: rows,
             ..pane
         },
     ));
+    let new_table = form.destination() == Destination::New;
+    let shows_keys = form.shows_keys();
     let list = form.table().columns.iter().enumerate();
     let list = list.skip(first).take(visible);
     for (y, (index, column)) in (pane.y + FIRST_FIELD_ROW + 1..).zip(list) {
         let source = form.mapping.get(index).copied().flatten();
         let source = source.and_then(|source| form.source_columns().get(source));
         let source = source.map_or(text::VALUE_IMPORT_IGNORE, String::as_str);
+        let name = match (shows_keys, form.is_key(index)) {
+            (true, true) => format!("[key] {}", column.name),
+            (true, false) => format!("      {}", column.name),
+            _ => column.name.clone(),
+        };
+        let (kind, source) = if new_table {
+            (format!("< {} >", column.data_type), source.to_owned())
+        } else {
+            (column.data_type.clone(), format!("< {source} >"))
+        };
         let row = format!(
             "{}{}{}",
-            cell(&column.name, NAME_WIDTH),
-            cell(&column.data_type, TYPE_WIDTH),
-            cell(&format!("< {source} >"), source_width)
+            cell(&name, NAME_WIDTH),
+            cell(&kind, TYPE_WIDTH),
+            cell(&source, source_width)
         );
         let style = match (index == form.column, focused) {
             (true, true) => theme.dialog_focus,
@@ -322,7 +366,7 @@ pub fn draw_import(frame: &mut Frame, form: &ImportForm, theme: &Theme) -> Impor
         ..ImportLayout::default()
     };
 
-    let title = text::import_title(&form.table().name);
+    let title = text::import_title(form.target_name());
     draw_text(frame, pane, pane.y, Line::styled(title, theme.hint));
 
     let footer = pane.height.saturating_sub(FOOTER_ROWS + FIRST_FIELD_ROW);
@@ -336,11 +380,29 @@ pub fn draw_import(frame: &mut Frame, form: &ImportForm, theme: &Theme) -> Impor
             draw_format_note(frame, form, pane, theme);
         }
         Section::Options => draw_fields(frame, form, pane, &mut layout, theme),
-        Section::Columns => draw_columns(frame, form, pane, footer, &mut layout, theme),
+        Section::Columns => {
+            // The fields of the destination come first, and the list takes the rest.
+            let above = u16::try_from(form.fields().len().saturating_sub(1)).unwrap_or(0);
+            draw_fields(frame, form, pane, &mut layout, theme);
+            let list = Rect {
+                y: pane.y + above,
+                height: pane.height.saturating_sub(above),
+                ..pane
+            };
+            draw_columns(
+                frame,
+                form,
+                list,
+                footer.saturating_sub(above),
+                &mut layout,
+                theme,
+            );
+        }
         Section::Preview => {
             layout.fields.push((
                 Field::Preview,
                 Rect {
+                    y: pane.y + FIRST_FIELD_ROW,
                     height: footer,
                     ..pane
                 },

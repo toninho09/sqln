@@ -100,7 +100,8 @@ fn open_data(target: &DuckdbTarget) -> Result<Connection, ConnectError> {
                 })?;
         }
     }
-    let read = read_function(file.format, &file.text, file.compression);
+    let many = file.url.is_some_and(DataUrl::is_glob);
+    let read = read_function(file.format, &file.text, file.compression, many);
     let name = quote_identifier(&view_name(&file.base), Dialect::DuckDb);
     connection
         .execute_batch(&format!("CREATE VIEW {name} AS SELECT * FROM {read}"))
@@ -136,18 +137,27 @@ fn data_file(path: &Path) -> Result<DataFile<'static>, ConnectError> {
 
 /// The function of DuckDB that reads a data file. DuckDB reads a `.gz` or `.zst` suffix
 /// of the name by itself.
-fn read_function(format: DataFormat, text: &str, compression: Option<Compression>) -> String {
+///
+/// `many` is true for a pattern: the files can differ in their columns, so the view joins
+/// them by name, and a column that a file lacks reads as `NULL`.
+fn read_function(
+    format: DataFormat,
+    text: &str,
+    compression: Option<Compression>,
+    many: bool,
+) -> String {
     let file = quote_literal(text, Dialect::DuckDb);
     let codec = match compression {
         Some(Compression::Gzip) => ", compression = 'gzip'",
         Some(Compression::Zstd) => ", compression = 'zstd'",
         None => "",
     };
+    let union = if many { ", union_by_name = true" } else { "" };
     match format {
-        DataFormat::Parquet => format!("read_parquet({file})"),
-        DataFormat::Json => format!("read_json({file}{codec})"),
-        DataFormat::Tsv => format!("read_csv({file}{codec}, delim = '\t')"),
-        DataFormat::Csv => format!("read_csv({file}{codec})"),
+        DataFormat::Parquet => format!("read_parquet({file}{union})"),
+        DataFormat::Json => format!("read_json({file}{codec}{union})"),
+        DataFormat::Tsv => format!("read_csv({file}{codec}, delim = '\t'{union})"),
+        DataFormat::Csv => format!("read_csv({file}{codec}{union})"),
     }
 }
 
@@ -232,5 +242,35 @@ mod tests {
         assert_eq!(view_name("1a"), "t_1a");
         assert_eq!(view_name(""), "data");
         assert_eq!(view_name("数据"), "数据");
+    }
+
+    #[test]
+    fn a_pattern_reads_every_file_and_fills_the_missing_columns_with_null() {
+        let dir = std::env::temp_dir().join(format!("sqln-glob-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.csv"), "id,v\n1,x\n").unwrap();
+        std::fs::write(dir.join("b.csv"), "id,w\n2,y\n").unwrap();
+        let connection = Connection::open_in_memory().unwrap();
+        let pattern = format!("{}/*.csv", dir.display());
+        let read = read_function(DataFormat::Csv, &pattern, None, true);
+        let rows: i64 = connection
+            .query_row(&format!("SELECT count(*) FROM {read}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        let columns: i64 = connection
+            .query_row(
+                &format!("SELECT count(*) FROM (DESCRIBE SELECT * FROM {read})"),
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!((rows, columns), (2, 3));
+        assert!(
+            read_function(DataFormat::Csv, "a.csv", None, false)
+                .find("union")
+                .is_none()
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

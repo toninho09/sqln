@@ -19,6 +19,23 @@ pub const SESSION_STATE_LOST: &str = "SQLN cannot read the state of the session,
 pub const NO_SUBQUERY: &str =
     "No complete SELECT or WITH subquery at the cursor. Move the cursor inside a subquery.";
 pub const SUBQUERY_UNAVAILABLE: &str = "Focus an idle SQL console to run a subquery.";
+pub const OBJECT_UNAVAILABLE: &str =
+    "Open an object from the editor of a SQL console with a connection.";
+pub const OBJECT_NOT_NAME: &str = "The cursor is not on a table, view, or object name.";
+pub const OBJECT_NOT_FOUND: &str =
+    "No table, view, column, or object of the loaded catalog has this name.";
+pub const OBJECT_AMBIGUOUS: &str =
+    "More than one object matches this name. Qualify it with its schema.";
+pub const OBJECT_TOO_QUALIFIED: &str = "This name has too many parts to open.";
+pub const STATUS_PINNED: &str = "pinned";
+pub const PIN_LIMIT: &str =
+    "This connection has one session in the pool. A pinned session would block the other tabs.";
+pub const PIN_NO_CONSOLE: &str = "The pin needs the console of a connection on screen.";
+pub const PIN_BUSY: &str = "The pin changes only when the console is idle, outside a transaction.";
+pub const PINNED: &str = "The session of this console stays open between runs.";
+pub const UNPINNED: &str = "The session of this console is released.";
+pub const SESSION_STATE_HINT: &str = "This session does not stay between runs. Pin it with Toggle session pin, turn on Pin sessions, or add Startup SQL to the connection.";
+pub const PIN_DEFAULT_FULL: &str = "Session not pinned: the pool keeps one place free. Raise the pool size or unpin another console.";
 
 pub fn subquery_question(line: usize, sql: &str, warning: Option<&str>) -> String {
     let warning = warning
@@ -86,8 +103,24 @@ pub const PHASE_RUNNING: &str = "Running";
 pub const PHASE_LIVE: &str = "Live";
 pub const PHASE_STOPPING: &str = "Stopping";
 
-pub const COPY_REFUSED: &str =
-    "SQLN does not support COPY with STDIN or STDOUT. Use a file on the server.";
+pub const COPY_REFUSED: &str = "SQLN does not show COPY TO STDOUT in the binary format, because the grid shows only text. Use the text or CSV format, or COPY to a file on the server.";
+pub const COPY_MASKED: &str = "This connection has hidden columns, and SQLN cannot apply them to COPY TO STDOUT. Use a SELECT, or turn off Hide columns in the connection.";
+/// The name of the only column of the result of `COPY ... TO STDOUT`.
+pub const COPY_COLUMN: &str = "data";
+pub const COPY_NEEDS_FILE: &str = "COPY FROM STDIN needs a file. Run the COPY alone in the console, and choose the file when SQLN asks.";
+pub const COPY_STOPPED: &str =
+    "The COPY stopped at the user request. The server undoes the rows that it received.";
+pub const COPY_WITH_OTHERS: &str = "A COPY FROM STDIN sends a file, so it runs alone. Run it apart from the other statements of the script.";
+pub const COPY_FILE_TITLE: &str = "Choose the file of the COPY";
+pub const COPY_FILE_READ_ONLY: &str = "This connection is read only, so it cannot receive the rows of a COPY FROM STDIN. Turn off Read only in the connection to write.";
+
+/// The reason that the file of a `COPY ... FROM STDIN` cannot be read, with the next action.
+pub fn copy_file_unreadable(path: &std::path::Path, error: &std::io::Error) -> String {
+    format!(
+        "SQLN cannot read the file {} for the COPY: {error}. Check the path and the permissions, then run the COPY again.",
+        crate::grid::printable(&path.display().to_string())
+    )
+}
 pub const LIVE_STOPPED: &str =
     "The stream stopped at the user request. The grid keeps the rows that it received.";
 pub const STOPPED_AFTER_LAST: &str =
@@ -133,6 +166,30 @@ pub const PARAMETERS_TOGGLE: &str = "Collapse or expand parameters";
 pub const PARAMETER_SET: &str = "Set";
 pub const PARAMETER_UNSET: &str = "Unset";
 pub const PARAMETER_TYPES: [&str; 4] = ["Text", "Number", "Boolean", "NULL"];
+pub const PARAMETER_FIELD_UNSET: &str = "Set the value. Press Enter to use empty text.";
+pub const PARAMETER_FIELD_NUMBER: &str = "Enter a valid number.";
+pub const PARAMETER_FIELD_BOOLEAN: &str = "Enter true or false.";
+pub const PARAMETER_MIXED_MARKERS: &str =
+    "Do not mix :name parameters with native parameter markers. Use :name for each value.";
+pub const PARAMETER_MYSQL_RANGE: &str = "The number exceeds the MySQL decimal range.";
+pub const PARAMETER_MYSQL_DIGITS: &str =
+    "The number exceeds the MySQL decimal range (65 digits, 30 decimal places).";
+
+pub fn parameter_missing(name: &str) -> String {
+    format!("Set parameter :{name} in the Parameters panel.")
+}
+
+pub fn parameter_needs_number(name: &str) -> String {
+    format!("Parameter :{name} needs a valid number.")
+}
+
+pub fn parameter_needs_boolean(name: &str) -> String {
+    format!("Parameter :{name} needs true or false.")
+}
+
+pub fn parameter_field_reason(name: &str, reason: &str) -> String {
+    format!(":{name}: {reason}")
+}
 
 pub fn console_name(number: usize) -> String {
     format!("console-{number}")

@@ -12,7 +12,8 @@ use sqln_exec::diagram::layout::{
 };
 use sqln_exec::diagram::mermaid::to_mermaid;
 use sqln_exec::diagram::sql::{diagram_sql, parse_column, parse_key};
-use sqln_exec::diagram::{ColumnRow, Focus, KeyRow, Model};
+use sqln_exec::diagram::svg::to_svg;
+use sqln_exec::diagram::{ColumnRow, Detail, Focus, KeyRow, Model};
 use sqln_sql::sql::Dialect;
 
 const SETUP: &str = "
@@ -249,7 +250,7 @@ fn the_same_key_name_in_two_tables_gives_two_links() {
 fn mermaid_writes_entities_attributes_and_cardinality() {
     let model = sqlite_model(SETUP, &Focus::Table(relation("main", "pairs")));
     assert_eq!(
-        to_mermaid(&model, false),
+        to_mermaid(&model, Detail::Full),
         "erDiagram\n    \
          e1[\"orders\"] {\n        \
          INTEGER id PK\n        \
@@ -266,7 +267,7 @@ fn mermaid_writes_entities_attributes_and_cardinality() {
          e2 |o..o{ e1 : \"a, b\"\n"
     );
     assert_eq!(
-        to_mermaid(&model, true),
+        to_mermaid(&model, Detail::Keys),
         "erDiagram\n    \
          e1[\"orders\"] {\n        \
          INTEGER id PK\n        \
@@ -296,7 +297,7 @@ fn mermaid_marks_a_required_and_an_identifying_key() {
         "id",
     )];
     let model = Model::build(columns, keys, &Focus::Schema("app".to_owned()));
-    let text = to_mermaid(&model, false);
+    let text = to_mermaid(&model, Detail::Full);
     assert!(text.contains("integer parent_id PK, FK\n"), "{text}");
     assert!(text.ends_with("e2 ||--o{ e1 : \"parent_id\"\n"), "{text}");
 }
@@ -311,7 +312,7 @@ fn mermaid_cleans_names_that_it_cannot_hold() {
         primary: None,
     }];
     let model = Model::build(columns, Vec::new(), &Focus::Schema("app".to_owned()));
-    let text = to_mermaid(&model, false);
+    let text = to_mermaid(&model, Detail::Full);
     assert!(!text.contains('\u{1b}'), "{text}");
     assert!(text.contains("e1[\"a 'b'�[2J\"]"), "{text}");
     assert!(
@@ -439,7 +440,7 @@ fn check(model: &Model, layout: &Layout) {
 #[test]
 fn a_chain_places_each_parent_on_the_left() {
     let model = generated(4, |index| if index > 0 { vec![index - 1] } else { vec![] });
-    let layout = Layout::new(&model, false, 1);
+    let layout = Layout::new(&model, Detail::Full, 1);
     check(&model, &layout);
     let xs: Vec<u32> = layout.boxes.iter().map(|placed| placed.x).collect();
     assert!(xs.windows(2).all(|pair| pair[0] < pair[1]), "{xs:?}");
@@ -455,7 +456,7 @@ fn cycles_self_keys_and_long_keys_keep_their_own_paths() {
         3 => vec![2, 0],
         _ => vec![],
     });
-    let layout = Layout::new(&model, false, 1);
+    let layout = Layout::new(&model, Detail::Full, 1);
     check(&model, &layout);
     // The table without keys goes under the layers.
     let loose = &layout.boxes[4];
@@ -470,7 +471,7 @@ fn cycles_self_keys_and_long_keys_keep_their_own_paths() {
 #[test]
 fn many_keys_to_one_table_join_at_its_row() {
     let model = generated(12, |index| if index > 0 { vec![0] } else { vec![] });
-    let layout = Layout::new(&model, false, 1);
+    let layout = Layout::new(&model, Detail::Full, 1);
     check(&model, &layout);
     assert_eq!(layout.arrows.len(), 11);
 }
@@ -492,8 +493,8 @@ fn large(count: usize) -> Model {
 #[test]
 fn a_large_schema_keeps_the_rules() {
     let model = large(120);
-    for keys_only in [false, true] {
-        let layout = Layout::new(&model, keys_only, 2);
+    for detail in [Detail::Full, Detail::Keys, Detail::Names] {
+        let layout = Layout::new(&model, detail, 2);
         check(&model, &layout);
     }
 }
@@ -529,14 +530,17 @@ fn the_layout_does_not_depend_on_the_order_of_the_rows() {
     }
     let again = Model::build(columns, keys, &Focus::Schema("app".to_owned()));
     assert_eq!(again, model);
-    assert_eq!(Layout::new(&again, false, 1), Layout::new(&model, false, 1));
+    assert_eq!(
+        Layout::new(&again, Detail::Full, 1),
+        Layout::new(&model, Detail::Full, 1)
+    );
 }
 
 #[test]
 fn keys_only_keeps_each_key_row_and_hides_the_rest() {
     let model = generated(3, |index| if index > 0 { vec![0] } else { vec![] });
-    let full = Layout::new(&model, false, 1);
-    let keys = Layout::new(&model, true, 1);
+    let full = Layout::new(&model, Detail::Full, 1);
+    let keys = Layout::new(&model, Detail::Keys, 1);
     check(&model, &keys);
     // "label" leaves each box.
     for (full, keys) in full.boxes.iter().zip(&keys.boxes) {
@@ -547,7 +551,7 @@ fn keys_only_keeps_each_key_row_and_hides_the_rest() {
 #[test]
 fn nearest_follows_the_direction() {
     let model = generated(3, |index| if index > 0 { vec![0] } else { vec![] });
-    let layout = Layout::new(&model, false, 1);
+    let layout = Layout::new(&model, Detail::Full, 1);
     // t000 on the left; t001 and t002 stacked on the right.
     assert_eq!(layout.nearest(0, Direction::Right), Some(1));
     assert_eq!(layout.nearest(1, Direction::Down), Some(2));
@@ -597,7 +601,7 @@ fn picture(model: &Model, layout: &Layout) -> Vec<String> {
 #[test]
 fn a_schema_gives_this_picture() {
     let model = sqlite_model(SETUP, &Focus::Schema("main".to_owned()));
-    let layout = Layout::new(&model, false, 1);
+    let layout = Layout::new(&model, Detail::Full, 1);
     assert_eq!(
         picture(&model, &layout),
         [
@@ -641,4 +645,104 @@ fn right_skips_a_wider_box_below_in_the_same_layer() {
     assert_eq!(layout.nearest(1, Direction::Right), Some(2));
     assert_eq!(layout.nearest(2, Direction::Left), Some(0));
     assert_eq!(layout.nearest(1, Direction::Up), Some(0));
+}
+
+#[test]
+fn the_detail_steps_between_names_keys_and_all_columns() {
+    assert_eq!(Detail::Full.less(), Detail::Keys);
+    assert_eq!(Detail::Keys.less(), Detail::Names);
+    assert_eq!(Detail::Names.less(), Detail::Names);
+    assert_eq!(Detail::Names.more(), Detail::Keys);
+    assert_eq!(Detail::Keys.more(), Detail::Full);
+    assert_eq!(Detail::Full.more(), Detail::Full);
+    assert_eq!(Detail::Full.toggle_keys(), Detail::Keys);
+    assert_eq!(Detail::Keys.toggle_keys(), Detail::Full);
+}
+
+#[test]
+fn names_only_boxes_show_no_column() {
+    let model = sqlite_model(SETUP, &Focus::Schema("main".to_owned()));
+    let names = Layout::new(&model, Detail::Names, 1);
+    let keys = Layout::new(&model, Detail::Keys, 1);
+    let full = Layout::new(&model, Detail::Full, 1);
+    assert!(names.boxes.iter().all(|placed| placed.rows.is_empty()));
+    assert!(names.height <= keys.height && keys.height <= full.height);
+    assert!(names.boxes.iter().all(|placed| placed.height <= 3));
+}
+
+#[test]
+fn the_svg_holds_a_box_per_table_and_a_line_per_link() {
+    let model = sqlite_model(SETUP, &Focus::Schema("main".to_owned()));
+    let svg = to_svg(&model, Detail::Full, 1);
+    assert!(svg.starts_with("<svg "), "{svg}");
+    assert!(svg.trim_end().ends_with("</svg>"));
+    // One bordered rectangle per box, and the text of each table and of its columns.
+    assert_eq!(
+        svg.matches("stroke=\"#444444\"").count(),
+        model.entities.len()
+    );
+    for entity in &model.entities {
+        assert!(
+            svg.contains(&format!(">{}<", entity.relation.relation)),
+            "{svg}"
+        );
+    }
+    assert!(svg.contains(">email<"));
+    assert!(svg.contains("<line "));
+    assert!(svg.contains("<polygon "));
+}
+
+#[test]
+fn the_svg_scale_multiplies_the_size_and_keeps_the_view_box() {
+    let model = sqlite_model(SETUP, &Focus::Table(relation("main", "pairs")));
+    let one = to_svg(&model, Detail::Full, 1);
+    let two = to_svg(&model, Detail::Full, 2);
+    let view = one
+        .split("viewBox=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap()
+        .to_owned();
+    assert!(two.contains(&format!("viewBox=\"{view}\"")), "{two}");
+    assert_ne!(one.lines().next(), two.lines().next());
+}
+
+#[test]
+fn the_svg_hides_the_columns_of_a_smaller_detail() {
+    let model = sqlite_model(SETUP, &Focus::Schema("main".to_owned()));
+    let full = to_svg(&model, Detail::Full, 1);
+    let names = to_svg(&model, Detail::Names, 1);
+    assert!(full.contains(">email<"));
+    assert!(!names.contains(">email<"));
+    assert!(names.contains(">users<"));
+}
+
+#[test]
+fn the_svg_places_the_boxes_for_its_own_marks() {
+    // Regression: the picture took the width of the type from a layout made for marks of
+    // one column, so each type lost its last column to the `PK` and `FK` of two.
+    let columns = vec![column("t", "id", Some(1)), column("t", "boss", None)];
+    let model = Model::build(columns, Vec::new(), &Focus::Schema("app".to_owned()));
+    let svg = to_svg(&model, Detail::Full, 1);
+    assert_eq!(svg.matches(">integer<").count(), 2, "{svg}");
+    assert!(svg.contains(">PK</text>"), "{svg}");
+    assert!(!svg.contains("…"), "{svg}");
+}
+
+#[test]
+fn the_svg_escapes_names_and_drops_control_characters() {
+    let columns = vec![column("a<&\"b\u{1b}[31m", "id\u{7}", Some(1))];
+    let model = Model::build(columns, Vec::new(), &Focus::Schema("app".to_owned()));
+    let svg = to_svg(&model, Detail::Full, 1);
+    assert!(svg.contains("a&lt;&amp;&quot;b"), "{svg}");
+    assert!(!svg.chars().any(|c| c.is_control() && c != '\n'), "{svg:?}");
+    assert!(!svg.contains("a<&"));
+}
+
+#[test]
+fn the_svg_of_an_empty_model_is_still_a_picture() {
+    let model = Model::default();
+    let svg = to_svg(&model, Detail::Full, 1);
+    assert!(svg.starts_with("<svg "));
+    assert!(svg.trim_end().ends_with("</svg>"));
 }

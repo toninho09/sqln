@@ -1,7 +1,7 @@
 //! Draws the chart view of a result: lines over time, counts of events, or bars.
 
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
@@ -57,12 +57,7 @@ pub fn draw_chart(
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         return message(buffer, area, text::CHART_SMALL, theme);
     }
-    let [plot, legend, footer] = Layout::vertical([
-        Constraint::Min(0),
-        Constraint::Length(u16::from(data.bars.is_empty())),
-        Constraint::Length(1),
-    ])
-    .areas(area);
+    let [plot, legend, footer] = chart_areas(area, data);
     if data.bars.is_empty() {
         draw_lines(buffer, plot, chart, data, theme);
         draw_legend(buffer, legend, chart, data, focused, theme);
@@ -74,6 +69,91 @@ pub fn draw_chart(
     Paragraph::new(line)
         .style(theme.hint)
         .render(footer, buffer);
+}
+
+/// The plot, the legend row of the lines, and the footer row. The drawing and the mouse
+/// share it.
+fn chart_areas(area: Rect, data: &ChartData) -> [Rect; 3] {
+    Layout::vertical([
+        Constraint::Min(0),
+        Constraint::Length(u16::from(data.bars.is_empty())),
+        Constraint::Length(1),
+    ])
+    .areas(area)
+}
+
+/// What a click on the chart reaches.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ChartHit {
+    /// An item of the legend, by place of its series.
+    Series(usize),
+    /// A row of the bars, by place of its bar.
+    Bar(usize),
+    /// A column of the plot of the lines, as a value of the X axis.
+    Point(f64),
+}
+
+/// Returns what a click at `position` reaches on a chart drawn in `area` by `draw_chart`.
+pub fn chart_hit(area: Rect, chart: &ChartView, position: Position) -> Option<ChartHit> {
+    let Some(Ok(data)) = chart.data() else {
+        return None;
+    };
+    if data.is_empty() || area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
+        return None;
+    }
+    let [plot, legend, _] = chart_areas(area, data);
+    if !data.bars.is_empty() {
+        if !plot.contains(position) {
+            return None;
+        }
+        let bar = bars_top(chart, plot) + usize::from(position.y - plot.y);
+        return (bar < data.bars.len()).then_some(ChartHit::Bar(bar));
+    }
+    if legend.contains(position) {
+        let offset = usize::from(position.x - legend.x);
+        return legend_items(chart, data, usize::from(legend.width))
+            .into_iter()
+            .find(|item| offset >= item.start && offset < item.start + item.width)
+            .map(|item| ChartHit::Series(item.index));
+    }
+    if plot.contains(position) {
+        return line_x_at(data, plot, position.x).map(ChartHit::Point);
+    }
+    None
+}
+
+/// The value of the X axis under a column of the plot of the lines. The graph area
+/// repeats the layout of the ratatui `Chart`: the widest label left of the Y axis, at
+/// most a third of the width, then one column for the axis line. A test checks it
+/// against the drawn cursor.
+fn line_x_at(data: &ChartData, plot: Rect, column: u16) -> Option<f64> {
+    let (x_labels, y_labels) = line_labels(data);
+    let y_width = y_labels
+        .iter()
+        .map(|label| label.width())
+        .max()
+        .unwrap_or(0);
+    // The X labels align left, and the last column of the first one is under the axis.
+    let first_x = x_labels
+        .first()
+        .map_or(0, |label| label.width())
+        .saturating_sub(1);
+    let left = u16::try_from(y_width.max(first_x))
+        .unwrap_or(u16::MAX)
+        .min(plot.width / 3);
+    let mut x = plot.x + left;
+    if x + 1 < plot.right() {
+        x += 1;
+    }
+    let width = plot.right().saturating_sub(x);
+    if column < x || width == 0 {
+        return None;
+    }
+    // The canvas has two braille dots per column.
+    let dots = f64::from(width) * 2.0 - 1.0;
+    let place = (f64::from(column - x) * 2.0 + 0.5) / dots.max(1.0);
+    let (x_min, x_max) = spread(data.x);
+    Some(x_min + (x_max - x_min) * place.min(1.0))
 }
 
 fn message(buffer: &mut Buffer, area: Rect, reason: &str, theme: &Theme) {
@@ -169,21 +249,9 @@ fn draw_lines(buffer: &mut Buffer, area: Rect, chart: &ChartView, data: &ChartDa
                 .data(line),
         );
     }
-    let x_labels: Vec<Span<'_>> = if data.time {
-        time_labels(x_min, x_max)
-            .into_iter()
-            .map(Span::raw)
-            .collect()
-    } else {
-        [x_min, (x_min + x_max) / 2.0, x_max]
-            .into_iter()
-            .map(|value| Span::raw(value_label(value)))
-            .collect()
-    };
-    let y_labels: Vec<Span<'_>> = [y_min, (y_min + y_max) / 2.0, y_max]
-        .into_iter()
-        .map(|value| Span::raw(value_label(value)))
-        .collect();
+    let (x_labels, y_labels) = line_labels(data);
+    let x_labels: Vec<Span<'_>> = x_labels.into_iter().map(Span::raw).collect();
+    let y_labels: Vec<Span<'_>> = y_labels.into_iter().map(Span::raw).collect();
     Chart::new(datasets)
         .style(theme.base)
         .x_axis(
@@ -200,6 +268,25 @@ fn draw_lines(buffer: &mut Buffer, area: Rect, chart: &ChartView, data: &ChartDa
         )
         .legend_position(None)
         .render(area, buffer);
+}
+
+/// The labels of the X axis and of the Y axis of the lines.
+fn line_labels(data: &ChartData) -> (Vec<String>, Vec<String>) {
+    let (x_min, x_max) = spread(data.x);
+    let (y_min, y_max) = spread(data.y);
+    let x_labels = if data.time {
+        time_labels(x_min, x_max).into_iter().collect()
+    } else {
+        [x_min, (x_min + x_max) / 2.0, x_max]
+            .into_iter()
+            .map(value_label)
+            .collect()
+    };
+    let y_labels = [y_min, (y_min + y_max) / 2.0, y_max]
+        .into_iter()
+        .map(value_label)
+        .collect();
+    (x_labels, y_labels)
 }
 
 /// A range with room: a flat range grows around its value.
@@ -229,8 +316,36 @@ fn draw_legend(
     }
     let styles = series_styles(theme);
     let mut spans = vec![Span::raw(" ")];
+    for item in legend_items(chart, data, usize::from(area.width)) {
+        let index = item.index;
+        let mut style = if chart.hidden.get(index).copied().unwrap_or(false) {
+            theme.hint
+        } else {
+            styles[index % styles.len()]
+        };
+        if index == chart.selected && focused {
+            style = style.add_modifier(Modifier::REVERSED);
+        } else if index == chart.selected {
+            style = style.add_modifier(Modifier::UNDERLINED);
+        }
+        spans.push(Span::styled(item.label, style));
+        spans.push(Span::raw("  "));
+    }
+    Paragraph::new(Line::from(spans)).render(area, buffer);
+}
+
+/// An item of the legend: its series, its text, and its columns from the left of the row.
+struct LegendItem {
+    index: usize,
+    label: String,
+    start: usize,
+    width: usize,
+}
+
+/// The items that fit on the legend row. The drawing and the mouse share them.
+fn legend_items(chart: &ChartView, data: &ChartData, width: usize) -> Vec<LegendItem> {
+    let mut items = Vec::new();
     let mut used = 1;
-    let width = usize::from(area.width);
     // The legend starts at the selected series when the earlier ones leave it out.
     let start = first_legend_item(chart, data, width);
     for (index, series) in data.series.iter().enumerate().skip(start) {
@@ -241,24 +356,18 @@ fn draw_legend(
         if label_width == 0 {
             break;
         }
-        let mut style = if hidden {
-            theme.hint
-        } else {
-            styles[index % styles.len()]
-        };
-        if index == chart.selected && focused {
-            style = style.add_modifier(Modifier::REVERSED);
-        } else if index == chart.selected {
-            style = style.add_modifier(Modifier::UNDERLINED);
-        }
-        spans.push(Span::styled(label, style));
-        spans.push(Span::raw("  "));
+        items.push(LegendItem {
+            index,
+            label,
+            start: used,
+            width: label_width,
+        });
         used += label_width + 2;
         if used >= width {
             break;
         }
     }
-    Paragraph::new(Line::from(spans)).render(area, buffer);
+    items
 }
 
 fn first_legend_item(chart: &ChartView, data: &ChartData, width: usize) -> usize {
@@ -267,6 +376,11 @@ fn first_legend_item(chart: &ChartView, data: &ChartData, width: usize) -> usize
         used += format!("■{} {}", index + 1, series.name).width() + 2;
     }
     if used <= width { 0 } else { chart.selected }
+}
+
+/// The first bar on screen: the cursor row stays visible.
+fn bars_top(chart: &ChartView, plot: Rect) -> usize {
+    (chart.cursor.unwrap_or(0) + 1).saturating_sub(usize::from(plot.height))
 }
 
 /// One row per bar: its label, its bar, and its value. The cursor row stays visible.
@@ -279,8 +393,7 @@ fn draw_bars(
     theme: &Theme,
 ) {
     let rows = usize::from(area.height);
-    let cursor = chart.cursor.unwrap_or(0);
-    let top = (cursor + 1).saturating_sub(rows);
+    let top = bars_top(chart, area);
     let label_width = data
         .bars
         .iter()

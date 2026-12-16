@@ -354,6 +354,12 @@ impl Session for MySqlSession {
         Ok(())
     }
 
+    async fn run_setup(&mut self, sql: &str) -> Result<(), ExecError> {
+        crate::trace::observe(self.trace.clone(), sql, self.conn().query_drop(sql))
+            .await
+            .map_err(|error| exec_error(&error, sql))
+    }
+
     async fn reset(&mut self) -> ResetOutcome {
         match timeout(SESSION_LIMIT, self.clean()).await {
             Ok(true) => ResetOutcome::Clean,

@@ -139,7 +139,7 @@ impl FieldList {
         let words = words_of(text);
         let names: Vec<(usize, String)> = names
             .enumerate()
-            .filter(|(_, name)| holds_words(&[&name.to_lowercase()], &words))
+            .filter(|(_, name)| holds_words(&[name], &words))
             .map(|(place, name)| (place, name.to_owned()))
             .collect();
         let wanted = if text.is_empty() { current } else { Some(text) };
@@ -285,6 +285,18 @@ impl CompareForm {
     /// True when the focused field shows its list.
     pub fn list_shown(&self) -> bool {
         self.list.as_ref().is_some_and(FieldList::is_shown)
+    }
+
+    /// Moves the mark of the shown list one row, as the arrows do. It returns false
+    /// when no list is shown.
+    pub fn move_list_mark(&mut self, forward: bool) -> bool {
+        match &mut self.list {
+            Some(list) if list.is_shown() => {
+                list.move_mark(forward);
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn on_key(&mut self, key: KeyEvent, vim: bool) -> CompareRequest {
@@ -459,6 +471,13 @@ impl CompareForm {
             Field::TargetTable => Some(&mut self.sides[1].table),
             field if field.has_list() => Some(&mut self.search),
             _ => None,
+        }
+    }
+
+    /// Moves the cursor of the focused text to a character. The mouse uses this.
+    pub fn set_cursor(&mut self, chars: usize) {
+        if let Some(input) = self.input_mut() {
+            input.set_cursor(chars);
         }
     }
 

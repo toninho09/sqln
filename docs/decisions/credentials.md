@@ -2,6 +2,19 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## The password command — 2026-12-13
+
+The owner chose a command that gives the token, instead of an SDK for each cloud.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Source of the token | A command whose output is the password, run at each new session of the pool (`passwordCommand`) | AWS SDK, Azure SDK, GCP SDK in SQLN | No new dependency; the cloud tool of the user already holds the sign-in |
+| Engines | PostgreSQL and MySQL | All network engines | Only the SQL servers take a short token as the password |
+| Storage | No password for the connection: no vault, no session cache, no password question | Cache the token | The token expires in minutes |
+| Trust | The command needs the same confirmation as the command before the connection, with the text `password: <command>` | A new trust list | One rule for the commands that SQLN runs |
+| With `preConnect` | Refused | Allow both | The tunnel stays open for all sessions, and the token changes at each session |
+| Output | One line, 16 KiB at most, 60 seconds; nothing goes to a log | Longer limits | A token is short, and the output is a secret |
+
 ## Trust for the command before a connection — 2026-12-02
 
 | Point | Approved decision | Rejected | Reason |
@@ -16,7 +29,7 @@ Implementation notes: `trust.json` gets the optional list `commands`: connection
 
 The code implements the credential phase, with authorized plain text, migration, refused password, and separate deletion.
 Keychain and Secret Service in a container are validated; the Secret Service still needs a repeat on a real Linux desktop.
-The [vault validation](../INITIAL_PLAN.md#validation-of-the-real-vaults) records the native checks and pending desktop validation.
+The [vault validation](../plan/01-state-of-this-document.md#validation-of-the-real-vaults) records the native checks and pending desktop validation.
 The tests with an in-memory vault and real databases do not replace that native validation.
 The missing-vault criterion comes from the validation: only responses confirmed on Linux, never on macOS.
 

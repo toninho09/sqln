@@ -1,6 +1,6 @@
 // The size of each modal: it grows with the screen, up to a limit.
 
-use crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::backend::TestBackend;
 use ratatui::layout::Rect;
 use ratatui::{Frame, Terminal};
@@ -33,6 +33,7 @@ fn drawn(width: u16, height: u16, mut draw: impl FnMut(&mut Frame, &Theme)) -> S
         .collect::<Vec<_>>()
         .join("\n")
 }
+use crate::common::mouse;
 
 /// Returns the columns of the window on the screen, from its top border.
 fn window_width(screen: &str) -> usize {
@@ -163,6 +164,20 @@ fn a_list_grows_to_its_limit() {
 }
 
 #[test]
+fn a_wide_conflict_name_keeps_the_choice_visible() {
+    let name = "表".repeat(24);
+    let rows = [ConflictRowView {
+        name: &name,
+        removed: false,
+        choice: Some("Overwrite"),
+    }];
+    let screen = drawn(80, 24, |frame, theme| {
+        draw_conflicts(frame, &rows, 0, None, theme);
+    });
+    assert!(screen.contains("Overwrite"), "{screen}");
+}
+
+#[test]
 fn the_conflicts_grow_to_their_limit() {
     let names = ["one".to_owned()];
     let rows = conflict_rows(&names);
@@ -174,7 +189,9 @@ fn the_conflicts_grow_to_their_limit() {
 #[test]
 fn the_name_prompt_grows_to_its_limit() {
     let prompt = NamePrompt::new(NameTarget::Console(1), "name");
-    check_widths(100, |frame, theme| draw_name(frame, &prompt, theme));
+    check_widths(100, |frame, theme| {
+        draw_name(frame, &prompt, theme);
+    });
 }
 
 #[test]
@@ -320,12 +337,11 @@ fn click_text(app: &mut App, rows: &[String], label: &str) {
         .find(|(_, row)| row.contains(label))
         .unwrap_or_else(|| panic!("{label:?} is not on the screen:\n{}", rows.join("\n")));
     let byte = row.find(label).unwrap();
-    app.on_event(Event::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: row[..byte].chars().count() as u16,
-        row: y as u16,
-        modifiers: KeyModifiers::NONE,
-    }));
+    app.on_event(mouse(
+        MouseEventKind::Down(MouseButton::Left),
+        row[..byte].chars().count() as u16,
+        y as u16,
+    ));
 }
 
 #[test]
@@ -354,7 +370,7 @@ fn the_mouse_gets_all_rows_of_a_long_list() {
     let mut area = (Rect::default(), usize::MAX);
     terminal
         .draw(|frame| {
-            area = draw_picker(frame, "Choose", &items, 29, false, &Theme::plain());
+            area = draw_picker(frame, "Choose", &items, 29, false, &Theme::plain()).list();
         })
         .unwrap();
     // With a cursor on the last row, a list that needs no scroll starts at its first row.

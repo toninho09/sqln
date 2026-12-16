@@ -51,6 +51,12 @@ impl Binding {
                 pool: self.serial,
             });
         }
+        if error.fix == Some(Fix::PlainFallback) {
+            return Some(ExecEvent::PlainTlsOffered {
+                connection: self.connection,
+                pool: self.serial,
+            });
+        }
         error
             .extension_missing
             .as_ref()
@@ -78,6 +84,8 @@ enum Command {
     /// The connection changed. The application sends this only to an idle console
     /// without a reserved session.
     Rebind(Binding),
+    Pin(bool),
+    Release,
     Close,
 }
 
@@ -208,10 +216,12 @@ impl Manager {
     ) -> Binding {
         let serial = self.next_pool;
         self.next_pool += 1;
-        let pool = Pool::new(
+        let startup = startup_statements(settings.startup_sql.as_deref(), connector.dialect());
+        let pool = Pool::with_startup(
             connector,
             settings.max_connections,
             settings.connect_timeout,
+            startup,
         );
         if let Some(limit) = settings.idle_timeout {
             self.close_idle_sessions(connection, &pool, limit);
@@ -328,6 +338,11 @@ impl Manager {
             },
         );
         Some(console)
+    }
+
+    /// Pins or releases the session of a console between executions.
+    pub fn set_pinned(&self, console: ConsoleId, pinned: bool) {
+        self.send(console, Command::Pin(pinned));
     }
 
     pub fn set_console_history(&mut self, console: ConsoleId, target: u64, name: String) {
@@ -710,6 +725,11 @@ impl Manager {
         let limit = binding.settings().stop_grace;
         let serial = binding.serial;
         let events = self.events.clone();
+        for entry in self.consoles.values() {
+            if entry.connection == connection {
+                let _ = entry.commands.send(Command::Release);
+            }
+        }
         self.runtime.spawn(async move {
             let deadline = tokio::time::Instant::now() + limit;
             loop {
@@ -763,10 +783,12 @@ impl Manager {
 
     /// Copies the file at a URL to the temporary folder of the connection. `name` is the
     /// name of the copy, and `limit` is the most bytes that the copy takes. The events tell
-    /// the progress and the end. A copy that was in progress stops first.
+    /// the progress and the end, with `copy`, so the interface can tell an old copy from
+    /// the current one. A copy that was in progress stops first.
     pub fn copy_url(
         &self,
         connection: ConnectionId,
+        copy: u64,
         url: String,
         name: &str,
         limit: u64,
@@ -786,6 +808,7 @@ impl Manager {
                     let _ = sender.try_send(ExecEvent::UrlCopyProgress {
                         connection,
                         pool,
+                        copy,
                         bytes,
                         total,
                     });
@@ -798,6 +821,7 @@ impl Manager {
                 let _ = events.try_send(ExecEvent::UrlCopyProgress {
                     connection,
                     pool,
+                    copy,
                     bytes: total,
                     total: Some(total),
                 });
@@ -810,6 +834,7 @@ impl Manager {
                 .send(ExecEvent::UrlCopied {
                     connection,
                     pool,
+                    copy,
                     result: result.map_err(|error| error.message),
                 })
                 .await;
@@ -820,6 +845,14 @@ impl Manager {
     /// Returns true while the connection has a temporary copy or is making one.
     pub fn has_copy(&self, connection: ConnectionId) -> bool {
         self.copies.contains(connection)
+    }
+
+    /// Accepts a connection without TLS to the remote server of a connection, which
+    /// answered that it has no TLS, until the disconnect.
+    pub fn allow_plain_tls(&self, connection: ConnectionId) {
+        if let Some(binding) = self.connections.get(&connection) {
+            binding.pool.allow_plain_tls();
+        }
     }
 
     /// Removes the temporary copy of the connection.
@@ -871,4 +904,16 @@ async fn within_limit<T>(
         }),
         None => Ok(read.await),
     }
+}
+
+/// Splits the statements that each session of a pool runs, without the empty ones.
+fn startup_statements(sql: Option<&str>, dialect: crate::sql::Dialect) -> Arc<[String]> {
+    let Some(sql) = sql else {
+        return Arc::from(Vec::new());
+    };
+    sqln_sql::sql::split(sql, dialect)
+        .into_iter()
+        .map(|statement| sql[statement.start..statement.end].trim().to_owned())
+        .filter(|text| !text.is_empty())
+        .collect()
 }

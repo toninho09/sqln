@@ -14,6 +14,7 @@ pub mod limited;
 pub mod line_input;
 pub mod log;
 pub mod mark_list;
+pub mod mask;
 pub mod message;
 pub mod progress;
 pub mod sink;

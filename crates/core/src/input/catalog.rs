@@ -46,6 +46,20 @@ pub(super) const DEFAULTS: &[Item] = &[
         &["ctrl+w H"],
         &[],
     ),
+    both(
+        Action::OpenObject,
+        Region::Global,
+        "openObject",
+        &["ctrl+w O"],
+        &[],
+    ),
+    both(
+        Action::OpenStatementRuns,
+        Region::Global,
+        "statementRuns",
+        &[],
+        &[],
+    ),
     both(Action::OpenSqlFile, Region::Global, "openSqlFile", &[], &[]),
     both(
         Action::OpenSessions,
@@ -59,6 +73,34 @@ pub(super) const DEFAULTS: &[Item] = &[
         Region::Global,
         "openLocks",
         &["ctrl+w L"],
+        &[],
+    ),
+    both(
+        Action::OpenQueries,
+        Region::Global,
+        "openQueries",
+        &["ctrl+w Q"],
+        &[],
+    ),
+    both(
+        Action::OpenTableSizes,
+        Region::Global,
+        "openTableSizes",
+        &["ctrl+w Z"],
+        &[],
+    ),
+    both(
+        Action::OpenUnusedIndexes,
+        Region::Global,
+        "openUnusedIndexes",
+        &["ctrl+w U"],
+        &[],
+    ),
+    both(
+        Action::OpenStatements,
+        Region::Global,
+        "openStatements",
+        &["ctrl+w W"],
         &[],
     ),
     both(
@@ -263,6 +305,13 @@ pub(super) const DEFAULTS: &[Item] = &[
         &["ctrl+w m"],
         &[],
     ),
+    both(
+        Action::ToggleSessionPin,
+        Region::Global,
+        "pinSession",
+        &[],
+        &[],
+    ),
     both(Action::Commit, Region::Global, "commit", &["ctrl+w C"], &[]),
     both(
         Action::Rollback,
@@ -283,6 +332,13 @@ pub(super) const DEFAULTS: &[Item] = &[
         Region::Global,
         "openPalette",
         &["ctrl+p", "ctrl+w :"],
+        &[],
+    ),
+    both(
+        Action::GlobalSearch,
+        Region::Global,
+        "globalSearch",
+        &["ctrl+w G"],
         &[],
     ),
     both(
@@ -503,6 +559,34 @@ pub(super) const DEFAULTS: &[Item] = &[
         Region::Navigator,
         "navigatorLocks",
         &["L"],
+        &[],
+    ),
+    both(
+        Action::NavigatorQueries,
+        Region::Navigator,
+        "navigatorQueries",
+        &["Q"],
+        &[],
+    ),
+    both(
+        Action::NavigatorTableSizes,
+        Region::Navigator,
+        "navigatorTableSizes",
+        &["Z"],
+        &[],
+    ),
+    both(
+        Action::NavigatorUnusedIndexes,
+        Region::Navigator,
+        "navigatorUnusedIndexes",
+        &["U"],
+        &[],
+    ),
+    both(
+        Action::NavigatorStatements,
+        Region::Navigator,
+        "navigatorStatements",
+        &["W"],
         &[],
     ),
     both(
@@ -752,6 +836,7 @@ pub(super) const DEFAULTS: &[Item] = &[
     )
     .only(Grids::TABLE),
     both(Action::GridExport, Region::Grid, "gridExport", &["e"], &[]),
+    both(Action::Transfer, Region::Grid, "transfer", &[], &[]),
     both(Action::GridImport, Region::Grid, "gridImport", &["I"], &[]).only(Grids::RESULTS),
     both(
         Action::GridEditCell,
@@ -775,6 +860,22 @@ pub(super) const DEFAULTS: &[Item] = &[
         Region::Grid,
         "gridDeleteRow",
         &["d"],
+        &[],
+    )
+    .only(Grids::TABLE),
+    both(
+        Action::GridRevertCell,
+        Region::Grid,
+        "gridRevertCell",
+        &["u"],
+        &[],
+    )
+    .only(Grids::TABLE),
+    both(
+        Action::GridPaste,
+        Region::Grid,
+        "gridPaste",
+        &["ctrl+v"],
         &[],
     )
     .only(Grids::TABLE),
@@ -901,6 +1002,14 @@ pub(super) const DEFAULTS: &[Item] = &[
     )
     .only(Grids::CONSOLE),
     both(
+        Action::GridCompareConnection,
+        Region::Grid,
+        "gridCompareConnection",
+        &["X"],
+        &[],
+    )
+    .only(Grids::CONSOLE),
+    both(
         Action::DiagramUp,
         Region::Diagram,
         "diagramUp",
@@ -1003,6 +1112,48 @@ pub(super) const DEFAULTS: &[Item] = &[
         Region::Diagram,
         "diagramKeysOnly",
         &["K"],
+        &[],
+    ),
+    both(
+        Action::DiagramZoomIn,
+        Region::Diagram,
+        "diagramZoomIn",
+        &["+"],
+        &[],
+    ),
+    both(
+        Action::DiagramZoomOut,
+        Region::Diagram,
+        "diagramZoomOut",
+        &["-"],
+        &[],
+    ),
+    both(
+        Action::DiagramSearch,
+        Region::Diagram,
+        "diagramSearch",
+        &["/"],
+        &[],
+    ),
+    both(
+        Action::DiagramSearchNext,
+        Region::Diagram,
+        "diagramSearchNext",
+        &["n"],
+        &[],
+    ),
+    both(
+        Action::DiagramSearchPrevious,
+        Region::Diagram,
+        "diagramSearchPrevious",
+        &["N"],
+        &[],
+    ),
+    both(
+        Action::DiagramExport,
+        Region::Diagram,
+        "diagramExport",
+        &["e"],
         &[],
     ),
     both(

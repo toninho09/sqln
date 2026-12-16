@@ -243,12 +243,12 @@ pub fn agent_remembered_body(client: &str, level: &str) -> String {
     )
 }
 pub const AGENT_ASK: &str = "Ask";
-pub const AGENT_MCP_OFF: &str = "MCP is off in Settings > IA.";
+pub const AGENT_MCP_OFF: &str = "MCP is off in Settings > MCP.";
 pub fn agent_mcp_closed() -> String {
     format!("{AGENT_MCP_OFF} SQLN revoked the MCP sessions and closed the endpoint.")
 }
 pub fn agent_access_lowered(client: &str, level: &str) -> String {
-    format!("MCP {client}: access lowered to {level}, the maximum in Settings > IA.")
+    format!("MCP {client}: access lowered to {level}, the maximum in Settings > MCP.")
 }
 pub fn agent_default_access(client: &str, level: &str) -> String {
     format!("MCP {client} connected with the default access: {level}. Change it in Agent sessions.")

@@ -127,14 +127,7 @@ fn a_click_selects_a_cell_and_a_tab() {
     f.prefix('b');
     f.run_script("SELECT 1 AS a, 2 AS b UNION ALL SELECT 3, 4; SELECT 9 AS c;");
     f.buffer();
-    let press = |column, row, kind| {
-        Event::Mouse(MouseEvent {
-            kind,
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        })
-    };
+    let press = |column, row, kind| mouse(kind, column, row);
     let left = MouseEventKind::Down(MouseButton::Left);
 
     // The tabs row sits below the editor. "#1" starts after a rule and a space.
@@ -188,7 +181,7 @@ fn clicking_a_result_row_number_selects_and_copies_the_whole_row() {
                 })
                 .expect("row 21 is visible");
             assert!(f.app.console().results[0].view.top > 0);
-            f.wheel(MouseEventKind::Down(MouseButton::Left), column, row);
+            f.mouse(MouseEventKind::Down(MouseButton::Left), column, row);
             let result = &f.app.console().results[0];
             let range = result.view.selection().expect("the row is selected");
             assert_eq!(
@@ -212,12 +205,12 @@ fn the_wheel_scrolls_messages_under_the_pointer_without_moving_the_editor() {
     let editor_scroll = f.app.console().editor.scroll();
     assert!(before > 3);
     assert_eq!(f.app.console().focus, Focus::Editor);
-    f.wheel(MouseEventKind::ScrollUp, 3, 25);
+    f.mouse(MouseEventKind::ScrollUp, 3, 25);
     f.buffer();
     assert_eq!(f.app.console().messages_scroll, before - 3);
     assert_eq!(f.app.console().editor.scroll(), editor_scroll);
     assert_eq!(f.app.console().focus, Focus::Editor);
-    f.wheel(MouseEventKind::ScrollDown, 3, 25);
+    f.mouse(MouseEventKind::ScrollDown, 3, 25);
     f.buffer();
     assert_eq!(f.app.console().messages_scroll, before);
 }
@@ -227,19 +220,34 @@ fn message_wheel_bursts_stop_at_the_edges_without_delaying_the_reverse_direction
     let mut f = Fixture::message_history("messages-wheel-edges");
     let end = f.app.console().messages_scroll;
     for _ in 0..100 {
-        f.wheel(MouseEventKind::ScrollDown, 3, 25);
+        f.mouse(MouseEventKind::ScrollDown, 3, 25);
     }
-    f.wheel(MouseEventKind::ScrollUp, 3, 25);
+    f.mouse(MouseEventKind::ScrollUp, 3, 25);
     f.buffer();
     assert_eq!(f.app.console().messages_scroll, end - 3);
     for _ in 0..100 {
-        f.wheel(MouseEventKind::ScrollUp, 3, 25);
+        f.mouse(MouseEventKind::ScrollUp, 3, 25);
     }
     f.buffer();
     assert_eq!(f.app.console().messages_scroll, 0);
-    f.wheel(MouseEventKind::ScrollDown, 3, 25);
+    f.mouse(MouseEventKind::ScrollDown, 3, 25);
     f.buffer();
     assert_eq!(f.app.console().messages_scroll, 3);
+}
+
+#[test]
+fn the_wheel_scrolls_the_editor_under_the_pointer_and_keeps_the_focus() {
+    let mut f = Fixture::new("editor-wheel-unfocused");
+    f.run_script(&"SELECT 1;\n".repeat(60));
+    f.buffer();
+    f.prefix('j');
+    assert_eq!(f.app.console().focus, Focus::Results);
+    let before = f.app.console().editor.scroll().1;
+    assert!(before > 3, "the editor shows the end of the script");
+    f.mouse(MouseEventKind::ScrollUp, 60, 5);
+    f.buffer();
+    assert!(f.app.console().editor.scroll().1 < before);
+    assert_eq!(f.app.console().focus, Focus::Results);
 }
 
 #[test]
@@ -250,14 +258,14 @@ fn the_horizontal_wheel_moves_the_view_of_the_editor() {
     f.press(key(KeyCode::Home));
     f.buffer();
     assert_eq!(f.app.console().editor.scroll().0, 0);
-    f.wheel(MouseEventKind::ScrollRight, 10, 5);
+    f.mouse(MouseEventKind::ScrollRight, 10, 5);
     assert_eq!(f.app.console().editor.scroll().0, 1);
     // The view stops at the end of the row of the cursor.
     for _ in 0..400 {
-        f.wheel(MouseEventKind::ScrollRight, 10, 5);
+        f.mouse(MouseEventKind::ScrollRight, 10, 5);
     }
     assert_eq!(f.app.console().editor.scroll().0, 303);
-    f.wheel(MouseEventKind::ScrollLeft, 10, 5);
+    f.mouse(MouseEventKind::ScrollLeft, 10, 5);
     assert_eq!(f.app.console().editor.scroll().0, 302);
 }
 
@@ -267,27 +275,27 @@ fn wheels_over_the_editor_or_outside_messages_do_not_scroll_the_message_history(
     let before = f.app.console().messages_scroll;
     let editor_top = f.app.console().editor.scroll().1;
     assert!(editor_top > 0);
-    f.wheel(MouseEventKind::ScrollUp, 10, 5);
+    f.mouse(MouseEventKind::ScrollUp, 10, 5);
     assert_eq!(f.app.console().editor.scroll().1, editor_top - 1);
     assert_eq!(f.app.console().messages_scroll, before);
     for kind in [MouseEventKind::ScrollLeft, MouseEventKind::ScrollRight] {
-        f.wheel(kind, 3, 25);
+        f.mouse(kind, 3, 25);
     }
-    f.wheel(MouseEventKind::ScrollUp, 3, 29);
+    f.mouse(MouseEventKind::ScrollUp, 3, 29);
     assert_eq!(f.app.console().messages_scroll, before);
 }
 
 #[test]
 fn scrolling_messages_pauses_following_and_returning_to_the_end_resumes_it() {
     let mut f = Fixture::message_history("messages-wheel-follow");
-    f.wheel(MouseEventKind::ScrollUp, 3, 25);
+    f.mouse(MouseEventKind::ScrollUp, 3, 25);
     f.buffer();
     let older = f.app.console().messages_scroll;
     f.run_script("CREATE TEMP TABLE next_command(a);");
     f.buffer();
     assert_eq!(f.app.console().messages_scroll, older);
     for _ in 0..100 {
-        f.wheel(MouseEventKind::ScrollDown, 3, 25);
+        f.mouse(MouseEventKind::ScrollDown, 3, 25);
     }
     f.buffer();
     let end = f.app.console().messages_scroll;
@@ -304,12 +312,7 @@ fn the_wheel_moves_the_grid() {
     f.run_script("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 50) SELECT x FROM c;");
     f.buffer();
     let results_row = 25;
-    let wheel = Event::Mouse(MouseEvent {
-        kind: MouseEventKind::ScrollDown,
-        column: 3,
-        row: results_row,
-        modifiers: KeyModifiers::NONE,
-    });
+    let wheel = mouse(MouseEventKind::ScrollDown, 3, results_row);
     f.app.on_event(wheel);
     assert_eq!(f.app.console_mut().results[0].view.row, 3);
 }

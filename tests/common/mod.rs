@@ -82,7 +82,7 @@ pub fn select_row(
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     // A catalog in a new read has no new table yet.
-    while app.connections()[connection].catalog_state == CatalogState::Loading {
+    while app.connections()[connection].catalog_state() == CatalogState::Loading {
         app.drain_events();
         assert!(
             std::time::Instant::now() < deadline,
@@ -111,7 +111,8 @@ pub fn select_row(
         if row.connection == connection && branch && closed {
             press(app, KeyCode::Right);
             // A connection waits for its catalog, and a schema opens at once.
-            while row.kind == RowKind::Connection && app.connections()[connection].catalog.is_none()
+            while row.kind == RowKind::Connection
+                && app.connections()[connection].catalog().is_none()
             {
                 app.drain_events();
                 assert!(
@@ -218,6 +219,11 @@ pub trait Drive: Sized {
 
     fn paste(&mut self, text: &str) {
         self.app_mut().on_event(Event::Paste(text.to_owned()));
+    }
+
+    /// Sends a mouse event without modifiers at a terminal cell.
+    fn mouse(&mut self, kind: crossterm::event::MouseEventKind, column: u16, row: u16) {
+        self.app_mut().on_event(mouse(kind, column, row));
     }
 
     /// Draws the application at the default size of the tests, 100×30.

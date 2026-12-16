@@ -1,6 +1,8 @@
 //! Metadata cache in memory. It stays out of the disk, and it reads columns on demand.
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RelationKind {
     #[default]
     Table,
@@ -17,7 +19,7 @@ impl RelationKind {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Columns {
     #[default]
     NotLoaded,
@@ -28,7 +30,7 @@ pub enum Columns {
 /// `columns` belong to the relation that holds the key in its list, and `target` is the
 /// other table. A key that reaches the relation has the same shape: its `columns` are the
 /// columns of the relation that the key reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForeignKey {
     pub columns: Vec<String>,
     pub target: RelationRef,
@@ -70,13 +72,13 @@ pub fn group_foreign_keys(pairs: impl IntoIterator<Item = KeyColumn>) -> Vec<For
 
 /// What a schema says about one column: a short type text, and the literals of the
 /// values that the column can hold, such as the symbols of an enum.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ColumnNote {
     pub detail: String,
     pub values: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Relation {
     pub name: String,
     pub kind: RelationKind,
@@ -91,7 +93,7 @@ pub struct Relation {
 }
 
 /// The group of the explorer that holds an object. The order is the order of the tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Group {
     Routines,
     Sequences,
@@ -104,7 +106,7 @@ impl Group {
 }
 
 /// A kind of object of a schema that is not a relation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ObjectKind {
     Function,
     Procedure,
@@ -151,7 +153,7 @@ impl ObjectKind {
 }
 
 /// One object of a schema that is not a relation, such as a function or a trigger.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Object {
     pub name: String,
     pub kind: ObjectKind,
@@ -201,7 +203,7 @@ where
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Schema {
     pub name: String,
     pub relations: Vec<Relation>,
@@ -222,13 +224,13 @@ impl Schema {
 }
 
 /// Identifies one relation of the catalog.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RelationRef {
     pub schema: String,
     pub relation: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Catalog {
     pub schemas: Vec<Schema>,
     /// The schema that the session reads without a qualifier.
@@ -236,6 +238,26 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    /// The patterns of a mask that match no column that the catalog loaded. It says nothing
+    /// while no relation has its columns, since nothing can match then.
+    pub fn unmatched_mask(&self, mask: &crate::mask::ColumnMask) -> Option<Vec<String>> {
+        let mut loaded = false;
+        let names: Vec<&str> = self
+            .schemas
+            .iter()
+            .flat_map(|schema| &schema.relations)
+            .filter_map(|relation| match &relation.columns {
+                Columns::Loaded(columns) => Some(columns),
+                Columns::NotLoaded => None,
+            })
+            .inspect(|_| loaded = true)
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        let unmatched = mask.unmatched(names);
+        (loaded && !unmatched.is_empty()).then_some(unmatched)
+    }
+
     pub fn schema(&self, name: &str) -> Option<&Schema> {
         find_by_name(&self.schemas, name, |schema| &schema.name)
     }

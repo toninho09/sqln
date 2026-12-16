@@ -16,6 +16,7 @@ pub use crate::sink::{
     ConnectionId, ConsoleId, ExecutionId, Flow, ReadLimit, ResultSink, SinkEvent, SinkMessage,
     StatementKey,
 };
+pub use crate::store::audit::{AuditSink, Source as AuditSource, Status as AuditStatus};
 pub use crate::store::connection::Settings;
 
 /// How a statement ended.
@@ -89,6 +90,8 @@ pub enum ExecEvent {
         error_offset: Option<usize>,
         /// The configuration that can correct an error of the statement.
         fix: Option<Fix>,
+        /// The time from the start of the statement to its answer.
+        elapsed: Duration,
     },
     /// A statement did not answer, and closing the connection loses an open transaction.
     ConfirmClose {
@@ -145,6 +148,12 @@ pub enum ExecEvent {
         connection: ConnectionId,
         pool: u64,
     },
+    /// The remote server of the connection has no TLS, and the user has not accepted a
+    /// connection without TLS. Nothing went without TLS.
+    PlainTlsOffered {
+        connection: ConnectionId,
+        pool: u64,
+    },
     /// A session of the connection needs an extension of DuckDB that the computer did
     /// not install. Nothing downloaded it. `size` is the size of the file when the server
     /// of an `http` or `https` URL tells it.
@@ -160,6 +169,8 @@ pub enum ExecEvent {
     UrlCopyProgress {
         connection: ConnectionId,
         pool: u64,
+        /// The attempt that the interface gave to the copy.
+        copy: u64,
         bytes: u64,
         total: Option<u64>,
     },
@@ -168,6 +179,8 @@ pub enum ExecEvent {
     UrlCopied {
         connection: ConnectionId,
         pool: u64,
+        /// The attempt that the interface gave to the copy.
+        copy: u64,
         result: Result<std::path::PathBuf, String>,
     },
     /// The idle sessions of a connection closed.
@@ -203,6 +216,23 @@ impl SinkMessage for ExecEvent {
 }
 
 impl ExecEvent {
+    /// The end of a statement without an error offset, a fix, or a measured time: the
+    /// statement that did not run, and the ends that a test makes.
+    pub fn statement_ended(
+        key: StatementKey,
+        status: StatementStatus,
+        end: Option<StatementEnd>,
+    ) -> Self {
+        ExecEvent::StatementFinished {
+            key,
+            status,
+            end,
+            error_offset: None,
+            fix: None,
+            elapsed: Duration::ZERO,
+        }
+    }
+
     /// Returns the console of the event.
     pub fn console(&self) -> Option<ConsoleId> {
         match self {
@@ -222,6 +252,7 @@ impl ExecEvent {
             | ExecEvent::CommandLog { .. }
             | ExecEvent::CatalogLoaded { .. }
             | ExecEvent::PasswordRefused { .. }
+            | ExecEvent::PlainTlsOffered { .. }
             | ExecEvent::ExtensionMissing { .. }
             | ExecEvent::UrlCopyProgress { .. }
             | ExecEvent::UrlCopied { .. }
@@ -284,6 +315,11 @@ pub struct RunOptions {
     /// True accepts a continuous statement at the end of the run. It has no time limit
     /// and grows its result until the user stops it. Only a console sets this.
     pub live: bool,
+    /// True keeps the statements of this run out of the audit log, for plans and
+    /// internal reads.
+    pub skip_audit: bool,
+    /// The file that a `COPY ... FROM STDIN` of the script sends to the server.
+    pub copy_input: Option<std::path::PathBuf>,
 }
 
 /// Shares cancellation and the SQL deadline with the streaming output.

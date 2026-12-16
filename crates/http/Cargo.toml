@@ -1,6 +1,6 @@
 [package]
 name = "sqln-http"
-description = "The HTTP connectors of SQLN: ClickHouse, libSQL, Elasticsearch, Loki, and Prometheus"
+description = "The HTTP connectors of SQLN: ClickHouse, Trino, libSQL, Elasticsearch, Loki, and Prometheus"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -31,8 +31,9 @@ tokio = { workspace = true }
 
 [features]
 # Each feature adds one driver. The tests of this crate run with all of them.
-default = ["clickhouse", "libsql", "elasticsearch", "prometheus", "loki"]
+default = ["clickhouse", "trino", "libsql", "elasticsearch", "prometheus", "loki"]
 clickhouse = ["dep:uuid"]
+trino = ["dep:serde", "dep:serde_json", "dep:tokio", "dep:tokio-util"]
 libsql = ["dep:base64", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tokio-util"]
 elasticsearch = [
     "dep:sqln-lang",

@@ -26,7 +26,8 @@ fn agent_dialect_names_stay_fixed() {
             "Postgres",
             "Prometheus",
             "Redis",
-            "Sqlite"
+            "Sqlite",
+            "Trino"
         ]
     );
     assert_eq!(features(Dialect::Kafka).agent_name(), "Kafka");

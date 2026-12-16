@@ -14,6 +14,7 @@ mod symbols;
 mod tabs;
 mod themes;
 
+use crate::common::mouse;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
@@ -23,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use crate::common::Drive as _;
 use crate::common::{ctrl, palette_offers_command, shift, temp_db, temp_dir};
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -112,12 +113,7 @@ impl Screen {
 
     fn click(&mut self, column: u16, row: u16) {
         let kind = MouseEventKind::Down(MouseButton::Left);
-        self.app.on_event(Event::Mouse(MouseEvent {
-            kind,
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        }));
+        self.app.on_event(mouse(kind, column, row));
     }
 
     fn locate(&mut self, text: &str) -> (u16, u16) {
@@ -229,9 +225,9 @@ fn screen_with_connection(name: &str, theme: Theme) -> String {
     screen.screen(100, 30)
 }
 
-/// The columns of the **Quit** button at the right end of the row: one column before it,
-/// the label, and one column after it.
-const QUIT: u16 = 8;
+/// The columns of the **Menu** and **Quit** buttons at the right end of the row: one
+/// column before each button, its label, and one column after it.
+const QUIT: u16 = 16;
 
 /// Draws the main tabs on one row, and returns the part of the row with the tabs and the
 /// places of the tabs. `width` is the part of the tabs, without the button.

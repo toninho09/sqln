@@ -424,7 +424,7 @@ fn a_console_insert_needs_a_table_name() {
     let mut f = Fixture::new("export-table");
     f.run_script("SELECT 1 AS a, 'x' AS b;");
     f.open_export();
-    for _ in 0..4 {
+    for _ in 0..7 {
         f.press(key(KeyCode::Down));
     }
     f.set_export_path(&path);
@@ -458,7 +458,7 @@ fn a_table_writes_its_filter_and_its_name() {
     f.prefix('j');
     f.press(key(KeyCode::Char('e')));
     f.assert_sees("All rows");
-    for _ in 0..4 {
+    for _ in 0..7 {
         f.press(key(KeyCode::Down));
     }
     f.set_export_path(&path);
@@ -738,6 +738,20 @@ fn the_mouse_changes_the_format_and_presses_the_buttons() {
     f.assert_sees(".jsonl");
     f.click_text("Cancel");
     assert!(!f.sees("SQL INSERT"));
+}
+
+#[test]
+fn a_click_on_the_text_of_a_field_puts_the_cursor_under_the_pointer() {
+    let mut f = Fixture::new("export-text-click");
+    f.run_script("SELECT 1 AS a;");
+    f.open_export();
+    // The path without the focus can show its end only, so the first click gives the
+    // focus and the second one puts the cursor.
+    f.click_text("console-1-");
+    f.click_text("console-1-");
+    f.app
+        .on_event(crossterm::event::Event::Paste("X".to_owned()));
+    f.assert_sees("./Xconsole-1-");
 }
 
 #[test]

@@ -228,6 +228,13 @@ pub struct Console {
     /// True when a range result of PromQL or LogQL opens as a chart. The application
     /// gives it from the settings before each event.
     pub chart_auto_open: bool,
+    /// True when the session stays open between executions of this console.
+    pub pinned: bool,
+    /// True when the `pinSessions` preference did not pin this console because the pool
+    /// keeps one place free. The first run says so once.
+    pub pin_missed: bool,
+    /// True after the console said once that its session does not stay between runs.
+    pub session_hinted: bool,
     /// The number of a result tab that opens as a chart whatever the setting says: the
     /// count of lines that the chart asked the server for.
     pub chart_number: Option<usize>,
@@ -293,6 +300,9 @@ impl Console {
             auto_refresh: None,
             auto_snapshot: None,
             chart_auto_open: true,
+            pinned: false,
+            pin_missed: false,
+            session_hinted: false,
             chart_number: None,
             auto_ordinals: Vec::new(),
             auto_execution: None,
@@ -359,6 +369,20 @@ impl Console {
         self.statements.get(key.index).map(String::as_str)
     }
 
+    /// Returns the steps of the plan that the statement of `key` made.
+    pub fn plan_nodes_at(&self, key: &StatementKey) -> Option<&[crate::plan::PlanNode]> {
+        let number = self.ordinals.get(key.index).copied().unwrap_or(key.index) + 1;
+        self.results
+            .iter()
+            .find(|result| result.plan && result.number == number)
+            .map(|result| result.plan_nodes.as_slice())
+    }
+
+    /// Adds a note of the application to Messages, such as the comparison of a run.
+    pub fn note_profile(&mut self, level: MessageLevel, text: String) {
+        self.push_message(level, text);
+    }
+
     /// Returns the original statement of the plan on screen, not the current editor text.
     pub fn plan_statement(&self) -> Option<&str> {
         let result = self.results.get(self.active).filter(|result| result.plan)?;
@@ -406,6 +430,62 @@ impl Console {
             self.active -= removed.min(self.active - first);
         }
         self.active = self.active.min(self.results.len());
+    }
+
+    /// Shows the differences of two results in a new tab after the grids of statement
+    /// `number`, and selects it. The rows hold `bytes` in the budget, and the tab owns them.
+    pub fn show_diff(
+        &mut self,
+        number: usize,
+        columns: Vec<String>,
+        rows: Vec<Row>,
+        bytes: usize,
+        summary: String,
+    ) {
+        let part = self
+            .results
+            .iter()
+            .filter(|result| result.number == number && !result.explained)
+            .map(|result| result.part)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let mut result = ResultTab::new(number, columns);
+        result.part = part;
+        result.diff = true;
+        result.table.append(rows, bytes);
+        result.summary = summary;
+        self.active = self.insert_result(result);
+    }
+
+    /// Adds the rows that another connection returned for the statement of grid `number`,
+    /// in a new tab after the grids of that statement. The selected tab stays. The rows
+    /// hold `bytes` in the budget, and the tab owns them.
+    pub fn show_remote(
+        &mut self,
+        number: usize,
+        connection: &str,
+        columns: Vec<String>,
+        rows: Vec<Row>,
+        bytes: usize,
+        summary: String,
+    ) -> u64 {
+        let part = self
+            .results
+            .iter()
+            .filter(|result| result.number == number && !result.explained)
+            .map(|result| result.part)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let mut result = ResultTab::new(number, columns);
+        result.part = part;
+        result.remote = Some(connection.to_owned());
+        result.table.append(rows, bytes);
+        result.summary = summary;
+        let generation = result.table.generation;
+        self.insert_result(result);
+        generation
     }
 
     /// Puts a tab at its place in the row, and keeps the selected tab.

@@ -169,7 +169,8 @@ pub fn draw_grid(
             } else {
                 Style::new()
             };
-            let changed = result.edits.changed(row_index, *column);
+            let changed =
+                result.edits.changed(row_index, *column) || result.diff_changed(row_index, *column);
             let style = if changed {
                 style
                     .patch(theme.hint)

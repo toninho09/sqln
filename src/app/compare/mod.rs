@@ -48,13 +48,14 @@ impl App {
     }
 
     fn row_compare(&self, row: &Row) -> Result<Source, &'static str> {
-        rules::row_source(&self.connections, row)
+        rules::row_source(&self.workspace.connections, row)
     }
 
     /// Returns true when the row of the explorer can open the dialog of a compare.
     pub(super) fn can_compare_row(&self) -> bool {
-        self.navigator
-            .current(&self.connections)
+        self.workspace
+            .navigator
+            .current(&self.workspace.connections)
             .is_some_and(|row| self.row_compare(&row).is_ok())
     }
 
@@ -68,8 +69,11 @@ impl App {
     /// the sides of a compare tab, the focus of a diagram, the table of a table tab, or the
     /// current schema of the console.
     fn compare_here(&self) -> Result<Start, &'static str> {
-        if self.navigator_focused {
-            let row = self.navigator.current(&self.connections);
+        if self.workspace.navigator_focused {
+            let row = self
+                .workspace
+                .navigator
+                .current(&self.workspace.connections);
             return self
                 .row_compare(&row.ok_or(text::NO_SELECTED_CONNECTION)?)
                 .map(Start::Source);
@@ -123,7 +127,7 @@ impl App {
 
     /// Opens the dialog of a compare, or gives the reason that it has none.
     fn start_compare_form(&mut self, start: Result<Start, &'static str>) {
-        let choices = rules::choices(&self.connections);
+        let choices = rules::choices(&self.workspace.connections);
         let form = match start {
             Ok(Start::Source((connection, schema, table))) => {
                 CompareForm::new(choices, connection, schema, table)
@@ -183,14 +187,25 @@ impl App {
     }
 
     pub(super) fn on_compare_mouse(&mut self, mouse: MouseEvent) {
-        if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
-            self.on_compare_click(Position::new(mouse.column, mouse.row));
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.on_compare_click(Position::new(mouse.column, mouse.row));
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                let forward = mouse.kind == MouseEventKind::ScrollDown;
+                if let Some(form) = &mut self.modals.compare_form
+                    && form.move_list_mark(forward)
+                {
+                    self.sync_compare_form();
+                }
+            }
+            _ => {}
         }
     }
 
     /// Acts on a click. A row of the list comes first, because the list covers fields.
     fn on_compare_click(&mut self, position: Position) {
-        let layout = &self.layout.compare_form;
+        let layout = &self.view.layout.compare_form;
         let row = layout
             .list
             .filter(|(area, _)| area.contains(position))
@@ -200,6 +215,8 @@ impl App {
             .iter()
             .find(|(_, area)| area.contains(position))
             .map(|(field, _)| *field);
+        let cursor = field
+            .and_then(|field| crate::ui::kit::input::click_char(&layout.texts, &field, position));
         let Some(form) = &mut self.modals.compare_form else {
             return;
         };
@@ -209,7 +226,13 @@ impl App {
                 CompareRequest::None
             }
             (None, Some(field)) => {
-                form.focus_on(field);
+                // A click on the focused field keeps its search: it only moves the cursor.
+                if form.focus != field || cursor.is_none() {
+                    form.focus_on(field);
+                }
+                if let Some(cursor) = cursor {
+                    form.set_cursor(cursor);
+                }
                 form.press()
             }
             (None, None) => return,
@@ -250,7 +273,7 @@ impl App {
         if self.config_blocked() {
             return;
         }
-        self.navigator_focused = false;
+        self.workspace.navigator_focused = false;
         if let Some(index) = self
             .tabs
             .compares
@@ -269,6 +292,7 @@ impl App {
             };
             let (dialect, name) = (item.dialect, item.name.clone());
             let Some(id) = self
+                .runtime
                 .manager
                 .as_mut()
                 .and_then(|manager| manager.open_console(side.connection))
@@ -292,7 +316,7 @@ impl App {
     }
 
     fn close_compare_console(&mut self, read: &SideRead) {
-        if let Some(manager) = &mut self.manager {
+        if let Some(manager) = &mut self.runtime.manager {
             manager.close_console(read.id);
         }
     }
@@ -343,7 +367,7 @@ impl App {
         for read in &self.tabs.compares[index].sides {
             self.agent.release_retired(read.id);
         }
-        let budget = self.budget.clone();
+        let budget = self.runtime.budget.clone();
         self.tabs.compares[index].begin(&budget);
         for (connection, action) in uses {
             self.authorize(connection, action);
@@ -384,7 +408,17 @@ impl App {
         statements: Vec<String>,
         (schema, untimed): (String, bool),
     ) {
-        let Some(manager) = &self.manager else { return };
+        if self.start_transfer_read(
+            console,
+            connection,
+            statements.clone(),
+            (schema.clone(), untimed),
+        ) {
+            return;
+        }
+        let Some(manager) = &self.runtime.manager else {
+            return;
+        };
         let Some(tab) = self.tabs.compares.iter_mut().find(|tab| tab.owns(console)) else {
             return;
         };
@@ -403,6 +437,8 @@ impl App {
             schema: Some(schema),
             only_schema: true,
             untimed,
+            skip_audit: !untimed,
+            copy_input: None,
             ..RunOptions::default()
         };
         let execution = self.agent.run(manager, console, statements, options);
@@ -411,7 +447,7 @@ impl App {
 
     /// Ends the read of a side whose password request the user canceled.
     pub(super) fn cancel_compare_side(&mut self, console: ConsoleId) {
-        let budget = self.budget.clone();
+        let budget = self.runtime.budget.clone();
         if let Some(tab) = self.tabs.compares.iter_mut().find(|tab| tab.owns(console)) {
             tab.canceled(console, &budget);
         }
@@ -437,7 +473,7 @@ impl App {
         if !tab.is_busy() {
             return;
         }
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             for id in ids {
                 manager.stop(id);
             }

@@ -204,6 +204,12 @@ impl WrappedText {
         Self::from_source_with_indent(source, 0)
     }
 
+    /// Returns the source of the rows, so a window can switch between forms without
+    /// expanding a large binary value.
+    pub fn content(&self) -> Content {
+        self.source.clone()
+    }
+
     /// Keeps `indent` columns free before a row that continues a line.
     pub fn from_source_with_indent(source: Content, indent: usize) -> Self {
         Self {

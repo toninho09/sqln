@@ -191,6 +191,7 @@ impl App {
             loaded: result.table.rows.len(),
             selection,
             all_rows: self.all_rows(result, dialect),
+            types: result.column_types.clone(),
         })
     }
 
@@ -345,7 +346,7 @@ impl App {
                 return;
             }
         };
-        let (Some(manager), true) = (&self.manager, self.tab_exists(id)) else {
+        let (Some(manager), true) = (&self.runtime.manager, self.tab_exists(id)) else {
             writer.discard();
             return;
         };
@@ -361,6 +362,8 @@ impl App {
             untimed: false,
             parameters,
             live: false,
+            skip_audit: false,
+            copy_input: None,
         };
         let execution = manager.run(id, vec![sql], run);
         if let Some((phase, clock)) = self.tab_run(id) {
@@ -566,7 +569,12 @@ impl App {
         let path = shown_path(&run.destination);
         let error = match result {
             Ok(()) => {
-                self.status = Some(text::export_done(run.writer.rows(), &path));
+                let mut status = text::export_done(run.writer.rows(), &path);
+                for warning in run.writer.warnings() {
+                    status.push(' ');
+                    status.push_str(&warning);
+                }
+                self.status = Some(status);
                 return;
             }
             Err(error) => error,

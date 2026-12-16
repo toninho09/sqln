@@ -27,7 +27,12 @@ fn draw(app: &mut App, frame: &mut Frame) {
                 choice: row.choice.map(|choice| row.options()[choice]),
             })
             .collect();
-        app.layout.conflicts =
-            draw_conflicts(frame, &rows, conflicts.cursor, conflicts.note, &app.theme);
+        app.view.layout.conflicts = draw_conflicts(
+            frame,
+            &rows,
+            conflicts.cursor,
+            conflicts.note,
+            &app.view.theme,
+        );
     }
 }

@@ -11,8 +11,9 @@ mod ai_kafka;
 #[path = "ai_settings.rs"]
 mod ai_settings;
 
+use crate::common::mouse;
 use crate::common::{ctrl, key, shift};
-use crossterm::event::{Event, KeyCode, KeyModifiers};
+use crossterm::event::{Event, KeyCode};
 use edtui::Index2;
 use ratatui::{Terminal, backend::TestBackend};
 use serde_json::{Value, json};
@@ -174,12 +175,11 @@ fn click_at(app: &mut App, label: &str) {
                 .map(|byte| (UnicodeWidthStr::width(&line[..byte]) + 1, y))
         })
         .unwrap_or_else(|| panic!("Missing {label}:\n{shown}"));
-    app.on_event(Event::Mouse(crossterm::event::MouseEvent {
-        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
-        column: x as u16,
-        row: y as u16,
-        modifiers: KeyModifiers::NONE,
-    }));
+    app.on_event(mouse(
+        crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        x as u16,
+        y as u16,
+    ));
 }
 
 /// Pastes `text`, requests a completion at column 7 of the first line, and waits for

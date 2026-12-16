@@ -4,14 +4,11 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::commands::waits_for_edits;
 use super::run_sql::RunTarget;
-use super::tables::Tabs;
 use super::{App, Overlay, Screen};
-use crate::catalog::Catalog;
-use crate::connection::Connection;
 use crate::connector::TransactionCommand;
 use crate::console::{Focus, GridAction};
+use crate::diagram_tab::DiagramTab;
 use crate::editor::{KeyboardMode, RunScope};
-use crate::exec::ConnectionId;
 use crate::input::{Action, Chord, Lookup, Region};
 use crate::store::config::ExplorerSide;
 use crate::table::TableFocus;
@@ -20,36 +17,23 @@ use crate::ui::wrap::WrappedText;
 
 mod chain;
 
-/// Returns the catalog of the console: the catalog of its connection, or the fallback
-/// catalog when the console has no connection. The borrowed fields serve the call of
-/// the editor with the catalog at hand.
-fn editor_catalog<'a>(
-    connections: &'a [Connection],
-    connection: Option<ConnectionId>,
-    console_connection: Option<ConnectionId>,
-    fallback: Option<&'a Catalog>,
-) -> Option<&'a Catalog> {
-    match connection {
-        Some(id) => App::catalog_of(connections, id),
-        None if console_connection.is_none() => fallback,
-        None => None,
-    }
-}
-
 impl App {
     pub(super) fn vim(&self) -> bool {
-        self.preferences.keyboard == KeyboardMode::Vim
+        self.config.preferences.keyboard == KeyboardMode::Vim
     }
 
     /// Returns the panel that receives keys, without a text field.
     pub(super) fn panel(&self) -> Option<Region> {
-        if self.navigator_focused {
-            return (!self.navigator.filter_is_editing()).then_some(Region::Navigator);
+        if self.workspace.navigator_focused {
+            return (!self.workspace.navigator.filter_is_editing()).then_some(Region::Navigator);
         }
-        if self.diagram_index().is_some() {
-            return Some(Region::Diagram);
+        if let Some(tab) = self.diagram() {
+            return (!tab.is_searching()).then_some(Region::Diagram);
         }
         if let Some(tab) = self.compare() {
+            return tab.result.search.is_none().then_some(Region::Grid);
+        }
+        if let Some(tab) = self.transfer() {
             return tab.result.search.is_none().then_some(Region::Grid);
         }
         if let Some(tab) = self.table() {
@@ -62,10 +46,10 @@ impl App {
 
     /// Returns true when the grid of the tab on screen has the focus.
     pub(super) fn grid_has_focus(&self) -> bool {
-        if self.navigator_focused || self.diagram_index().is_some() {
+        if self.workspace.navigator_focused || self.diagram_index().is_some() {
             return false;
         }
-        if self.compare_index().is_some() {
+        if self.compare_index().is_some() || self.transfer_index().is_some() {
             return true;
         }
         match self.table() {
@@ -132,8 +116,19 @@ impl App {
     fn on_unbound_key(&mut self, key: KeyEvent, chord: Chord, panel: Option<Region>) {
         match panel {
             Some(Region::Grid) => self.on_shifted_grid_key(chord),
+            // A search that `Enter` kept has no text field, so `Esc` closes it.
+            Some(Region::Diagram) if key.code == KeyCode::Esc => {
+                if let Some(tab) = self.diagram_mut()
+                    && tab.search.is_some()
+                {
+                    tab.close_search();
+                }
+            }
             Some(_) => {}
-            None if self.navigator_focused => self.on_tree_filter_key(key),
+            None if self.workspace.navigator_focused => self.on_tree_filter_key(key),
+            None if self.diagram().is_some_and(DiagramTab::is_searching) => {
+                self.on_diagram_search_key(key);
+            }
             // The home screen has no text field.
             None if self.home() => {}
             None if self.compare_index().is_some() => {
@@ -168,7 +163,7 @@ impl App {
 
     /// Returns true when the region has a meaning for the key.
     fn on_chord(&mut self, region: Region, chord: Chord) -> bool {
-        match self.keymap.lookup(region, chord) {
+        match self.config.keymap.lookup(region, chord) {
             Lookup::Action(action) => {
                 if region == Region::Editor
                     && self.vim()
@@ -197,13 +192,13 @@ impl App {
         if chord == Chord::ESC {
             return;
         }
-        match self.keymap.lookup(region, chord) {
+        match self.config.keymap.lookup(region, chord) {
             Lookup::Action(action) if self.context_commands(region).contains(&action) => {
                 self.perform(action, false)
             }
             Lookup::Sequence
                 if self.context_commands(region).iter().any(|action| {
-                    self.keymap.keys(*action).iter().any(|key| {
+                    self.config.keymap.keys(*action).iter().any(|key| {
                         key.split_whitespace()
                             .next()
                             .and_then(|key| Chord::parse(key).ok())
@@ -226,9 +221,9 @@ impl App {
         if keys.last() == Some(&Chord::ESC) {
             return;
         }
-        let mut found = self.keymap.sequence(region, &keys);
+        let mut found = self.config.keymap.sequence(region, &keys);
         if found == Lookup::None && region != Region::Global {
-            found = self.keymap.sequence(Region::Global, &keys);
+            found = self.config.keymap.sequence(Region::Global, &keys);
         }
         match found {
             Lookup::Action(action)
@@ -264,19 +259,11 @@ impl App {
         self.ensure_active_catalog();
         let index = self.tabs.active;
         let connection = self.catalog_for(index);
-        let App {
-            connections,
-            fallback_catalog,
-            tabs: Tabs { consoles, .. },
-            ..
-        } = self;
-        let catalog = editor_catalog(
-            connections,
-            connection,
-            consoles[index].connection,
-            fallback_catalog.as_ref(),
-        );
-        consoles[index].editor.on_command(action, catalog);
+        let console = &mut self.tabs.consoles[index];
+        let catalog = self
+            .workspace
+            .editor_catalog(connection, console.connection);
+        console.editor.on_command(action, catalog);
         self.request_missing_columns(index);
     }
 
@@ -285,7 +272,7 @@ impl App {
         let Some(plain) = chord.without_shift() else {
             return;
         };
-        if let Lookup::Action(action) = self.keymap.lookup(Region::Grid, plain)
+        if let Lookup::Action(action) = self.config.keymap.lookup(Region::Grid, plain)
             && action.extends_selection()
         {
             self.perform(action, true);
@@ -296,20 +283,12 @@ impl App {
         self.ensure_active_catalog();
         let index = self.tabs.active;
         let connection = self.catalog_for(index);
-        // The catalog and the console are separate fields of the application.
-        let App {
-            connections,
-            fallback_catalog,
-            tabs: Tabs { consoles, .. },
-            ..
-        } = self;
-        let catalog = editor_catalog(
-            connections,
-            connection,
-            consoles[index].connection,
-            fallback_catalog.as_ref(),
-        );
-        consoles[index].editor.on_key(key, catalog);
+        // The catalog and the console are separate parts of the application.
+        let console = &mut self.tabs.consoles[index];
+        let catalog = self
+            .workspace
+            .editor_catalog(connection, console.connection);
+        console.editor.on_key(key, catalog);
         self.request_missing_columns(index);
     }
 
@@ -324,6 +303,7 @@ impl App {
         let done = match self.tabs.screen {
             Screen::Diagram(_) => self.perform_on_diagram(action),
             Screen::Compare(_) => self.perform_on_compare(action),
+            Screen::Transfer(_) => self.perform_on_transfer(action),
             Screen::Table(_) => self.perform_on_table(action),
             Screen::Console => false,
         };
@@ -353,7 +333,10 @@ impl App {
         }
         if matches!(
             action,
-            Action::GridProfile | Action::GridChart | Action::GridComparePrevious
+            Action::GridProfile
+                | Action::GridChart
+                | Action::GridComparePrevious
+                | Action::GridCompareConnection
         ) {
             self.perform_analysis(action);
             return true;
@@ -366,7 +349,7 @@ impl App {
             return true;
         }
         if action == Action::Stop
-            && self.navigator_focused
+            && self.workspace.navigator_focused
             && let Some(connection) = self.url_copy_at_focus()
         {
             self.stop_url_copy(connection);
@@ -410,9 +393,16 @@ impl App {
             Action::FocusParameters => self.focus_parameters(),
             Action::ToggleParameters => self.toggle_parameters(),
             Action::ToggleComment => self.comment_console(),
+            Action::ToggleSessionPin => self.toggle_pin(),
             Action::OpenHistory => self.open_history(),
+            Action::OpenObject => self.open_object(),
+            Action::OpenStatementRuns => self.open_statement_runs(),
             Action::OpenSessions => self.open_sessions(),
             Action::OpenLocks => self.open_locks(),
+            Action::OpenQueries => self.open_monitor(crate::structure::Scope::Queries),
+            Action::OpenTableSizes => self.open_monitor(crate::structure::Scope::TableSizes),
+            Action::OpenUnusedIndexes => self.open_monitor(crate::structure::Scope::UnusedIndexes),
+            Action::OpenStatements => self.open_monitor(crate::structure::Scope::Statements),
             Action::OpenSqlFile => self.start_open_sql_file(),
             Action::OpenDiagram => self.open_diagram_here(),
             Action::OpenCompare => self.open_compare_here(),
@@ -434,6 +424,7 @@ impl App {
             Action::Rollback => self.transaction(TransactionCommand::Rollback),
             Action::Help => self.open_keys(),
             Action::OpenPalette => self.open_palette(),
+            Action::GlobalSearch => self.open_search(),
             Action::CloseTab => self.close_step(self.console().id),
             Action::Quit => self.request_exit(),
             Action::NextTab => self.switch_tab(true),
@@ -444,8 +435,15 @@ impl App {
             Action::RenameConsole => self.start_rename(),
             Action::ChangeConnection => self.start_connection_change(),
             Action::OpenSettings => self.open_settings(),
-            Action::GridExport => self.open_export(),
+            Action::GridExport => {
+                if self.chart_shown() {
+                    self.open_chart_save();
+                } else {
+                    self.open_export();
+                }
+            }
             Action::GridImport => self.open_import(),
+            Action::Transfer => self.open_transfer(),
             Action::GridCopyAs => self.open_copy_as(),
             // A table tab takes the value before this match.
             Action::GridFilterValue | Action::GridExcludeValue => {
@@ -454,7 +452,7 @@ impl App {
             Action::FocusLeft | Action::FocusRight if action == self.explorer_entry() => {
                 self.focus_navigator();
             }
-            Action::FocusLeft | Action::FocusRight => self.navigator_focused = false,
+            Action::FocusLeft | Action::FocusRight => self.workspace.navigator_focused = false,
             Action::FocusUp => self.focus_console(Focus::Editor),
             Action::FocusDown => self.focus_console(Focus::Results),
             Action::NavigatorUp
@@ -475,6 +473,10 @@ impl App {
             | Action::NavigatorCompare
             | Action::NavigatorSessions
             | Action::NavigatorLocks
+            | Action::NavigatorQueries
+            | Action::NavigatorTableSizes
+            | Action::NavigatorUnusedIndexes
+            | Action::NavigatorStatements
             | Action::NavigatorGenerate
             | Action::NavigatorImport
             | Action::NavigatorCopyName
@@ -488,7 +490,7 @@ impl App {
     }
 
     fn focus_parameters(&mut self) {
-        self.navigator_focused = false;
+        self.workspace.navigator_focused = false;
         let console = self.console_mut();
         console.parameters.collapsed = false;
         console.editor.close_suggestions();
@@ -504,10 +506,13 @@ impl App {
     }
 
     fn on_grid_action(&mut self, action: Action, extend: bool) {
-        let budget = self.budget.clone();
+        let budget = self.runtime.budget.clone();
         let vim = self.vim();
         let outcome = match self.tabs.screen {
             Screen::Compare(index) => self.tabs.compares[index]
+                .result
+                .on_action(action, extend, vim),
+            Screen::Transfer(index) => self.tabs.transfers[index]
                 .result
                 .on_action(action, extend, vim),
             Screen::Table(index) => self.tabs.tables[index]
@@ -517,6 +522,12 @@ impl App {
                 self.console_mut().on_results_action(action, extend)
             }
         };
+        let cell = self.table().map(|tab| super::CellRef {
+            console: tab.id,
+            row: tab.result.view.row,
+            col: tab.result.view.col,
+        });
+        let editable = self.can_edit_cell();
         match outcome {
             GridAction::None => {}
             GridAction::Copy(tsv) => self.copy(&tsv),
@@ -524,23 +535,37 @@ impl App {
                 title,
                 text,
                 footer,
-                json,
+                other,
             } => {
-                let formatted = self.persist.as_ref().is_none_or(|item| item.format_json);
-                let (mut contents, footer, other) = match json {
-                    Some((json, json_footer)) if formatted => (
-                        WrappedText::new(json),
-                        json_footer,
-                        Some((text.source().to_text(), footer)),
+                let formatted = self
+                    .config
+                    .persist
+                    .as_ref()
+                    .is_none_or(|item| item.format_json);
+                let has_json = other.as_ref().is_some_and(|item| item.2);
+                let (contents, footer, other, showing_json) = match other {
+                    Some((form, form_footer, true)) if formatted => (
+                        WrappedText::from_source(form.source()),
+                        form_footer,
+                        Some((text.source(), footer, false)),
+                        true,
                     ),
-                    Some((json, json_footer)) => (
+                    Some((form, form_footer, true)) => (
                         WrappedText::from_source(text.source()),
                         footer,
-                        Some((json, json_footer)),
+                        Some((form.source(), form_footer, true)),
+                        false,
                     ),
-                    None => (WrappedText::from_source(text.source()), footer, None),
+                    Some((form, form_footer, false)) => (
+                        WrappedText::from_source(text.source()),
+                        footer,
+                        Some((form.source(), form_footer, false)),
+                        false,
+                    ),
+                    None => (WrappedText::from_source(text.source()), footer, None, false),
                 };
-                if other.is_some() {
+                let mut contents = contents;
+                if has_json {
                     contents.highlight_json();
                 }
                 self.modals.overlay = Some(Overlay {
@@ -552,7 +577,9 @@ impl App {
                     scroll: 0,
                     dragging: false,
                     other,
+                    showing_json,
                     row: None,
+                    edit: cell.filter(|_| editable),
                 });
             }
             GridAction::OpenRow(row) => self.show_row(row, 0),
@@ -569,6 +596,15 @@ impl App {
     fn show_row(&mut self, row: usize, scroll: usize) {
         let window = self.active_result().and_then(|item| item.row_window(row));
         let Some(window) = window else { return };
+        let edit = if self.can_edit_cell() {
+            self.table().map(|tab| super::CellRef {
+                console: tab.id,
+                row,
+                col: tab.result.view.col,
+            })
+        } else {
+            None
+        };
         self.modals.overlay = Some(Overlay {
             _analysis_memory: None,
             _ai_memory: None,
@@ -578,7 +614,9 @@ impl App {
             scroll,
             dragging: false,
             other: None,
+            showing_json: false,
             row: Some(row),
+            edit,
         });
     }
 
@@ -601,6 +639,7 @@ impl App {
         };
         let result = match self.tabs.screen {
             Screen::Compare(index) => Some(&mut self.tabs.compares[index].result),
+            Screen::Transfer(index) => Some(&mut self.tabs.transfers[index].result),
             Screen::Table(index) => Some(&mut self.tabs.tables[index].result),
             Screen::Console | Screen::Diagram(_) => {
                 let console = &mut self.tabs.consoles[self.tabs.active];
@@ -617,14 +656,14 @@ impl App {
     }
 
     pub(super) fn focus_navigator(&mut self) {
-        if !self.navigator.collapsed {
+        if !self.workspace.navigator.collapsed {
             self.console_mut().editor.close_suggestions();
-            self.navigator_focused = true;
+            self.workspace.navigator_focused = true;
         }
     }
 
     fn focus_console(&mut self, focus: Focus) {
-        self.navigator_focused = false;
+        self.workspace.navigator_focused = false;
         let console = self.console_mut();
         if focus == Focus::Results {
             console.editor.close_suggestions();
@@ -635,7 +674,7 @@ impl App {
     /// Returns the focus key toward the side of the explorer. The other focus key
     /// leaves the explorer.
     pub(super) fn explorer_entry(&self) -> Action {
-        match self.preferences.explorer_side {
+        match self.config.preferences.explorer_side {
             ExplorerSide::Left => Action::FocusLeft,
             ExplorerSide::Right => Action::FocusRight,
         }
@@ -650,9 +689,9 @@ impl App {
     }
 
     fn toggle_navigator(&mut self) {
-        self.navigator.collapsed = !self.navigator.collapsed;
-        if self.navigator.collapsed {
-            self.navigator_focused = false;
+        self.workspace.navigator.collapsed = !self.workspace.navigator.collapsed;
+        if self.workspace.navigator.collapsed {
+            self.workspace.navigator_focused = false;
         } else if self.home() {
             self.focus_navigator();
         }
@@ -710,6 +749,7 @@ fn home_allows(action: Action) -> bool {
         || matches!(
             action,
             Help | OpenPalette
+                | GlobalSearch
                 | Quit
                 | ToggleNavigator
                 | ReloadConfig
@@ -718,6 +758,10 @@ fn home_allows(action: Action) -> bool {
                 | ContextCommands
                 | OpenSessions
                 | OpenLocks
+                | OpenQueries
+                | OpenTableSizes
+                | OpenUnusedIndexes
+                | OpenStatements
                 | OpenDiagram
                 | OpenCompare
                 | OpenSqlFile

@@ -154,6 +154,11 @@ fn the_palette_offers_every_command_in_some_state() {
     s.prefix('D');
     s.wait(|app| app.diagram().is_some_and(|tab| !tab.is_busy()));
     s.keep_offered(&mut missing);
+    // The steps of a search are commands only while the diagram has a search with text.
+    s.press('/');
+    s.paste("c");
+    s.keep_offered(&mut missing);
+    s.code(KeyCode::Esc);
     s.compare();
     s.keep_offered(&mut missing);
 

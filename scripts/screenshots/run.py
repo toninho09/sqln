@@ -23,7 +23,7 @@ from mongodb_fixture import mongodb_server
 from prometheus_fixture import prometheus_server
 from redis_fixture import redis_server
 from sheets import write_sheets
-from terminal import Painter, Terminal
+from terminal import Painter, Terminal, screen_of
 
 SOURCE = Path(__file__).resolve().parent
 ROOT = SOURCE.parent.parent
@@ -1045,7 +1045,15 @@ SCENARIOS = {
 
 
 def differs(image, old):
-    return not old.exists() or image.read_bytes() != old.read_bytes()
+    """Returns true when the screen of the image changed. The signatures compare the
+    screens, so other fonts do not change an image. An old image without a signature
+    compares by its bytes."""
+    if not old.exists():
+        return True
+    before = screen_of(old)
+    if before is None:
+        return image.read_bytes() != old.read_bytes()
+    return screen_of(image) != before
 
 
 def run_scenario(name):

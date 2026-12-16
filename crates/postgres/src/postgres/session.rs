@@ -18,8 +18,7 @@ use crate::grid::RowWriter;
 use crate::sink::{Flow, ResultSink};
 use crate::sql::literal::text_literal;
 use crate::sql::{
-    Dialect, counts_rows, is_plain_read, quote_identifier, reads_or_writes_stdio,
-    removes_prepared_statements,
+    Dialect, copy_stdio, counts_rows, is_plain_read, quote_identifier, removes_prepared_statements,
 };
 use crate::text;
 use crate::{
@@ -310,8 +309,8 @@ impl Session for PostgresSession {
     }
 
     async fn run(&mut self, sql: &str, mut sink: ResultSink) -> Result<StatementEnd, ExecError> {
-        if reads_or_writes_stdio(sql, Dialect::Postgres) {
-            return Err(ExecError::new(text::COPY_REFUSED));
+        if let Some(copy) = copy_stdio(sql, Dialect::Postgres) {
+            return self.run_copy(sql, copy, sink).await;
         }
         self.take_notices();
         self.statements_lost |= removes_prepared_statements(sql, Dialect::Postgres);
@@ -359,6 +358,12 @@ impl Session for PostgresSession {
             self.transaction = TransactionState::Open;
         }
         Ok(())
+    }
+
+    async fn run_setup(&mut self, sql: &str) -> Result<(), ExecError> {
+        crate::trace::observe(self.trace.clone(), sql, self.client.batch_execute(sql))
+            .await
+            .map_err(|error| exec_error(&error, sql))
     }
 
     async fn reset(&mut self) -> ResetOutcome {

@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn the_quit_button_stands_at_the_right_end_and_the_tabs_stop_before_it() {
+fn the_menu_and_quit_buttons_stand_at_the_right_end_and_the_tabs_stop_before_them() {
     let theme = Theme::plain();
     let views: Vec<TabView> = (0..9)
         .map(|index| TabView {
@@ -13,15 +13,16 @@ fn the_quit_button_stands_at_the_right_end_and_the_tabs_stop_before_it() {
         })
         .collect();
     let mut terminal = Terminal::new(TestBackend::new(80, 1)).unwrap();
-    let mut drawn = (Vec::new(), ratatui::layout::Rect::default());
+    let mut drawn = (Vec::new(), sqln::ui::TabButtons::default());
     terminal
         .draw(|frame| drawn = draw_main_tabs(frame, frame.area(), views, 8, &theme))
         .unwrap();
-    let (tabs, quit) = drawn;
+    let (tabs, buttons) = drawn;
     let row = rows(terminal.backend().buffer()).remove(0);
-    assert!(row.ends_with(" [Quit] "), "{row}");
-    assert_eq!((quit.x, quit.width), (73, 6));
-    assert!(tabs.iter().all(|tab| tab.end <= 72), "{tabs:?}");
+    assert!(row.ends_with(" [Menu]  [Quit] "), "{row}");
+    assert_eq!((buttons.quit.x, buttons.quit.width), (73, 6));
+    assert_eq!((buttons.menu.x, buttons.menu.width), (65, 6));
+    assert!(tabs.iter().all(|tab| tab.end <= 64), "{tabs:?}");
     // The active tab stays on the row.
     assert_eq!(tabs.last().unwrap().index, 8);
 }

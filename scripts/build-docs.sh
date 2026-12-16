@@ -32,18 +32,21 @@ docs/UI.md
 "
 
 # Documents that stay out of the site. Their links point to the repository.
-internal='DECISIONS|decisions/[a-z-]*|INITIAL_PLAN|PAGINATION-VALIDATION'
+internal='DECISIONS|decisions/archive/[A-Za-z-]*|decisions/[a-z0-9-]*|INITIAL_PLAN|plan/[0-9a-z-]*|PAGINATION-VALIDATION'
 blob='https://github.com/toninho09/sqln/blob/main'
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 src="$root/book/src"
 
-mkdir -p "$src/docs/images"
+# The sections of the split documents, one file each.
+public_docs="$public_docs $(cd "$root" && ls docs/architecture/*.md docs/ui/*.md)"
+
+mkdir -p "$src/docs/images" "$src/docs/architecture" "$src/docs/ui"
 cp "$root/docs/images/"*.png "$src/docs/images/"
 
 for file in $public_docs; do
   sed -E \
-    -e "s#\]\((docs/)?($internal)\.md#]($blob/docs/\\2.md#g" \
+    -e "s#\]\((docs/|\.\./)?($internal)\.md#]($blob/docs/\\2.md#g" \
     -e "s#\]\((\.github/[^)#]+)#]($blob/\\1#g" \
     -e "s#\]\((scripts/[^)#]+)#]($blob/\\1#g" \
     -e "s#\]\((LICENSE-[^)#]+)#]($blob/\\1#g" \

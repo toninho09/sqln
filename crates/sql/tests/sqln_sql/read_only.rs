@@ -3,7 +3,7 @@
 //! marks, and a read-only connection refuses it. A new engine or a new read command
 //! adds its rows here.
 
-use sqln_sql::sql::{Dialect, changes_state};
+use sqln_sql::sql::{Dialect, changes_state, is_session_setup, keeps_session_state};
 
 /// A statement, and true when it only reads.
 type Row = (&'static str, bool);
@@ -118,4 +118,50 @@ fn each_command_engine_reads_only_its_known_reads() {
     check(Dialect::Mongodb, MONGODB);
     check(Dialect::Elasticsearch, ELASTICSEARCH);
     check(Dialect::Cassandra, CASSANDRA);
+}
+
+#[test]
+fn a_session_setup_sets_only_the_session() {
+    for (sql, dialect) in [
+        ("SET search_path = app", Dialect::Postgres),
+        ("RESET search_path", Dialect::Postgres),
+        ("set time zone 'UTC';", Dialect::Postgres),
+        ("SET SESSION sql_mode = 'ANSI'", Dialect::MySql),
+        ("USE app", Dialect::MySql),
+        ("SET schema = 'main'", Dialect::DuckDb),
+    ] {
+        assert!(is_session_setup(sql, dialect), "{sql}");
+    }
+    for (sql, dialect) in [
+        ("SET GLOBAL max_connections = 10", Dialect::MySql),
+        ("SET @@global.sql_mode = ''", Dialect::MySql),
+        ("SET PERSIST sql_mode = ''", Dialect::MySql),
+        ("SET PASSWORD = 'x'", Dialect::MySql),
+        ("SET a = 1; DROP TABLE t", Dialect::Postgres),
+        ("DELETE FROM t", Dialect::Postgres),
+        ("-- only a comment", Dialect::Postgres),
+    ] {
+        assert!(!is_session_setup(sql, dialect), "{sql}");
+    }
+}
+
+#[test]
+fn a_statement_that_keeps_session_state_is_known() {
+    for (sql, dialect) in [
+        ("SET search_path = app", Dialect::Postgres),
+        ("USE app", Dialect::MySql),
+        ("CREATE TEMP TABLE t(a int)", Dialect::Postgres),
+        ("create temporary table t (a int)", Dialect::MySql),
+    ] {
+        assert!(keeps_session_state(sql, dialect), "{sql}");
+    }
+    for (sql, dialect) in [
+        ("SET LOCAL search_path = app", Dialect::Postgres),
+        ("SET GLOBAL sql_mode = ''", Dialect::MySql),
+        ("RESET search_path", Dialect::Postgres),
+        ("CREATE TABLE t(a int)", Dialect::Postgres),
+        ("SELECT 1", Dialect::Postgres),
+    ] {
+        assert!(!keeps_session_state(sql, dialect), "{sql}");
+    }
 }

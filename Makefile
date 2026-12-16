@@ -2,7 +2,7 @@
 
 Q = --quiet
 
-.PHONY: fmt lint test test-integration bench check audit coverage docs docs-serve screenshots
+.PHONY: fmt lint test test-changed test-integration bench check audit coverage docs docs-serve screenshots
 
 # Format all source files.
 fmt:
@@ -10,10 +10,14 @@ fmt:
 
 # Run the linters. Use the test profile to reuse dependency builds.
 # P narrows Clippy to one package, for example P=sqln-ui. The format check, the
-# test-file check, and the check of unused pub code always cover the workspace.
+# test-file check, the checks of document paths and links, the decision index
+# check, and the check of unused pub code always cover the workspace.
 lint:
 	@cargo fmt --all --check
 	@scripts/check-test-files.sh
+	@scripts/check-doc-paths.sh
+	@scripts/check-doc-links.sh
+	@scripts/decisions-index.sh --check
 	@scripts/check-unused-pub.sh
 	@cargo clippy $(if $(P),-p $(P),--workspace) --all-targets --profile test $(Q) -- -D warnings
 
@@ -31,6 +35,14 @@ test:
 		echo "make test: no test matched P='$(P)' T='$(T)' F='$(F)'" >&2; exit 1; \
 	fi; \
 	exit "$$status"
+
+# Run the tests of the packages that differ from HEAD (or from BASE=<ref>) and of
+# the packages that depend on them, through scripts/test-summary.sh. A change of
+# the root Cargo files runs the workspace; a change of documents only runs nothing.
+test-changed:
+	@pkgs="$$(BASE=$(BASE) scripts/changed-packages.sh)"; \
+	if [ -z "$$pkgs" ]; then echo "make test-changed: no package changed"; exit 0; fi; \
+	SQLN_TEST_PACKAGES="$$pkgs" exec scripts/test-summary.sh --tests
 
 # Run the database tests, one group of Docker databases at a time. DB selects
 # groups, for example DB="sql mongodb". TLS=1 adds the TLS services of each group.

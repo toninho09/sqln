@@ -10,6 +10,8 @@ For each field of the connection form, see [Connections](CONNECTIONS.md).
 - [DuckDB data URLs](#duckdb-data-urls)
 - [TLS](#tls)
 - [Command before a connection](#command-before-a-connection)
+- [Password command](#password-command)
+- [Hidden columns](#hidden-columns)
 - [Local data and diagnostics](#local-data-and-diagnostics)
 
 ## Password storage
@@ -45,11 +47,11 @@ The HTTP or HTTPS copy option writes the data to a temporary folder. **Stop** re
 
 Without a TLS choice, SQLN uses the automatic mode:
 
-- A remote address uses TLS with certificate and hostname verification. When the server answers that it has no TLS, SQLN connects without TLS and writes a notice in **Messages** (stderr in batch mode).
+- A remote address uses TLS with certificate and hostname verification. When the server answers that it has no TLS, SQLN asks before it connects without TLS; the acceptance lasts until the disconnect. In batch mode, `--execute --yes` accepts it, and without `--yes` the connection fails. After the acceptance, a notice in **Messages** (stderr in batch mode) records the connection without TLS.
 - `localhost`, loopback IP addresses, and Unix sockets start without TLS. When the server refuses a connection without TLS, SQLN connects with verified TLS.
 - A connection with a command before the connection, such as `ssh -L`, counts as a remote address, also when its host is `localhost`.
 - A certificate or hostname error never causes a connection without TLS.
-- Kafka, Databricks, ClickHouse, libSQL, Cassandra, and ScyllaDB do not retry: a remote address uses verified TLS, and a local address uses no TLS.
+- Kafka, Databricks, ClickHouse, Trino, libSQL, Cassandra, and ScyllaDB do not retry: a remote address uses verified TLS, and a local address uses no TLS.
 
 The automatic mode applies when the connection text has no `sslmode` and no TLS files, when the form TLS field is **Automatic**, and when `config.json` has no `tls` object.
 Use `sslmode=verify-full` to require verified TLS explicitly, including for a local endpoint:
@@ -100,14 +102,48 @@ Keep the host and the port of the real database in the connection. Only the TCP 
 - SQLN waits until the local port accepts a connection, inside the connect limit.
 - SQLN shows the command and asks for confirmation before its first run, and again when its text or the project folder changes. In batch mode, `--yes` does not give this confirmation.
 - One command serves all sessions of a connection. It stops on **Disconnect**, on a change of the connection, and at the end of SQLN. A command that ended starts again at the next session.
-- PostgreSQL, MySQL, Redis, Valkey, ClickHouse, libSQL, Elasticsearch, OpenSearch, and Databricks accept the command. Kafka, MongoDB, Cassandra, ScyllaDB, and sockets do not. An HTTP source needs a host name, not an IP address.
+- PostgreSQL, MySQL, Redis, Valkey, ClickHouse, Trino, libSQL, Elasticsearch, OpenSearch, and Databricks accept the command. Kafka, MongoDB, Cassandra, ScyllaDB, and sockets do not. An HTTP source needs a host name, not an IP address.
 
 In `config.json`, the command is the `preConnect` field of the connection. An older SQLN refuses a configuration with this field.
+
+## Password command
+
+A PostgreSQL or MySQL connection can take its password from a command, as in Amazon RDS IAM, Cloud SQL IAM, or Azure AD. The command writes a short token to its standard output, and SQLN uses the token as the password.
+
+```text
+aws rds generate-db-auth-token --hostname $SQLN_HOST --port $SQLN_PORT --username $SQLN_USER --region us-east-1
+az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv
+```
+
+- The command runs through `sh -c` at each new session of the pool, so a new session has a fresh token. A session that is open stays valid after its token expires.
+- The command reads `SQLN_HOST`, `SQLN_PORT`, `SQLN_USER`, and `SQLN_DATABASE`. It has no terminal and no standard input, so it cannot ask a question.
+- The output is the token without the spaces around it. SQLN refuses an empty output, an output of more than one line, and an output of more than 16 KiB. The command has 60 seconds, and the connect limit of the connection also applies.
+- With a password command, the form hides the Password field and the Credential choice, and SQLN keeps no password for the connection. The system vault and `--password-file` are not used. A token that the server refuses gives an error with the cause, and no password question.
+- SQLN shows the command and asks for confirmation before its first run, and again when its text or the project folder changes. In batch mode, `--yes` does not give this confirmation.
+- The token and the messages of the command never go to the logs or to the audit log. An error shows the exit status and the first line of its standard error, without control characters.
+- A connection cannot have a password command and a command before the connection: the tunnel stays open for all sessions, and the token changes at each session.
+- Use TLS with verification. Amazon RDS needs it for IAM tokens; set **CA file** to the bundle of the region.
+
+In `config.json`, the command is the `passwordCommand` field of the connection. An older SQLN refuses a configuration with this field.
+
+## Hidden columns
+
+**Hide columns** in a connection replaces the values of the named result columns with `********` before the grid, the copy, the export, the batch, and the agent read the row. It is a display rule, not a permission: the statement still reads the real values, and a view, or a function of the server, can still show them. A column that the statement renames (`SELECT email AS contact`) or computes (`SELECT upper(email)`) from a hidden column is hidden too, because SQLN reads the select lists of the text, including subqueries and `WITH`. A connection with hidden columns refuses `COPY ... TO STDOUT`, because its one `data` column cannot apply the names of the hidden columns; `COPY ... FROM STDIN` stays allowed. This is best effort. Use database permissions to protect data. A table with a hidden column cannot be edited in the grid. The summary of a result shows `N columns hidden`, and saving a connection warns about a pattern that matches no loaded column.
 
 ## Local data and diagnostics
 
 Query history is on by default. SQLN filters recognized secret-bearing statements, but SQL literals can still contain sensitive data.
 Disable **Query history** when needed. This does not remove old history or saved console text.
+
+## Audit log of production connections
+
+**Audit log** is off by default. When it is on, each statement that SQLN sends to a connection marked as production adds one JSON line to the global `audit.jsonl`: the time, the connection name, the source (`interface`, `agent`, `batch`, `watch`, `edit`, or `import`), the SQL, the status (`ok`, `error`, or `cancelled`), the rows when known, and the time in milliseconds. It keeps no result value, no database error text, and no bound parameter.
+
+- The SQL is kept as typed. The history filters recognized secrets, but an audit that hides statements proves nothing, so a literal with a secret reaches the file. The file has the permissions of the other private files. Keep it out of backups and shares that the connection does not allow.
+- A statement over 64 KiB keeps its first 64 KiB, and its line has `"truncated": true`.
+- A file of 8 MiB or more moves to `audit.jsonl.1`, and each older file moves up one number. Ten rotated files stay, and the next rotation removes the oldest. Copy the files first if you must keep them.
+- The navigator reads, the plans, the lock reads of the data edit, and internal catalog reads (DDL, diagrams, schema compare, and import columns) are not user statements and stay out. A statement that a protection refuses before it runs leaves no line.
+- A failed write shows one warning and never stops a statement. `sqln --execute` on a saved production connection records too; its other rules still hold.
 
 A save of the project settings refuses a `.sqln/config.json` that links to a file outside the project, so a cloned repository cannot make SQLN change another file. Replace the link with a file. A save writes a new temporary file with a unique name, so it never follows a link that another program left, and it keeps the permissions of the file that it replaces.
 

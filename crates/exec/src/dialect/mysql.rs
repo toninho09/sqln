@@ -1,11 +1,14 @@
 //! The completion words of MySQL.
 
-use super::{CatalogSql, Commands, Engine, Family, Features, ImportStyle, TimeRange, Vocabulary};
+use super::{
+    CatalogSql, Commands, Engine, Family, Features, ImportStyle, TimeRange, Upsert, Vocabulary,
+};
 use crate::catalog::Catalog;
 use crate::complete::Completion;
 use crate::complete::keywords::{COMMON, STARTERS};
 use crate::complete::vocabulary::COMMON_FUNCTIONS;
 use crate::diagram::sql::{mysql_columns, mysql_keys};
+use crate::import::infer::Kind;
 use crate::plan::{PlanFormat, PlanSyntax};
 use crate::sql::Statement;
 
@@ -188,6 +191,28 @@ impl Features for MySql {
 
     fn import(&self) -> Option<ImportStyle> {
         Some(ImportStyle::Rows)
+    }
+
+    fn upsert(&self) -> Option<Upsert> {
+        Some(Upsert::OnDuplicate)
+    }
+
+    fn creates_table(&self) -> bool {
+        true
+    }
+
+    fn ddl_commits(&self) -> bool {
+        true
+    }
+
+    fn import_type(&self, kind: Kind) -> &'static str {
+        match kind {
+            Kind::Integer => "BIGINT",
+            Kind::Decimal => "DECIMAL(65,30)",
+            Kind::Date => "DATE",
+            Kind::Timestamp => "DATETIME(6)",
+            Kind::Text => "LONGTEXT",
+        }
     }
 
     fn time_range(&self) -> Option<&'static dyn TimeRange> {

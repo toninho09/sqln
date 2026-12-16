@@ -263,6 +263,55 @@ fn the_form_works_with_the_mouse() {
 }
 
 #[test]
+fn a_click_on_a_form_text_puts_the_cursor_under_the_pointer() {
+    let mut f = Fixture::new("form-text-click", "");
+    f.navigator();
+    f.code(KeyCode::Char('a'));
+    f.focus_form(Field::Name);
+    f.paste("日本ab");
+    // The screen text has one symbol per cell, so a wide character comes with a space.
+    let (column, row) = f.locate("日 本 ab");
+    f.focus_form(Field::Kind);
+    // A click on the right half of `本` and on `b` of a field without the focus.
+    f.click(column + 3, row);
+    let form = f.app.form().unwrap();
+    assert_eq!((form.focus, form.cursor), (Field::Name, 1));
+    f.click(column + 5, row);
+    assert_eq!(f.app.form().unwrap().cursor, 3);
+    // Past the end, the cursor goes to the end.
+    f.click(column + 20, row);
+    assert_eq!(f.app.form().unwrap().cursor, 4);
+    // A password shows one mark per character.
+    f.focus_form(Field::Password);
+    f.paste("秘密pw");
+    let (column, row) = f.locate("••••");
+    f.focus_form(Field::User);
+    f.click(column + 2, row);
+    let form = f.app.form().unwrap();
+    assert_eq!((form.focus, form.cursor), (Field::Password, 2));
+}
+
+#[test]
+fn a_click_on_the_connection_text_puts_the_cursor_around_the_hidden_password() {
+    let mut f = Fixture::new("form-uri-click", "");
+    f.navigator();
+    f.code(KeyCode::Char('a'));
+    f.focus_form(Field::Entry);
+    f.code(KeyCode::Right);
+    f.focus_form(Field::Uri);
+    f.write("pg://ann:pw@db/x");
+    f.code(KeyCode::Home);
+    // Each hidden character keeps one mark, so a column still names one character.
+    let (column, row) = f.locate("pg://ann:••@db/x");
+    f.click(column + 6, row);
+    assert_eq!(f.app.form().unwrap().cursor, 6);
+    f.click(column + 13, row);
+    assert_eq!(f.app.form().unwrap().cursor, 13);
+    f.type_text("Z");
+    assert_eq!(f.app.form().unwrap().text(Field::Uri), "pg://ann:pw@dZb/x");
+}
+
+#[test]
 fn vim_keys_write_text_in_a_form_field_and_move_on_a_choice() {
     let path = database("form-vim", "");
     let mut f = Fixture::open(vec![path], KeyboardMode::Vim);

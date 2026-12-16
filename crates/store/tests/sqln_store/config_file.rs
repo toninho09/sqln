@@ -46,7 +46,8 @@ fn a_project_save_refuses_a_link_outside_the_project() {
     let (_, known) = config::preferences_and_hash(&root, Scope::Project).unwrap();
     let error =
         config::change_preferences(&root, Scope::Project, preferences.clone(), known).unwrap_err();
-    assert!(error.contains("outside the project"), "{error}");
+    assert_eq!(error, config::ChangeError::OutsideProject);
+    assert!(error.to_string().contains("outside the project"), "{error}");
     assert_eq!(fs::read_to_string(&outside).unwrap(), "{\"version\": 1}\n");
     // A link inside the project still works.
     fs::remove_file(root.config_file()).unwrap();
@@ -518,4 +519,216 @@ fn a_loki_entry_uses_its_own_http_keys() {
     assert_eq!(saved["lokiAuth"], "header");
     assert_eq!(saved["lokiHeader"], "X-Scope-OrgID: team");
     assert!(saved.get("promAuth").is_none());
+}
+
+#[test]
+fn a_save_refuses_a_file_that_another_program_changed_after_the_read() {
+    let dir = temp_dir!("config-changed");
+    let root = Root::global(dir.join("global"));
+    fs::create_dir_all(root.config_file().parent().unwrap()).unwrap();
+    fs::write(root.config_file(), "{\"version\": 1}\n").unwrap();
+    let (_, known) = config::preferences_and_hash(&root, Scope::Global).unwrap();
+    let outside = "{\"version\": 1, \"preferences\": {\"pageSize\": 5}}\n";
+    fs::write(root.config_file(), outside).unwrap();
+    let preferences = Preferences {
+        page_size: Some(777),
+        ..Preferences::default()
+    };
+    let error = config::change_preferences(&root, Scope::Global, preferences, known).unwrap_err();
+    assert!(matches!(error, config::ChangeError::Changed(_)), "{error}");
+    assert_eq!(error.to_string(), sqln_core::text::SETTINGS_CHANGED_OUTSIDE);
+    assert_eq!(fs::read_to_string(root.config_file()).unwrap(), outside);
+}
+
+#[test]
+fn the_password_command_stays_in_the_file_and_bad_choices_are_refused() {
+    let dir = temp_dir!("config-password-command");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let load = |connection: &str| {
+        let text = format!(r#"{{"version":1,"connections":[{connection}]}}"#);
+        fs::write(store.global.config_file(), text).unwrap();
+        config::load(&store).config
+    };
+    let command = "aws rds generate-db-auth-token --hostname $SQLN_HOST --port $SQLN_PORT --username $SQLN_USER";
+    let config = load(&format!(
+        r#"{{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u","passwordCommand":"{command}"}}"#
+    ))
+    .unwrap();
+    let definition = &config.connections[0].definition;
+    assert_eq!(definition.password_command.as_deref(), Some(command));
+    assert_eq!(
+        definition.trusted_command().as_deref(),
+        Some(format!("password: {command}").as_str())
+    );
+    let entry = config::to_entry("p", definition);
+    assert_eq!(entry.password_command.as_deref(), Some(command));
+    let plain = load(r#"{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u"}"#);
+    let entry = config::to_entry("p", &plain.unwrap().connections[0].definition);
+    assert!(
+        !serde_json::to_string(&entry)
+            .unwrap()
+            .contains("passwordCommand")
+    );
+    for connection in [
+        r#"{"id":"s","name":"s","kind":"sqlite","file":"a.db","passwordCommand":"echo x"}"#,
+        r#"{"id":"r","name":"r","kind":"redis","host":"db","passwordCommand":"echo x"}"#,
+        r#"{"id":"e","name":"e","kind":"postgres","host":"db","username":"u","passwordCommand":"  "}"#,
+        r#"{"id":"b","name":"b","kind":"postgres","host":"db","username":"u","passwordCommand":"echo x","preConnect":"ssh -L $SQLN_LOCAL_PORT:db:1 b"}"#,
+    ] {
+        let error = load(connection).unwrap_err();
+        assert!(
+            error.message.contains("passwordCommand"),
+            "{}",
+            error.message
+        );
+    }
+}
+
+#[test]
+fn each_command_field_has_its_own_trust() {
+    // Regression: a command before the connection that started with the prefix of a
+    // password had the key of that password.
+    let dir = temp_dir!("config-command-trust");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let trusted = |fields: &str| {
+        let comma = if fields.is_empty() { "" } else { "," };
+        let text = format!(
+            r#"{{"version":1,"connections":[{{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u"{comma}{fields}}}]}}"#
+        );
+        fs::write(store.global.config_file(), text).unwrap();
+        config::load(&store).config.unwrap().connections[0]
+            .definition
+            .trusted_command()
+            .map(|command| command.into_owned())
+    };
+    let command = "ssh -L $SQLN_LOCAL_PORT:db:5432 b";
+    assert_eq!(
+        trusted(&format!(r#""preConnect":"{command}""#)).as_deref(),
+        Some(command),
+        "a command before the connection keeps its key"
+    );
+    assert_eq!(
+        trusted(&format!(r#""passwordCommand":"{command}""#)).as_deref(),
+        Some(format!("password: {command}").as_str())
+    );
+    let prefixed = format!("password: {command}");
+    assert_eq!(
+        trusted(&format!(r#""preConnect":"{prefixed}""#)).as_deref(),
+        Some(format!("before: {prefixed}").as_str())
+    );
+    assert_eq!(trusted(""), None);
+}
+
+#[test]
+fn the_hidden_columns_stay_in_the_file_and_a_bad_list_is_refused() {
+    let dir = temp_dir!("config-mask-columns");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let load = |connection: &str| {
+        let text = format!(r#"{{"version":1,"connections":[{connection}]}}"#);
+        fs::write(store.global.config_file(), text).unwrap();
+        config::load(&store).config
+    };
+    let config = load(
+        r#"{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u","maskColumns":["email","card_*"]}"#,
+    )
+    .unwrap();
+    let definition = &config.connections[0].definition;
+    assert_eq!(definition.mask_columns, ["email", "card_*"]);
+    let entry = config::to_entry("p", definition);
+    assert_eq!(entry.mask_columns, ["email", "card_*"]);
+    assert!(definition.settings(&Default::default()).mask.is_some());
+    let plain = load(r#"{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u"}"#);
+    let entry = config::to_entry("p", &plain.unwrap().connections[0].definition);
+    assert!(
+        !serde_json::to_string(&entry)
+            .unwrap()
+            .contains("maskColumns")
+    );
+    let long = format!(
+        r#"{{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u","maskColumns":["{}"]}}"#,
+        "x".repeat(129)
+    );
+    let error = load(&long).unwrap_err();
+    assert!(error.message.contains("maskColumns"), "{}", error.message);
+    let file = format!(
+        r#"{{"id":"f","name":"db","kind":"sqlite","file":"/tmp/db.sqlite","maskColumns":["{}"]}}"#,
+        "x".repeat(129)
+    );
+    let error = load(&file).unwrap_err();
+    assert!(error.message.contains("maskColumns"), "{}", error.message);
+    let control = load(
+        r#"{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u","maskColumns":["a\u0007b"]}"#,
+    )
+    .unwrap_err();
+    assert!(
+        control.message.contains("maskColumns"),
+        "{}",
+        control.message
+    );
+}
+
+#[test]
+fn the_startup_sql_stays_in_the_file_and_a_source_or_a_guard_refuses_it() {
+    let dir = temp_dir!("config-startup-sql");
+    let store = sqln_store::store::Store {
+        global: Root::global(dir.join("global")),
+        project: None,
+    };
+    fs::create_dir_all(&store.global.dir).unwrap();
+    let load = |connection: &str| {
+        let text = format!(r#"{{"version":1,"connections":[{connection}]}}"#);
+        fs::write(store.global.config_file(), text).unwrap();
+        config::load(&store).config
+    };
+    let config = load(
+        r#"{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u","startupSql":"SET search_path = app"}"#,
+    )
+    .unwrap();
+    let definition = &config.connections[0].definition;
+    assert_eq!(
+        definition.startup_sql.as_deref(),
+        Some("SET search_path = app")
+    );
+    assert_eq!(
+        config::to_entry("p", definition).startup_sql.as_deref(),
+        Some("SET search_path = app")
+    );
+    assert_eq!(
+        definition
+            .settings(&Default::default())
+            .startup_sql
+            .as_deref(),
+        Some("SET search_path = app")
+    );
+    let redis = load(r#"{"id":"r","name":"r","kind":"redis","host":"db","startupSql":"PING"}"#)
+        .unwrap_err();
+    assert!(
+        redis.message.contains("Startup SQL applies"),
+        "{}",
+        redis.message
+    );
+    let guarded = load(
+        r#"{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u","readOnly":true,"startupSql":"SET search_path = app; DELETE FROM t"}"#,
+    )
+    .unwrap_err();
+    assert!(guarded.message.contains("read-only"), "{}", guarded.message);
+    let settings = load(
+        r#"{"id":"p","name":"pg","kind":"postgres","host":"db","username":"u","production":true,"startupSql":"SET search_path = app"}"#,
+    );
+    assert!(
+        settings.is_ok(),
+        "a production connection keeps a session setting"
+    );
 }

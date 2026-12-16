@@ -156,3 +156,27 @@ fn saving_an_existing_form_cannot_authorize_a_copied_project_implicitly() {
     assert_eq!(f.vault.state.lock().unwrap().writes, 0);
     f.code(KeyCode::Esc);
 }
+
+#[test]
+fn a_password_command_needs_its_confirmation_and_then_never_asks_for_a_password() {
+    let mut definition = definition();
+    definition.password_command = Some("echo token-from-command".to_owned());
+    // The destination is known. The command is not.
+    let mut f = Fixture::with_definition(definition, CredentialName::None, true);
+    f.run();
+    f.sees("Confirm command");
+    assert!(
+        f.screen().contains("password: echo token-from-command"),
+        "{}",
+        f.screen()
+    );
+    f.confirm();
+    f.idle();
+    assert!(!f.screen().contains("Password ·"), "{}", f.screen());
+    assert_eq!(f.vault.state.lock().unwrap().reads, 0);
+    // The same text needs no second question.
+    f.run();
+    f.idle();
+    assert!(!f.screen().contains("Confirm command"), "{}", f.screen());
+    assert!(!f.screen().contains("Password ·"), "{}", f.screen());
+}

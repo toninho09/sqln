@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.7.1"
+version = "0.7.2"
 edition = "2024"
 # The oldest Rust that reads this manifest. Cargo 1.98 refuses it.
 rust-version = "1.99"
@@ -47,6 +47,8 @@ arrow-array = { version = "60.2.0", default-features = false }
 arrow-cast = { version = "60.2.0", default-features = false }
 arrow-ipc = { version = "60.2.0", default-features = false }
 arrow-schema = { version = "60.2.0", default-features = false }
+parquet = { version = "60.2.0", default-features = false, features = ["arrow"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 arboard = { version = "3.7.0", default-features = false }
 async-trait = "0.1"
 bytes = "1"
@@ -158,6 +160,7 @@ default = [
     "kafka",
     "databricks",
     "clickhouse",
+    "trino",
     "libsql",
     "mongodb",
     "elasticsearch",
@@ -173,6 +176,7 @@ redis = ["sqln-connector/redis"]
 kafka = ["sqln-connector/kafka"]
 databricks = ["sqln-connector/databricks"]
 clickhouse = ["sqln-connector/clickhouse"]
+trino = ["sqln-connector/trino"]
 libsql = ["sqln-connector/libsql"]
 mongodb = ["sqln-connector/mongodb"]
 elasticsearch = ["sqln-connector/elasticsearch"]

@@ -54,6 +54,7 @@ pub struct Icons {
     pub kafka: &'static str,
     pub databricks: &'static str,
     pub clickhouse: &'static str,
+    pub trino: &'static str,
     pub mongodb: &'static str,
     pub elasticsearch: &'static str,
     pub cassandra: &'static str,
@@ -132,6 +133,7 @@ impl Icons {
             kafka: "kf",
             databricks: "dx",
             clickhouse: "ch",
+            trino: "tr",
             mongodb: "mg",
             elasticsearch: "es",
             cassandra: "cs",
@@ -186,6 +188,7 @@ impl Icons {
             kafka: "kf",
             databricks: "dx",
             clickhouse: "ch",
+            trino: "tr",
             mongodb: "mg",
             elasticsearch: "es",
             cassandra: "cs",
@@ -243,6 +246,8 @@ impl Icons {
             databricks: "\u{f1c0}",
             // Nerd Fonts has no ClickHouse logo in the dev set, so the database symbol stands in.
             clickhouse: "\u{f1c0}",
+            // Nerd Fonts has no Trino logo in the dev set, so the database symbol stands in.
+            trino: "\u{f1c0}",
             mongodb: "\u{e7a4}",
             // The dev set of Nerd Fonts has no Elasticsearch logo, so the database symbol
             // stands in.
@@ -287,6 +292,7 @@ impl Icons {
             Engine::Kafka => self.kafka,
             Engine::Databricks => self.databricks,
             Engine::ClickHouse => self.clickhouse,
+            Engine::Trino => self.trino,
             Engine::Mongodb => self.mongodb,
             Engine::Elasticsearch => self.elasticsearch,
             Engine::Cassandra => self.cassandra,
@@ -296,7 +302,7 @@ impl Icons {
     }
 
     /// Returns each symbol of the set, for the checks of the column width.
-    pub fn all(&self) -> [&'static str; 50] {
+    pub fn all(&self) -> [&'static str; 51] {
         [
             self.run,
             self.script,
@@ -339,6 +345,7 @@ impl Icons {
             self.kafka,
             self.databricks,
             self.clickhouse,
+            self.trino,
             self.mongodb,
             self.elasticsearch,
             self.cassandra,

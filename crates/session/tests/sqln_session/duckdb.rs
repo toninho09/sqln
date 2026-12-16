@@ -168,6 +168,35 @@ fn the_user_information_of_an_http_url_stays_and_one_of_a_bucket_is_an_access_ke
 }
 
 #[test]
+fn a_bucket_path_takes_a_pattern_and_names_its_view_after_the_folder() {
+    let events = parse("s3://bucket/year=2026/events/**/*.parquet");
+    assert!(events.is_glob());
+    assert_eq!(events.stem(), "events");
+    assert_eq!(events.label(), "events");
+    assert_eq!(events.url, "s3://bucket/year=2026/events/**/*.parquet");
+    // Without a folder before the pattern, the bucket names the view.
+    assert_eq!(parse("gs://bucket/*.csv.gz").stem(), "bucket");
+    assert!(parse("azure://container/data/part-*.csv").is_glob());
+    let plain = parse("s3://bucket/a.parquet");
+    assert!(!plain.is_glob());
+    assert_eq!(plain.label(), "a.parquet");
+    // Only a bucket takes a pattern, and only `*`.
+    assert_eq!(
+        DataUrl::parse("https://host/*.csv").unwrap_err(),
+        "DuckDB reads *, ?, and [ in a path as a pattern. Use an address without them."
+    );
+    assert_eq!(
+        DataUrl::parse("s3://bucket/[ab].csv").unwrap_err(),
+        "DuckDB reads ? and [ in a path as a pattern. Use * or ** for many files, or an address without them."
+    );
+    assert_eq!(
+        DataUrl::parse("s3://*/a.csv").unwrap_err(),
+        "The address has an invalid host."
+    );
+    assert!(DataUrl::parse("s3://bucket/data/*").is_err());
+}
+
+#[test]
 fn each_refusal_names_the_reason() {
     for (text, reason) in [
         (

@@ -12,6 +12,7 @@ impl App {
     pub(super) fn agent_active_tab(&self) -> String {
         let id = match self.tabs.screen {
             Screen::Compare(index) => self.tabs.compares[index].sides[0].id,
+            Screen::Transfer(index) => self.tabs.transfers[index].target.id,
             Screen::Diagram(index) => self.tabs.diagrams[index].id,
             Screen::Table(index) => self.tabs.tables[index].id,
             Screen::Console => self.console().id,
@@ -22,6 +23,7 @@ impl App {
     pub(super) fn agent_connections(&self, offset: usize, limit: usize) -> Reply {
         // `production` and `read_only` tell the agent which runs ask the user or refuse.
         let connections: Vec<_> = self
+            .workspace
             .connections
             .iter()
             .skip(offset)
@@ -44,7 +46,7 @@ impl App {
             .collect();
         let next = offset.saturating_add(connections.len());
         Ok(
-            json!({"connections":connections,"next_offset":(next < self.connections.len()).then_some(next),"total":self.connections.len()}),
+            json!({"connections":connections,"next_offset":(next < self.workspace.connections.len()).then_some(next),"total":self.workspace.connections.len()}),
         )
     }
 

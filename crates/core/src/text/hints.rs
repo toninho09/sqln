@@ -16,6 +16,8 @@ pub const HINT_TREE_FILTER: &[HintPart] = &[
 ];
 pub const HINT_GRID_SEARCH: &[HintPart] =
     &[("Enter", "next"), ("Up/Down", "move"), ("Esc", "close")];
+/// The keys of the search of a diagram while its text is typed.
+pub const HINT_DIAGRAM_SEARCH: &[HintPart] = &[("Enter", "keep"), ("Esc", "close")];
 /// The keys of the range bar of a Prometheus result.
 pub const HINT_RANGE_BAR: &[HintPart] = &[("Enter", "run"), ("Tab", "field"), ("Esc", "grid")];
 /// The effect of `Enter` and of `Tab` when the key does not accept a suggestion.
@@ -79,9 +81,21 @@ pub const HINT_FORM_LIST: &[HintPart] = &[
     ("Esc", "close list"),
 ];
 pub const HINT_FORM_BUTTON: &[HintPart] = &[("Tab", "next"), ("Enter", "press"), ("Esc", "cancel")];
+pub const HINT_TRANSFER_KEY: &[HintPart] = &[
+    ("Tab", "next"),
+    ("Ctrl+O", "columns"),
+    ("Enter", "next"),
+    ("Esc", "cancel"),
+];
 pub const HINT_FORM_SCHEMAS: &[HintPart] = &[
     ("Tab", "next"),
     ("Ctrl+O", "list"),
+    ("Enter", "next"),
+    ("Esc", "cancel"),
+];
+pub const HINT_FORM_STARTUP: &[HintPart] = &[
+    ("Tab", "next"),
+    ("Ctrl+O", "edit lines"),
     ("Enter", "next"),
     ("Esc", "cancel"),
 ];
@@ -170,6 +184,23 @@ pub const HINT_OVERLAY_ROW: &[HintPart] = &[
     ("Ctrl+C", "copy"),
     ("Esc", "close"),
 ];
+pub const HINT_OVERLAY_EDIT: &[HintPart] = &[
+    ("F2", "edit"),
+    ("Ctrl+F", "find"),
+    ("Up/Down", "scroll"),
+    ("Shift+arrows", "select"),
+    ("Ctrl+C", "copy"),
+    ("Esc", "close"),
+];
+pub const HINT_OVERLAY_ROW_EDIT: &[HintPart] = &[
+    ("F2", "edit"),
+    ("Ctrl+F", "find"),
+    ("Left/Right", "row"),
+    ("Up/Down", "scroll"),
+    ("Shift+arrows", "select"),
+    ("Ctrl+C", "copy"),
+    ("Esc", "close"),
+];
 pub const HINT_OVERLAY_JSON: &[HintPart] = &[
     ("Ctrl+F", "find"),
     ("f", "switch form"),
@@ -222,11 +253,26 @@ pub const HINT_PALETTE: &[HintPart] = &[
     ("Esc", "cancel"),
 ];
 
+pub const HINT_GLOBAL_SEARCH: &[HintPart] = &[
+    (
+        "",
+        "Write to filter, @table @column @object @console @history narrow it",
+    ),
+    ("Enter", "open"),
+    ("Esc", "cancel"),
+];
+
 pub const HINT_HISTORY: &[HintPart] = &[
     ("", "Write to filter"),
     ("Up/Down", "move"),
     ("Enter", "insert"),
     ("Esc", "cancel"),
+];
+pub const HINT_RUNS: &[HintPart] = &[
+    ("", "Write to filter"),
+    ("Up/Down", "move"),
+    ("Enter", "open"),
+    ("Esc", "back"),
 ];
 pub const TITLE_KEYS: &str = "Help";
 

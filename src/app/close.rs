@@ -49,13 +49,14 @@ impl App {
     /// Asks for the bell when the run of a tab took the time of the option.
     pub(super) fn note_long_run(&mut self, id: ConsoleId) {
         let seconds = self
+            .config
             .persist
             .as_ref()
             .map_or(DEFAULT_BELL_AFTER_SECONDS, |item| item.bell_after_seconds);
         let long = self
             .tab_run(id)
             .is_some_and(|(_, run)| run.rings_after(Duration::from_secs(seconds)));
-        self.notice.bell |= seconds > 0 && long;
+        self.view.notice.bell |= seconds > 0 && long;
     }
 
     fn console_name(&mut self, id: ConsoleId) -> String {
@@ -208,9 +209,9 @@ impl App {
         self.save_editor_states(Some(index));
         let console = self.tabs.consoles.remove(index);
         for result in &console.results {
-            self.budget.release(result.table.bytes);
+            self.runtime.budget.release(result.table.bytes);
         }
-        if let Some(manager) = &mut self.manager {
+        if let Some(manager) = &mut self.runtime.manager {
             manager.close_console(console.id);
         }
         if self.tabs.active > index || self.tabs.active == self.tabs.consoles.len() {
@@ -237,7 +238,7 @@ impl App {
         if self.tabs.consoles.iter().any(|console| console.hidden) {
             return;
         }
-        let dialect = self.fallback_dialect;
+        let dialect = self.workspace.fallback_dialect;
         let mut console = self.unbound_console(dialect);
         console.hidden = true;
         self.tabs.consoles.push(console);
@@ -292,14 +293,29 @@ impl App {
             }
             DialogAction::AgentRun(job, run) => self.agent_run_decision(&job, run),
             DialogAction::SqlFileCancel => self.pending.sql_file = None,
-            DialogAction::SqlFileCopy => self.accept_sql_file(false),
-            DialogAction::SqlFileLinked => self.accept_sql_file(true),
+            DialogAction::SqlFileCopy => {
+                self.accept_sql_file(false);
+            }
+            DialogAction::SqlFileLinked => {
+                self.accept_sql_file(true);
+            }
+            DialogAction::SqlFileRun => {
+                if self.accept_sql_file(false) {
+                    self.run(super::run_sql::RunTarget::Statements(
+                        crate::editor::RunScope::Script,
+                    ));
+                }
+            }
             DialogAction::SqlFileReload(console) => self.reload_external(console),
             DialogAction::SqlFileOverwrite(console) => self.overwrite_external(console),
             DialogAction::SqlFileWriteClose(console) => self.write_close_external(console),
             DialogAction::SqlFileDiscardClose(console) => self.discard_close_external(console),
             DialogAction::Dismiss => {}
             DialogAction::CancelUrlFile => self.cancel_url_file(),
+            DialogAction::AllowPlainTls(connection, pool) => self.allow_plain_tls(connection, pool),
+            DialogAction::CancelPlainTls => {
+                self.status = Some(crate::ui::text::PLAIN_TLS_CANCELED.to_owned());
+            }
             DialogAction::CancelClose(id) => {
                 self.cancel_save_close(id);
                 self.exiting = false;
@@ -326,7 +342,7 @@ impl App {
                 if after == AfterTransaction::Close {
                     console.closing = true;
                 }
-                if let Some(manager) = &self.manager {
+                if let Some(manager) = &self.runtime.manager {
                     manager.transaction(id, command);
                 }
             }
@@ -343,6 +359,7 @@ impl App {
                     self.run_confirmed(index, target);
                 }
             }
+            DialogAction::TransferRunNow(index) => self.run_transfer_now(index),
             DialogAction::AutoRefresh(seconds) => self.choose_auto_refresh(seconds),
             DialogAction::RemoveConnection(connection) => self.remove_connection(connection),
             DialogAction::Ungroup(folder) => self.ungroup(&folder),
@@ -393,7 +410,7 @@ impl App {
     }
 
     fn confirm_close(&self, id: ConsoleId, close: bool) {
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.confirm_close(id, close);
         }
     }

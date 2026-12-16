@@ -24,7 +24,7 @@ fn binary(bytes: &[u8]) -> Value<'_> {
 }
 
 fn encode(options: ExportOptions, columns: &[&str], rows: &[Vec<Value>]) -> String {
-    let mut out = Vec::new();
+    let mut out = std::io::Cursor::new(Vec::new());
     let mut encoder = Encoder::new(&mut out, options);
     let columns: Vec<String> = columns.iter().map(|name| (*name).to_owned()).collect();
     encoder.start(&columns).unwrap();
@@ -32,7 +32,8 @@ fn encode(options: ExportOptions, columns: &[&str], rows: &[Vec<Value>]) -> Stri
         encoder.row(row.iter().copied()).unwrap();
     }
     encoder.finish().unwrap();
-    String::from_utf8(out).unwrap()
+    drop(encoder);
+    String::from_utf8(out.into_inner()).unwrap()
 }
 
 fn with_format(format: ExportFormat) -> ExportOptions {
@@ -278,13 +279,14 @@ fn each_dialect_writes_its_literals() {
 
 #[test]
 fn a_second_result_adds_no_second_header() {
-    let mut out = Vec::new();
+    let mut out = std::io::Cursor::new(Vec::new());
     let mut encoder = Encoder::new(&mut out, with_format(ExportFormat::Csv));
     encoder.start(&["a".to_owned()]).unwrap();
     encoder.start(&["b".to_owned()]).unwrap();
     encoder.row([number("1")].into_iter()).unwrap();
     encoder.finish().unwrap();
-    assert_eq!(String::from_utf8(out).unwrap(), "a\n1\n");
+    drop(encoder);
+    assert_eq!(String::from_utf8(out.into_inner()).unwrap(), "a\n1\n");
 }
 
 fn folder(name: &str) -> PathBuf {
@@ -476,6 +478,7 @@ fn source(dialect: Dialect, all_rows: AllRows, selection: Option<(usize, usize)>
         loaded: 10,
         selection,
         all_rows,
+        types: Vec::new(),
     }
 }
 
@@ -596,6 +599,12 @@ fn each_format_shows_its_fields() {
     assert_eq!(f.fields(), fields(&[]));
     press(&mut f, KeyCode::Down);
     assert_eq!(f.fields(), fields(&[]));
+    press(&mut f, KeyCode::Down);
+    assert_eq!(f.fields(), fields(&[Field::Header, Field::NullText]));
+    press(&mut f, KeyCode::Down);
+    assert_eq!(f.fields(), fields(&[]));
+    press(&mut f, KeyCode::Down);
+    assert_eq!(f.fields(), fields(&[Field::Header]));
     press(&mut f, KeyCode::Down);
     assert_eq!(f.fields(), fields(&[Field::Table, Field::Grouping]));
     f.grouped = true;

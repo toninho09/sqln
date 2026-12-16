@@ -11,14 +11,14 @@ use crate::ui::which_key::KeyGroup;
 
 impl App {
     pub(super) fn editor_has_focus(&self) -> bool {
-        !self.navigator_focused
+        !self.workspace.navigator_focused
             && !self.home()
             && self.console_on_screen()
             && self.console().focus == Focus::Editor
     }
 
     pub(super) fn context_region(&self) -> Option<Region> {
-        if self.navigator_focused {
+        if self.workspace.navigator_focused {
             return Some(Region::Navigator);
         }
         if self.home() {
@@ -48,29 +48,39 @@ impl App {
     /// The explicit explorer page can act on its row from another panel.
     pub(super) fn navigator_command_available(&self, action: Action) -> bool {
         use Action::*;
-        let row = self.navigator.current(&self.connections);
-        let item = row.as_ref().map(|row| &self.connections[row.connection]);
+        let row = self
+            .workspace
+            .navigator
+            .current(&self.workspace.connections);
+        let item = row
+            .as_ref()
+            .map(|row| &self.workspace.connections[row.connection]);
         let on_kind = |kind| row.as_ref().is_some_and(|row| row.kind == kind);
         let on_connection = on_kind(RowKind::Connection);
         let on_console = on_kind(RowKind::Console);
         let on_object = row
             .as_ref()
             .is_some_and(|row| matches!(row.kind, RowKind::Group(_) | RowKind::Object(_)));
-        let filtered = self.navigator.is_filtered();
+        let filtered = self.workspace.navigator.is_filtered();
         let on_folder = on_kind(RowKind::Folder);
-        let saved = item.is_some_and(|item| item.key.is_some());
+        let saved = item.is_some_and(|item| item.key().is_some());
         if on_folder {
             return match action {
-                NavigatorExpand => row
-                    .as_ref()
-                    .is_some_and(|row| !self.navigator.is_open(row, &self.connections)),
-                NavigatorCollapse => row
-                    .as_ref()
-                    .is_some_and(|row| self.navigator.is_open(row, &self.connections)),
+                NavigatorExpand => row.as_ref().is_some_and(|row| {
+                    !self
+                        .workspace
+                        .navigator
+                        .is_open(row, &self.workspace.connections)
+                }),
+                NavigatorCollapse => row.as_ref().is_some_and(|row| {
+                    self.workspace
+                        .navigator
+                        .is_open(row, &self.workspace.connections)
+                }),
                 NavigatorAdd | NavigatorScripts | NavigatorOpen | NavigatorEdit
                 | NavigatorDelete | NavigatorMoveUp | NavigatorMoveDown | NavigatorCopyName => true,
-                NavigatorFilter => !self.navigator.collapsed,
-                NavigatorClearFilter => self.navigator.filter_input().is_some(),
+                NavigatorFilter => !self.workspace.navigator.collapsed,
+                NavigatorClearFilter => self.workspace.navigator.filter_input().is_some(),
                 _ => false,
             };
         }
@@ -82,13 +92,20 @@ impl App {
             NavigatorExpand => {
                 !filtered
                     && row.as_ref().is_some_and(|row| {
-                        Navigator::is_branch(row) && !self.navigator.is_open(row, &self.connections)
+                        Navigator::is_branch(row)
+                            && !self
+                                .workspace
+                                .navigator
+                                .is_open(row, &self.workspace.connections)
                     })
             }
             NavigatorCollapse => {
                 !filtered
                     && row.as_ref().is_some_and(|row| {
-                        self.navigator.is_open(row, &self.connections) || !Navigator::is_branch(row)
+                        self.workspace
+                            .navigator
+                            .is_open(row, &self.workspace.connections)
+                            || !Navigator::is_branch(row)
                     })
             }
             NavigatorEdit => on_connection,
@@ -101,6 +118,12 @@ impl App {
             }
             NavigatorSessions => self.can_open_sessions(),
             NavigatorLocks => self.can_open_locks(),
+            NavigatorQueries => self.can_open_row_monitor(crate::structure::Scope::Queries),
+            NavigatorTableSizes => self.can_open_row_monitor(crate::structure::Scope::TableSizes),
+            NavigatorUnusedIndexes => {
+                self.can_open_row_monitor(crate::structure::Scope::UnusedIndexes)
+            }
+            NavigatorStatements => self.can_open_row_monitor(crate::structure::Scope::Statements),
             NavigatorStructure => {
                 !on_console
                     && !on_kind(RowKind::Consoles)
@@ -111,21 +134,27 @@ impl App {
             NavigatorCompare => self.can_compare_row(),
             NavigatorGenerate => self.can_generate(),
             NavigatorImport => self.can_import_row(),
-            NavigatorFilter => !self.navigator.collapsed,
-            NavigatorClearFilter => self.navigator.filter_input().is_some(),
+            NavigatorFilter => !self.workspace.navigator.collapsed,
+            NavigatorClearFilter => self.workspace.navigator.filter_input().is_some(),
             _ => row.is_some(),
         }
     }
 
     pub(super) fn grid_command_available(&self, action: Action) -> bool {
         use Action::*;
-        if matches!(action, GridProfile | GridChart | GridComparePrevious) {
+        if matches!(
+            action,
+            GridProfile | GridChart | GridComparePrevious | GridCompareConnection
+        ) {
             return self.analysis_available(action);
         }
         if matches!(action, GridView | ChartColumns | ChartServerCount) {
             return self.chart_available(action);
         }
         if self.diagram_index().is_some() {
+            return false;
+        }
+        if self.transfer_index().is_some() && !self.transfer_command_available(action) {
             return false;
         }
         if self.compare_index().is_some() && !self.compare_command_available(action) {
@@ -150,6 +179,13 @@ impl App {
             GridEditCell | GridSetNull => self.can_edit_cell(),
             GridNewRow => self.new_row_refusal().is_none(),
             GridDeleteRow => self.delete_row_refusal().is_none(),
+            GridRevertCell => self.can_edit_cell(),
+            GridPaste => {
+                self.can_edit_cell()
+                    && self.table().is_some_and(|tab| {
+                        tab.focus == crate::table::TableFocus::Grid && tab.result.search.is_none()
+                    })
+            }
             AutoRefresh => self.auto_refresh_available(),
             GridReviewEdits | GridSaveEdits => {
                 pending && tab.is_some_and(|tab| !tab.is_busy() && !tab.edit_uncertain)
@@ -157,6 +193,7 @@ impl App {
             GridDiscardEdits => pending && tab.is_some_and(|tab| !tab.is_busy()),
             GridExport => self.can_export(),
             GridImport => self.can_import(),
+            Transfer => self.can_transfer(),
             GridOpenValue if tab.is_some_and(|tab| tab.pending) => {
                 tab.is_some_and(|tab| !tab.is_busy())
             }
@@ -197,8 +234,9 @@ impl App {
                     || (self.tabs.screen == Screen::Console && self.console().range_bar_shown())
             }
             GridSortColumn => rows && tab.is_some_and(|tab| tab.filters && !tab.is_busy()),
-            GridLoadMore => tab
-                .is_some_and(|tab| tab.has_more && !tab.is_busy() && !tab.is_blocked(&self.budget)),
+            GridLoadMore => tab.is_some_and(|tab| {
+                tab.has_more && !tab.is_busy() && !tab.is_blocked(&self.runtime.budget)
+            }),
             GridCountRows => tab.is_some_and(|tab| tab.filters && tab.has_more && !tab.is_busy()),
             GridStructure => tab.is_some_and(|tab| tab.filters),
             GridReload => {
@@ -246,7 +284,10 @@ impl App {
             return text::COMMAND_LOAD_GRID;
         }
         if action == NavigatorOpen
-            && let Some(row) = self.navigator.current(&self.connections)
+            && let Some(row) = self
+                .workspace
+                .navigator
+                .current(&self.workspace.connections)
         {
             return match row.kind {
                 RowKind::Connection | RowKind::Console => text::COMMAND_OPEN_CONSOLE,
@@ -257,8 +298,9 @@ impl App {
         }
         if action.region() == Region::Navigator {
             let console = self
+                .workspace
                 .navigator
-                .current(&self.connections)
+                .current(&self.workspace.connections)
                 .is_some_and(|row| row.kind == RowKind::Console);
             match action {
                 NavigatorRefresh if console => return text::MENU_RENAME_CONSOLE,
@@ -281,9 +323,16 @@ impl App {
             && !matches!(action, Action::NavigatorAdd | Action::NavigatorScripts)
         {
             return self
+                .workspace
                 .navigator
-                .current(&self.connections)
-                .map(|row| fit(&crate::grid::printable(row.name(&self.connections)), 48).0);
+                .current(&self.workspace.connections)
+                .map(|row| {
+                    fit(
+                        &crate::grid::printable(row.name(&self.workspace.connections)),
+                        48,
+                    )
+                    .0
+                });
         }
         let target = if action.region() == Region::Grid || action == Action::CloseTab {
             if let Some(tab) = self.table() {
@@ -291,6 +340,8 @@ impl App {
             } else if let Some(tab) = self.diagram() {
                 tab.label()
             } else if let Some(tab) = self.compare() {
+                tab.label()
+            } else if let Some(tab) = self.transfer() {
                 tab.label()
             } else if action.region() == Region::Grid {
                 text::command_result_target(&self.console().name, &self.active_result()?.label())
@@ -345,6 +396,7 @@ impl App {
             Some(Region::Diagram) => text::REGION_DIAGRAM,
             Some(Region::Review) => text::REGION_REVIEW,
             _ if self.compare_index().is_some() => text::REGION_COMPARE,
+            _ if self.transfer_index().is_some() => text::TITLE_TRANSFER,
             _ if self.table_index().is_some() => text::REGION_TABLE,
             _ => text::REGION_GRID,
         };
@@ -373,7 +425,7 @@ impl App {
             .unwrap_or_default();
         // These commands do not depend on the row of the explorer.
         actions.extend([NavigatorAdd, NavigatorScripts]);
-        if !self.navigator_focused {
+        if !self.workspace.navigator_focused {
             actions.extend([
                 GridExport,
                 GridImport,
@@ -389,7 +441,14 @@ impl App {
                     (region, action),
                     (
                         Some(Region::Navigator),
-                        OpenDiagram | OpenCompare | OpenSessions | OpenLocks
+                        OpenDiagram
+                            | OpenCompare
+                            | OpenSessions
+                            | OpenLocks
+                            | OpenQueries
+                            | OpenTableSizes
+                            | OpenUnusedIndexes
+                            | OpenStatements
                     ) | (Some(Region::Grid), FollowKey)
                 )
         }));
@@ -437,6 +496,7 @@ pub(super) fn waits_for_edits(action: Action) -> bool {
             | GridCopyAs
             | GridExport
             | GridImport
+            | Transfer
             | GridApply
             | GridClearFilters
             | GridSortColumn
@@ -460,15 +520,21 @@ fn command_priority(action: Action) -> u8 {
         NavigatorClearFilter | GridClearSelection => 3,
         Run | NavigatorOpen | DiagramOpen | CompareScript => 4,
         RunScript | RunSubquery | NavigatorNewConsole | DiagramStructure | CompareCopy => 5,
-        GridEditCell | GridNewRow | GridDeleteRow => 5,
+        GridEditCell | GridNewRow | GridDeleteRow | GridRevertCell | GridPaste => 5,
         GridSaveEdits | GridReviewEdits | GridDiscardEdits => 3,
         GridCopy | GridCopyAs => 6,
+        Transfer => 5,
         GridOpenValue => 7,
         GridFind => 8,
         GridFocusFilter => 9,
         GridSortColumn => 10,
         GridOpenRow => 11,
-        GridProfile | GridChart | GridComparePrevious | GridView | ChartColumns
+        GridProfile
+        | GridChart
+        | GridComparePrevious
+        | GridCompareConnection
+        | GridView
+        | ChartColumns
         | ChartServerCount => 14,
         GridFollowKey | GridFilterValue | GridExcludeValue => 12,
         GridLoadMore => 13,
@@ -477,7 +543,12 @@ fn command_priority(action: Action) -> u8 {
         NavigatorRefresh => 9,
         NavigatorEdit => 10,
         NavigatorFilter => 11,
-        NavigatorSessions | NavigatorLocks => 12,
+        NavigatorSessions
+        | NavigatorLocks
+        | NavigatorQueries
+        | NavigatorTableSizes
+        | NavigatorUnusedIndexes
+        | NavigatorStatements => 12,
         NavigatorCopyName => 13,
         NavigatorMoveUp | NavigatorMoveDown | NavigatorMoveToFolder => 15,
         NavigatorGenerate => 14,
@@ -502,7 +573,12 @@ fn command_group(action: Action) -> &'static str {
         EditorUndo | EditorRedo | EditorSelectAll | EditorCopy | EditorCut | EditorPaste
         | GridSelectAll | GridToggleSelection | GridClearSelection | GridNarrow | GridWiden
         | GridAutoWidth => text::GROUP_SELECTION_VIEW,
-        GridProfile | GridChart | GridComparePrevious | GridView | ChartColumns
+        GridProfile
+        | GridChart
+        | GridComparePrevious
+        | GridCompareConnection
+        | GridView
+        | ChartColumns
         | ChartServerCount => text::GROUP_ANALYSIS,
         GridFocusFilter | GridFocusOrder | GridSortColumn | GridLoadMore | GridCountRows
         | GridPreviousResult | GridNextResult | GridReload | GridCancelQuery | GridEndSession => {

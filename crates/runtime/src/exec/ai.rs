@@ -86,7 +86,7 @@ impl Manager {
                                 fields.push((topic.clone(),paths,notes));
                             }
                         }
-                        return kafka_snapshot(&catalog,&fields,&budget).map(Arc::new);
+                        return kafka_snapshot(&catalog,&fields,&budget).map(Arc::new).map_err(String::from);
                     }
                     let mut builder=Builder::new(&catalog,&budget)?;
                     // MongoDB and Elasticsearch have no SQL metadata, so the AI gets only

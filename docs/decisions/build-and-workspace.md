@@ -1,5 +1,7 @@
 # Decisions — Build and workspace
 
+<!-- Agents: newest first. List the headings with scripts/doc-section.sh --toc docs/decisions/build-and-workspace.md, then read one: scripts/doc-section.sh docs/decisions/build-and-workspace.md 'heading'. -->
+
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
 ## Integration tests one group at a time in the CI — 2026-12-08

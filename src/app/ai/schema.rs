@@ -30,9 +30,12 @@ impl App {
     pub(super) fn ai_fingerprint(&self, id: ConnectionId) -> Option<(u64, u64, Option<u64>)> {
         let c = self.connection(id)?;
         Some((
-            c.catalog_read,
-            c.generation,
-            self.manager.as_ref().and_then(|m| m.pool_serial(id)),
+            c.catalog_read(),
+            c.generation(),
+            self.runtime
+                .manager
+                .as_ref()
+                .and_then(|m| m.pool_serial(id)),
         ))
     }
 
@@ -60,7 +63,7 @@ impl App {
         let fingerprint = self.ai_fingerprint(id).unwrap_or_default();
         let topic = topic.filter(|topic| {
             self.connection(id)
-                .and_then(|c| c.catalog.as_ref())
+                .and_then(|c| c.catalog())
                 .is_none_or(|catalog| {
                     catalog
                         .relation(Some(crate::connector::kafka::TOPICS), topic)
@@ -122,10 +125,10 @@ impl App {
         };
         let schemas = self
             .connection(id)
-            .and_then(|c| c.definition.as_ref())
+            .and_then(|c| c.definition())
             .map(|d| d.schemas.clone())
             .unwrap_or_default();
-        if let Some(manager) = &self.manager {
+        if let Some(manager) = &self.runtime.manager {
             manager.load_ai_schema(
                 id,
                 generation,

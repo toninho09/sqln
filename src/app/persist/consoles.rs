@@ -14,7 +14,7 @@ impl App {
         changed |= self.auto_refresh_tick(now);
         if self.console_on_screen() {
             let console = &mut self.tabs.consoles[self.tabs.active];
-            if let Some(manager) = &self.manager {
+            if let Some(manager) = &self.runtime.manager {
                 changed |= console
                     .editor
                     .poll_syntax(now, |operation| manager.spawn_blocking(operation));
@@ -28,7 +28,7 @@ impl App {
                 now,
                 || console.editor.text(),
                 |operation| {
-                    if let Some(manager) = &self.manager {
+                    if let Some(manager) = &self.runtime.manager {
                         manager.spawn_blocking(operation);
                     }
                 },
@@ -39,7 +39,7 @@ impl App {
                 console.focus = crate::console::Focus::Editor;
             }
         }
-        if self.persist.is_none() {
+        if self.config.persist.is_none() {
             return changed;
         }
         changed |= self.poll_saves(now);
@@ -54,6 +54,7 @@ impl App {
             self.start_console_save(index, due);
         }
         if self
+            .config
             .persist
             .as_ref()
             .is_some_and(|persist| now >= persist.next_poll)
@@ -69,7 +70,7 @@ impl App {
         let console = self.console();
         let supported = console
             .connection
-            .and_then(|id| self.connections.iter().find(|item| item.id == id))
+            .and_then(|id| self.workspace.connections.iter().find(|item| item.id == id))
             .is_none_or(|item| item.capabilities.parameters);
         if supported {
             console.editor.dialect()
@@ -82,7 +83,7 @@ impl App {
     /// changes by other programs. A save in progress does not wake the loop, so it asks
     /// for a short poll.
     pub(in crate::app) fn file_moments(&self, now: Instant) -> Vec<Instant> {
-        let Some(persist) = &self.persist else {
+        let Some(persist) = &self.config.persist else {
             return Vec::new();
         };
         let mut moments = vec![persist.next_poll];
@@ -105,7 +106,7 @@ impl App {
     }
 
     pub(in crate::app) fn poll_files(&mut self, now: Instant) -> bool {
-        if let Some(persist) = &mut self.persist {
+        if let Some(persist) = &mut self.config.persist {
             persist.next_poll = now + POLL_EVERY;
         }
         let mut changed = false;
@@ -114,6 +115,7 @@ impl App {
                 continue;
             };
             let Some(root) = self
+                .config
                 .persist
                 .as_ref()
                 .and_then(|persist| persist.store.root(file.scope))
@@ -130,7 +132,7 @@ impl App {
     }
 
     pub(in crate::app) fn poll_config(&mut self) -> bool {
-        let Some(persist) = &mut self.persist else {
+        let Some(persist) = &mut self.config.persist else {
             return false;
         };
         if persist.config_prompt {
@@ -179,7 +181,7 @@ impl App {
     }
 
     pub(in crate::app) fn ignore_config_change(&mut self) {
-        if let Some(persist) = &mut self.persist {
+        if let Some(persist) = &mut self.config.persist {
             persist.config_prompt = false;
         }
     }

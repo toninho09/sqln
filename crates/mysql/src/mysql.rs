@@ -146,6 +146,7 @@ impl Connector for MySqlConnector {
             namespace: Namespace::Database,
             transactions: true,
             parameters: true,
+            startup_sql: true,
             ..Capabilities::default()
         }
     }
@@ -164,6 +165,10 @@ impl Connector for MySqlConnector {
 
     async fn release(&self) {
         self.auto_tls.forget();
+    }
+
+    fn allow_plain_tls(&self) {
+        self.auto_tls.allow_plain();
     }
 }
 

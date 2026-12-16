@@ -5,7 +5,7 @@ A terminal database client with several connections, SQL consoles, and table tab
 SQLN brings an editor, a database explorer, and a results grid into one terminal.
 Use familiar editor keys or Vim mode. Keep scripts with a project, or use global connections across projects.
 
-**Databases:** SQLite, DuckDB, PostgreSQL, MySQL, Redis, Valkey, Kafka with the Schema Registry, Databricks SQL warehouses, ClickHouse, libSQL (Turso and `sqld`), MongoDB, Elasticsearch or OpenSearch, Cassandra or ScyllaDB, Prometheus, and Grafana Loki.
+**Databases:** SQLite, DuckDB, PostgreSQL, MySQL, Redis, Valkey, Kafka with the Schema Registry, Databricks SQL warehouses, ClickHouse, Trino, libSQL (Turso and `sqld`), MongoDB, Elasticsearch or OpenSearch, Cassandra or ScyllaDB, Prometheus, and Grafana Loki.
 
 **Compatible servers, best effort:** CockroachDB and YugabyteDB with the PostgreSQL type, and MariaDB and TiDB with the MySQL type. Use their `postgresql://` or `mysql://` connection text. Neon, Supabase, AlloyDB, and TimescaleDB run PostgreSQL, so they use the PostgreSQL type. See the [known limitations](#known-limitations).
 
@@ -56,7 +56,7 @@ Start here if SQLN is new to you.
 - **Several connections and consoles.** Keep independent scripts and table tabs open together. The command palette goes to a loaded table or a saved console.
 - **Data files.** Query a CSV, TSV, JSON, JSON Lines, or Parquet file with `sqln sales.csv`.
 - **Two editor modes.** Use conventional keys or Vim, with search, replace, undo, and SQL highlighting.
-- **Catalog autocomplete.** Complete schemas, tables, views, columns, aliases, SQL keywords, built-in types, and functions with signatures.
+- **Catalog autocomplete.** Complete schemas, tables, views, columns, aliases, SQL keywords, built-in types, and functions with signatures. After `JOIN`, it suggests the related table with its alias and the condition of the foreign key.
 - **SQL tools.** Format statements, toggle comments, and generate SQL templates from the explorer.
 - **Local syntax warnings.** Check SQL after a typing pause, without executing it. Open full warnings from the command palette.
 - **AI explanations.** Ask the configured AI provider to explain the last error of a console, or the plan on screen. The answer shows in a window, never in the editor.
@@ -67,8 +67,9 @@ Start here if SQLN is new to you.
 - **Database objects.** See routines, sequences, triggers, and types in the explorer, and open the DDL of an object in a new console.
 - **Table statistics.** See sizes, row estimates, scan counts, and maintenance dates of a table in its structure tab. PostgreSQL and MySQL only.
 - **Results inspection.** Select cells, search loaded rows, inspect a row vertically, and format JSON values.
-- **Local analysis.** Profile a column, draw text charts, chart time series of Prometheus and Loki, and compare two console executions without another query.
-- **Export.** Write CSV, TSV, JSON, JSON Lines, or SQL inserts from the export dialog.
+- **Local analysis.** Profile a column, draw text charts, chart time series of Prometheus and Loki, and compare two result tabs as a grid of differences without another query.
+- **Export.** Write CSV, TSV, JSON, JSON Lines, Markdown, Parquet, XLSX, or SQL inserts from the export dialog.
+- **Transfer.** Send the rows of a table (with its filter) or a result to an existing table of another connection as one transaction, with a preview grid, an insert or upsert mode, and a script.
 - **Copy as.** Copy cells as CSV, JSON, a Markdown table, SQL inserts, or an `IN` list.
 - **Import.** Load CSV, TSV, JSON, or JSON Lines into a table, with column mapping and a preview.
 - **Execution controls.** Run a statement, a selection, or a script, with row limits, deadlines, and cancellation.
@@ -76,7 +77,8 @@ Start here if SQLN is new to you.
 - **Query plans.** See the plan of a statement as a tree, with the share of each node.
 - **Server sessions.** List the sessions of PostgreSQL or MySQL, cancel a query, or end a session.
 - **Lock waits.** See which session blocks which on PostgreSQL or MySQL, and cancel or end the session that blocks.
-- **ER diagrams.** Draw the tables and foreign keys of a schema or a table, and copy the diagram as Mermaid text.
+- **Server monitor.** List the running queries, the slowest statements, the size of each table, and the indexes that no statement reads on PostgreSQL or MySQL.
+- **ER diagrams.** Draw the tables and foreign keys of a schema or a table, and search it, save it as an SVG file, and copy it as Mermaid text.
 - **Compare.** Compare table structures or data across SQL connections, and open a sync script without running it.
 - **Transactions.** Use autocommit or manual mode, with transaction state and age on screen.
 - **Saved work.** Save consoles automatically and reopen tabs with their cursor, scroll, and layout.
@@ -223,7 +225,7 @@ For a missing SQLite file, SQLN asks before allowing creation. Cancel leaves the
 
 #### Build with selected drivers
 
-Each database driver is a Cargo feature: `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `libsql`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, and `loki`. All are on by default. A build with fewer drivers compiles faster and is smaller. DuckDB and Kafka take the most time to compile.
+Each database driver is a Cargo feature: `postgres`, `mysql`, `sqlite`, `duckdb`, `redis`, `kafka`, `databricks`, `clickhouse`, `trino`, `libsql`, `mongodb`, `elasticsearch`, `cassandra`, `prometheus`, and `loki`. All are on by default. A build with fewer drivers compiles faster and is smaller. DuckDB and Kafka take the most time to compile.
 
 ```sh
 cargo install --path . --locked --no-default-features --features postgres,sqlite
@@ -429,6 +431,7 @@ Uppercase keys matter: `Ctrl+W C` and `Ctrl+W c` are different actions.
 | Action | Shortcut |
 |---|---|
 | Command palette | `Ctrl+P` or `Ctrl+W :` |
+| Search every connection | `Ctrl+W G` |
 | Help | `F1` or `Ctrl+W ?` |
 | Change panel | `Ctrl+W h/j/k/l` or `Ctrl+W`, then an arrow |
 | Next / previous main tab | `Ctrl+W n` / `Ctrl+W p` |
@@ -436,6 +439,10 @@ Uppercase keys matter: `Ctrl+W C` and `Ctrl+W c` are different actions.
 | Run the whole script | `Shift+F5` or `Ctrl+W s` |
 | Show the sessions of the server | `Ctrl+W S` |
 | Show the lock waits of the server | `Ctrl+W L` |
+| Show the running queries of the server | `Ctrl+W Q` |
+| Show the table sizes of the server | `Ctrl+W Z` |
+| Show the unused indexes of the server | `Ctrl+W U` |
+| Show the slowest statements of the server | `Ctrl+W W` |
 | Show the ER diagram of the tab or the row | `Ctrl+W D` |
 | Compare the tab or the row | `Ctrl+W v` |
 | Follow a key of the row of a table tab | `Ctrl+W F` |
@@ -454,7 +461,7 @@ Uppercase keys matter: `Ctrl+W C` and `Ctrl+W c` are different actions.
 | Close tab | `Ctrl+W c` |
 | Quit | `Ctrl+W q` |
 
-The command palette also lists each table of the loaded catalogs and each saved console. It opens no connection for that list.
+The command palette also lists each table of the loaded catalogs and each saved console. It opens no connection for that list. **Search every connection** (`Ctrl+W G`) also finds columns, objects, the text of saved consoles, and the history of all connections. `@table`, `@column`, `@object`, `@console`, and `@history` narrow it.
 
 `Ctrl+Enter` also runs the current query when the terminal supports enhanced keyboard input.
 Use the prefix alternatives if the terminal does not deliver a shortcut.
@@ -554,7 +561,7 @@ Redis and Valkey use key-value views instead of SQL filter fields.
 ### Edit table values
 
 Grid editing supports SQLite, PostgreSQL, and MySQL InnoDB tables with a primary key.
-Views, console results, binary values, key columns, identities, and generated columns stay protected.
+Views, console results, bit columns, key columns, identities, and generated columns stay protected. Binary columns (`blob`, `binary`, `bytea`) edit as hex text in the cell editor, and `F2` in the value window or row window edits the cell.
 Read-only connections do not offer editing.
 
 1. Select a non-key cell in a table tab.
@@ -565,6 +572,7 @@ Read-only connections do not offer editing.
 6. Press `F2` in the review to apply the changes.
 
 Production connections ask for another confirmation.
+A table with a column that the connection hides (**Hide columns**) cannot be edited in the grid.
 `Ctrl+N` sets a cell to SQL `NULL`; empty text and the text `NULL` remain different.
 
 ![A new row waiting for insert at the end of a table](docs/images/new-row.png)
@@ -612,7 +620,7 @@ In a results grid:
 Without a selection, copy uses the current cell. Grid search never queries the database.
 CSV and Markdown copies have a header. An `IN` list takes one column and leaves out `NULL`. In a console result, `INSERT` writes `table_name`: replace it. Redis, Kafka, MongoDB, and Elasticsearch offer CSV, JSON, and Markdown.
 
-Export supports CSV, TSV, JSON, JSON Lines, and SQL inserts.
+Export supports CSV, TSV, JSON, JSON Lines, Markdown, Parquet, XLSX, and SQL inserts.
 Choose a selection, loaded rows, or all rows. An all-rows export can run a new read and observe newer data.
 Only the **Export** button writes the file. `Esc` cancels the dialog. Confirm replacement before the export can replace a file.
 
@@ -643,11 +651,12 @@ For result comparison:
 2. In one of them, press `D` and choose the other tab.
 3. Select key columns with `Enter`, and choose **Compare with selected key columns**.
 
+To compare the same read on two connections (for example a staging and a production database), press `X` instead of `D`, choose the other connection of the same database kind, and wait. SQLN runs the statement once there, opens its rows in a new tab named after that connection, and then asks for the key columns. Only a plain read that ran alone can run there: a script, a write, or a plan is refused with a reason. The run on the other connection is audited and follows its credential, trust, and timeout rules. The statement uses the schema and the parameters of the original run.
+
 Comparison requires complete data results, the same column names and order, and unique selected keys.
-It reports added, removed, and changed rows; row order alone does not count as a change.
-An analysis failure or memory limit cancels the report without partial differences, retries, or another query.
-The current grid remains available. Pending table edits block analysis.
-Press `Esc` to cancel or close, use arrows, PageUp/PageDown, or the mouse wheel to scroll, and `Ctrl+C` to copy.
+The result opens as a new read-only tab `Diff #N.P`, after the grids of the statement. Its first column, `Change`, marks each row: `+ added`, `- removed`, and a pair `~ before` and `~ after` for a changed row, with `*` on each cell that differs. The grid keeps the search, the copy, and the export. Row order alone does not count as a change.
+A memory limit or a failure cancels the comparison without a partial grid, a retry, or another query. The source grids remain available. Pending table edits block analysis.
+A new run of the statement removes the diff tab. Close it with the usual close command to free its memory.
 
 ### Import a file
 
@@ -664,17 +673,17 @@ Press `I` on a table in the explorer, or in the grid of a table tab.
 | By batch | The first error stops the import. The saved batches stay |
 | Log errors | The bad row goes to a log file, and the import continues. It stops after the error limit |
 
-The import only adds rows to an existing table.
+The import adds rows to the table of the tab, or to a new table. In **Options**, **Existing key** chooses what a row does when its key exists in the table: **Fail** (the start), **Skip the row**, or **Update the row**. In **Columns**, press `Space` on the columns of the key. PostgreSQL, SQLite, DuckDB, and MySQL accept the choice; the other databases show the reason. **Destination** (**A new table**) takes its columns and their types from the file: write the name, and change a type with `Left` and `Right`. MySQL commits the new table at once, so a failed import keeps the empty table.
 **Record (MiB)** in **Options** limits the size of one record, with 16 as its default. An open quote or bracket ends the import at that size, with the line of the record.
 The log holds the rows of the file in plain text.
 A connection marked as production asks before the import.
 
-For a `.sql` file, use **Open a SQL file as a console** in the command palette or start SQLN with `--script <file>`. Opening the file does not run it; review it and use `Shift+F5` or `Ctrl+W s` to run the script.
+For a `.sql` file, use **Open a SQL file as a console** in the command palette or start SQLN with `--script <file>`. Opening the file does not run it; review it and use `Shift+F5` or `Ctrl+W s` to run the script. The question of the open also offers **Copy and run**, which opens the copy and runs all its statements with the protections of the console. The question shows the number of statements, and nothing runs before you choose it.
 
 ### Query plans
 
 Press `Ctrl+W E` to see the plan of the selection or of the statement at the cursor.
-The **Plan** tab shows a tree. The **Share** column shows the part of the work of each node.
+The **Plan** tab shows a tree. The **Share** column shows the part of the work of each node. The **Hint** column names what to look at: `hot` for the node that does most of the work, `seq scan` for a full scan of 10 000 rows or more, and `estimate off` when the real rows are more than ten times away from the estimate.
 The database does not run the statement for this plan.
 
 ![The plan of a statement](docs/images/query-plan.png)
@@ -685,7 +694,7 @@ SQLN asks first when the statement can write. On PostgreSQL, the change stays.
 
 | Database | `Ctrl+W E` | `Ctrl+W A` |
 |---|---|---|
-| PostgreSQL | Cost and rows | Cost, rows, time, and loops |
+| PostgreSQL | Cost and rows | Cost, rows, time, loops, rows removed by a filter, and buffers |
 | MySQL 8.0.16 or newer | Cost and rows | Cost, rows, time, and loops |
 | SQLite | Steps only | Not available |
 
@@ -707,12 +716,28 @@ The database user needs the right to act on the sessions of other users.
 ### Lock waits
 
 Press `L` in the explorer, or `Ctrl+W L` in any panel, to see the sessions of a PostgreSQL or MySQL server that wait for a lock.
-Each row is one wait: the session that blocks comes first, then the session that waits, the lock, the object, and both queries.
+Each row is one wait: the session that blocks comes first, then the session that waits, the `chain` of waits, the lock, the object, and both queries.
+The rows follow the line of waits. The session that waits for no one comes first, with the sessions that wait for it below, and the `chain` column shows the line, as `101 > 102 > 103`. A deadlock that the server has not yet ended shows as a cycle that starts at its lowest session and ends at the session that closes it, as `101 > 102 > 101`. The question of `q` and `K` names the line when the session is in one, so you know that ending it frees the sessions behind it.
 
 - Press `q` to cancel the query of the session that blocks, or `K` to end it. SQLN asks first, and a read-only connection refuses both keys.
 - Press `R` to read the waits again. An empty list means that no session waits.
 
-PostgreSQL reads `pg_blocking_pids`. MySQL and MariaDB read `sys.innodb_lock_waits`, so they show InnoDB row locks only, and the database user needs grants on `sys` and `performance_schema`.
+PostgreSQL reads `pg_blocking_pids`. MySQL and MariaDB read `sys.innodb_lock_waits`, so they show InnoDB row locks only, and the database user needs grants on `sys` and `performance_schema`. The chain needs a recursive query: MySQL 8.0 or newer, and MariaDB 10.6 or newer. MySQL 5.7 shows the error of the server.
+
+### Server monitor
+
+Four more lists read the server of the tab, or of the row in the explorer. They work on PostgreSQL and MySQL, and the other sources refuse them with a reason. Each one opens in a tab that has pages, search, copy, and export.
+
+| List | Key | What it shows |
+|---|---|---|
+| Running queries | `Q` in the explorer, `Ctrl+W Q` | The sessions with a statement in progress, the oldest first. `q` and `K` cancel or end the session, as in the sessions tab |
+| Table sizes | `Z` in the explorer, `Ctrl+W Z` | The tables of the user with their size in bytes and an estimate of their rows, the largest first |
+| Unused indexes | `U` in the explorer, `Ctrl+W U` | The indexes that no statement has read, without a unique index or a primary key |
+| Slowest statements | `W` in the explorer, `Ctrl+W W` | The 200 statements with the most total time: calls, total, mean and maximum time, rows, and the text |
+
+The commands are also in the palette. The counters of the unused indexes start again when the server restarts or the statistics reset, so wait for a representative load before you act on the list. MySQL and MariaDB read `sys.schema_unused_indexes`, so the database user needs grants on `sys` and `performance_schema`.
+
+The slowest statements need the server to keep statistics. PostgreSQL 13 or newer reads `pg_stat_statements`: add it to `shared_preload_libraries`, restart the server, and run `CREATE EXTENSION pg_stat_statements`. MySQL and MariaDB read `performance_schema.events_statements_summary_by_digest`, so `performance_schema` must be on and the `statements_digest` consumer enabled. When the read fails because the server does not have that source, the tab shows these steps with the error of the server.
 
 ### ER diagrams
 
@@ -725,6 +750,9 @@ Each box shows the columns, their types, and the key marks. A line goes from the
 - Press `Shift` and an arrow, `PageUp`, or `PageDown` to move the view. The wheel and a drag also move it.
 - Press `Enter` to open the data of the selected table, or `i` to open its structure.
 - Press `K` to show only the key columns, and press it again to show all the columns.
+- Press `+` and `-` to show more or fewer columns in the boxes, down to the names of the tables.
+- Press `/` to search the names of the tables and columns. `Enter` keeps the matches, and `n` and `N` select the next and the previous match. `Esc` closes the search.
+- Press `e` to save the diagram as an SVG file. SQLN never overwrites a file that exists.
 - Press `y` to copy the diagram as Mermaid `erDiagram` text. GitHub and GitLab show that text as a diagram.
 - Press `R` to read the diagram again after a schema change.
 
@@ -836,6 +864,8 @@ See [shortcut configuration](docs/KEYMAP.md#configuration) for the complete step
 | `workspace.json` | Open tabs, cursor, scroll, and layout |
 | `locks/` | Locks for concurrent instances |
 | Global `history.jsonl` | Query history |
+| Global `profiles.jsonl` | Time and plan of each statement, to compare runs |
+| Global `audit.jsonl` | Audit log of production connections, when **Audit log** is on |
 | Global `trust.json` | Confirmed destinations and project paths |
 | Global `credentials.json` | Explicitly authorized plain-text fallback passwords, when used |
 
@@ -902,6 +932,7 @@ SQLN also works without the terminal interface:
 ```sh
 sqln app.db --execute "SELECT * FROM users" --output csv > users.csv
 sqln describe app.db users --output json
+sqln watch -c shop --execute "SELECT count(*) AS n FROM jobs WHERE state = 'failed'" --when "n > 0" --exec 'notify-send "failed jobs"'
 sqln connections list
 sqln connections test production
 sqln help kafka
@@ -918,6 +949,7 @@ sqln help kafka
 | Saved connections and shell completions | [Saved connections](docs/CLI.md#saved-connections-and-shell-completions) |
 | Schema without the interface | [Schema](docs/CLI.md#schema-without-the-terminal-interface) |
 | Scripts, CI, passwords, and exit statuses | [Execution](docs/CLI.md#execution-without-the-terminal-interface) |
+| A read that repeats and reacts to its result | [Watch a result](docs/CLI.md#watch-a-result) |
 
 ## Troubleshooting
 
@@ -931,7 +963,7 @@ sqln help kafka
 | Theme colors look wrong | Choose `ansi`, or use `NO_COLOR=1 sqln` |
 | An error has a `Hint:` line | The failure comes from a setting of the connection or a rule of the server. The hint names the field to change, or the administrator to ask |
 | A remote connection fails TLS verification | Check the hostname, CA chain, system clock, and configured CA file. A certificate error never falls back to no TLS |
-| Messages shows "SQLN connected without TLS" | The server has no TLS. Turn on TLS on the server, or set TLS to **Off** (`sslmode=disable`) to make the choice explicit |
+| SQLN asks "Connection without TLS", or Messages shows "SQLN connected without TLS" | The remote server has no TLS. Turn on TLS on the server, or set TLS to **Off** (`sslmode=disable`) to make the choice explicit |
 | The Linux vault is unavailable | Check the session D-Bus and Secret Service; use session-only passwords if necessary |
 | SQLite cannot open a file | Check that the file exists and that its folder and file permissions allow access |
 | A result contains fewer rows than expected | Check the row cap, page controls, and result-memory budget |
@@ -940,13 +972,14 @@ sqln help kafka
 
 ## Known limitations
 
-- Local syntax warnings use a parser, not the database. They can miss errors or flag valid extensions, including some MySQL routines. See [syntax warnings](docs/UI.md#local-sql-syntax-warnings) for limits.
+- Local syntax warnings use a parser, not the database. They can miss errors or flag valid extensions, including some MySQL routines. See [syntax warnings](docs/ui/02-console-view-2.md#local-sql-syntax-warnings) for limits.
 - Windows support is not part of the current CI or binary matrix.
 - A `:memory:` SQLite or DuckDB database lives in the single session of its connection: a disconnect or the end of the application loses it.
 - A data file opens as a view in a DuckDB database in memory: a disconnect loses the other tables of that database. SQLN refuses a data file path with `*`, `?`, or `[`, because DuckDB reads it as a pattern.
 - DuckDB lacks schema compare, ER diagram, the DDL window, `EXPLAIN`, grid editing, and foreign-key reads. A read-only DuckDB connection opens the file with `access_mode = READ_ONLY`; the global read-only preference refuses a write in the connector instead, because a DuckDB connection cannot change its access mode. The bundled build compiles DuckDB and makes the first build long.
 - A DuckDB console can `ATTACH` other databases. Their schemas appear in the explorer with the `catalog.schema` name, and SQLN opens their tables with the catalog name, because a schema name alone cannot reach them. An `ATTACH` is not saved in the database file: it ends when the connection closes. A local DuckDB schema whose own name has a dot does not open, because SQLN reads the dot as the catalog separator.
 - Databricks connections read and run SQL only: they have no transactions, grid editing, query parameters, `EXPLAIN`, ER diagram, or schema compare. They accept a personal access token only. The API keeps no session, so `SET` and `USE` in a console do not reach the next statement; choose the schema in the explorer. The explorer lists Unity Catalog schemas as `catalog.schema`, without `hive_metastore`.
+- Trino connections read and run SQL only: they have no transactions, grid editing, `EXPLAIN`, ER diagram, or schema compare. The server keeps no session, so each statement carries the user, the catalog, and the schema. The **Catalog** of the connection gives the tables of the explorer; without it, the explorer is empty, and a statement names `catalog.schema.table`. A password goes only over TLS, and SQLN refuses to send it over plain HTTP. A stop sends a `DELETE` to the next page of the query.
 - ClickHouse connections read and run SQL only: they have no transactions, grid editing, query parameters, `EXPLAIN`, ER diagram, or schema compare. The structure tab shows only the columns. A session keeps `SET` and temporary tables between its statements, but ClickHouse ends an idle session after its `session_timeout` (60 seconds by default), and the pool cleanup starts a new one. A statement with its own `FORMAT` clause shows each line of the answer in one `result` column. A statement without a result shows no count of changed rows.
 - MongoDB connections run a subset of the `mongosh` syntax, without JavaScript. They have no transactions, grid editing, query parameters, ER diagram, schema compare, or import. A collection tab shows one `document` column; **Filter** takes a filter document and **Order** a sort document. `use` is refused: choose the database in the console selector. A connection has one host. See the [MongoDB guide](docs/MONGODB.md#limits).
 - Elasticsearch and OpenSearch connections take REST requests and SQL. They have no transactions, grid editing, plan, ER diagram, schema compare, or export of all rows. An import uses `_bulk` without **All or nothing**. A structure tab has one page, and a comment cannot stand on the line of a method. There is no AWS SigV4. See the [Elasticsearch guide](docs/ELASTICSEARCH.md#limits).
@@ -955,23 +988,26 @@ sqln help kafka
 - Redis and Valkey connections run commands and show the keys with their values. They have no transactions, no grid editing, no query parameters, and no AI completion. `MONITOR`, the replication commands, and Pub/Sub grow their result live until **Stop**. See the [Redis and Valkey guide](docs/REDIS.md).
 - Cassandra and ScyllaDB connections run CQL. They have no transactions, grid editing, `EXPLAIN`, ER diagram, schema compare, or import. A read-only connection runs only `SELECT`, `DESCRIBE`, `LIST`, and `USE`. CQL has no `OFFSET`, so a late page of a table tab reads the earlier rows again. **Stop** ends the wait only. See the [Cassandra and ScyllaDB guide](docs/CASSANDRA.md#limits).
 - libSQL connections use the SQLite rules: transactions, grid editing, query parameters, `EXPLAIN QUERY PLAN`, ER diagram, and schema compare. The server cannot stop a statement: **Stop** ends the wait, and SQLN closes the session. A result arrives in one answer, inside the memory limit. The server closes an idle session after a short time; an open transaction then ends without a commit, and SQLN shows the reason. `sqld` refuses temporary tables and many `PRAGMA` statements. A read-only libSQL connection refuses a write in the connector, because the server has no read-only session.
-- Grid editing changes, inserts, and deletes rows of keyed table tabs. Use SQL for binary values or other grids.
+- Grid editing changes, inserts, and deletes rows of keyed table tabs. Use SQL for bit columns or other grids.
+- Parquet export maps declared integer, float, and decimal columns to Arrow numeric types; untyped numeric columns are inferred from the first batch. XLSX writes through a seekable stream.
+- Transfer copies the rows of a table tab with its applied filter, or the loaded rows of a console result, into an existing target table. Target generated columns stay out, upsert needs the target primary key, and the target connection needs transactions. It does not create a target table.
+- `--output` accepts `csv`, `json`, `markdown`, and `parquet`; XLSX writes from the export dialog only.
 - A console linked to an external `.sql` file lives in the session only: closing SQLN closes it, and the file keeps its text. The file must be UTF-8, and the link has no autosave: `Ctrl+S` and the close questions write it.
-- There is no integrated SSH client, IAM authentication, or Kerberos authentication. Use a [command before the connection](docs/SECURITY.md#command-before-a-connection) for `ssh` or a proxy.
+- There is no integrated SSH client, native IAM authentication, or Kerberos authentication. Use a [command before the connection](docs/SECURITY.md#command-before-a-connection) for `ssh` or a proxy, and a [password command](docs/SECURITY.md#password-command) for the token of Amazon RDS IAM, Cloud SQL IAM, or Azure AD (PostgreSQL and MySQL).
 - With a command before the connection, Databricks downloads large results from cloud storage without that command. The HTTP sources use HTTP/1.1 and no system proxy, and libSQL ignores a `base_url` of the server.
 - MariaDB has no tree plan, so `Ctrl+W E` shows the error of the server. MySQL has no tree plan for a write on one table.
 - CockroachDB has no JSON plan, and TiDB has no tree plan, so `Ctrl+W E` shows the error of the server. A manual `EXPLAIN` in a console still works.
-- Lock waits show the error of the server on CockroachDB and TiDB: CockroachDB has no `pg_blocking_pids`, and TiDB has no `sys.innodb_lock_waits`.
-- CockroachDB lists its server sessions, but the cancel and end commands show the error of the server, because it has no `pg_cancel_backend` or `pg_terminate_backend`. Use `CANCEL QUERY` or `CANCEL SESSION` in a console.
+- Lock waits show the error of the server on CockroachDB and TiDB: CockroachDB has no `pg_blocking_pids`, and TiDB has no `sys.innodb_lock_waits`. On CockroachDB, the error adds that the server is not PostgreSQL.
+- CockroachDB lists its server sessions, but the cancel and end commands show the error of the server, because it has no `pg_cancel_backend` or `pg_terminate_backend`; the error says so. Use `CANCEL QUERY` or `CANCEL SESSION` in a console.
 - The explorer hides the `crdb_internal` schema of CockroachDB and the `METRICS_SCHEMA` schema of TiDB with the other system schemas. A user schema with one of these names stays hidden too.
-- PostgreSQL `COPY FROM STDIN` and `COPY TO STDOUT` are not supported.
-- An ER diagram has no search, no zoom, and no export to an image file. The Mermaid copy holds the boxes on screen.
+- PostgreSQL `COPY TO STDOUT` in the binary format is refused, and `COPY FROM STDIN` runs alone and reads a file of the client. `COPY ... PROGRAM` and `COPY` to a server file follow the rules of the server. See [Consoles](docs/CONSOLES.md#copy-with-the-client).
+- An ER diagram exports only to SVG, with no PNG. The zoom changes the columns of each box, not the size of the picture. The Mermaid copy and the SVG hold the boxes with the level of detail on screen.
 - The lock waits of MySQL and MariaDB show InnoDB row locks from `sys.innodb_lock_waits`, without metadata locks. MariaDB needs version 10.6 or newer for that view. The age of a PostgreSQL wait is the age of the waiting query.
 - The DDL of a PostgreSQL table that SQLN writes leaves out partitions, inheritance, comments, grants, the owner, storage options, policies, and triggers. MySQL gives the DDL of a routine or a trigger only with the privilege to see it.
 - Key navigation acts only in a table tab. A console result does not tell the table of a column.
 - Query parameters support SQLite, DuckDB, PostgreSQL, and MySQL consoles, and the SQL statements of Elasticsearch, with scalar values. Table filters, Redis, and Valkey have none.
 - Search in results covers loaded rows only. Exporting all rows can issue a new read.
-- Import cannot create a table, update rows, or read SQL files. A MyISAM table cannot undo an import.
+- Import cannot create a table or update rows on ClickHouse, Databricks, or the document databases. A MyISAM table cannot undo an import.
 - Conventional undo uses `undoLimitBytes`, with 64 MiB per console by default. The newest undo and redo steps stay even above that limit.
 - Vim undo and redo keep up to 100 full-text entries each, without a memory budget. Large scripts can use substantial memory.
 - Native terminals, clipboard behavior, network disks, real network failures, and desktop vault prompts need further manual validation.
@@ -1033,7 +1069,7 @@ make test-integration TLS=1
 ```
 
 The command builds the tests first. Then it runs one group of databases at a time: it starts the databases of the group, runs only the tests that use them, and removes the databases with their volumes.
-The groups are `sql` (PostgreSQL, MySQL, CockroachDB, TiDB), `redis` (Redis, Valkey), `kafka` (Kafka, Schema Registry), `http` (ClickHouse, libSQL), `mongodb`, `search` (Elasticsearch, OpenSearch), `metrics` (Prometheus), `logs` (Loki), and `cql` (Cassandra, ScyllaDB). `DB` selects groups; without it, all groups run.
+The groups are `sql` (PostgreSQL, MySQL, CockroachDB, TiDB), `redis` (Redis, Valkey), `kafka` (Kafka, Schema Registry), `http` (ClickHouse, Trino, libSQL), `mongodb`, `search` (Elasticsearch, OpenSearch), `metrics` (Prometheus), `logs` (Loki), and `cql` (Cassandra, ScyllaDB). `DB` selects groups; without it, all groups run.
 The command does not run the tests without a database. `make test` runs them.
 When you add a database test, add its target or module to the group plan in `scripts/test-integration.sh`.
 The command fails when a filter of the plan matches no test. It also fails when a test skips, unless the group leaves out its variable on purpose, such as the variable of another group, or `SQLN_TEST_TLS` without `TLS=1`. A test that skips must print `skipped: ` with the name of its variable.

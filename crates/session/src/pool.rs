@@ -64,6 +64,10 @@ struct Inner {
     /// one place, and no idle session closes, because a new session starts empty.
     single: bool,
     connect_timeout: Duration,
+    /// The statements of the connection that run on each session the pool hands out,
+    /// such as `SET search_path`. The cleanup of a returned session removes their
+    /// effect, so an idle session runs them again.
+    startup: Arc<[String]>,
     state: Mutex<State>,
 }
 
@@ -209,6 +213,16 @@ impl Drop for Lease {
 
 impl Pool {
     pub fn new(connector: Arc<dyn Connector>, limit: usize, connect_timeout: Duration) -> Self {
+        Self::with_startup(connector, limit, connect_timeout, Arc::from([]))
+    }
+
+    /// A pool whose sessions run `startup` before each use.
+    pub fn with_startup(
+        connector: Arc<dyn Connector>,
+        limit: usize,
+        connect_timeout: Duration,
+        startup: Arc<[String]>,
+    ) -> Self {
         let state = Mutex::new(State::default());
         let single = connector.capabilities().single_session;
         Self {
@@ -217,6 +231,7 @@ impl Pool {
                 limit: if single { 1 } else { limit.max(1) },
                 single,
                 connect_timeout,
+                startup,
                 state,
             }),
         }
@@ -291,6 +306,12 @@ impl Pool {
         self.inner.connector.release().await;
     }
 
+    /// Accepts a connection without TLS to a remote server without TLS, until the
+    /// next `release`.
+    pub fn allow_plain_tls(&self) {
+        self.inner.connector.allow_plain_tls();
+    }
+
     /// Waits for a place without a time limit. A drop of this future cancels the wait.
     pub async fn acquire(&self) -> Result<Lease, ConnectError> {
         self.acquire_traced(None).await
@@ -309,6 +330,11 @@ impl Pool {
             // An idle session that stopped gets a replacement, and the user sees no error.
             if session.is_alive().await {
                 lease.session = Some(session);
+                // A source of one session keeps its state between uses, so the
+                // statements ran when it opened.
+                if !self.inner.single {
+                    self.run_startup(&mut lease).await?;
+                }
                 return Ok(lease);
             }
         }
@@ -321,7 +347,27 @@ impl Pool {
                     .fix(Some(Fix::ConnectLimit)));
             }
         }
+        self.run_startup(&mut lease).await?;
         Ok(lease)
+    }
+
+    /// Runs the startup statements of the connection on the session of `lease`, each with
+    /// the time limit of a connection. A failure drops the lease, which closes the session
+    /// and frees its place.
+    async fn run_startup(&self, lease: &mut Lease) -> Result<(), ConnectError> {
+        for (index, sql) in self.inner.startup.iter().enumerate() {
+            let run = timeout(self.inner.connect_timeout, lease.session().run_setup(sql)).await;
+            let error = match run {
+                Ok(Ok(())) => continue,
+                Ok(Err(error)) => error.message,
+                Err(_) => crate::text::CONNECT_LIMIT_ENDED.to_owned(),
+            };
+            return Err(ConnectError::new(crate::text::startup_sql_failed(
+                index + 1,
+                &error,
+            )));
+        }
+        Ok(())
     }
 
     /// Reserves a place and reads the generation of the pool under the same lock, so a

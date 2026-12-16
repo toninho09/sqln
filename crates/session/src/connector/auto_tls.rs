@@ -4,6 +4,7 @@
 
 use std::future::Future;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::text;
 
@@ -15,6 +16,9 @@ use super::{ConnectError, ErrorKind, Fix, TlsRefusal};
 #[derive(Debug, Default)]
 pub struct AutoTls {
     chosen: Mutex<Option<Tls>>,
+    /// The user accepted a connection without TLS to a remote server that has no TLS.
+    /// A disconnect forgets it, so the next connect asks again.
+    plain_allowed: AtomicBool,
 }
 
 impl AutoTls {
@@ -78,6 +82,17 @@ impl AutoTls {
             Err(error) => error,
         };
         let (second, notice) = match (&first, error.tls_refused) {
+            // A remote server without TLS would get the password without encryption, and
+            // a machine on the way can forge the answer, so the user accepts it first.
+            (Tls::Verify(_), Some(TlsRefusal::ServerHasNoTls))
+                if !self.plain_allowed.load(Ordering::SeqCst) =>
+            {
+                let mut refusal = ConnectError::new(text::TLS_PLAIN_REFUSED)
+                    .kind(error.kind)
+                    .fix(Some(Fix::PlainFallback));
+                refusal.tls_refused = error.tls_refused;
+                return Err(refusal);
+            }
             (Tls::Verify(_), Some(TlsRefusal::ServerHasNoTls)) => {
                 (Tls::Disabled, Some(text::TLS_FALLBACK_NOTICE))
             }
@@ -95,9 +110,16 @@ impl AutoTls {
         }
     }
 
-    /// Forgets the mode that connected. The next connect after a disconnect tries the
-    /// first mode again.
+    /// Accepts a connection without TLS to a remote server that answers that it has no
+    /// TLS, until the next disconnect.
+    pub fn allow_plain(&self) {
+        self.plain_allowed.store(true, Ordering::SeqCst);
+    }
+
+    /// Forgets the mode that connected and the acceptance of a connection without TLS.
+    /// The next connect after a disconnect tries the first mode again.
     pub fn forget(&self) {
+        self.plain_allowed.store(false, Ordering::SeqCst);
         *self
             .chosen
             .lock()
@@ -209,9 +231,38 @@ mod tests {
     }
 
     #[test]
+    fn a_remote_server_without_tls_needs_the_acceptance_of_the_user() {
+        let auto = AutoTls::default();
+        let remote = target("db.example.test", Tls::Auto);
+        let (result, attempts) = run(&auto, &remote, |tls| match tls {
+            Tls::Verify(_) => Err(refused(TlsRefusal::ServerHasNoTls)),
+            _ => Ok(()),
+        });
+        let error = result.unwrap_err();
+        assert_eq!(error.fix, Some(Fix::PlainFallback));
+        assert_eq!(error.message, text::TLS_PLAIN_REFUSED);
+        assert_eq!(attempts, [verify()], "nothing travels without TLS");
+    }
+
+    #[test]
+    fn a_disconnect_forgets_the_acceptance_of_a_connection_without_tls() {
+        let auto = AutoTls::default();
+        let remote = target("db.example.test", Tls::Auto);
+        auto.allow_plain();
+        auto.forget();
+        let (result, attempts) = run(&auto, &remote, |tls| match tls {
+            Tls::Verify(_) => Err(refused(TlsRefusal::ServerHasNoTls)),
+            _ => Ok(()),
+        });
+        assert_eq!(result.unwrap_err().fix, Some(Fix::PlainFallback));
+        assert_eq!(attempts, [verify()]);
+    }
+
+    #[test]
     fn a_remote_server_without_tls_connects_without_tls_with_a_notice() {
         let auto = AutoTls::default();
         let remote = target("db.example.test", Tls::Auto);
+        auto.allow_plain();
         let (result, attempts) = run(&auto, &remote, |tls| match tls {
             Tls::Verify(_) => Err(refused(TlsRefusal::ServerHasNoTls)),
             _ => Ok(()),
@@ -229,6 +280,7 @@ mod tests {
     fn a_disconnect_forgets_the_fallback_and_tries_tls_first_again() {
         let auto = AutoTls::default();
         let remote = target("db.example.test", Tls::Auto);
+        auto.allow_plain();
         let (result, _) = run(&auto, &remote, |tls| match tls {
             Tls::Verify(_) => Err(refused(TlsRefusal::ServerHasNoTls)),
             _ => Ok(()),

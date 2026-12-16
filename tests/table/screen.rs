@@ -117,7 +117,7 @@ fn a_database_name_cannot_send_terminal_sequences_through_a_table_tab() {
     let mut f = Fixture::sqlite("table-escape", setup, Settings::default());
     f.prefix('h');
     f.code(KeyCode::Right);
-    f.pump_until(|f| f.app.connections()[0].catalog.is_some());
+    f.pump_until(|f| f.app.connections()[0].catalog().is_some());
     f.code(KeyCode::Down);
     f.code(KeyCode::Down);
     f.code(KeyCode::Right);
@@ -266,6 +266,23 @@ fn the_search_of_a_table_grid_finds_loaded_rows() {
     f.assert_sees("Find:");
     f.code(KeyCode::Esc);
     f.assert_sees("30 rows loaded");
+}
+
+#[test]
+fn a_click_on_the_text_of_a_field_puts_the_cursor_under_the_pointer() {
+    let (mut f, _) = Fixture::recorded(Recorder {
+        rows: 5,
+        ..Recorder::default()
+    });
+    f.open_table("users");
+    f.click_text("WHERE");
+    f.app.on_event(Event::Paste("b = 1".to_owned()));
+    f.grid();
+    // A click on `=` of the field without the focus.
+    f.click_text("= 1");
+    assert_eq!(f.app.table().unwrap().focus, TableFocus::Filter);
+    f.app.on_event(Event::Paste("X".to_owned()));
+    assert_eq!(f.app.table().unwrap().filter.text(), "b X= 1");
 }
 
 #[test]

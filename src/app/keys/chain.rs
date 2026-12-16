@@ -80,11 +80,11 @@ fn window(app: &mut App, key: KeyEvent) -> Flow {
 }
 
 fn suggestion_list(app: &mut App, key: KeyEvent) -> Flow {
-    let in_editor = !app.navigator_focused
+    let in_editor = !app.workspace.navigator_focused
         && app.console_on_screen()
         && !app.home()
         && app.console().focus == Focus::Editor;
-    let keys = app.preferences.suggestion_keys;
+    let keys = app.config.preferences.suggestion_keys;
     ((in_editor && app.console_mut().editor.on_list_key(key, keys)) || app.on_table_list_key(key))
         .into()
 }
@@ -107,7 +107,9 @@ fn key_sequence(app: &mut App, key: KeyEvent) -> Flow {
 }
 
 fn parameters(app: &mut App, key: KeyEvent) -> Flow {
-    if app.navigator_focused || !app.console_on_screen() || app.console().focus != Focus::Parameters
+    if app.workspace.navigator_focused
+        || !app.console_on_screen()
+        || app.console().focus != Focus::Parameters
     {
         return Flow::Pass;
     }
@@ -118,7 +120,7 @@ fn parameters(app: &mut App, key: KeyEvent) -> Flow {
 /// A field of the range bar of a Prometheus result takes the text keys. Other keys keep
 /// their global bindings.
 fn range_bar(app: &mut App, key: KeyEvent) -> Flow {
-    if app.navigator_focused
+    if app.workspace.navigator_focused
         || !app.console_on_screen()
         || app.home()
         || !app.console().range_focused()
@@ -162,7 +164,7 @@ fn bindings(app: &mut App, key: KeyEvent) -> Flow {
     if editor_key
         && Action::in_region(Region::Editor).any(|action| {
             action
-                .default_keys(app.preferences.keyboard)
+                .default_keys(app.config.preferences.keyboard)
                 .iter()
                 .any(|key| Chord::parse(key).ok() == Some(editor_chord))
         })
