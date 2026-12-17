@@ -4,6 +4,16 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Bench profile with thin LTO — 2026-12-16
+
+`cargo bench` built the 4 benches and the `sqln` binary with the release profile: fat LTO and 1 codegen unit. Each link joins the full graph of 652 packages into one module, in one thread. Four links at the same time on a computer with 8 GB of RAM used 5.9 GB of swap, and each link had 22 % of the processor after 34 minutes. The user chose a `bench` profile with thin LTO.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Bench profile | `[profile.bench]` with `lto = "thin"`. `codegen-units = 1` and `strip` come from the release profile | Keep fat LTO and run the links in sequence (`cargo bench -j 1`) | The user chose a build of the benchmarks with less time and memory. A measure of `benches/` is a little different from a measure of a release build, so a document says "bench build" when it gives a number of a benchmark |
+| Release profile | No change: fat LTO | Thin LTO for the release | The decision of 2026-11-20 stays |
+| Latency tests | `make bench` keeps `cargo test --release` for `tests/latency.rs` | `--profile bench` | The latency tests measure the release build. They need one fat LTO link only |
+
 ## Integration tests one group at a time in the CI — 2026-12-08
 
 The CI started all the services with their TLS endpoints at the same time, and `loki-tls` never became healthy: the wget of the Loki image is BusyBox 1.36, and its TLS handshake with the server fails. The user asked to run the tests of each group in sequence, as `make test-integration` does on the computer of a developer.

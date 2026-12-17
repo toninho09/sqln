@@ -50,7 +50,8 @@ test-changed:
 test-integration:
 	@scripts/test-integration.sh $(if $(TLS),--tls) $(DB)
 
-# Print the performance and memory reports, then run the tests in tests/latency.rs (release build). Slow; run only on request.
+# Print the performance and memory reports (bench profile, thin LTO), then run the tests in
+# tests/latency.rs (release build). Slow; run only on request.
 bench:
 	@cargo bench --bench hot_paths
 	@cargo bench --bench kafka_filter

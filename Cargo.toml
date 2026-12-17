@@ -236,3 +236,8 @@ debug = 0
 lto = "fat"
 codegen-units = 1
 strip = "symbols"
+
+# The benchmarks use thin LTO. Fat LTO links each bench as one module of the full graph, in one
+# thread, and four links at the same time need more memory than 8 GB.
+[profile.bench]
+lto = "thin"

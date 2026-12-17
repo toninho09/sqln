@@ -30,7 +30,7 @@ Implementation decisions:
 - A data compare keeps the order of the compare. Its rows come in pairs (the row of the source and its row in the target), and an order separates them. A click on its header explains this.
 - In **Database**, two columns with the same name refuse the order, because the database cannot order by one name. The status line names **Memory**.
 - In **Database**, the order belongs to one run. The end of the run, also a refusal, clears it, so a result that comes later never takes the order of an old click.
-- A memory order of 1,000 rows, the default row cap, takes 0.5 ms in a release build. 100,000 rows take 60 ms.
+- A memory order reads each number once. The general compare reads the number as `decimal_form` and borrows a plain text, without an allocation. A table with only numbers uses an exact integer key, scaled by the largest fraction length, and a stable radix order; the reader reads the decimal text directly without a copy. Any other table uses the general compare, which compares the two parts of each number without a search for the point. The `grid/order` steps of `benches/hot_paths.rs` order random numbers of up to 9 whole digits and 5 fraction digits. A bench build (thin LTO) orders 1,000 rows, the default row cap, in 0.05 ms, 100,000 rows in 5.2 ms, and 1,000,000 rows in 62 ms, over the target of 50 ms. The tab writes each row directly to its new place, without a sort of the places; the sort of the places took 30 ms of the 87 ms of the step before. The same steps before the radix order and the direct write, in the same build: 0.60 ms, 52 ms, and 731 ms.
 
 ## Horizontal scroll bar of the grid — 2026-12-16
 

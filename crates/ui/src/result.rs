@@ -358,10 +358,13 @@ impl ResultTab {
         for (new, &old) in order.iter().enumerate() {
             place[old] = new;
         }
+        // Each row goes directly to its new place. A sort of the places costs more time.
         let rows = std::mem::take(&mut self.table.rows);
-        let mut placed: Vec<(usize, Row)> = place.iter().copied().zip(rows).collect();
-        placed.sort_unstable_by_key(|(new, _)| *new);
-        self.table.rows = placed.into_iter().map(|(_, row)| row).collect();
+        let mut placed = vec![Row::default(); count];
+        for (old, row) in rows.into_iter().enumerate() {
+            placed[place[old]] = row;
+        }
+        self.table.rows = placed;
         self.table.invalidate();
         // Without an order, the rows have the order of the read again.
         self.read_order = match self.sort {
