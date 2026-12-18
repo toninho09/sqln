@@ -110,6 +110,12 @@ pub enum ExecEvent {
         console: ConsoleId,
         state: TransactionState,
     },
+    /// A production write changed more rows than its limit. Its transaction stays open.
+    RowLimitPassed {
+        console: ConsoleId,
+        rows: u64,
+        limit: u64,
+    },
     /// `state` is the transaction state after the failure. A failed `COMMIT` can end
     /// the transaction, and then nothing is left to try again.
     TransactionFailed {
@@ -242,6 +248,7 @@ impl ExecEvent {
             | ExecEvent::ConfirmClose { console, .. }
             | ExecEvent::ExecutionFinished { console, .. }
             | ExecEvent::TransactionChanged { console, .. }
+            | ExecEvent::RowLimitPassed { console, .. }
             | ExecEvent::TransactionFailed { console, .. } => Some(*console),
             ExecEvent::StatementStarted { key }
             | ExecEvent::LimitAdded { key, .. }
@@ -320,6 +327,13 @@ pub struct RunOptions {
     pub skip_audit: bool,
     /// The file that a `COPY ... FROM STDIN` of the script sends to the server.
     pub copy_input: Option<std::path::PathBuf>,
+    /// The row limit of a production write. The run opens its own transaction, and when
+    /// its row changes are above the limit, the transaction stays open for Commit or
+    /// Rollback. At or under the limit, or after a failure, the run ends the transaction.
+    pub row_limit: Option<u64>,
+    /// True when no user answers the limit question, as in `--execute`: above the limit,
+    /// the run rolls back and fails.
+    pub row_limit_unattended: bool,
 }
 
 /// Shares cancellation and the SQL deadline with the streaming output.

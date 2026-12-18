@@ -219,3 +219,18 @@ fn an_agent_runs_only_the_reads() {
     let error = run("up OVER").unwrap_err();
     assert!(format!("{error:?}").contains("invalid_sql"), "{error:?}");
 }
+
+#[test]
+fn the_explorer_puts_metrics_with_a_prefix_in_folders() {
+    assert_eq!(
+        features(Dialect::Prometheus).prefix_folders(),
+        Some((METRICS, '_'))
+    );
+    assert_eq!(features(Dialect::Postgres).prefix_folders(), None);
+    assert_eq!(
+        sqln_exec::navigator::name_prefix("http_requests_total", '_'),
+        Some("http_")
+    );
+    assert_eq!(sqln_exec::navigator::name_prefix("up", '_'), None);
+    assert_eq!(sqln_exec::navigator::name_prefix("_hidden", '_'), None);
+}

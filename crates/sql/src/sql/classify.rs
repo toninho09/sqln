@@ -741,6 +741,55 @@ pub fn is_secret(sql: &str, dialect: Dialect) -> bool {
         || words.any(|word| is_any(word, SECRET_WORDS))
 }
 
+/// Returns true for a statement that changes rows of a table: `INSERT`, `UPDATE`,
+/// `DELETE`, `MERGE`, or `REPLACE`, also after `WITH`. DDL and `COPY` are not in the list.
+pub fn changes_rows(sql: &str, dialect: Dialect) -> bool {
+    let words = top_level_words(sql, dialect);
+    main_verb(&words)
+        .is_some_and(|verb| is_any(verb, &["INSERT", "UPDATE", "DELETE", "MERGE", "REPLACE"]))
+}
+
+/// Returns the row limit of a run, or `None` when the limit does not apply. A plan
+/// that controls its own transaction, or that ends it by itself, is not wrapped or limited.
+#[allow(clippy::too_many_arguments)]
+pub fn production_row_limit(
+    statements: &[String],
+    dialect: Dialect,
+    configured: u64,
+    production: bool,
+    transactions: bool,
+    read_only: bool,
+    manual: bool,
+) -> Option<u64> {
+    let applies = configured > 0 && production && transactions && !read_only && !manual;
+    let writes = statements.iter().any(|sql| changes_rows(sql, dialect));
+    let controls = statements
+        .iter()
+        .any(|sql| transaction_control(sql, dialect).is_some());
+    let implicit = statements
+        .iter()
+        .any(|sql| commits_implicitly(sql, dialect));
+    (applies && writes && !controls && !implicit).then_some(configured)
+}
+
+/// Returns true for a statement that ends an open transaction of MySQL or MariaDB by
+/// itself: DDL such as `CREATE`, `ALTER`, or `DROP`, and `SET autocommit`. The rows of
+/// the statements before it stay in the table. The other dialects have no such statement.
+pub fn commits_implicitly(sql: &str, dialect: Dialect) -> bool {
+    const DDL: [&str; 12] = [
+        "CREATE", "ALTER", "DROP", "RENAME", "TRUNCATE", "COMMENT", "GRANT", "REVOKE", "LOCK",
+        "FLUSH", "ANALYZE", "OPTIMIZE",
+    ];
+    if dialect.base() != Dialect::MySql {
+        return false;
+    }
+    let words = top_level_words(sql, dialect);
+    let ddl = main_verb(&words).is_some_and(|verb| is_any(verb, &DDL));
+    let autocommit = words.first().is_some_and(|word| is_any(word, &["SET"]))
+        && sql.to_ascii_lowercase().contains("autocommit");
+    ddl || autocommit
+}
+
 /// Returns true for a statement that reports the number of changed rows.
 pub fn counts_rows(sql: &str, dialect: Dialect) -> bool {
     let tokens = tokenize(sql, dialect);

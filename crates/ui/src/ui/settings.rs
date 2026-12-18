@@ -73,6 +73,7 @@ pub fn label(field: Field) -> &'static str {
         Field::QueryHistory => text::FIELD_QUERY_HISTORY,
         Field::AuditProduction => text::FIELD_AUDIT_PRODUCTION,
         Field::BellAfter => text::FIELD_BELL_AFTER,
+        Field::ProductionRowLimit => text::FIELD_PRODUCTION_ROW_LIMIT,
         Field::FormatJson => text::FIELD_FORMAT_JSON,
         Field::ChartAutoOpen => text::FIELD_CHART_AUTO_OPEN,
         Field::ShowSystemCommands => text::FIELD_SHOW_SYSTEM_COMMANDS,
@@ -82,6 +83,7 @@ pub fn label(field: Field) -> &'static str {
         Field::Theme => text::FIELD_THEME,
         Field::ExplorerSide => text::FIELD_EXPLORER_SIDE,
         Field::HeaderSort => text::FIELD_HEADER_SORT,
+        Field::ChartNumbers => text::FIELD_CHART_NUMBERS,
         Field::Themes => text::FIELD_THEMES,
         Field::ThemeName => text::FIELD_THEME_NAME,
         Field::ThemeBase => text::FIELD_THEME_BASE,
@@ -185,6 +187,10 @@ fn choice(form: &SettingsForm, field: Field) -> String {
         Field::HeaderSort => form.header_sort().map_or_else(
             || form.inherited(field),
             |sort| text::header_sort_name(sort).to_owned(),
+        ),
+        Field::ChartNumbers => form.chart_numbers().map_or_else(
+            || form.inherited(field),
+            |format| text::chart_number_format(format).to_owned(),
         ),
         Field::Mcp => form.mcp().map_or_else(
             || form.inherited(field),

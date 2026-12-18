@@ -170,6 +170,8 @@ impl App {
             schema: options.0,
             parameters: options.1,
             copy_input: None,
+            row_limit: None,
+            row_limit_unattended: false,
             ..RunOptions::default()
         };
         read.started = Instant::now();

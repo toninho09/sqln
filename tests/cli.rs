@@ -521,3 +521,18 @@ fn each_shell_completes_the_commands_and_the_help_topics() {
         }
     }
 }
+
+#[test]
+fn demo_takes_no_target_connection_script_or_execute() {
+    let home = two_scopes();
+    for arguments in [
+        &["--demo", "file.db"][..],
+        &["--demo", "-c", "prod"],
+        &["--demo", "--execute", "SELECT 1"],
+        &["describe", "x.db", "--demo"],
+    ] {
+        refused(&home.run(arguments), 2, text::DEMO_ALONE);
+    }
+    let help = home.run(&["--help"]);
+    assert!(text_of(&help.stdout).contains("sqln --demo"));
+}

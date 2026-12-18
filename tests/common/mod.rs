@@ -235,6 +235,65 @@ pub trait Drive: Sized {
         screen_at(self.app_mut(), width, height)
     }
 
+    /// Presses `Down` until the screen shows the text. The count of the rows between does
+    /// not matter. Fails after 100 presses.
+    fn down_until_seen(&mut self, text: &str) {
+        for _ in 0..100 {
+            if self.screen().contains(text) {
+                return;
+            }
+            self.code(KeyCode::Down);
+        }
+        panic!("{text:?} does not come:\n{}", self.screen());
+    }
+
+    /// Presses `Down` until the screen stops changing, and gives each screen to the check.
+    fn down_through(&mut self, mut check: impl FnMut(&str)) {
+        let mut last = self.screen();
+        check(&last);
+        for _ in 0..500 {
+            self.code(KeyCode::Down);
+            let screen = self.screen();
+            if screen == last {
+                return;
+            }
+            check(&screen);
+            last = screen;
+        }
+        panic!("the screen does not stop:\n{last}");
+    }
+
+    /// Moves the focus of the settings with `Tab` to a field of the open section, or to
+    /// a button. The count of the fields between does not matter.
+    fn tab_to_setting(&mut self, field: sqln::settings::Field) {
+        self.move_to_setting(KeyCode::Tab, field);
+    }
+
+    /// Moves the focus of the settings back with `Shift+Tab` to a field or a button.
+    fn back_tab_to_setting(&mut self, field: sqln::settings::Field) {
+        self.move_to_setting(KeyCode::BackTab, field);
+    }
+
+    fn move_to_setting(&mut self, key: KeyCode, field: sqln::settings::Field) {
+        for _ in 0..40 {
+            let form = self
+                .app_mut()
+                .settings_form()
+                .expect("the settings are open");
+            if form.focus == field {
+                return;
+            }
+            self.code(key);
+        }
+        panic!("{field:?} takes no focus:\n{}", self.screen());
+    }
+
+    /// Moves the focus of the settings to Save, and presses `Enter`.
+    fn save_settings(&mut self) {
+        self.tab_to_setting(sqln::settings::Field::Save);
+        self.code(KeyCode::Enter);
+    }
+
     /// Reads the events of the application until the condition holds. Fails after 20
     /// seconds.
     fn pump_until(&mut self, condition: impl Fn(&mut Self) -> bool) {

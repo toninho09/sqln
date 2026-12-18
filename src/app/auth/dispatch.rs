@@ -102,6 +102,8 @@ impl App {
                     live: false,
                     skip_audit: false,
                     copy_input: None,
+                    row_limit: None,
+                    row_limit_unattended: false,
                 };
                 let (first, show, kind) = (request.first, request.show, request.kind);
                 let execution = manager.run(console, vec![request.sql], options);

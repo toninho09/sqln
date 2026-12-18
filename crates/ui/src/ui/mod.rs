@@ -3,6 +3,7 @@
 pub mod agent;
 pub mod browser;
 pub mod chart;
+pub mod chart_panel;
 pub mod compare;
 pub mod conflicts;
 pub mod console;
@@ -28,6 +29,7 @@ pub mod settings;
 pub mod startup;
 pub mod statusline;
 pub mod table;
+pub mod table_form;
 pub mod text;
 pub mod theme;
 pub mod transfer;

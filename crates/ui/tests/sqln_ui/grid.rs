@@ -1241,3 +1241,58 @@ fn a_memory_order_keeps_the_search_query() {
     result.sort_by_header(0).unwrap();
     assert_eq!(result.search.as_ref().unwrap().query(), "10");
 }
+
+#[test]
+fn a_changed_mark_keeps_the_full_value_in_a_narrow_column() {
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use sqln_exec::analysis::RefreshPrint;
+    use sqln_ui::ui::console::draw_grid;
+    use sqln_ui::ui::theme::Theme;
+    let old = result_of(&["name"], vec![row(&["xxxxx"])]);
+    let print = RefreshPrint::of(&old.table, &[]);
+    let mut result = result_of(&["name"], vec![row(&["abcde"])]);
+    result.refresh_marks = print.marks(&result.table);
+    let area = Rect::new(0, 0, 30, 5);
+    let mut buffer = Buffer::empty(area);
+    draw_grid(&mut buffer, area, &mut result, false, &Theme::ansi());
+    let line: String = (0..30).map(|x| buffer[(x, 1)].symbol()).collect();
+    assert!(line.contains("*abcde"), "{line}");
+}
+
+#[test]
+fn the_marks_of_an_auto_refresh_show_until_the_table_changes() {
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use sqln_exec::analysis::RefreshPrint;
+    use sqln_ui::ui::console::draw_grid;
+    use sqln_ui::ui::theme::Theme;
+
+    let old = result_of(&["id", "name"], vec![row(&["1", "a"]), row(&["2", "b"])]);
+    let print = RefreshPrint::of(&old.table, &[]);
+    let mut result = result_of(
+        &["id", "name"],
+        vec![row(&["1", "a"]), row(&["2", "x"]), row(&["3", "c"])],
+    );
+    result.refresh_marks = print.marks(&result.table);
+    assert_eq!(
+        result.refresh_summary().as_deref(),
+        Some("1 row changed, 1 new")
+    );
+    let area = Rect::new(0, 0, 30, 5);
+    let mut buffer = Buffer::empty(area);
+    draw_grid(&mut buffer, area, &mut result, false, &Theme::ansi());
+    let line = |y: u16| -> String { (0..30).map(|x| buffer[(x, y)].symbol()).collect() };
+    assert!(line(2).contains("*x"), "{}", line(2));
+    assert!(line(3).contains('+'), "{}", line(3));
+    assert!(
+        !line(1).contains('*') && !line(1).contains('+'),
+        "{}",
+        line(1)
+    );
+
+    // A change of the rows, such as a sort, hides the marks.
+    result.table.invalidate();
+    assert!(!result.refresh_changed(1, 1) && !result.refresh_added(2));
+    assert_eq!(result.refresh_summary(), None);
+}

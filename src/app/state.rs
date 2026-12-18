@@ -131,6 +131,8 @@ pub(super) struct ScreenLayout {
     pub(super) navigator_filter: Rect,
     /// The rows of the tree, without its title and without the field of its filter.
     pub(super) navigator: Rect,
+    /// The full name of the cursor row of the tree, when the row shows a different text.
+    pub(super) tree_name: Option<String>,
     pub(super) divider: Option<u16>,
     pub(super) main_tabs: Vec<MainTab>,
     /// The **Quit** button at the right end of the main tabs.
@@ -154,6 +156,7 @@ pub(super) struct ScreenLayout {
     pub(super) text_prompt: crate::ui::prompt::TextPromptLayout,
     pub(super) compare_form: CompareLayout,
     pub(super) transfer_form: crate::ui::transfer::TransferLayout,
+    pub(super) table_form: crate::ui::table_form::TableFormLayout,
     pub(super) overlay: Rect,
     pub(super) form: FormLayout,
     pub(super) settings: SettingsLayout,
@@ -189,6 +192,7 @@ pub(super) struct Preferences {
     pub(super) show_system_commands: bool,
     pub(super) pin_sessions: bool,
     pub(super) header_sort: HeaderSort,
+    pub(super) chart_numbers: crate::store::config::NumberFormat,
 }
 
 /// The state of the message on the clock and of the bell.

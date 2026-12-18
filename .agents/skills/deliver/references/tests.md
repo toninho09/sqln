@@ -1,0 +1,13 @@
+# Tests
+
+- Test observable behavior. Use input events and `TestBackend` for interface changes.
+- For a bug fix, add a regression test that reproduces the failure before the fix when possible.
+- A test that fails only sometimes: prove it and the fix with `make repeat-test F=<test> N=50` (skill `fix-bug`).
+- Cover the relevant modes, custom shortcuts, focus, minimum size, empty data, errors, and cancellation.
+- Put a test in the lowest crate that has all its dependencies. A test that needs a driver lists it as a dev-dependency. Each crate with integration tests has one test binary, `crates/<crate>/tests/sqln_<crate>/main.rs`, and each file in that folder is a `mod` of it. `scripts/check-test-files.sh` enforces it.
+- Do not add a `pub` item, or a variant of a `pub` enum, that only the tests use when a test can use the production path. Otherwise, add it to `scripts/unused-pub-allow.txt`.
+- A large file of `tests/`, such as `tests/servers.rs`, holds the shared helpers. Its tests are in `tests/<name>/<area>.rs`, and each of those files is a `mod` of it. `agent`, `ai`, `app`, `auth`, `batch`, `commands`, `duckdb`, `interface`, `kafka`, `persist`, `redis`, `render`, `servers`, `table`, and `workspace` have one file per area in their folders. Run such a test with `T=sqln F=<test>`; read its helpers in the parent file.
+- Put shared helpers in `sqln-testkit` (keys, temporary paths, a temporary folder that removes itself, event waits, execution results, result sink, fake connector, editor fixture). Helpers that need `App` stay in `tests/common`.
+- Start an interface test from `tests/common`: `TestApp` holds an `App` with a memory clipboard, and the `Drive` trait gives a harness `press`, `code`, `prefix`, `type_text`, `paste`, `screen` (100×30), `screen_at`, and `pump_until`. Do not count presses to reach a field or a row: `tab_to_setting`, `back_tab_to_setting`, and `save_settings` move by the settings field, `down_until_seen` scrolls to a text, and `down_through` checks each screen to the end. An assert that reads the screen once, such as `assert_sees`, sees only the events that came before it; after a load, a connection, or a run, wait with `pump_until` or `pump_sees` of the harness. A harness with its own fields implements `Drive` and keeps only its own methods. `sqln_testkit::buffer_text` gives the text of a drawn buffer.
+- Database tests are in `tests/` and in the crate tests. See `compose.test.yaml` and `scripts/test-env.sh` for database services and connection settings.
+- For full TLS: run `make test-integration TLS=1`. See [README.md](../../../../README.md#database-integration).

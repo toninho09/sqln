@@ -38,10 +38,18 @@ pub const HINT_PICKER: &[HintPart] = &[
     ("Esc", "cancel"),
 ];
 pub const HINT_CHOOSE: &[HintPart] = &[("Up/Down", "move"), ("Enter", "choose"), ("Esc", "cancel")];
+pub const HINT_CHART_PANEL: &[HintPart] = &[
+    ("Up/Down", "move"),
+    ("Left/Right", "change"),
+    ("Space", "mark"),
+    ("Enter", "apply"),
+    ("Esc", "cancel"),
+];
 pub const HINT_NAME: &[HintPart] = &[("Enter", "saves"), ("Esc", "cancels")];
 pub const HINT_SETTINGS_TEXT: &[HintPart] = &[
     ("Tab", "next"),
     ("Enter", "next"),
+    ("Ctrl+S", "save"),
     ("Esc", "cancel"),
     ("", "An empty field removes the value"),
 ];
@@ -56,8 +64,19 @@ pub const HINT_THEME_COLORS: &[HintPart] = &[
     ("Tab", "next"),
     ("Esc", "discard the draft"),
 ];
-pub const HINT_SETTINGS_SECTIONS: &[HintPart] =
-    &[("Up/Down", "section"), ("Tab", "next"), ("Esc", "cancel")];
+pub const HINT_SETTINGS_SECTIONS: &[HintPart] = &[
+    ("Up/Down", "section"),
+    ("Tab", "next"),
+    ("Ctrl+S", "save"),
+    ("Esc", "cancel"),
+];
+/// A choice of the settings window. `Ctrl+S` saves from each field.
+pub const HINT_SETTINGS_CHOICE: &[HintPart] = &[
+    ("Tab", "next"),
+    ("Left/Right", "change"),
+    ("Ctrl+S", "save"),
+    ("Esc", "cancel"),
+];
 pub const HINT_EDITOR_STAYS: &[HintPart] = &[("", "The editor stays available")];
 pub const HINT_CONFLICTS: &[HintPart] = &[
     ("Up/Down", "move"),
@@ -256,7 +275,7 @@ pub const HINT_PALETTE: &[HintPart] = &[
 pub const HINT_GLOBAL_SEARCH: &[HintPart] = &[
     (
         "",
-        "Write to filter, @table @column @object @console @history narrow it",
+        "Filter; @table @column @object @console @history @snippet narrow it",
     ),
     ("Enter", "open"),
     ("Esc", "cancel"),

@@ -96,7 +96,76 @@ const VOCABULARY: Vocabulary = Vocabulary {
     query_end: &[],
 };
 
+/// Returns the `label="value"` pairs of a canonical stream selector, or `None` for a
+/// name that is not a selector.
+fn selector_pairs(name: &str) -> Option<Vec<&str>> {
+    let inner = name.strip_prefix('{')?.strip_suffix('}')?;
+    let mut pairs = Vec::new();
+    let mut start = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    for (index, char) in inner.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match char {
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            ',' if !quoted => {
+                pairs.push(inner[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    if quoted {
+        return None;
+    }
+    let last = inner[start..].trim();
+    if !last.is_empty() {
+        pairs.push(last);
+    }
+    Some(pairs)
+}
+
 impl Features for Loki {
+    /// The label pairs that all the streams hold, when there are two streams or more.
+    fn shared_parts(&self, schema: &str, names: &mut dyn Iterator<Item = &str>) -> Vec<String> {
+        if schema != sqln_lang::loki::STREAMS {
+            return Vec::new();
+        }
+        let Some(mut shared) = names.next().and_then(selector_pairs) else {
+            return Vec::new();
+        };
+        let mut count = 1;
+        for name in names {
+            let pairs = selector_pairs(name).unwrap_or_default();
+            shared.retain(|pair| pairs.contains(pair));
+            count += 1;
+            if shared.is_empty() {
+                return Vec::new();
+            }
+        }
+        if count < 2 {
+            return Vec::new();
+        }
+        shared.into_iter().map(str::to_owned).collect()
+    }
+
+    /// The selector without the shared label pairs.
+    fn short_name(&self, name: &str, shared: &[String]) -> Option<String> {
+        if shared.is_empty() {
+            return None;
+        }
+        let pairs = selector_pairs(name)?;
+        let rest: Vec<&str> = pairs
+            .into_iter()
+            .filter(|pair| !shared.iter().any(|shared| shared == pair))
+            .collect();
+        (!rest.is_empty()).then(|| format!("{{{}}}", rest.join(", ")))
+    }
+
     fn vocabulary(&self) -> &'static Vocabulary {
         &VOCABULARY
     }

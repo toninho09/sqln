@@ -15,6 +15,7 @@ mod connections;
 mod copy_file;
 mod data_edit;
 mod definition;
+pub mod demo;
 mod diagram;
 mod draw;
 mod effects;
@@ -23,6 +24,7 @@ mod export;
 mod folders;
 mod guard;
 mod header_sort;
+mod highlight;
 mod hints;
 mod history;
 mod import;
@@ -46,8 +48,10 @@ mod scripts;
 mod search;
 mod session;
 mod settings;
+mod snippets;
 mod sql_file;
 mod state;
+mod table_form;
 mod tables;
 mod transfer;
 use tables::{Screen, Tabs};
@@ -139,6 +143,8 @@ pub struct Options {
     /// True when the command line names the database. The tabs of the last session
     /// stay closed and stay in their file, and the start offers no project.
     pub session_target: bool,
+    /// True for `sqln --demo`: the start opens the guide console of the demo database.
+    pub demo: bool,
     /// True when a start without a connection and without a tab of the last session
     /// shows the home screen. `main` sets it. Without it, the start keeps an empty
     /// console, as a test that types SQL with no connection needs.
@@ -176,6 +182,8 @@ pub struct Options {
     pub pin_sessions: bool,
     /// What a click on a column header of a grid does.
     pub header_sort: HeaderSort,
+    /// The separator of the digit groups of the full numbers of a chart.
+    pub chart_numbers: crate::store::config::NumberFormat,
     /// The MCP preferences of the configuration.
     pub agent: crate::store::config::AgentSettings,
     pub export_choices: ExportChoices,
@@ -195,6 +203,7 @@ impl Default for Options {
             target_options: Default::default(),
             connections: Vec::new(),
             session_target: false,
+            demo: false,
             start_home: false,
             connector: None,
             label: None,
@@ -215,6 +224,7 @@ impl Default for Options {
             show_system_commands: crate::store::config::DEFAULT_SHOW_SYSTEM_COMMANDS,
             pin_sessions: crate::store::config::DEFAULT_PIN_SESSIONS,
             header_sort: HeaderSort::default(),
+            chart_numbers: crate::store::config::NumberFormat::default(),
             agent: crate::store::config::AgentSettings::default(),
             export_choices: ExportChoices::default(),
             import_choices: ImportChoices::default(),
@@ -374,7 +384,6 @@ impl Overlay {
 /// What a row of a list stands for.
 enum PickerKind {
     Analysis(analysis::Choice),
-    Chart(chart::Choice),
     Agent(Vec<agent::Choice>),
     /// The first row is the default of the connection, and the others are schemas.
     Schema {
@@ -408,6 +417,11 @@ enum PickerKind {
     /// The formats of "Copy as".
     CopyAs {
         formats: Vec<CopyFormat>,
+    },
+    /// The conditional formats of a column, and the value of the cell at the cursor.
+    ColumnFormat {
+        column: String,
+        value: Option<String>,
     },
     /// The keys of a row of a table tab, after the key `F`.
     Follow {
@@ -563,6 +577,7 @@ impl App {
                     show_system_commands: options.show_system_commands,
                     pin_sessions: options.pin_sessions,
                     header_sort: options.header_sort,
+                    chart_numbers: options.chart_numbers,
                 },
                 keymap,
                 database: options.database,
@@ -657,6 +672,9 @@ impl App {
             (Some(connection), None) => app.open_console(connection),
             (None, Some(path)) => app.open_sql_file_path(path),
             (None, None) => {}
+        }
+        if options.demo {
+            app.open_demo_guide();
         }
         // The choices of the configuration apply to the first frame, as in each later one.
         app.choose_theme();

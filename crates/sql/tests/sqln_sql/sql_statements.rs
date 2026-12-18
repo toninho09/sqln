@@ -2,8 +2,8 @@
 
 use sqln_sql::sql::{
     CopyDirection, Dialect, TokenKind, changes_state, copy_stdio, counts_rows, is_plain_read,
-    quote_literal, removes_prepared_statements, split, split_tokens, statement_at, tokenize,
-    with_row_limit,
+    production_row_limit, quote_literal, removes_prepared_statements, split, split_tokens,
+    statement_at, tokenize, with_row_limit,
 };
 
 fn texts(sql: &str, dialect: Dialect) -> Vec<&str> {
@@ -795,6 +795,137 @@ fn a_savepoint_keeps_the_transaction_and_an_end_closes_it() {
         "RELEASE a",
         Dialect::Postgres
     ));
+}
+
+#[test]
+fn production_row_limit_applies_only_to_writes_without_transaction_control() {
+    let statements = |sql: &str| vec![sql.to_owned()];
+    let limit = |sql: &str| {
+        production_row_limit(
+            &statements(sql),
+            Dialect::Postgres,
+            100,
+            true,
+            true,
+            false,
+            false,
+        )
+    };
+    for sql in [
+        "INSERT INTO t VALUES (1)",
+        "UPDATE t SET a = 1",
+        "DELETE FROM t",
+        "REPLACE INTO t VALUES (1)",
+        "WITH x AS (SELECT 1) UPDATE t SET a = 1",
+    ] {
+        assert_eq!(limit(sql), Some(100), "{sql}");
+    }
+    for sql in ["SELECT 1", "CREATE TABLE t (a int)", "COPY t FROM STDIN"] {
+        assert_eq!(limit(sql), None, "{sql}");
+    }
+    assert_eq!(
+        production_row_limit(
+            &statements("UPDATE t SET a = 1"),
+            Dialect::Postgres,
+            100,
+            false,
+            true,
+            false,
+            false,
+        ),
+        None
+    );
+    assert_eq!(
+        production_row_limit(
+            &statements("UPDATE t SET a = 1"),
+            Dialect::Postgres,
+            100,
+            true,
+            false,
+            false,
+            false,
+        ),
+        None
+    );
+    assert_eq!(
+        production_row_limit(
+            &statements("UPDATE t SET a = 1"),
+            Dialect::Postgres,
+            100,
+            true,
+            true,
+            true,
+            false,
+        ),
+        None
+    );
+    assert_eq!(
+        production_row_limit(
+            &statements("UPDATE t SET a = 1"),
+            Dialect::Postgres,
+            100,
+            true,
+            true,
+            false,
+            true,
+        ),
+        None
+    );
+    let script = vec![
+        "BEGIN".to_owned(),
+        "UPDATE t SET a = 1".to_owned(),
+        "COMMIT".to_owned(),
+    ];
+    assert_eq!(
+        production_row_limit(&script, Dialect::Postgres, 100, true, true, false, false),
+        None
+    );
+}
+
+#[test]
+fn a_write_with_ddl_gets_no_row_limit_on_mysql() {
+    use sqln_sql::sql::commits_implicitly;
+    let script = |sql: &[&str]| {
+        sql.iter()
+            .map(|item| (*item).to_owned())
+            .collect::<Vec<_>>()
+    };
+    let write = "UPDATE t SET a = 1";
+    let limit = |sql: &[&str], dialect| {
+        production_row_limit(&script(sql), dialect, 100, true, true, false, false)
+    };
+    // MySQL ends the open transaction at the DDL. The rows before it cannot roll back.
+    let mixed = [write, "CREATE TABLE u (a int)"];
+    assert_eq!(limit(&mixed, Dialect::MySql), None);
+    assert_eq!(limit(&mixed, Dialect::Postgres), Some(100));
+    // `SET autocommit = 1` ends the transaction too.
+    assert_eq!(limit(&[write, "SET autocommit = 1"], Dialect::MySql), None);
+    // A read or a session variable does not end the transaction.
+    assert_eq!(
+        limit(&[write, "SELECT 1", "SET @x = 1"], Dialect::MySql),
+        Some(100)
+    );
+
+    for sql in [
+        "CREATE TABLE u (a int)",
+        "ALTER TABLE t ADD c int",
+        "DROP TABLE u",
+        "TRUNCATE TABLE t",
+        "SET autocommit = 1",
+        "SET @@SESSION.autocommit = 1",
+    ] {
+        assert!(commits_implicitly(sql, Dialect::MySql), "{sql}");
+        assert!(commits_implicitly(sql, Dialect::MySqlAnsiQuotes), "{sql}");
+        assert!(!commits_implicitly(sql, Dialect::Postgres), "{sql}");
+    }
+    for sql in [
+        "SELECT 1",
+        "SET @x = 1",
+        "SET names utf8",
+        "INSERT INTO t VALUES (1)",
+    ] {
+        assert!(!commits_implicitly(sql, Dialect::MySql), "{sql}");
+    }
 }
 
 #[test]

@@ -45,7 +45,8 @@ pub(super) fn row_target(connections: &[Connection], row: &Row) -> Result<Target
         RowKind::View => return Err(text::DIAGRAM_VIEW),
         RowKind::Consoles | RowKind::Console => return Err(text::DIAGRAM_CONSOLE),
         RowKind::Group(_) | RowKind::Object(_) => return Err(text::NOT_FOR_OBJECT),
-        RowKind::Folder => return Err(text::NOT_FOR_FOLDER),
+        RowKind::Folder | RowKind::Prefix => return Err(text::NOT_FOR_FOLDER),
+        RowKind::More(_) => return Err(text::NOT_FOR_MORE_ROW),
     };
     focus_target(connections, item.id, focus)
 }
@@ -187,6 +188,8 @@ mod tests {
             relation: 0,
             column: 0,
             in_folder: false,
+            in_prefix: false,
+            cut: None,
         }
     }
 

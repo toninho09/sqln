@@ -378,7 +378,8 @@ fn table_statistics_reads_one_metric_per_row() {
 #[test]
 fn a_table_view_pages_filters_and_orders_rows_of_each_server() {
     for server in servers() {
-        let mut s = Screen::open(&server);
+        // The sort key reads the table again with `ORDER BY`.
+        let mut s = Screen::open_with(&server, HeaderSort::Database);
         s.wait_for("test server");
         let fill = match server.kind {
             Kind::Postgres => {

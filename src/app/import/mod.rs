@@ -194,6 +194,8 @@ impl App {
                     RunOptions {
                         skip_audit: true,
                         copy_input: None,
+                        row_limit: None,
+                        row_limit_unattended: false,
                         ..RunOptions::default()
                     },
                 ),

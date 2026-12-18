@@ -157,6 +157,7 @@ Example:
 | `consoles/<id>.sql` | Global and project | Versionable in the project |
 | `consoles/<id>.json` | Global and project | Versionable in the project |
 | `themes/<id>.json` | Global and project | Versionable in the project |
+| `snippets/<name>.sql` | Global and project | Versionable in the project |
 | `workspace.json` | Global and project | Ignored |
 | `locks/<id>.lock` | Global and project | Ignored |
 | `.gitignore` | Project | Versionable |

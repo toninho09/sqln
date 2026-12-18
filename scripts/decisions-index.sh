@@ -9,7 +9,8 @@
 # early records come last. A decision of
 # docs/decisions/archive/<area file> is listed with "(replaced)" after its name.
 # Usage: scripts/decisions-index.sh [--check]
-#   --check  fail when docs/DECISIONS.md differs from the generated text.
+#   --check  fail when docs/DECISIONS.md differs from the generated text, or when
+#            a decision keeps a TODO line of scripts/new-decision.sh.
 
 set -eu
 index=docs/DECISIONS.md
@@ -55,6 +56,12 @@ done > "$tmp.rows"
 } > "$tmp"
 
 if [ "${1:-}" = --check ]; then
+  # A section of scripts/new-decision.sh keeps TODO lines until someone fills them.
+  todo=$(grep -n -E '^(TODO|\| TODO \|)' docs/decisions/*.md || true)
+  if [ -n "$todo" ]; then
+    printf '%s\n' "$todo" | sed 's/^\([^:]*:[0-9]*\):.*/decisions-index: fill the TODO of \1/' >&2
+    exit 1
+  fi
   if ! cmp -s "$tmp" "$index"; then
     echo "decisions-index: $index is stale; run scripts/decisions-index.sh" >&2
     exit 1

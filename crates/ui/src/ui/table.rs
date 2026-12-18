@@ -268,6 +268,9 @@ fn summary_parts(tab: &TableTab) -> (String, Option<&'static str>) {
     if let Some(auto) = tab.auto_refresh {
         parts.push(text::auto_refresh_label(auto.every.as_secs()));
     }
+    if let Some(changes) = tab.result.refresh_summary() {
+        parts.push(changes);
+    }
     if tab.edit_uncertain {
         parts.push(text::EDIT_UNCERTAIN_LABEL.to_owned());
     }

@@ -68,6 +68,12 @@ kafka://localhost:9092?topics=orders.*,billing-*,!*.dlq
 
 The filter changes the explorer, the completion, the AI completion, and the MCP catalog. A read of another topic still runs, and `TOPICS` lists all topics. The consumer groups stay.
 
+Without a filter, the explorer shows the first 50 topics and a row `… 4950 more`. The schema row shows `topics (50 of 5000)`. Press `Enter` on the row of more items to show 50 more. The explorer filter `/` finds every topic.
+
+When 10 or more topics start with the same text up to the first `.`, they go in a folder, such as `orders. (60)`. The other topics follow the folders. The filter shows no folders.
+
+![Explorer of a Kafka connection with the folder `events.` of twelve topics, and the full name of a cut topic in the status line](images/kafka-explorer.png)
+
 ## Configure the connection
 
 In the explorer, press `a` to add a connection, then choose **Kafka** in **Type**. A Kafka connection has no **Database** field. The form has the sections **General**, **Address**, **Credentials**, **Security**, **Schema Registry**, and **Options**.

@@ -75,12 +75,14 @@ impl App {
         self.config.preferences.show_system_commands = config.show_system_commands;
         self.config.preferences.pin_sessions = config.pin_sessions;
         self.config.preferences.header_sort = config.header_sort;
+        self.config.preferences.chart_numbers = config.chart_numbers;
         if let Some(persist) = &mut self.config.persist {
             persist.query_history = config.query_history;
             persist.set_audit(config.audit_production, &mut self.config.settings);
             persist.format_json = config.format_json;
             persist.chart_auto_open = config.chart_auto_open;
             persist.bell_after_seconds = config.bell_after_seconds;
+            persist.production_row_limit = config.production_row_limit;
         }
         self.choices.export = config.export;
         self.choices.import = config.import;

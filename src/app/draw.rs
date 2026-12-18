@@ -100,6 +100,7 @@ impl App {
             self.view.layout.navigator_title = Rect::default();
             self.view.layout.navigator_filter = Rect::default();
             self.view.layout.navigator = Rect::default();
+            self.view.layout.tree_name = None;
             self.view.layout.divider = None;
             return body;
         }
@@ -150,7 +151,7 @@ impl App {
             focused,
             &self.view.theme,
         );
-        let (filter, rows) = draw_navigator(
+        let drawn = draw_navigator(
             frame,
             tree,
             &mut self.workspace.navigator,
@@ -162,8 +163,9 @@ impl App {
         let line = vec![Line::raw("│"); usize::from(divider.height)];
         frame.render_widget(Paragraph::new(line).style(self.view.theme.divider), divider);
         self.view.layout.navigator_title = title;
-        self.view.layout.navigator_filter = filter;
-        self.view.layout.navigator = rows;
+        self.view.layout.navigator_filter = drawn.filter;
+        self.view.layout.navigator = drawn.rows;
+        self.view.layout.tree_name = drawn.cursor_name;
         self.view.layout.divider = Some(divider.x);
         main
     }
@@ -190,6 +192,7 @@ impl App {
             title: tall,
             welcome: self.welcome(),
             show_system_commands: self.config.preferences.show_system_commands,
+            chart_numbers: self.config.preferences.chart_numbers,
             agent: self.agent_tab_without_sql(self.tabs.consoles[self.tabs.active].id),
             agent_sql: self.agent.owns(self.tabs.consoles[self.tabs.active].id),
             agent_access: self
@@ -382,6 +385,9 @@ impl App {
         let data = (self.runtime.budget.used(), self.runtime.budget.limit());
         let agent = self.agent.status_label();
         let agent = agent.as_deref();
+        let tree_name = (panel == StatusPanel::Explorer)
+            .then_some(self.view.layout.tree_name.as_deref())
+            .flatten();
         if let Some(tab) = self.compare() {
             let view = tab.result.view;
             let position =
@@ -409,6 +415,7 @@ impl App {
                 agent,
                 auto: None,
                 pinned: false,
+                tree_name,
             };
             draw_statusline(frame, area, &status, &self.view.theme);
             return;
@@ -436,6 +443,7 @@ impl App {
                 agent,
                 auto: None,
                 pinned: false,
+                tree_name,
             };
             draw_statusline(frame, area, &status, &self.view.theme);
             return;
@@ -466,6 +474,7 @@ impl App {
                 agent,
                 auto: tab.auto_refresh.map(|auto| auto.every.as_secs()),
                 pinned: false,
+                tree_name,
             };
             draw_statusline(frame, area, &status, &self.view.theme);
             return;
@@ -488,6 +497,7 @@ impl App {
                 agent,
                 auto: None,
                 pinned: false,
+                tree_name,
             };
             draw_statusline(frame, area, &status, &self.view.theme);
             return;
@@ -536,6 +546,7 @@ impl App {
             agent,
             auto: console.auto_refresh.map(|auto| auto.every.as_secs()),
             pinned: console.pinned,
+            tree_name,
         };
         draw_statusline(frame, area, &status, &self.view.theme);
     }

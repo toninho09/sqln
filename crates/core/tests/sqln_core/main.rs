@@ -10,5 +10,6 @@ mod cycle;
 mod docs;
 mod filter_list;
 mod grids;
+mod highlight;
 mod optimizations;
 mod view;

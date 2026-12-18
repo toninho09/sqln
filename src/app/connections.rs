@@ -327,6 +327,8 @@ impl App {
             if let Some(connection) = self.connection_mut(id) {
                 connection.set_catalog(catalog);
             }
+            // The new catalog shows the first items of each long list again.
+            self.workspace.navigator.reset_counts(id);
             self.refresh_consoles(id);
             self.open_pending_diagram(id, true);
             self.finish_open_object(id, true);
@@ -432,6 +434,8 @@ impl App {
                 if let Some(connection) = self.connection_mut(id) {
                     connection.set_catalog(catalog);
                 }
+                // The new catalog shows the first items of each long list again.
+                self.workspace.navigator.reset_counts(id);
                 for relation in self.workspace.navigator.open_relations(id) {
                     self.request_columns(id, relation);
                 }

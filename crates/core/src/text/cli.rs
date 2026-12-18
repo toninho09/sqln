@@ -31,6 +31,7 @@ pub const OPTIONS: &[&str] = &[
     "--when",
     "--exec",
     "--exit-on-match",
+    "--demo",
 ];
 
 /// The words that name a command when they come first on the command line. The parser
@@ -66,6 +67,7 @@ pub const HELP: &str = "\
 sqln: terminal database client
 
 Usage: sqln [options] [target]
+       sqln --demo
        sqln <target> --execute <SQL> [--output csv|json|markdown|parquet]
        sqln describe <target> [<object>] [options]
        sqln watch <target> --execute <SQL> [--interval <s>] [--when <condition>]
@@ -106,6 +108,9 @@ Options:
                          the nearest .sqln folder above the working folder.
   --script <file>        Open a .sql file as a console at the start. It needs a
                          target or a saved connection.
+  --demo                 Open a SQLite shop database with a guide console. The
+                         file demo.db stays in the global folder; the connection
+                         lasts for this session.
   --execute <SQL>       Run SQL without the terminal interface. Several
                          instructions run in order. Use - to read the script
                          from standard input, up to 10 MiB.

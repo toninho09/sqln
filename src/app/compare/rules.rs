@@ -35,7 +35,8 @@ pub(super) fn row_source(connections: &[Connection], row: &Row) -> Result<Source
         RowKind::View => Err(text::COMPARE_VIEW),
         RowKind::Consoles | RowKind::Console => Err(text::COMPARE_CONSOLE),
         RowKind::Group(_) | RowKind::Object(_) => Err(text::NOT_FOR_OBJECT),
-        RowKind::Folder => Err(text::NOT_FOR_FOLDER),
+        RowKind::Folder | RowKind::Prefix => Err(text::NOT_FOR_FOLDER),
+        RowKind::More(_) => Err(text::NOT_FOR_MORE_ROW),
     }
 }
 
@@ -198,6 +199,8 @@ mod tests {
             relation: 0,
             column: 0,
             in_folder: false,
+            in_prefix: false,
+            cut: None,
         }
     }
 

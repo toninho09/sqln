@@ -4,6 +4,83 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Conditional formats of a column — 2026-12-17
+
+The owner asked for formats that show the values to look at in a grid: a color scale, negative values, and values equal to a cell. The formats stay for the session only, and they must work without colors.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Key | `M` in each grid, in both modes, and the palette command **Format column**. It opens a list for the column of the cursor: Color scale, Negative values, Values equal to this cell, Clear the format. | A form with thresholds | Four choices cover the request with one key and one list. |
+| Rule key | The column name. A new run of the same statement keeps the format of each column that stays, and drops the others. | The column place | A changed `SELECT` moves the places, and a format on the wrong column misleads. |
+| Storage | Session only. No file keeps a format. | Save in the console file | The owner chose the session only. |
+| Scale | Minimum and maximum of the loaded numbers, 5 steps. A step mark `▁▂▃▅▇` comes before each value, and the column is one cell wider for it, so the mark does not cut the value. Low steps use the hint style and the top step uses the key style. The range is calculated again only when the table generation changes. | A color per value only | The marks show the step without colors, and in the no-color theme. |
+| Negative values | Error style and bold. | Color only | Bold shows without colors. |
+| Equal values | Good-mark style and underline. The value is the full text of the cell, and NULL matches NULL. | Partial match | An exact value has one meaning. |
+| Priority | The cursor, the search, and the selection come before a format. A changed cell keeps its `*` mark before a scale mark. | A format over the cursor | The user must always see the cursor and the selection. |
+| Refusal | A scale or negative values on a column with values that are not numbers shows "The column has values that are not numbers. Use "Values equal to this cell"." | A silent skip of the text cells | The user must know why nothing changed. |
+
+## Chart grid lines by chart type — 2026-12-17
+
+The decision "Chart appearance and configuration" approved a dotted grid on the tick rows for all charts. The terminal draws it only on line and volume charts, and the SVG draws grid lines for lines and bars. The owner approved the text that follows the code.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Terminal lines and volume | A dotted grid (`·`) on the empty cells of each Y tick row | No grid | The ticks of the Y axis are rows; the dots help to read a value |
+| Terminal bars | No grid. Each row shows its label, its bar, and its full value | Dotted columns at value ticks | The horizontal bars have no value axis; a grid needs a new axis and crosses the labels and the zero column |
+| SVG | Light grid lines (`#eeeeee`) at the Y ticks of line, volume, and bar charts | The terminal rules in the SVG | The SVG bars are vertical and have a Y axis with ticks |
+
+## Hidden series: keys, count, and new run — 2026-12-17
+
+The owner chose three more improvements of the hidden series.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Keys of grouped bars | `gridUp` and `gridDown` select a series of grouped bars, and the legend marks it as it marks a series of lines. `gridOpenValue` hides or shows the selected series. The cursor stays on its bar; `gridLeft` and `gridRight` still move it | `Enter` on the bar under the cursor | The same keys as the lines; the mouse is not necessary |
+| Count | While the chart has no cursor, the footer shows the count of the series that the user hid, as `1 hidden`, for lines and bars | No count | A hidden series is easy to forget |
+| New run | A new run of the same statement place with the same columns hides the series with the same names again. A new series shows; a name that the data does not have changes nothing. In memory only, as the chosen columns | By place in the data | A name stays when the rows change the order of the series |
+| Grid view | `gridView` (`V`) keeps the names of the hidden series, and the next chart of the tab hides them again. `chartKind` (`t`) and the panel `B` make a new chart that shows all the series | Keep them also through `t` and `B` | The user goes back to the same chart; other columns give other series |
+| Show all | `chartShowAll` (`a`, both modes, palette and menu) shows all the hidden series. It is available only while the chart has a hidden series and the panel is closed. The cursor of the bars stays on its bar, and the status line shows `All series shown` | Only one series at a time | One key restores the full chart |
+| SVG note | The export writes the count of the hidden series under the legend, as `1 hidden`, after the interval of a volume | No note | The picture tells that it is not complete |
+
+## Bar legend, type status, and first interval — 2026-12-17
+
+Partly replaced by [Hidden series: keys, count, and new run — 2026-12-17](#hidden-series-keys-count-and-new-run--2026-12-17).
+
+The owner chose three improvements of the chart view from the list of the review.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Bar legend | A click on an item of the legend of grouped bars selects and hides or shows its series. The legend marks a hidden series with `·`; the bars, the value range, the cursor, and the SVG leave it out. The export of a chart with all its series hidden is refused | No click on a bar legend | The user compares fewer series |
+| Type status | `t` shows the new type in the status line, as `Chart type: Bars` | No message | The user sees which type the key chose |
+| First interval | Under **Interval**, the panel shows the label of the first interval of the chart, with the weekday for a day or a week, as `2026-12-07 (Mon)` | No example | The user sees where an interval starts before applying it |
+
+The click on the legend of the lines still selects the series.
+
+## Chart appearance and configuration — 2026-12-17
+
+Partly replaced by [Bar legend, type status, and first interval — 2026-12-17](#bar-legend-type-status-and-first-interval--2026-12-17), [Chart grid lines by chart type — 2026-12-17](#chart-grid-lines-by-chart-type--2026-12-17).
+
+The chart view showed the data poorly: full blocks only, no negative bars, three Y labels without round numbers, no axis names, and four lists in a row for `B` without a preview. The owner approved these changes in a review of the view. The text chart `b` does not change.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Bars | Blocks of 1/8 (`▏▎▍▌▋▊▉█`); a negative bar goes left of a zero axis | Full blocks only | Small differences and negative values stay visible |
+| Grouped bars | Two value columns or a series column give one line for each series under each label. The label shows on the first line only; each line has the color and the number of its series; a legend shows when there is more than one series | Stacked bars | A line for each series keeps each value readable in text |
+| Axes | Round ticks (1, 2, 5 × 10ⁿ, and round times), their count from the height and the width, a dotted grid on the tick rows, the column names as axis titles, and a title line | Minimum, middle, and maximum | Round numbers read faster |
+| Cursor | A `●` marker on the point; the footer shows the X and the value of each visible series at it. `Ctrl+C` copies the selected point without digit separators | The selected series only | One look compares the series |
+| Numbers | Setting **Chart numbers** (`chartNumbers`): thin space (default), comma, dot (decimal comma), or no separator. The axes keep the `k` and `M` suffixes; the bar values, the footer, and the SVG use the full number. Charts only | One fixed format | User choice |
+| Panel | `B` opens a panel at the right of the chart (36 columns): Type, X, Values, Series, Aggregate, Interval, Order. Each change redraws the chart. A results area under 72 columns shows the panel over the chart | A window in the middle; a strip under the chart | The chart stays in view while the user changes it |
+| Close the panel | `Enter` or **Apply** applies; `Esc` or **Cancel** restores the chart of before. A choice that makes no chart shows its reason in the panel, and `Enter` does not apply it | Apply on each change | The user can try a change and go back |
+| Column types | Each column shows its type from the first rows: time, number, or text with its count of distinct values. A column that does not fit has a `✗`, and the panel gives the reason | Names only | The user sees why a choice fails before trying it |
+| Change the type | `t` (`chartKind`, both modes, palette and menu): Line, Bars, Volume, in a loop. It skips a type that does not fit and explains when no other type fits | Only through `B` | One key tries the next view |
+| New run | A new run of the same statement place (number, plan, part) with the same columns opens in the same view (chart or grid) with the same chosen columns. It overrides **Time charts**. In memory only | Save in the console file; always keep | Other columns make the choices wrong; the file keeps SQL only |
+| Aggregate | Line and Bars: None (default), Sum, Count, Mean, Min, Max, by X and series, over the loaded rows. Count needs no value column | Aggregate in SQL only | A quick look needs no new query |
+| Interval | Only with a time X and an aggregate: Auto (default, at most 120 intervals, as the volume), Minute, Hour, Day, Week (from Monday), Month. UTC, as the axes | Local time | The axes are in UTC |
+| Bar order | Row order (default), Value (largest first; a group by its sum), Label | Row order only | A ranking needs no `ORDER BY` |
+| Volume | Does not change (Loki). The aggregate and the interval do not apply to it | One model for all types | The volume already counts per interval |
+
+The panel model is in `sqln-ui` (`chart_panel`), its drawing in `ui/chart_panel.rs`, and the key window in `src/app/modal/chart_panel.rs`.
+
 ## Sort by a click on a header — 2026-12-16
 
 The owner asked for a sort by a click on a header in the console grid, with a global setting. Before this change, only the table tab sorted, with `ORDER BY` on the database.
@@ -51,6 +128,8 @@ Implementation decisions:
 - A new size of the grid ends a drag of the thumb. The bar does not run SQL and does not change a saved file.
 
 ## Mouse on the chart — 2026-12-15
+
+Partly replaced by [Chart appearance and configuration — 2026-12-17](#chart-appearance-and-configuration--2026-12-17) and [Bar legend, type status, and first interval — 2026-12-17](#bar-legend-type-status-and-first-interval--2026-12-17).
 
 The owner approved mouse gestures on the chart view of a result, and that the mouse leaves the grid under a chart.
 
@@ -164,6 +243,8 @@ The count chart of a Loki log result reads the loaded lines only, so `LIMIT` cap
 The statement is built by `sqln_lang::loki::volume_statement`. The editor text does not change.
 
 ## Charts of results — 2026-12-07
+
+Partly replaced by [Chart appearance and configuration — 2026-12-17](#chart-appearance-and-configuration--2026-12-17).
 
 The Prometheus and Loki connectors return time series and logs. A grid of samples hides the shape of a series, so the owner asks for a chart of the result, for these connectors first and for SQL results too.
 

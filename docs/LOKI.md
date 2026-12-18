@@ -145,6 +145,8 @@ In the explorer, a Loki connection shows four lists side by side: `streams`, `la
 | `rules` | One item per rule name | `/prometheus/api/v1/rules` |
 | `alerts` | One item per alert | `/prometheus/api/v1/alerts` |
 
+The explorer writes each stream without the labels that all the streams share. For example, with `env="prod"` in every stream, `{env="prod", job="api"}` shows as `{job="api"}`. The status line shows the full selector of the cursor row. A list shows its first 50 items and a row `… 70 more`, and the row above the list shows `(50 of 120)`. Press `Enter` on the row of more items to show 50 more.
+
 Rules and alerts can be empty when the server runs without a ruler. Open an item to see its structure: a stream shows its labels as columns, and a label shows its values. Loki has no rows tab.
 
 The editor completes label names and values from the catalog. It does not send a request for each completion. The completion of the values uses the streams of the explorer, so a value of a label with no stream is not completed.

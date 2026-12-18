@@ -134,6 +134,37 @@ fn a_failed_transaction_in_postgres_accepts_only_a_rollback() {
 }
 
 #[test]
+fn a_failed_write_at_the_row_limit_rolls_back_a_failed_transaction() {
+    let Some(server) = only(Kind::Postgres) else {
+        return;
+    };
+    let mut h = Harness::open(&server, Settings::default());
+    h.run_ok(&[
+        "DROP TABLE IF EXISTS t_limit",
+        "CREATE TABLE t_limit (a int primary key)",
+    ]);
+    h.run_ok(&["INSERT INTO t_limit VALUES (1)"]);
+
+    // The second statement fails, and the rollback of the run removes the first row.
+    let execution = h.manager.run(
+        h.console,
+        vec![
+            "INSERT INTO t_limit VALUES (2)".to_owned(),
+            "INSERT INTO t_limit VALUES (1)".to_owned(),
+        ],
+        RunOptions {
+            row_limit: Some(5),
+            ..RunOptions::default()
+        },
+    );
+    let run = h.collect(execution);
+    assert_eq!(run.end, Some(ExecutionEnd::Failed));
+    assert_eq!(run.transaction, Some(TransactionState::None));
+    assert_eq!(h.count("t_limit"), "1");
+    h.run_ok(&["DROP TABLE t_limit"]);
+}
+
+#[test]
 fn a_failed_transaction_in_a_read_only_session_accepts_a_rollback() {
     let Some(server) = only(Kind::Postgres) else {
         return;

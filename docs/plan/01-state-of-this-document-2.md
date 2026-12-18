@@ -89,7 +89,8 @@ The development option `--dialect` applies only to a console without a connectio
 | File | Content |
 |---|---|
 | [AGENTS.md](../../AGENTS.md) | Rules for agents in this repository |
-| [docs/AGENT-REFERENCE.md](../AGENT-REFERENCE.md) | Details for agents: documents to update, Makefile commands, integration tests, module map |
+| [docs/AGENT-REFERENCE.md](../AGENT-REFERENCE.md) | Details for agents: rules in detail and module map |
+| [.agents/skills/](../../.agents/skills/deliver/SKILL.md) | Recipes for agents: setting, key, screen, database, command-line option, export format, text, dialect feature, bug fix, decision, screenshots, delivery (documents to update, Makefile commands, tests) |
 | [INITIAL_PLAN.md](../INITIAL_PLAN.md) | Functional rules and verification scenarios |
 | [docs/UI.md](../UI.md) | Screen sketches |
 | [docs/KEYMAP.md](../KEYMAP.md) | Navigation, shortcuts, and key priority |
@@ -97,6 +98,7 @@ The development option `--dialect` applies only to a console without a connectio
 | [docs/DECISIONS.md](../DECISIONS.md) | Choices and rejected alternatives |
 | [docs/TOOLS.md](../TOOLS.md) | How other tools solve the same points |
 | [docs/FEATURE-MAP.md](../FEATURE-MAP.md) | Feature map, with the main files of each feature |
+| [docs/WHERE-TO-START.md](../WHERE-TO-START.md) | For agents: the first files and documents of each area without a skill |
 | [docs/PAGINATION-VALIDATION.md](../PAGINATION-VALIDATION.md) | Verification report of the table page buttons |
 | [docs/RESULTS.md](../RESULTS.md) | Results of the technical tests and how to repeat them |
 | [compose.test.yaml](../../compose.test.yaml) | Throwaway databases for tests |

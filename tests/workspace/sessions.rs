@@ -23,7 +23,7 @@ fn disconnect_closes_the_sessions_and_the_next_run_opens_one() {
     f.assert_sees("no open session");
     f.prefix('l');
     f.run("SELECT 1;");
-    f.pump_sees("● server");
+    f.pump_sees("● serv");
     // The editor also reads the catalog, so this start can open two sessions.
     f.pump_until(|f| f.app.connections()[0].catalog().is_some());
     let opened = sessions.opened.load(Ordering::SeqCst);
@@ -31,12 +31,12 @@ fn disconnect_closes_the_sessions_and_the_next_run_opens_one() {
     f.navigator();
     f.code(KeyCode::Char('D'));
     f.pump_sees("Disconnected.");
-    f.assert_not_sees("● server");
+    f.assert_not_sees("● serv");
     f.pump_until(|_| sessions.closed.load(Ordering::SeqCst) == opened);
 
     f.prefix('l');
     f.run("SELECT 2;");
-    f.pump_sees("● server");
+    f.pump_sees("● serv");
     assert!(sessions.opened.load(Ordering::SeqCst) > opened);
 }
 
@@ -87,7 +87,7 @@ fn disconnect_waits_for_a_session_in_use() {
 
     sessions.catalog_release.notify_one();
     f.pump_sees("Disconnected.");
-    f.assert_not_sees("● server");
+    f.assert_not_sees("● serv");
 }
 
 #[test]
@@ -103,5 +103,5 @@ fn a_session_that_stays_in_use_keeps_the_message_true() {
     f.assert_not_sees("Disconnected.");
 
     sessions.catalog_release.notify_one();
-    f.pump_until(|f| !f.sees("● server"));
+    f.pump_until(|f| !f.sees("● serv"));
 }

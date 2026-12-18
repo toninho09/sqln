@@ -117,6 +117,7 @@ fn name_title(target: &NameTarget) -> &'static str {
         NameTarget::Console(_) | NameTarget::Script(_) => text::TITLE_RENAME,
         NameTarget::NewFolder(_) => text::TITLE_NEW_FOLDER,
         NameTarget::Folder(_) => text::TITLE_RENAME_FOLDER,
+        NameTarget::Snippet(_) => text::TITLE_SAVE_SNIPPET,
     }
 }
 

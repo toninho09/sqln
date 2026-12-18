@@ -111,6 +111,7 @@ impl App {
                     (&[NavigatorStructure], text::MENU_STRUCTURE),
                     (&[NavigatorDiagram], text::MENU_DIAGRAM),
                     (&[NavigatorCompare], text::MENU_COMPARE),
+                    (&[NavigatorTableForm], text::MENU_TABLE_FORM),
                     (&[NavigatorGenerate], text::MENU_GENERATE),
                     (&[NavigatorImport], text::MENU_IMPORT),
                     (&[NavigatorCopyName], text::MENU_COPY_NAME),
@@ -228,6 +229,7 @@ impl App {
                 &[
                     (&[NextTab], text::MENU_NEXT_TAB),
                     (&[PreviousTab], text::MENU_PREVIOUS_TAB),
+                    (&[NavigateBack, NavigateForward], text::MENU_NAVIGATE),
                     (&[RenameConsole], text::MENU_RENAME),
                     (&[CloseTab], text::MENU_CLOSE_TAB),
                 ],
@@ -426,6 +428,10 @@ impl App {
             Action::OpenStatements => self.can_open_monitor(Scope::Statements),
             Action::RenameConsole | Action::ChangeConnection => !in_table,
             Action::OpenSqlFile => !self.workspace.connections.is_empty(),
+            Action::InsertSnippet => !in_table && !self.home(),
+            Action::SaveSnippet => {
+                !in_table && !self.home() && console.editor.selected_text().is_some()
+            }
             Action::FocusParameters | Action::ToggleParameters => {
                 self.console_on_screen() && !console.parameters.fields.is_empty()
             }
@@ -699,6 +705,10 @@ impl App {
             PaletteRequest::Definition { connection, target } => {
                 self.modals.palette = None;
                 self.start_definition(connection, *target);
+            }
+            PaletteRequest::Snippet { name, text } => {
+                self.modals.palette = None;
+                self.insert_snippet(&name, &text);
             }
         }
     }

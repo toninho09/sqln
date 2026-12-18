@@ -75,7 +75,8 @@ impl App {
                 ChooseSchema | ChangeConnection | OpenSessions | OpenLocks | OpenQueries
                 | OpenTableSizes | OpenUnusedIndexes | OpenStatements | OpenDiagram
                 | OpenCompare | FollowKey => text::GROUP_CONNECTION,
-                NextTab | PreviousTab | CloseTab | RenameConsole => text::GROUP_TABS,
+                NextTab | PreviousTab | NavigateBack | NavigateForward | CloseTab
+                | RenameConsole => text::GROUP_TABS,
                 FocusLeft | FocusRight | FocusUp | FocusDown | ToggleNavigator
                 | ExplorerCommands | ContextCommands => text::GROUP_PANELS,
                 _ => text::GROUP_APPLICATION,

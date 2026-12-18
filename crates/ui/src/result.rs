@@ -111,6 +111,11 @@ pub struct ResultTab {
     pub chart: Option<crate::chart_view::ChartView>,
     /// The chart columns that the user chose. A new chart of the tab uses them.
     pub chart_spec: Option<crate::chart::ChartSpec>,
+    /// The names of the series that the next chart of the tab hides. An earlier run of
+    /// the same statement, or the chart that the grid replaced, gives them.
+    pub chart_hidden: Vec<String>,
+    /// The panel that chooses the chart columns, while it is open.
+    pub chart_panel: Option<crate::chart_panel::ChartPanel>,
     /// The horizontal scroll bar of the last drawing of the grid. The grid shows it
     /// only while columns are out of view.
     pub column_bar: Option<crate::editor::Scrollbar>,
@@ -122,6 +127,15 @@ pub struct ResultTab {
     /// The statement without the `ORDER BY` of a sort in the database. The next click
     /// orders this statement.
     pub sort_base: Option<String>,
+    /// The conditional formats of the columns, by column name. A new run of the same
+    /// statement keeps them.
+    pub formats: sqln_core::grid::highlight::ColumnFormats,
+    /// The cells that the last auto-refresh changed. They show while the table keeps
+    /// the generation of the refresh.
+    pub refresh_marks: Option<sqln_exec::analysis::RefreshMarks>,
+    /// The hashes of the rows of the earlier run, while an auto-refresh reads the new
+    /// rows. The end of the read turns them into `refresh_marks`.
+    pub refresh_print: Option<sqln_exec::analysis::RefreshPrint>,
 }
 
 /// The fields of the range bar of a Prometheus or a Loki result. `Enter` runs the
@@ -262,10 +276,15 @@ impl ResultTab {
             chart_hint: None,
             chart: None,
             chart_spec: None,
+            chart_hidden: Vec::new(),
+            chart_panel: None,
             column_bar: None,
             sort: None,
             read_order: Vec::new(),
             sort_base: None,
+            formats: Default::default(),
+            refresh_marks: None,
+            refresh_print: None,
         }
     }
 
@@ -385,19 +404,133 @@ impl ResultTab {
 
     /// Shows the chart in place of the grid, or the grid in place of the chart.
     pub fn toggle_chart(&mut self) {
-        self.chart = match self.chart {
-            Some(_) => None,
-            None => Some(self.new_chart()),
+        self.chart = match self.chart.take() {
+            // The grid keeps the names of the hidden series for the next chart.
+            Some(chart) => {
+                self.chart_hidden = chart.hidden_names();
+                None
+            }
+            None => {
+                let mut chart = self.new_chart();
+                chart.hide_by_name(std::mem::take(&mut self.chart_hidden));
+                Some(chart)
+            }
         };
     }
 
     /// Shows the chart with chosen columns.
     pub fn show_chart(&mut self, spec: crate::chart::ChartSpec) {
         self.chart_spec = Some(spec.clone());
+        self.chart_hidden.clear();
         self.chart = Some(crate::chart_view::ChartView::with_spec(
             &self.table,
             Ok(spec),
         ));
+    }
+
+    /// Shows the chart of the next chart type that fits the columns, and returns that
+    /// type. The error explains why no other type fits.
+    pub fn next_chart_kind(&mut self) -> Result<crate::chart::ChartKind, &'static str> {
+        let current = self.chart_columns().ok_or(crate::text::CHART_NO_KIND)?;
+        let next = current.next_kind(&self.table)?;
+        let kind = next.kind;
+        self.show_chart(next);
+        Ok(kind)
+    }
+
+    /// Opens the panel of the chart columns over the chart. It starts from the columns
+    /// in use.
+    pub fn open_chart_panel(&mut self) {
+        let draft = self.chart_columns().unwrap_or_default();
+        self.chart_panel = Some(crate::chart_panel::ChartPanel::new(
+            &self.table,
+            draft,
+            self.chart_spec.clone(),
+        ));
+        self.preview_chart();
+    }
+
+    /// Applies a key to the panel of the chart columns.
+    pub fn on_chart_panel_key(&mut self, key: crate::chart_panel::PanelKey) {
+        if let Some(panel) = &mut self.chart_panel {
+            let step = panel.on_key(key);
+            self.after_panel_step(step);
+        }
+    }
+
+    /// Applies a click on a row of the panel of the chart columns.
+    pub fn on_chart_panel_click(&mut self, row: crate::chart_panel::PanelRow) {
+        if let Some(panel) = &mut self.chart_panel {
+            let step = panel.on_click(row);
+            self.after_panel_step(step);
+        }
+    }
+
+    fn after_panel_step(&mut self, step: crate::chart_panel::PanelStep) {
+        use crate::chart_panel::PanelStep;
+        match step {
+            PanelStep::Moved => {}
+            PanelStep::Changed => self.preview_chart(),
+            PanelStep::Apply => {
+                let Some(panel) = &mut self.chart_panel else {
+                    return;
+                };
+                match panel.check(&self.table) {
+                    Ok(()) => {
+                        let draft = panel.draft.clone();
+                        self.chart_panel = None;
+                        self.show_chart(draft);
+                    }
+                    Err(reason) => panel.reason = Some(reason),
+                }
+            }
+            PanelStep::Cancel => self.close_chart_panel(),
+        }
+    }
+
+    /// Closes the panel of the chart columns without its change.
+    pub fn close_chart_panel(&mut self) {
+        if let Some(panel) = self.chart_panel.take() {
+            (self.chart, self.chart_spec) = panel.into_before(self.chart.take());
+        }
+    }
+
+    /// Draws the draft of the panel in place of the chart. A draft that makes no chart
+    /// keeps the chart on screen and shows its reason in the panel.
+    /// The text of the first interval of the chart that the panel shows, when the chart
+    /// joins the rows of a time X by interval.
+    pub fn chart_first_interval(&self) -> Option<String> {
+        let panel = self.chart_panel.as_ref()?;
+        let chart = self.chart.as_ref()?;
+        if chart.spec.as_ref().ok() != Some(&panel.draft) {
+            return None;
+        }
+        let Some(Ok(data)) = chart.data() else {
+            return None;
+        };
+        data.first_interval(panel.draft.bucket)
+    }
+
+    fn preview_chart(&mut self) {
+        let Some(panel) = &mut self.chart_panel else {
+            return;
+        };
+        let check = panel.check(&self.table);
+        panel.reason = check.err();
+        let shown = self
+            .chart
+            .as_ref()
+            .is_some_and(|chart| chart.spec.as_ref().ok() == Some(&panel.draft));
+        if shown {
+            return;
+        }
+        let spec = match check {
+            Ok(()) => Ok(panel.draft.clone()),
+            Err(reason) if self.chart.is_none() => Err(reason),
+            Err(_) => return,
+        };
+        panel.keep_before(self.chart.take());
+        self.chart = Some(crate::chart_view::ChartView::with_spec(&self.table, spec));
     }
 
     fn new_chart(&self) -> crate::chart_view::ChartView {
@@ -431,6 +564,59 @@ impl ResultTab {
     /// Returns true when the cell of a difference tab changed between its two rows.
     pub fn diff_changed(&self, row: usize, column: usize) -> bool {
         self.diff && sqln_exec::analysis::changed_cell(&self.table, row, column)
+    }
+
+    /// Returns which columns show a mark before the value: a scale step, a changed
+    /// cell, or a changed cell of the difference.
+    pub fn lead_columns(&self) -> Vec<bool> {
+        let count = self.table.columns.len();
+        let mut leads = self.formats.scales(&self.table.columns);
+        let merge = |leads: &mut Vec<bool>, other: Vec<bool>| {
+            for (lead, flag) in leads.iter_mut().zip(other) {
+                *lead |= flag;
+            }
+        };
+        if let Some(marks) = &self.refresh_marks {
+            merge(
+                &mut leads,
+                marks.changed_columns(self.table.generation, count),
+            );
+        }
+        merge(&mut leads, self.edits.changed_columns(count));
+        if self.diff {
+            merge(
+                &mut leads,
+                sqln_exec::analysis::changed_columns(&self.table),
+            );
+        }
+        leads
+    }
+
+    /// Returns true when the last auto-refresh changed the cell.
+    pub fn refresh_changed(&self, row: usize, column: usize) -> bool {
+        self.refresh_marks
+            .as_ref()
+            .is_some_and(|marks| marks.changed_cell(self.table.generation, row, column))
+    }
+
+    /// Returns true when the last auto-refresh added the row.
+    pub fn refresh_added(&self, row: usize) -> bool {
+        self.refresh_marks
+            .as_ref()
+            .is_some_and(|marks| marks.added_row(self.table.generation, row))
+    }
+
+    /// The summary of the last auto-refresh, while its marks show.
+    pub fn refresh_summary(&self) -> Option<String> {
+        let marks = self.refresh_marks.as_ref()?;
+        if marks.generation != self.table.generation || marks.is_empty() {
+            return None;
+        }
+        Some(text::refresh_changes(
+            marks.changed,
+            marks.added.len(),
+            marks.removed,
+        ))
     }
 
     /// Returns the name of the tab.

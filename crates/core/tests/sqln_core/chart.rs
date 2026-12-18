@@ -239,6 +239,7 @@ fn a_chosen_spec_with_a_missing_column_or_value_is_refused() {
         x: Some(9),
         ys: vec![3],
         series: Vec::new(),
+        ..ChartSpec::default()
     };
     assert!(outside.check(&table).is_err());
     let without_value = ChartSpec {
@@ -246,6 +247,7 @@ fn a_chosen_spec_with_a_missing_column_or_value_is_refused() {
         x: Some(2),
         ys: Vec::new(),
         series: Vec::new(),
+        ..ChartSpec::default()
     };
     assert!(without_value.check(&table).is_err());
     let line_without_x = ChartSpec {
@@ -253,6 +255,7 @@ fn a_chosen_spec_with_a_missing_column_or_value_is_refused() {
         x: None,
         ys: vec![3],
         series: Vec::new(),
+        ..ChartSpec::default()
     };
     assert!(line_without_x.check(&table).is_err());
 }
@@ -297,4 +300,293 @@ fn times_read_rfc3339_sql_timestamps_and_dates() {
     assert_eq!(parse_time("2026-12-07").unwrap(), utc - 36_000.0);
     assert!(parse_time("api").is_none());
     assert!(parse_time("10").is_none());
+}
+
+#[test]
+fn axis_ticks_are_round_numbers_that_cover_the_values() {
+    use sqln_core::chart::nice_axis;
+    let ((low, high), ticks) = nice_axis(3.0, 97.0, 6);
+    assert_eq!(ticks, [0.0, 20.0, 40.0, 60.0, 80.0, 100.0]);
+    assert_eq!((low, high), (0.0, 100.0));
+    let ((low, high), ticks) = nice_axis(-0.35, 0.12, 5);
+    assert!(low <= -0.35 && high >= 0.12);
+    assert!(ticks.len() <= 5, "{ticks:?}");
+    assert!(ticks.contains(&0.0), "{ticks:?}");
+    // One value still gives an axis with two ticks.
+    let (_, ticks) = nice_axis(5.0, 5.0, 4);
+    assert!(ticks.len() >= 2, "{ticks:?}");
+}
+
+#[test]
+fn full_values_use_the_chosen_separator_of_the_digit_groups() {
+    use sqln_core::chart::{NumberFormat, THIN_SPACE, full_value};
+    assert_eq!(
+        full_value(-1_234_567.25, NumberFormat::ThinSpace),
+        format!("-1{THIN_SPACE}234{THIN_SPACE}567.25")
+    );
+    assert_eq!(
+        full_value(1_234_567.25, NumberFormat::Comma),
+        "1,234,567.25"
+    );
+    assert_eq!(full_value(1_234_567.25, NumberFormat::Dot), "1.234.567,25");
+    assert_eq!(full_value(1_234_567.25, NumberFormat::Plain), "1234567.25");
+    assert_eq!(full_value(999.0, NumberFormat::Comma), "999");
+    assert_eq!(
+        full_value(1e-18, NumberFormat::Plain),
+        "0.000000000000000001"
+    );
+    assert_eq!(
+        full_value(-1e-18, NumberFormat::Plain),
+        "-0.000000000000000001"
+    );
+    assert_eq!(
+        full_value(1e-300, NumberFormat::Plain),
+        format!("0.{}1", "0".repeat(299))
+    );
+    assert_eq!(unicode_width::UnicodeWidthChar::width(THIN_SPACE), Some(1));
+}
+
+fn sales() -> ResultTable {
+    use Value::{Number, Text};
+    table(
+        &["region", "day", "sales"],
+        &[
+            vec![Text("north"), Text("2026-12-07T10:00:00Z"), Number("10")],
+            vec![Text("south"), Text("2026-12-07T11:00:00Z"), Number("4")],
+            vec![Text("north"), Text("2026-12-08T09:00:00Z"), Number("6")],
+            vec![Text("east"), Text("2026-12-14T09:00:00Z"), Number("30")],
+        ],
+    )
+}
+
+fn bars_of(spec: ChartSpec, table: &ResultTable) -> Vec<(String, f64, usize)> {
+    let budget = Arc::new(Budget::new(1024 * 1024));
+    let mut chart = ChartBuild::new(spec, table);
+    build(&mut chart, table, &budget)
+        .bars
+        .iter()
+        .map(|bar| (bar.label.clone(), bar.value, bar.series))
+        .collect()
+}
+
+#[test]
+fn each_aggregate_joins_the_bars_of_one_label() {
+    use sqln_core::chart::Aggregate;
+    let table = sales();
+    let spec = |aggregate| ChartSpec {
+        kind: ChartKind::Bar,
+        x: Some(0),
+        ys: vec![2],
+        aggregate,
+        ..ChartSpec::default()
+    };
+    let values = |aggregate| -> Vec<(String, f64)> {
+        bars_of(spec(aggregate), &table)
+            .into_iter()
+            .map(|(label, value, _)| (label, value))
+            .collect()
+    };
+    let expect = |rows: &[(&str, f64)]| -> Vec<(String, f64)> {
+        rows.iter()
+            .map(|(label, value)| ((*label).to_owned(), *value))
+            .collect()
+    };
+    assert_eq!(
+        values(Aggregate::None),
+        expect(&[
+            ("north", 10.0),
+            ("south", 4.0),
+            ("north", 6.0),
+            ("east", 30.0)
+        ])
+    );
+    assert_eq!(
+        values(Aggregate::Sum),
+        expect(&[("north", 16.0), ("south", 4.0), ("east", 30.0)])
+    );
+    assert_eq!(
+        values(Aggregate::Mean),
+        expect(&[("north", 8.0), ("south", 4.0), ("east", 30.0)])
+    );
+    assert_eq!(
+        values(Aggregate::Min),
+        expect(&[("north", 6.0), ("south", 4.0), ("east", 30.0)])
+    );
+    assert_eq!(
+        values(Aggregate::Max),
+        expect(&[("north", 10.0), ("south", 4.0), ("east", 30.0)])
+    );
+    // A count needs no value column.
+    let count = ChartSpec {
+        ys: Vec::new(),
+        ..spec(Aggregate::Count)
+    };
+    assert_eq!(count.check(&table), Ok(()));
+    let counted: Vec<f64> = bars_of(count, &table)
+        .into_iter()
+        .map(|bar| bar.1)
+        .collect();
+    assert_eq!(counted, [2.0, 1.0, 1.0]);
+}
+
+#[test]
+fn an_interval_groups_the_times_in_utc_with_weeks_from_monday() {
+    use sqln_core::chart::{Aggregate, Bucket, bucket_start};
+    let time = |text: &str| parse_time(text).unwrap();
+    // 2026-12-09 is a Wednesday.
+    let wednesday = time("2026-12-09T15:30:00Z");
+    assert_eq!(
+        bucket_start(wednesday, Bucket::Week, 60.0),
+        time("2026-12-07T00:00:00Z")
+    );
+    assert_eq!(
+        bucket_start(wednesday, Bucket::Month, 60.0),
+        time("2026-12-01T00:00:00Z")
+    );
+    assert_eq!(
+        bucket_start(wednesday, Bucket::Day, 60.0),
+        time("2026-12-09T00:00:00Z")
+    );
+    assert_eq!(
+        bucket_start(wednesday, Bucket::Hour, 60.0),
+        time("2026-12-09T15:00:00Z")
+    );
+    let table = sales();
+    let budget = Arc::new(Budget::new(1024 * 1024));
+    let spec = ChartSpec {
+        kind: ChartKind::Line,
+        x: Some(1),
+        ys: vec![2],
+        aggregate: Aggregate::Sum,
+        bucket: Bucket::Week,
+        ..ChartSpec::default()
+    };
+    let mut chart = ChartBuild::new(spec, &table);
+    let data = build(&mut chart, &table, &budget);
+    assert_eq!(
+        data.series[0].points,
+        [
+            (time("2026-12-07T00:00:00Z"), 20.0),
+            (time("2026-12-14T00:00:00Z"), 30.0)
+        ]
+    );
+    // The first interval shows its weekday for a day or a week.
+    assert_eq!(
+        data.first_interval(Bucket::Week).as_deref(),
+        Some("2026-12-07 (Mon)")
+    );
+    use sqln_core::chart::bucket_example;
+    assert_eq!(
+        bucket_example(wednesday, Bucket::Day, 60.0),
+        "2026-12-09 (Wed)"
+    );
+    assert_eq!(
+        bucket_example(
+            bucket_start(wednesday, Bucket::Hour, 60.0),
+            Bucket::Hour,
+            60.0
+        ),
+        "2026-12-09 15:00"
+    );
+    assert_eq!(bucket_example(wednesday, Bucket::Month, 60.0), "2026-12");
+    // Without an interval the chart has no first interval.
+    let spec = ChartSpec {
+        kind: ChartKind::Line,
+        x: Some(1),
+        ys: vec![2],
+        ..ChartSpec::default()
+    };
+    let mut chart = ChartBuild::new(spec, &table);
+    assert_eq!(build(&mut chart, &table, &budget).first, None);
+}
+
+#[test]
+fn bars_follow_the_chosen_order_and_group_by_series() {
+    use sqln_core::chart::{Aggregate, BarOrder};
+    let table = sales();
+    let spec = |order| ChartSpec {
+        kind: ChartKind::Bar,
+        x: Some(0),
+        ys: vec![2],
+        aggregate: Aggregate::Sum,
+        order,
+        ..ChartSpec::default()
+    };
+    let labels = |order| -> Vec<String> {
+        bars_of(spec(order), &table)
+            .into_iter()
+            .map(|bar| bar.0)
+            .collect()
+    };
+    assert_eq!(labels(BarOrder::Rows), ["north", "south", "east"]);
+    assert_eq!(labels(BarOrder::Value), ["east", "north", "south"]);
+    assert_eq!(labels(BarOrder::Label), ["east", "north", "south"]);
+    // Two value columns give two bars for each label, one for each series.
+    let table = {
+        use Value::{Number, Text};
+        self::table(
+            &["region", "sales", "costs"],
+            &[
+                vec![Text("north"), Number("10"), Number("7")],
+                vec![Text("south"), Number("4"), Number("5")],
+            ],
+        )
+    };
+    let grouped = ChartSpec {
+        kind: ChartKind::Bar,
+        x: Some(0),
+        ys: vec![1, 2],
+        ..ChartSpec::default()
+    };
+    let budget = Arc::new(Budget::new(1024 * 1024));
+    let mut chart = ChartBuild::new(grouped, &table);
+    let data = build(&mut chart, &table, &budget);
+    assert_eq!(data.bar_series.len(), 2);
+    let first: Vec<(&str, usize)> = data
+        .bars
+        .iter()
+        .take(2)
+        .map(|bar| (bar.label.as_str(), bar.series))
+        .collect();
+    assert_eq!(first, [("north", 0), ("north", 1)]);
+}
+
+#[test]
+fn column_kinds_and_the_next_chart_type_follow_the_columns() {
+    use sqln_core::chart::{ColumnKind, column_kinds};
+    let table = sales();
+    assert_eq!(
+        column_kinds(&table),
+        [
+            ColumnKind::Text { distinct: 3 },
+            ColumnKind::Time,
+            ColumnKind::Number
+        ]
+    );
+    let line = ChartSpec {
+        kind: ChartKind::Line,
+        x: Some(1),
+        ys: vec![2],
+        ..ChartSpec::default()
+    };
+    let bars = line.next_kind(&table).unwrap();
+    assert_eq!(
+        (bars.kind, bars.x, bars.ys.clone()),
+        (ChartKind::Bar, Some(1), vec![2])
+    );
+    let volume = bars.next_kind(&table).unwrap();
+    assert_eq!(volume.kind, ChartKind::Volume);
+    // The volume keeps the value columns, so the next line has them again.
+    assert_eq!(volume.next_kind(&table).unwrap(), line);
+    // Bars over a text X have no other type that fits.
+    let text_bars = ChartSpec {
+        kind: ChartKind::Bar,
+        x: Some(0),
+        ys: vec![2],
+        ..ChartSpec::default()
+    };
+    assert_eq!(
+        text_bars.next_kind(&table),
+        Err(sqln_core::text::CHART_NO_KIND)
+    );
 }

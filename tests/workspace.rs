@@ -401,7 +401,7 @@ fn hold_a_session_in_a_catalog_read(f: &mut Fixture, sessions: &Sessions) {
     f.prefix('l');
     sessions.hold_catalog.store(true, Ordering::SeqCst);
     f.run("SELECT 1;");
-    f.pump_sees("● server");
+    f.pump_sees("● serv");
     f.navigator();
     f.code(KeyCode::Right);
     f.pump_sees("Pool 1/5");

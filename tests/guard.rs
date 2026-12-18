@@ -18,6 +18,7 @@ use sqln::connector::target::parse_uri;
 use sqln::form::{ConnectionForm, Field};
 use sqln::sql::{Dialect, changes_state, lacks_where};
 use sqln::store::config::{self, ConnectionEntry};
+use sqln::ui::text;
 use sqln::ui::theme::Theme;
 
 const TITLE: &str = "Confirm the run";
@@ -647,4 +648,95 @@ impl crate::common::Drive for Run {
     fn app_mut(&mut self) -> &mut App {
         &mut self.app
     }
+}
+
+impl Run {
+    /// Waits until the transaction of the console ends.
+    fn transaction_ends(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.app.console().transaction != sqln::connector::TransactionState::None {
+            self.app.drain_events();
+            assert!(Instant::now() < deadline, "the transaction did not end");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+/// Adds the default row limit plus one row.
+const ADD_1001_ROWS: &str = "INSERT INTO t WITH RECURSIVE n(x) AS \
+    (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 1001) SELECT x FROM n";
+
+#[test]
+fn a_production_write_above_the_row_limit_asks_commit_or_rollback() {
+    let mut run = Run::new("guard-row-limit.db", |definition| {
+        definition.production = true;
+    });
+    run.run(ADD_1001_ROWS);
+    // The question of production comes first.
+    run.press(KeyCode::Right);
+    run.press(KeyCode::Enter);
+    run.idle();
+    let screen = run.screen();
+    assert!(screen.contains(text::TITLE_ROW_LIMIT), "{screen}");
+    assert!(screen.contains("The run changed 1001 rows"), "{screen}");
+    assert!(screen.contains("The limit is 1000 rows."), "{screen}");
+    assert_eq!(
+        run.app.console().transaction,
+        sqln::connector::TransactionState::Open
+    );
+
+    // Esc chooses Rollback.
+    run.press(KeyCode::Esc);
+    run.transaction_ends();
+    assert_eq!(run.rows(), 3);
+
+    run.press(KeyCode::F(5));
+    run.press(KeyCode::Right);
+    run.press(KeyCode::Enter);
+    run.idle();
+    run.press(KeyCode::Right);
+    run.press(KeyCode::Enter);
+    run.transaction_ends();
+    assert_eq!(run.rows(), 1004);
+}
+
+#[test]
+fn a_production_script_with_its_own_transaction_gets_no_wrap_or_limit() {
+    let mut run = Run::new("guard-row-limit-transaction.db", |definition| {
+        definition.production = true;
+    });
+    let sql = format!("BEGIN; {ADD_1001_ROWS}; COMMIT;");
+    run.write(&sql);
+    run.app.on_event(Event::Key(shift(KeyCode::F(5))));
+    run.idle();
+    // The production question comes before the run.
+    let screen = run.screen();
+    assert!(screen.contains(TITLE), "{screen}");
+    run.press(KeyCode::Right);
+    run.press(KeyCode::Enter);
+    run.idle();
+    let screen = run.screen();
+    assert!(!screen.contains(text::TITLE_ROW_LIMIT), "{screen}");
+    assert_eq!(run.rows(), 1004);
+    assert_eq!(
+        run.app.console().transaction,
+        sqln::connector::TransactionState::None
+    );
+}
+
+#[test]
+fn a_production_write_at_the_row_limit_commits_without_a_question() {
+    let mut run = Run::new("guard-row-limit-under.db", |definition| {
+        definition.production = true;
+    });
+    run.run("UPDATE t SET a = a + 1 WHERE a > 0");
+    run.press(KeyCode::Right);
+    run.press(KeyCode::Enter);
+    run.idle();
+    let screen = run.screen();
+    assert!(!screen.contains(text::TITLE_ROW_LIMIT), "{screen}");
+    assert_eq!(
+        run.app.console().transaction,
+        sqln::connector::TransactionState::None
+    );
 }

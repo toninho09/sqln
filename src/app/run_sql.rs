@@ -196,6 +196,8 @@ impl App {
             live: false,
             skip_audit: false,
             copy_input: None,
+            row_limit: None,
+            row_limit_unattended: false,
         };
         let revision = console.editor.revision();
         let console = console.id;
@@ -385,6 +387,8 @@ impl App {
                     live: true,
                     skip_audit: false,
                     copy_input: self.pending.copy_file.take(console.id),
+                    row_limit: self.production_row_limit(connection, &plan, manual),
+                    row_limit_unattended: false,
                 };
                 let console = &self.tabs.consoles[index];
                 let revision = console.editor.revision();

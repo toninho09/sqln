@@ -524,6 +524,24 @@ impl CatalogRead for SqliteSession {
     }
 }
 
+/// Creates a new SQLite file from a script. The rows go to a temporary file first, so a
+/// failure leaves no half file. An existing file is refused.
+pub fn create_file(path: &std::path::Path, script: &str) -> Result<(), String> {
+    if path.exists() {
+        return Err(format!("The file exists: {}", path.display()));
+    }
+    let temporary = path.with_extension("db.tmp");
+    let _ = std::fs::remove_file(&temporary);
+    let written = Connection::open(&temporary)
+        .and_then(|connection| connection.execute_batch(script))
+        .map_err(|error| error.to_string())
+        .and_then(|()| std::fs::rename(&temporary, path).map_err(|error| error.to_string()));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

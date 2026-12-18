@@ -103,6 +103,8 @@ pub enum NameTarget {
     NewFolder(ConnectionId),
     /// A folder of the explorer.
     Folder(FolderRef),
+    /// A new snippet with this SQL text.
+    Snippet(String),
 }
 
 pub struct NamePrompt {

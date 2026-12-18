@@ -1,6 +1,6 @@
 # SQLN — Feature map
 
-<!-- Agents: this file is long. Read the map, then one feature: scripts/doc-section.sh docs/FEATURE-MAP.md '## Map', then '<feature name>'. -->
+<!-- Agents: this file is long. Read the map, then one feature: scripts/doc-section.sh docs/FEATURE-MAP.md '<number>. <feature>'. -->
 
 ## State of this document
 
@@ -10,46 +10,51 @@ File paths start at the repository root. The system vault is `crates/vault/src/l
 
 ## Map
 
-| # | Feature | Main files |
-|---|---|---|
-| 1 | Application shell and main loop | `src/app.rs`, `src/app/state.rs`, `src/app/main_loop.rs`, `src/app/events.rs`, `src/app/draw.rs`, `src/app/modal.rs`, `src/app/modal/`, `src/app/keys.rs`, `src/app/keys/chain.rs`, `src/app/mouse.rs`, `src/app/mouse/windows.rs`, `src/app/mouse/context.rs`, `src/app/hints.rs`, `src/app/close.rs`, `src/terminal.rs` |
-| 2 | Key map and discovery | `crates/core/src/input.rs`, `crates/core/src/input/*.rs`, `src/app/commands.rs`, `crates/ui/src/ui/which_key.rs`, `crates/ui/src/palette.rs`, `crates/core/src/filter_list.rs`, `crates/ui/src/settings/shortcuts.rs`, `src/app/menus.rs`, `src/app/search.rs`, `src/app/key_help.rs`, `crates/core/src/text/`, `crates/ui/src/ui/text.rs`, `crates/ui/src/ui/text/*.rs` |
-| 3 | Navigator and tree filter | `crates/exec/src/navigator.rs`, `crates/exec/src/navigator/*.rs`, `crates/ui/src/ui/navigator.rs`, `crates/core/src/catalog.rs`, `crates/ui/src/generate.rs`, `crates/exec/src/arrange.rs`, `src/app/folders.rs` |
-| 4 | Connections and connection form | `crates/exec/src/connection.rs`, `crates/ui/src/form.rs`, `crates/ui/src/form/*.rs`, `crates/ui/src/ui/form.rs`, `src/app/connections.rs`, `src/app/connections/*.rs`, `crates/session/src/connector/target.rs`, `crates/session/src/connector/target/*.rs`, `crates/session/src/connector/token.rs` |
-| 5 | Database connectors | `crates/session/src/connector/mod.rs`, `crates/session/src/connector/*.rs`, `crates/session/src/connector/tunnel.rs`, `crates/lang/src/kafka.rs`, `crates/lang/src/kafka/*.rs`, `crates/postgres/src/postgres.rs`, `crates/postgres/src/postgres/*.rs` (`crates/postgres/src/postgres/copy.rs`: COPY with the client), `crates/mysql/src/mysql.rs`, `crates/sqlite/src/sqlite.rs`, `crates/duckdb/src/duckdb.rs`, `crates/redis/src/redis.rs`, `crates/redis/src/redis/live.rs`, `crates/kafka/src/kafka.rs`, `crates/kafka/src/kafka/*.rs`, `crates/databricks/src/databricks.rs`, `crates/databricks/src/databricks/*.rs`, `crates/mongodb/src/mongodb.rs`, `crates/mongodb/src/mongodb/*.rs`, `crates/cassandra/src/cassandra.rs`, `crates/cassandra/src/cassandra/*.rs`, `crates/http/src/clickhouse.rs`, `crates/http/src/libsql.rs`, `crates/http/src/elasticsearch.rs`, `crates/http/src/prometheus.rs`, `crates/http/src/loki.rs` and their folders (sqln-http, one feature each), `crates/connector/src/connector.rs` |
-| 6 | Connection pool | `crates/session/src/pool.rs` |
-| 7 | Script execution | `crates/runtime/src/exec/mod.rs`, `crates/runtime/src/exec/runner.rs` (with `crates/runtime/src/exec/runner/admission.rs`, `crates/runtime/src/exec/runner/statement.rs`), `crates/core/src/sink.rs`, `crates/core/src/progress.rs`, `crates/ui/src/console.rs` (with `crates/ui/src/console/events.rs`, `crates/ui/src/console/view.rs`) |
-| 8 | Query plan | `crates/exec/src/plan.rs`, `crates/ui/src/console.rs`, `crates/ui/src/result.rs`, `src/app/run_sql.rs`, `src/app/profile.rs`, `crates/store/src/store/profile.rs`, `crates/sql/src/sql/fingerprint.rs` |
-| 9 | Messages command history | `crates/exec/src/command_log.rs`, `crates/session/src/trace.rs`, `crates/core/src/limited.rs`, `crates/ui/src/console.rs`, `crates/ui/src/ui/messages.rs`, `crates/runtime/src/exec/runner.rs` |
-| 10 | Result differences | `crates/exec/src/analysis.rs`, `crates/exec/src/analysis/diff.rs`, `src/app/analysis.rs`, `crates/ui/src/console.rs`, `crates/ui/src/result.rs` |
-| 11 | Run protection | `src/app/guard.rs`, `crates/sql/src/sql/classify.rs`, `crates/sql/src/sql/no_where.rs` |
-| 12 | Transactions | `crates/runtime/src/exec/runner.rs`, `crates/ui/src/ui/statusline.rs` |
-| 13 | SQL editor | `crates/ui/src/editor/mod.rs`, `crates/ui/src/editor/suggestions.rs`, `crates/ui/src/editor/marks.rs`, `crates/ui/src/editor/pointer.rs`, `crates/ui/src/editor/replace.rs`, `crates/ui/src/editor/conventional.rs`, `crates/ui/src/editor/undo.rs`, `crates/ui/src/editor/buffer.rs`, `crates/ui/src/editor/search.rs`, `crates/core/src/find.rs` |
-| 14 | Query parameters | `crates/ui/src/parameters.rs`, `crates/sql/src/sql/parameters.rs`, `crates/ui/src/ui/parameters.rs`, `crates/postgres/src/postgres/text_io.rs`, `crates/postgres/src/postgres/parameters.rs`, `crates/runtime/src/exec/runner.rs` |
-| 15 | SQL analysis and formatter | `crates/sql/src/sql/lexer.rs`, `crates/sql/src/sql/statement.rs`, `crates/sql/src/sql/classify.rs`, `crates/sql/src/sql/no_where.rs`, `crates/sql/src/sql/format.rs`, `crates/sql/src/sql/request.rs`, `crates/sql/src/sql/cql.rs`, `crates/lang/src/mongodb/*.rs`, `crates/lang/src/{elasticsearch,loki,prometheus}/*.rs` (registered by `sqln_lang::install`) |
-| 16 | Autocomplete | `crates/exec/src/complete/mod.rs`, `crates/exec/src/complete/context.rs`, `crates/exec/src/complete/grammar.rs`, `crates/exec/src/complete/vocabulary.rs`, `crates/exec/src/complete/keywords.rs`, `crates/exec/src/complete/items.rs`, `crates/exec/src/complete/kafka.rs`, `crates/exec/src/complete/mongodb.rs`, `crates/exec/src/complete/elasticsearch.rs`, `crates/exec/src/complete/prometheus.rs`, `crates/exec/src/complete/loki.rs`, `crates/exec/src/complete/selector.rs`, `crates/core/src/catalog.rs` |
-| 17 | AI completion | `crates/exec/src/ai/`, `src/app/ai/mod.rs`, `crates/ui/src/editor/ai.rs`, `crates/runtime/src/exec/ai.rs`, `crates/ui/src/prompt.rs`, `crates/ui/src/ui/prompt.rs` |
-| 18 | AI explanations | `crates/exec/src/ai/explain.rs`, `crates/exec/src/ai/client.rs`, `crates/exec/src/command_log.rs`, `src/app/ai/explain.rs`, `crates/ui/src/console.rs` |
-| 19 | Catalog and structure tab | `crates/core/src/catalog.rs`, `crates/sql/src/structure.rs` |
-| 20 | Server sessions | `crates/sql/src/structure.rs`, `crates/ui/src/table.rs`, `crates/exec/src/table_sql.rs`, `src/app/tables.rs`, `src/app/tables/structure.rs` |
-| 21 | ER diagram | `crates/exec/src/diagram/mod.rs`, `crates/exec/src/diagram/sql.rs`, `crates/exec/src/diagram/layout.rs`, `crates/exec/src/diagram/mermaid.rs`, `crates/exec/src/diagram/svg.rs`, `crates/ui/src/diagram_tab.rs`, `crates/ui/src/ui/diagram.rs`, `src/app/diagram/mod.rs`, `src/app/modal/diagram_save.rs` |
-| 22 | Structure and data compare | `crates/exec/src/compare/mod.rs`, `crates/exec/src/compare/sql.rs`, `crates/exec/src/compare/schema.rs`, `crates/exec/src/compare/ddl.rs`, `crates/exec/src/compare/data.rs`, `crates/exec/src/compare/form.rs`, `crates/ui/src/compare_tab.rs`, `crates/ui/src/ui/compare.rs`, `src/app/compare/mod.rs` |
-| 23 | DDL of an object | `crates/exec/src/definition.rs`, `src/app/definition.rs`, `crates/exec/src/compare/ddl.rs`, `crates/exec/src/compare/sql.rs` |
-| 24 | Results grid | `crates/ui/src/result.rs`, `crates/core/src/grid/mod.rs`, `crates/core/src/grid/row.rs`, `crates/core/src/grid/budget.rs`, `crates/core/src/grid/search.rs`, `crates/core/src/grid/tsv.rs`, `crates/core/src/grid/json.rs`, `crates/core/src/clipboard.rs` |
-| 25 | Table view and key navigation | `crates/ui/src/table.rs`, `crates/exec/src/table_sql.rs`, `src/app/tables.rs`, `src/app/tables/*.rs`, `crates/ui/src/ui/table.rs` |
-| 26 | Grid editing | `crates/exec/src/data_edit.rs`, `crates/ui/src/edit_form.rs`, `src/app/data_edit/mod.rs`, `crates/runtime/src/exec/runner/data_edit.rs`, `crates/ui/src/ui/data_edit.rs`, `crates/ui/src/ui/console.rs` (with `crates/ui/src/ui/console/grid.rs` and `crates/ui/src/ui/console/dialogs.rs`), `crates/core/src/grid/binary.rs` |
-| 27 | Export and file explorer | `crates/export/src/lib.rs`, `crates/export/src/copy.rs`, `crates/export/src/markdown.rs`, `crates/export/src/parquet.rs`, `crates/export/src/xlsx.rs`, `crates/ui/src/export_form.rs`, `crates/ui/src/ui/export.rs`, `src/app/export/mod.rs`, `src/app/export/runs.rs`, `crates/ui/src/browser.rs`, `crates/ui/src/ui/browser.rs`, `src/app/browse.rs` |
-| 28 | Import | `crates/exec/src/import/mod.rs`, `crates/exec/src/import/delimited.rs`, `crates/exec/src/import/json.rs`, `crates/exec/src/import/statement.rs`, `crates/exec/src/import/feed.rs`, `crates/exec/src/import/infer.rs`, `crates/ui/src/import_form.rs`, `crates/runtime/src/exec/runner/import.rs`, `src/app/import/mod.rs`, `crates/ui/src/ui/import.rs` |
-| 29 | Query history | `crates/ui/src/history.rs`, `crates/store/src/store/history.rs`, `src/app/history/mod.rs`, `crates/ui/src/ui/history.rs` |
-| 30 | Folders and configuration | `crates/store/src/store/mod.rs`, `crates/store/src/store/config.rs`, `crates/store/src/store/config/*.rs`, `crates/store/src/store/file.rs`, `src/app/persist.rs` (with `src/app/persist/configuration.rs`, `src/app/persist/settings.rs`, `src/app/persist/consoles.rs`, `src/app/persist/exit.rs`), `src/app/persist/saves.rs`, `crates/ui/src/settings.rs` (with `crates/ui/src/settings/fields.rs`), `crates/ui/src/ui/settings.rs` |
-| 31 | Console saving and saved consoles | `crates/store/src/script_file.rs`, `crates/store/src/script_file/external.rs`, `crates/store/src/store/scripts.rs`, `crates/store/src/store/workspace.rs`, `src/app/scripts/mod.rs`, `src/app/sql_file/mod.rs`, `src/app/conflicts/mod.rs`, `crates/ui/src/ui/conflicts.rs`, `crates/ui/src/prompt.rs`, `crates/ui/src/ui/prompt.rs`, `src/app/session.rs` |
-| 32 | Credentials and trust | `crates/store/src/creds.rs`, `crates/vault/src/lib.rs`, `crates/store/src/trust.rs`, `src/app/auth.rs`, `src/app/auth/*.rs`, `crates/ui/src/prompt.rs`, `crates/ui/src/ui/prompt.rs` |
-| 33 | Appearance and themes | `crates/ui/src/ui/theme.rs`, `crates/ui/src/ui/schemes.rs` (with `crates/ui/src/ui/schemes/builtin.rs`), `crates/ui/src/ui/icons.rs`, `crates/ui/src/ui/statusline.rs`, `crates/core/src/wrap.rs` |
-| 34 | Operation and diagnostics | `src/main.rs`, `src/cli.rs`, `src/terminal.rs`, `crates/core/src/log.rs` |
-| 35 | Local MCP assistant | `crates/agent/`, `src/mcp.rs`, `src/app/agent/`, `crates/ui/src/editor/agent.rs`, `crates/ui/src/ui/agent.rs`; see [MCP](MCP.md) |
-| 36 | Auto-refresh | `src/app/auto_refresh/mod.rs`, `crates/ui/src/console.rs`, `crates/ui/src/table.rs`, `src/app/persist.rs` (with `src/app/persist/configuration.rs`, `src/app/persist/settings.rs`, `src/app/persist/consoles.rs`, `src/app/persist/exit.rs`), `src/app/commands.rs`, `crates/ui/src/ui/statusline.rs`, `crates/ui/src/ui/table.rs` |
-| 37 | Commands without the interface | `src/batch.rs`, `src/batch/auth.rs`, `src/batch/describe.rs`, `src/batch/watch.rs`, `src/batch/check.rs`, `src/batch/output.rs`, `src/main.rs`, `crates/runtime/src/exec/runner.rs`, `src/app/export/mod.rs` |
-| 38 | Transfer between connections | `crates/exec/src/transfer.rs`, `crates/ui/src/transfer_form.rs`, `crates/ui/src/transfer_tab.rs`, `crates/ui/src/ui/transfer.rs`, `src/app/transfer.rs`, `src/app/modal/transfer.rs` |
+Read only the section of the feature: `scripts/doc-section.sh docs/FEATURE-MAP.md '<number>. <feature>'`. Its "Files:" line lists the main files.
+
+| # | Feature |
+|---|---|
+| 1 | Application shell and main loop |
+| 2 | Key map and discovery |
+| 3 | Navigator and tree filter |
+| 4 | Connections and connection form |
+| 5 | Database connectors |
+| 6 | Connection pool |
+| 7 | Script execution |
+| 8 | Query plan |
+| 9 | Messages command history |
+| 10 | Result differences |
+| 11 | Run protection |
+| 12 | Transactions |
+| 13 | SQL editor |
+| 14 | Query parameters |
+| 15 | SQL analysis and formatter |
+| 16 | Autocomplete |
+| 17 | AI completion |
+| 18 | AI explanations |
+| 19 | Catalog and structure tab |
+| 20 | Server sessions |
+| 21 | ER diagram |
+| 22 | Structure and data compare |
+| 23 | DDL of an object |
+| 24 | Results grid |
+| 25 | Table view and key navigation |
+| 26 | Grid editing |
+| 27 | Export and file explorer |
+| 28 | Import |
+| 29 | Query history |
+| 30 | Folders and configuration |
+| 31 | Console saving and saved consoles |
+| 32 | Credentials and trust |
+| 33 | Appearance and themes |
+| 34 | Operation and diagnostics |
+| 35 | Local MCP assistant |
+| 36 | Auto-refresh |
+| 37 | Commands without the interface |
+| 38 | Transfer between connections |
+| 39 | Snippets |
+| 40 | Demo database |
+| 41 | Table form |
 
 ## 1. Application shell and main loop
 
@@ -59,7 +64,7 @@ Files: `src/app.rs`, `src/app/state.rs`, `src/app/main_loop.rs`, `src/app/events
 
 ## 2. Key map and discovery
 
-Files: `crates/core/src/input.rs`, `src/app/commands.rs`, `src/app/keys.rs`, `src/app/menus.rs`, `src/app/key_help.rs`, `src/app/hints.rs`, `crates/ui/src/ui/which_key.rs`, `crates/ui/src/palette.rs`, `crates/core/src/filter_list.rs`, `crates/core/src/text/`, `crates/ui/src/ui/text.rs`, `crates/ui/src/ui/text/*.rs`.
+Files: `crates/core/src/input.rs`, `src/app/commands.rs`, `src/app/keys.rs`, `src/app/menus.rs`, `src/app/key_help.rs`, `src/app/hints.rs`, `crates/ui/src/ui/which_key.rs`, `crates/ui/src/palette.rs`, `crates/core/src/filter_list.rs`, `crates/core/src/text/`, `crates/ui/src/ui/text.rs`, `crates/ui/src/ui/text/*.rs`, `crates/core/src/input/*.rs`, `crates/ui/src/settings/shortcuts.rs`, `src/app/search.rs`.
 
 `input` maps each key to an action in each focus region. It supports multi-key sequences and reads the user `keymap` rules from `config.json`. `Ctrl+W` opens the prefix menu (`ui/which_key`) with the second keys in groups. `fits_cursor` keeps the commands that have an effect now and belong to the panel of the cursor, and the keys of the other commands keep their action. `Ctrl+W Tab` opens its explorer page: `explorer_commands` lists what acts on the current row, and a key of the page goes through the `Navigator` region of the key map, so the page needs no bindings of its own. `Ctrl+W Space` opens the functional commands of the current panel with effective local shortcuts. `app/commands` shares availability, ordering, and target labels between discovery paths; `Action` remains the catalog. The palette includes editor and grid commands and keeps actions without shortcuts. Explorer row actions require explorer focus; add connection and scripts remain global. `filter_list` matches label, key, action name, and technical aliases. The normal hint row reserves the palette shortcut and fits more whole commands as width grows. The palette also goes to each relation of a catalog in memory and to each saved console (`app/menus`); it connects nothing. `app/search` builds **Search every connection** (`Ctrl+W G`) on the same window: columns, objects, console text, and the history of all connections arrive in slices from a blocking task, and `Palette::search` drops a slice of an older search. The same list filter core serves the history window. `ui/text` keeps all interface text in one file. A new console without text shows the first screen (`ui/welcome`), with the main keys, and the first character ends it. Without a tab, the same widget draws the home screen with a logo: the active console is then the hidden console, `App::home` is true, and `home_allows` keeps only the explorer commands and the commands that need no tab.
 
@@ -67,7 +72,7 @@ Files: `crates/core/src/input.rs`, `src/app/commands.rs`, `src/app/keys.rs`, `sr
 
 Files: `crates/exec/src/navigator.rs`, `crates/exec/src/navigator/*.rs`, `crates/ui/src/ui/navigator.rs`, `crates/core/src/catalog.rs`, `crates/ui/src/generate.rs`, `crates/exec/src/arrange.rs`, `src/app/folders.rs`.
 
-The navigator shows the tree of connections, consoles, schemas, relations, columns, and the groups of the other objects of a schema. `Connection::consoles` holds the console rows, so a read of the tree does not read the disk. `refresh_tree_consoles` rebuilds them after a change of a console, only for the connections open in the tree. `/` filters the tree in memory, from the loaded catalogs, and opens no connection. `g` lists the SQL templates of a relation and the **DDL** entry, and the application inserts the generated text. `y` copies the row name without quotes. An object copy omits routine arguments and the table of a trigger.
+The navigator shows the tree of connections, consoles, schemas, relations, columns, and the groups of the other objects of a schema. `Connection::consoles` holds the console rows, so a read of the tree does not read the disk. `refresh_tree_consoles` rebuilds them after a change of a console, only for the connections open in the tree. `/` filters the tree in memory, from the loaded catalogs, and opens no connection. A list shows `LIST_STEP` (50) items and a `RowKind::More` row; `Navigator::show_more` adds the next step, and the filter keeps its own counts. The row above a cut list shows `(50 of 5000)` from `Row::cut`. `Features::prefix_folders` puts Prometheus metrics (prefix up to `_`) and Kafka topics (prefix up to `.`) in `RowKind::Prefix` folders of `PREFIX_MIN` (10) or more, and `Features::shared_parts` with `short_name` write Loki streams without the labels that all streams share. The drawing cuts a long name with `…` and returns the full name of the cursor row for the status line. `g` lists the SQL templates of a relation and the **DDL** entry, and the application inserts the generated text. `y` copies the row name without quotes. An object copy omits routine arguments and the table of a trigger.
 
 `RowKind::Folder` is a folder of saved connections, with its first connection as `Row::connection`. `arrange::top_items` puts a folder at the place of its first connection and gathers its other connections, in one scope. `Row::in_folder` adds one indent level, and `Row::depth` stays the level below the connection, so the cursor key does not change. Each move gives an `Arrangement`: the new order of one file. `App::arrange` writes it with `Change::Arrange`, and then applies it in memory. A refusal or a failed write changes nothing. `apply_connections` sorts the list in the order of the files, so a reload shows the new order. The closed folders go to `workspace.json` with the layout.
 
@@ -75,14 +80,14 @@ The navigator shows the tree of connections, consoles, schemas, relations, colum
 
 ## 4. Connections and connection form
 
-Files: `crates/exec/src/connection.rs`, `crates/ui/src/form.rs`, `crates/ui/src/form/*.rs`, `crates/ui/src/ui/form.rs`, `src/app/connections.rs`, `src/app/connections/*.rs`, `crates/session/src/connector/target.rs`, `crates/session/src/connector/target/*.rs`.
+Files: `crates/exec/src/connection.rs`, `crates/ui/src/form.rs`, `crates/ui/src/form/*.rs`, `crates/ui/src/ui/form.rs`, `src/app/connections.rs`, `src/app/connections/*.rs`, `crates/session/src/connector/target.rs`, `crates/session/src/connector/target/*.rs`, `crates/session/src/connector/token.rs`.
 
 `Definition` holds the connection settings, and `Source` selects a SQLite file, a DuckDB file, or a network target. A network connection can hold a command that runs before it (**Run before connecting**, `preConnect`); `connector/tunnel::check` gives the rules of the form and of `config.json`. A PostgreSQL or MySQL connection can instead hold a password command (**Password command**, `passwordCommand`): `crates/session/src/connector/token.rs` runs it at each new session, and `Definition::trusted_command` gives the text that the trust step confirms.
 `ConnectionKey` holds the saved connection ID and its global or project scope. `crates/session/src/connector/target/kind.rs` holds `SourceKind`, the one list of connection types: the `kind` of `config.json`, the type choice of the form (`SourceKind::FORM_ORDER`), and the link to `Engine`. The form holds text only and builds a definition on request. `app/connections` owns the catalogs and the actions of the navigator and the form. A file or a URI from the command line enters `connector/target`; that connection lives for the session only and writes no file. `sqln -c <name>` opens or selects a console of a saved connection after the tabs come back. `p` in the navigator erases the saved password, and the removal of a connection offers that deletion separately.
 
 ## 5. Database connectors
 
-Files: `crates/session/src/connector/mod.rs`, `crates/session/src/connector/*.rs`, `crates/lang/src/kafka.rs`, `crates/lang/src/kafka/*.rs`, `crates/postgres/src/postgres.rs`, `crates/postgres/src/postgres/*.rs`, `crates/mysql/src/mysql.rs`, `crates/sqlite/src/sqlite.rs`, `crates/duckdb/src/duckdb.rs`, `crates/redis/src/redis.rs`, `crates/redis/src/redis/live.rs`, `crates/kafka/src/kafka.rs`, `crates/kafka/src/kafka/*.rs`, `crates/databricks/src/databricks.rs`, `crates/databricks/src/databricks/*.rs`, `crates/http/src/clickhouse.rs`, `crates/http/src/clickhouse/*.rs`, `crates/http/src/trino.rs`, `crates/http/src/libsql.rs`, `crates/http/src/libsql/*.rs`, `crates/cassandra/src/cassandra.rs`, `crates/cassandra/src/cassandra/*.rs`, `crates/http/src/prometheus.rs`, `crates/http/src/prometheus/*.rs`, `crates/connector/src/connector.rs`.
+Files: `crates/session/src/connector/mod.rs`, `crates/session/src/connector/*.rs`, `crates/lang/src/kafka.rs`, `crates/lang/src/kafka/*.rs`, `crates/postgres/src/postgres.rs`, `crates/postgres/src/postgres/*.rs`, `crates/mysql/src/mysql.rs`, `crates/sqlite/src/sqlite.rs`, `crates/duckdb/src/duckdb.rs`, `crates/redis/src/redis.rs`, `crates/redis/src/redis/live.rs`, `crates/kafka/src/kafka.rs`, `crates/kafka/src/kafka/*.rs`, `crates/databricks/src/databricks.rs`, `crates/databricks/src/databricks/*.rs`, `crates/http/src/clickhouse.rs`, `crates/http/src/clickhouse/*.rs`, `crates/http/src/trino.rs`, `crates/http/src/libsql.rs`, `crates/http/src/libsql/*.rs`, `crates/cassandra/src/cassandra.rs`, `crates/cassandra/src/cassandra/*.rs`, `crates/http/src/prometheus.rs`, `crates/http/src/prometheus/*.rs`, `crates/connector/src/connector.rs`, `crates/session/src/connector/tunnel.rs`, `crates/postgres/src/postgres/copy.rs` (COPY with the client), `crates/mongodb/src/mongodb.rs`, `crates/mongodb/src/mongodb/*.rs`, `crates/http/src/elasticsearch.rs`, `crates/http/src/loki.rs`.
 
 `Connector` declares the dialect and the `Capabilities`. `Session` runs one statement, delivers the rows to `ResultSink`, and reports the transaction state. `ResultSink::mask` hides the columns that `maskColumns` of the connection names (`crates/core/src/mask.rs`), so the grid, a capture, and an export all receive `********`; `App::masked_refusal` blocks the edit of such a table. Only this module knows driver types. PostgreSQL reads through the simple protocol, so each value keeps the database text. MySQL keeps the text and reads notices with `SHOW WARNINGS`. `COPY TO STDOUT` gives rows of one `data` column, and a connection with **Hide columns** refuses it before the run; `COPY FROM STDIN` reads the file that `src/app/copy_file.rs` asks for before the run (`RunOptions::copy_input`). A MySQL session reads `@@SESSION.sql_mode` when it opens, and the modes `NO_BACKSLASH_ESCAPES` and `ANSI_QUOTES` give the dialect `MySqlNoBackslash`, `MySqlAnsiQuotes`, or `MySqlAnsiNoBackslash` to the connection and its consoles. Before the first session, a run opens one to read the mode, then splits and checks the text (`App::start_dialect_read`). SQLite runs `rusqlite` on its own thread, because the driver is synchronous; DuckDB follows the same pattern with `duckdb`, and it reads the result through Arrow, so a list, a struct, and a timestamp keep the text of the database. A data file (CSV, TSV, JSON, or Parquet) opens a database in memory with a view of the file (`DuckdbSource::Data`). `DuckdbSource::DataUrl` reads a URL with a DuckDB extension; the path of a bucket URL can hold `*` and `**` (`DataUrl::is_glob`), and the view then reads with `union_by_name`. A missing extension requires confirmation. HTTP and HTTPS offer a temporary copy. The copy stays with its source pool. Disconnect removes the copy and restores the URL. Both sources accept `.gz` and `.zst` on text data files. The `:memory:` file text opens one database in memory, which lives in the only session of its pool: `Capabilities::single_session` limits the pool to one place, no idle timeout closes it, and the session returns clean instead of discarded, so temporary tables persist until a disconnect. Redis runs one command per line, with the quote rules of `connector::words::split_words`. `HGETALL`, `SMEMBERS`, and `LRANGE` or `ZRANGE` by index read in parts (`RedisSession::read_paged`), so the grid limit stops a large reply before it fills the memory. Kafka keeps its native commands, one per line: `crates/lang/src/kafka/command.rs` reads `TOPICS`, `PARTITIONS`, `CONSUME`, `TAIL`, `GROUPS`, and `GROUP`. `crates/lang/src/kafka/command/select.rs` maps multiline `SELECT` and `SELECT … EMIT CHANGES` to the same finite and continuous reads, with column projections. `crates/lang/src/kafka/filter.rs` checks each decoded message in the client, one blocking task per batch of up to 256 messages or 1 MiB (`batchMessages` and `batchBytes` of the connection), with the JSON of each part parsed once and the headers built only for a reader of them, `crates/lang/src/kafka/filter/parse.rs` reads the conditions, and `crates/lang/src/kafka/filter/expr.rs` visits the values of the filter and of the SELECT columns on demand. `crates/lang/src/kafka/filter/functions.rs` holds the Postgres functions, and `crates/lang/src/kafka/filter/time.rs` reads intervals and `TO_CHAR` formats. `crates/lang/src/kafka/filter/evaluation.rs` checks cancellation and bounds generated text buffers, including streaming output. A read assigns partitions to its own librdkafka consumer and never commits, so the cluster creates no group. `crates/kafka/src/kafka/registry.rs` reads Avro, JSON Schema, and Protobuf schemas by id, and `crates/kafka/src/kafka/decode.rs` turns the Confluent wire format into JSON. A continuous command (`sql::is_continuous`) grows a live result until **Stop**: Pub/Sub, `MONITOR`, `SYNC`, and `PSYNC` read on an own RESP2 connection in `crates/redis/src/redis/live.rs`, and `XREAD` with `BLOCK`, or `XREADGROUP` with `BLOCK` and `>`, reads again on the session. MongoDB reads a subset of the `mongosh` syntax: `sqln_lang::mongodb` turns each statement into one database command with the fields in the order of the text, and the `sqln-mongodb` driver runs it, reads a cursor document by document, and writes each document as relaxed Extended JSON in the `document` column. Elasticsearch and OpenSearch take REST requests in the form of the Kibana console and SQL: `sqln_lang::elasticsearch` splits and reads them, and the `sqln_http::elasticsearch` driver sends each one with `reqwest` and turns the JSON answer into a grid (`crates/http/src/elasticsearch/convert.rs`): hits as `_index`, `_id`, and `_source`, SQL pages with their cursor, and flat lists as tables. Prometheus runs PromQL and REST requests over the HTTP API: `sqln_lang::prometheus` splits the text (a line with a method and one path is a REST request, the rest is PromQL with an `OVER` or `AT` clause at the end), and the `sqln_http::prometheus` driver sends each request with `reqwest`, turns the samples into rows of `__name__`, labels, `time`, and `value` (`crates/http/src/prometheus/convert.rs`), and reads the connect version from `/api/v1/status/buildinfo`. It limits the HTTP body and decoded JSON, sends server notices to `ResultSink`, and reads metric details from `/api/v1/metadata`. It reads metric labels with an exact `__name__` selector. REST rows from an object list keep the other fields of the object. Mixed lists and nested fields keep their JSON values. Cassandra and ScyllaDB run CQL with the `scylla` driver (`sqln-cassandra`): one driver session for each SQLN session, prepared statements for parameters, and a table page that drops the rows of the earlier pages, because CQL has no `OFFSET` (`sql::cql`). Databricks sends each statement to a SQL warehouse through the SQL Statement Execution API (`crates/databricks/src/databricks/api.rs`) and reads the result parts in the Arrow format (`crates/databricks/src/databricks/arrow.rs`); each request carries the catalog and the schema of the session, because the API keeps no session. Without a TLS choice, `Tls::Auto` applies: `connector/auto_tls` tries verified TLS on a remote address and no TLS on `localhost`, loopback, and Unix sockets (`NetworkTarget::first_tls`; a command before the connection counts as remote), and tries the other mode once when the driver reports that the server refused the first mode (`ConnectError::tls_refused`). A remote server without TLS first needs the acceptance of the user (`Fix::PlainFallback`, `ExecEvent::PlainTlsOffered`, `src/app/connections/plain_tls.rs`; `--yes` with `--execute`), which `AutoTls::forget` drops at the disconnect. A certificate error never falls back. Kafka, Databricks, MongoDB, and Cassandra use only the first mode. `connector/tls` reads CA and client certificate files.
 
@@ -100,7 +105,7 @@ Each connection definition has one pool. The default limit is five. The pool ser
 
 ## 7. Script execution
 
-Files: `crates/runtime/src/exec/mod.rs`, `crates/runtime/src/exec/runner.rs` (with `crates/runtime/src/exec/runner/admission.rs` for the lease and the refusals, `crates/runtime/src/exec/runner/statement.rs` for one statement), `crates/core/src/sink.rs`, `crates/core/src/progress.rs`, `crates/ui/src/console.rs`.
+Files: `crates/runtime/src/exec/mod.rs`, `crates/runtime/src/exec/runner.rs` (with `crates/runtime/src/exec/runner/admission.rs` for the lease and the refusals, `crates/runtime/src/exec/runner/statement.rs` for one statement), `crates/core/src/sink.rs`, `crates/core/src/progress.rs`, `crates/ui/src/console.rs`, `crates/ui/src/console/events.rs`, `crates/ui/src/console/view.rs`.
 
 The console sends a copy of the text and receives an `ExecutionId`. `sql` separates the statements, and the pool delivers a reservation or queues the request. Each console has one task (`exec/runner`) that owns the reserved session. The task runs one statement at a time, applies the row cap plus one row, and asks the transaction state after each statement. With `cap_in_sql`, `sql::with_row_limit` adds that number as `LIMIT` to a plain read without its own limit, and `ExecEvent::LimitAdded` reports it. On error, timeout, or stop, the sequence ends. `exec/sink` batches 200 rows, applies the cap and the budget, and sends notices before the end of the statement; a cap cancellation is not a statement error.
 
@@ -108,7 +113,7 @@ Stop triggers the `Canceller` and starts a 5 s deadline. The task keeps reading 
 
 ## 8. Query plan
 
-Files: `crates/exec/src/plan.rs`, `crates/ui/src/console.rs`, `crates/ui/src/result.rs`, `src/app/run_sql.rs`.
+Files: `crates/exec/src/plan.rs`, `crates/ui/src/console.rs`, `crates/ui/src/result.rs`, `src/app/run_sql.rs`, `src/app/profile.rs`, `crates/store/src/store/profile.rs`, `crates/sql/src/sql/fingerprint.rs`.
 
 `Ctrl+W E` and `Ctrl+W A` follow the path of a run with a `RunTarget::Plan`. `plan::Explain` adds the prefix of the dialect, and the editor marks keep the text of the user. A plan needs one statement, and a statement with `EXPLAIN` is refused.
 
@@ -146,7 +151,7 @@ A console runs in autocommit by default. Manual mode sends `TransactionCommand` 
 
 ## 13. SQL editor
 
-Files: `crates/ui/src/editor/mod.rs`, `crates/ui/src/editor/conventional.rs`, `crates/ui/src/editor/undo.rs`, `crates/ui/src/editor/buffer.rs`, `crates/ui/src/editor/search.rs`, `crates/core/src/find.rs`.
+Files: `crates/ui/src/editor/mod.rs`, `crates/ui/src/editor/conventional.rs`, `crates/ui/src/editor/undo.rs`, `crates/ui/src/editor/buffer.rs`, `crates/ui/src/editor/search.rs`, `crates/core/src/find.rs`, `crates/ui/src/editor/suggestions.rs`, `crates/ui/src/editor/marks.rs`, `crates/ui/src/editor/pointer.rs`, `crates/ui/src/editor/replace.rs`.
 
 EdTUI holds the text. In the conventional mode, `editor/conventional` owns the selection with IDE keys, and EdTUI stays in insert mode. The Vim mode is the alternative; both modes share the run actions. `editor/buffer` holds the text operations on `Lines`. Search is literal and without case (`crates/core/src/find.rs`), with one shared bar for both modes and replace support. `editor/undo` holds the history of the conventional mode, and `undoLimitBytes` limits its size. The Vim mode uses the stacks of EdTUI, which have no memory cap, and [ARCHITECTURE](ARCHITECTURE.md) lists that debt.
 
@@ -162,13 +167,13 @@ Files: `crates/ui/src/parameters.rs`, `crates/sql/src/sql/parameters.rs`, `crate
 
 ## 15. SQL analysis and formatter
 
-Files: `crates/sql/src/sql/lexer.rs`, `crates/sql/src/sql/statement.rs`, `crates/sql/src/sql/classify.rs`, `crates/sql/src/sql/no_where.rs`, `crates/sql/src/sql/format.rs`.
+Files: `crates/sql/src/sql/lexer.rs`, `crates/sql/src/sql/statement.rs`, `crates/sql/src/sql/classify.rs`, `crates/sql/src/sql/no_where.rs`, `crates/sql/src/sql/format.rs`, `crates/sql/src/sql/request.rs`, `crates/sql/src/sql/cql.rs`, `crates/lang/src/mongodb/*.rs`, `crates/lang/src/{elasticsearch,loki,prometheus}/*.rs` (registered by `sqln_lang::install`).
 
 The lexer tokenizes per dialect. The statement splitter keeps the positions and handles `DELIMITER`; the table view refuses a text with a second command or an open token. `sql/classify` decides three classes: a plain read (`is_plain_read`), a missing `WHERE` (`lacks_where`, in `sql/no_where`), and a state change (`changes_state`). The formatter moves only line breaks and spaces, so each token stays the same.
 
 ## 16. Autocomplete
 
-Files: `crates/exec/src/complete/mod.rs`, `crates/exec/src/complete/context.rs`, `crates/exec/src/complete/grammar.rs`, `crates/exec/src/complete/keywords.rs`, `crates/exec/src/complete/vocabulary.rs`, `crates/core/src/catalog.rs`.
+Files: `crates/exec/src/complete/mod.rs`, `crates/exec/src/complete/context.rs`, `crates/exec/src/complete/grammar.rs`, `crates/exec/src/complete/keywords.rs`, `crates/exec/src/complete/vocabulary.rs`, `crates/core/src/catalog.rs`, `crates/exec/src/complete/items.rs`, `crates/exec/src/complete/kafka.rs`, `crates/exec/src/complete/mongodb.rs`, `crates/exec/src/complete/elasticsearch.rs`, `crates/exec/src/complete/prometheus.rs`, `crates/exec/src/complete/loki.rs`, `crates/exec/src/complete/selector.rs`.
 
 `complete/context` reads the text around the cursor and finds the expected kind of name. The suggestions come from the catalog: schemas, tables, views, and columns read on demand, with aliases, quotes, and the keywords of the dialect. After `ON`, the suggestion uses the foreign keys that the application reads together with the columns. After `JOIN`, `add_join_candidates` offers the relations that those keys join to the relations of the statement, with alias and condition. `add_routines` offers the user functions of the catalog. The `suggestionKeys` preference chooses the key.
 
@@ -200,7 +205,7 @@ The catalog is a cache in memory, outside the disk. Schemas and tables load firs
 
 ## 20. Server sessions
 
-Files: `crates/sql/src/structure.rs`, `crates/ui/src/table.rs`, `src/app/tables.rs`, `src/app/tables/structure.rs`.
+Files: `crates/sql/src/structure.rs`, `crates/ui/src/table.rs`, `src/app/tables.rs`, `src/app/tables/structure.rs`, `crates/exec/src/table_sql.rs`.
 
 `S` in the navigator opens a structure tab with `Scope::Sessions`, so the tab reuses the pages, stop, budget, search, copy, and export. PostgreSQL reads `pg_stat_activity`, and MySQL reads `information_schema.PROCESSLIST`. The query leaves out the session that reads the list. The first column is the number of a session, the second is its user, and the last is its query.
 
@@ -246,13 +251,13 @@ Files: `crates/exec/src/definition.rs`, `src/app/definition.rs`, `crates/exec/sr
 
 ## 24. Results grid
 
-Files: `crates/ui/src/result.rs`, `crates/core/src/grid/mod.rs`, `crates/core/src/grid/row.rs`, `crates/core/src/grid/budget.rs`, `crates/core/src/grid/search.rs`, `crates/core/src/grid/tsv.rs`, `crates/core/src/grid/json.rs`, `crates/core/src/clipboard.rs`, `crates/core/src/chart/`, `crates/ui/src/chart_view.rs`, `crates/ui/src/ui/chart.rs`.
+Files: `crates/ui/src/result.rs`, `crates/core/src/grid/mod.rs`, `crates/core/src/grid/row.rs`, `crates/core/src/grid/budget.rs`, `crates/core/src/grid/search.rs`, `crates/core/src/grid/tsv.rs`, `crates/core/src/grid/json.rs`, `crates/core/src/clipboard.rs`, `crates/core/src/chart/`, `crates/ui/src/chart_view.rs`, `crates/ui/src/ui/chart.rs`, `crates/ui/src/chart_panel.rs`, `crates/ui/src/ui/chart_panel.rs`, `src/app/chart.rs`, `src/app/modal/chart_panel.rs`, `crates/core/src/grid/highlight.rs`, `src/app/highlight.rs`.
 
-A console result and a table page share `result::ResultTab`: one grid with cursor, selection, and search. The grid keeps result tabs, the **Messages** tab, and a detail view. `grid/row` keeps each row in one block, and a read gets a `Value` that borrows from it. `grid/budget` counts the bytes of the loaded rows; a reservation frees its cost on drop. `grid/search` searches the loaded rows only, never the database, and advances 8 ms per loop turn. `r` opens the row window. `f` formats a JSON value with `grid/json`; only the white space changes. `grid/tsv` builds the copy text, with the DataGrip shape and the data that DataGrip loses; `clipboard` prefers the system clipboard and falls back to OSC 52. `C` opens **Copy as** (`crates/export/src/copy.rs`): CSV, JSON, Markdown, `INSERT`, or an `IN` list of the selected cells. `V` shows a console result as a chart: the connector can send a `ChartHint` with the columns, `ChartSpec::detect` chooses the columns, and `ChartBuild` reads the loaded rows in slices into series or bars charged to the grid budget. On a Loki log count, `chartServerCount` runs `loki::volume_statement` as a new statement number, and `Console::chart_number` opens its answer as a chart.
+A console result and a table page share `result::ResultTab`: one grid with cursor, selection, and search. The grid keeps result tabs, the **Messages** tab, and a detail view. `grid/row` keeps each row in one block, and a read gets a `Value` that borrows from it. `grid/budget` counts the bytes of the loaded rows; a reservation frees its cost on drop. `grid/search` searches the loaded rows only, never the database, and advances 8 ms per loop turn. `r` opens the row window. `f` formats a JSON value with `grid/json`; only the white space changes. `grid/tsv` builds the copy text, with the DataGrip shape and the data that DataGrip loses; `clipboard` prefers the system clipboard and falls back to OSC 52. `C` opens **Copy as** (`crates/export/src/copy.rs`): CSV, JSON, Markdown, `INSERT`, or an `IN` list of the selected cells. `V` shows a console result as a chart: the connector can send a `ChartHint` with the columns, `ChartSpec::detect` chooses the columns, and `ChartBuild` reads the loaded rows in slices into series or bars charged to the grid budget. On a Loki log count, `chartServerCount` runs `loki::volume_statement` as a new statement number, and `Console::chart_number` opens its answer as a chart. `B` opens `chart_panel::ChartPanel` in the `ResultTab`: each change previews a `ChartView` of the draft, `Enter` calls `show_chart`, and `Esc` restores the chart of before. `t` calls `ChartSpec::next_kind`. `remove_group` keeps the `chart_spec` and the view of each removed tab, and a tab of the new run with the same place and columns takes them back.
 
 The range bar of a Prometheus or Loki result (`result::RangeBar`, `crates/ui/src/ui/searchbar.rs`) comes from `dialect::Features::time_range`: `TimeRange` reads the `OVER`, `STEP`, and `LIMIT` texts of the expression, checks that a statement is an expression, and decides whether an empty range keeps the `AT` time. `ResultTab::range_statement` and `App::run_expression` build and check the new statement through it, so a new time series language needs no change in `ui`.
 
-## 25. Table view
+## 25. Table view and key navigation
 
 Files: `crates/ui/src/table.rs`, `crates/exec/src/table_sql.rs`, `src/app/tables.rs`, `src/app/tables/*.rs`, `crates/ui/src/ui/table.rs`.
 
@@ -264,7 +269,7 @@ Files: `crates/ui/src/table.rs`, `crates/exec/src/table_sql.rs`, `src/app/tables
 
 ## 26. Grid editing
 
-Files: `crates/exec/src/data_edit.rs`, `crates/core/src/grid/paste.rs`, `crates/ui/src/edit_form.rs`, `src/app/data_edit/mod.rs`, `crates/runtime/src/exec/runner/data_edit.rs`, `crates/ui/src/ui/data_edit.rs`, `crates/ui/src/ui/console.rs` (with `crates/ui/src/ui/console/grid.rs` and `crates/ui/src/ui/console/dialogs.rs`).
+Files: `crates/exec/src/data_edit.rs`, `crates/core/src/grid/paste.rs`, `crates/ui/src/edit_form.rs`, `src/app/data_edit/mod.rs`, `crates/runtime/src/exec/runner/data_edit.rs`, `crates/ui/src/ui/data_edit.rs`, `crates/ui/src/ui/console.rs` (with `crates/ui/src/ui/console/grid.rs` and `crates/ui/src/ui/console/dialogs.rs`), `crates/core/src/grid/binary.rs`.
 
 Table tabs offer local updates, inserts, and deletes through `Action`, gated by connector capabilities and table metadata.
 The compare column reader supplies the primary key and protected-column information.
@@ -280,15 +285,15 @@ A confirmed commit reloads the first page; failures keep pending values.
 An unknown commit blocks another submission. Close and exit ask before discarding pending values.
 No pending value reaches a workspace file.
 
-## 27. Export
+## 27. Export and file explorer
 
-Files: `crates/export/src/lib.rs`, `crates/ui/src/export_form.rs`, `crates/ui/src/ui/export.rs`, `src/app/export/mod.rs`, `src/app/export/runs.rs`, `crates/ui/src/browser.rs`, `crates/ui/src/ui/browser.rs`, `src/app/browse.rs`.
+Files: `crates/export/src/lib.rs`, `crates/ui/src/export_form.rs`, `crates/ui/src/ui/export.rs`, `src/app/export/mod.rs`, `src/app/export/runs.rs`, `crates/ui/src/browser.rs`, `crates/ui/src/ui/browser.rs`, `src/app/browse.rs`, `crates/export/src/copy.rs`, `crates/export/src/markdown.rs`, `crates/export/src/parquet.rs`, `crates/export/src/xlsx.rs`.
 
 The dialog holds the choices and writes nothing. The formats are CSV, TSV, JSON, JSON Lines, and SQL inserts. The rows come from the selection, the loaded rows, or all rows; a full read of all rows needs a new read only when the grid does not hold each row. The options cover header, delimiter, null text, BOM, grouping, and batch. A confirmation writes the choices to `preferences.export` in the global file. `app/export` runs the flow: dialog, questions, rows, and the end of the file. `src/app/export/runs.rs` keeps the exports in progress and the owner of each temporary file: the tab while the rows go to the file, or the question while it waits for its answer. A close of the tab and the end of the application follow that owner. A comparison exports its differences from the grid. A new export file does not replace a file that appears after confirmation. The file explorer of `browser` serves the path fields of the export and of the connection form; `Ctrl+O` or the `...` button opens it.
 
 ## 28. Import
 
-Files: `crates/exec/src/import/mod.rs`, `crates/exec/src/import/delimited.rs`, `crates/exec/src/import/json.rs`, `crates/exec/src/import/statement.rs`, `crates/exec/src/import/feed.rs`, `crates/ui/src/import_form.rs`, `crates/runtime/src/exec/runner/import.rs`, `src/app/import/mod.rs`, `crates/ui/src/ui/import.rs`.
+Files: `crates/exec/src/import/mod.rs`, `crates/exec/src/import/delimited.rs`, `crates/exec/src/import/json.rs`, `crates/exec/src/import/statement.rs`, `crates/exec/src/import/feed.rs`, `crates/ui/src/import_form.rs`, `crates/runtime/src/exec/runner/import.rs`, `src/app/import/mod.rs`, `crates/ui/src/ui/import.rs`, `crates/exec/src/import/infer.rs`.
 
 `I` opens the import dialog for an existing writable SQL table. CSV, TSV, JSON, and JSON Lines use column mapping and a preview. `Destination` can be a new table: `crates/exec/src/import/infer.rs` reads the types from the first rows, `Features::import_type` names them, and `ImportJob.create` holds the `CREATE TABLE` that the runner runs after `BEGIN` (`Features::ddl_commits` marks MySQL, which commits it). `Conflict` (`Skip`, `Update`) adds an `ON CONFLICT` / `ON DUPLICATE KEY UPDATE` tail (MySQL skips with `c = c`, never `INSERT IGNORE`, which hides other row errors) through `Features::upsert`. SQL files open as consoles; opening them does not run them, and **Copy and run** (`DialogAction::SqlFileRun`) runs the copy through the normal run path after the question. `dialect::Features::import` chooses the style: `Rows` writes `INSERT` statements, and `Documents` (Elasticsearch) writes one `_bulk` request for each batch, with the `_id` column as the id, without **All or nothing**. `Features::copy_import` (PostgreSQL) makes `Target::copies` true when the key fails: `Feed::copy_batch` builds `Target::copy_head` and the text lines of `Target::copy_line`, and the runner sends them as `COPY ... FROM STDIN` through `CopyInput::Bytes`. A refused batch goes row by row as an `INSERT`. `Session::take_rejected` gives the documents of a `_bulk` that the server refused, so the log mode writes them without a second request.
 The executor writes batches with no SQL time limit. All or nothing rolls back on failure; By batch keeps completed batches.
@@ -349,13 +354,13 @@ The tools, the trust rules, and the agent flow are in [MCP](MCP.md) and in `docs
 
 ## 36. Auto-refresh
 
-Files: `src/app/auto_refresh/mod.rs`, `crates/ui/src/console.rs`, `crates/ui/src/table.rs`, `src/app/persist.rs` (with `src/app/persist/configuration.rs`, `src/app/persist/settings.rs`, `src/app/persist/consoles.rs`, `src/app/persist/exit.rs`), `src/app/commands.rs`, `crates/ui/src/ui/statusline.rs`, `crates/ui/src/ui/table.rs`.
+Files: `src/app/auto_refresh/mod.rs`, `crates/ui/src/console.rs`, `crates/ui/src/table.rs`, `src/app/persist.rs` (with `src/app/persist/configuration.rs`, `src/app/persist/settings.rs`, `src/app/persist/consoles.rs`, `src/app/persist/exit.rs`), `src/app/commands.rs`, `crates/ui/src/ui/statusline.rs`, `crates/ui/src/ui/table.rs`, `crates/exec/src/analysis/refresh.rs`.
 
 The `autoRefresh` action, listed by the palette and the grid page of `Ctrl+W Space`, opens a dialog with Off and six intervals. A console repeats the exact statements of its last run, captured when the run starts, with the current parameter values; a table tab reads the page of the cursor again. A last run that is not all plain reads — or, on Redis, Kafka, MongoDB, Elasticsearch, Prometheus, and Cassandra, not all known reads — refuses to arm. The check runs again before each repetition, and a write turns the refresh off. A change of connection also turns it off. A connection that needs a sign-in, for example after an edit or a refused password, turns it off with a status note. A console in manual mode or with an open transaction refuses to arm, and a later one turns it off. The tick of the main loop fires the due repetition of the tab on screen, and a busy tab, an open modal, a blocked configuration, pending grid edits, or an unknown transaction skips the moment in silence. An execution that does not complete turns the refresh off with a status note. The status line and the table summary show `auto Ns`. The state lives for the session, and a repetition writes no line in `history.jsonl`.
 
 ## 37. Commands without the interface
 
-Files: `src/batch.rs`, `src/batch/auth.rs`, `src/batch/describe.rs`, `src/batch/watch.rs`, `src/batch/check.rs`, `src/batch/output.rs`, `src/main.rs`, `crates/runtime/src/exec/runner.rs`, `crates/export/src/lib.rs`.
+Files: `src/batch.rs`, `src/batch/auth.rs`, `src/batch/describe.rs`, `src/batch/watch.rs`, `src/batch/check.rs`, `src/batch/output.rs`, `src/main.rs`, `crates/runtime/src/exec/runner.rs`, `crates/export/src/lib.rs`, `src/app/export/mod.rs`.
 
 `sqln describe (<target> | -c <name>) [<object>]` opens a read-only session. Without an object, it writes `schema`, `name`, `kind`, and `detail` of each relation and object, of the visible schemas of a saved connection or of `--schema`. With an object, it writes one result set for each section of the structure view, the fields of a Kafka topic, or, with `--ddl`, the DDL. TSV is the default, and `--output csv|json|markdown|parquet` selects another format. `sqln connections test <name>` opens one session inside the connect limit and runs no SQL. Both use the password and trust rules of `--execute`. `describe` takes `--read-only`, `--connect-timeout`, `--sql-timeout`, and `--registry-user` of the connection options, and refuses the others. A Kafka consumer group has the kind `group` in its list.
 
@@ -365,6 +370,24 @@ Files: `src/batch.rs`, `src/batch/auth.rs`, `src/batch/describe.rs`, `src/batch/
 
 ## 38. Transfer between connections
 
-Files: `crates/exec/src/transfer.rs`, `crates/ui/src/transfer_form.rs`, `crates/ui/src/ui/transfer.rs`, `src/app/transfer.rs`, `src/app/modal/transfer.rs`.
+Files: `crates/exec/src/transfer.rs`, `crates/ui/src/transfer_form.rs`, `crates/ui/src/ui/transfer.rs`, `src/app/transfer.rs`, `src/app/modal/transfer.rs`, `crates/ui/src/transfer_tab.rs`.
 
 `Action::Transfer` opens a dialog for an eligible connection with transactions and a mode of Insert or Upsert. The transfer tab reads the chosen rows (all rows of a table tab's applied filter, or the loaded rows of a console result) and the target columns in temporary console tasks, builds a plan (target names, where a source column without an exact match takes the one target column of the same name in another case and two candidates refuse; target types; omitted generated columns, upsert key from the **Key** field of the dialog or the primary key, overriding identity, and `row_alias` when `transfer::reads_row_alias` finds MySQL 8.0.19 or later in the `VERSION()` column of `compare::sql::transfer_columns_sql`; its column 11 lists the unique indexes, read by `transfer::unique_keys`, and `transfer::key_refusal` refuses another key), the upsert form from `transfer::upsert_form` in the summary line, the column list of **Key** (`TransferForm::key_list`, `App::open_key_list`, `App::fill_key_list` from `on_columns_loaded`, drawn by `draw_key_list` in `crates/ui/src/ui/transfer.rs`), a preview grid, and a script. `transfer::target_literal` writes a boolean as `TRUE` or `FALSE` for a `boolean`, `tinyint(1)`, or `bit(1)` target, and a short offset such as `+00` as `+00:00` for a MySQL `datetime` or `timestamp` target. `transfer::script_plan` writes `BEGIN`, batched `INSERT` statements with the optional conflict clause, and `COMMIT`. `F5` runs the script through a new transfer authorization; the streamed run rolls back a transaction that an error leaves open. `S` opens the script in a console, `Y` copies it, `R` rereads, and `Ctrl+W x` stops. A read-only target, a masked grid, a console result cut short by the row cap or the data budget, pending table edits, and a connection without transactions refuse with a reason.
+
+## 39. Snippets
+
+Files: `crates/store/src/store/snippets.rs`, `src/app/snippets.rs`, `src/app/search.rs`, `crates/ui/src/palette.rs`.
+
+`store::snippets` reads `snippets/*.sql` of the project `.sqln` folder and of the global folder; a project snippet hides a global snippet of the same name, and a first line `-- text` is the description. The global search lists them with the word `@snippet`; `Enter` inserts the text at the cursor of the console and runs nothing. The save command writes the selected text to a new snippet file after a name prompt, in the project folder, or in the global folder without a project; it writes an empty description line, refuses content over 256 KiB, and refuses an existing file.
+
+## 40. Demo database
+
+Files: `src/app/demo.rs`, `src/app/demo/shop.sql`, `src/main.rs`, `crates/core/src/text/workspace.rs`.
+
+`sqln --demo` creates `demo.db` in the global folder from `demo/shop.sql` when the file does not exist, through a temporary file and a rename. It opens a session connection `demo`, which never goes to `config.json`, and a guide console whose text shows the keys of the key map. A target, `--connection`, `--script`, or `--execute` with `--demo` is refused with the reason.
+
+## 41. Table form
+
+Files: `crates/exec/src/compare/table_form.rs`, `crates/exec/src/compare/edit.rs`, `crates/exec/src/compare/ddl.rs`, `crates/ui/src/ui/table_form.rs`, `src/app/table_form.rs`, `src/app/modal/table_form.rs`, `src/app/definition.rs`, `crates/core/src/text/table_form.rs`.
+
+`Action::NavigatorTableForm` (`T`) on a table or a column row reads the table with `compare_table_sql` for the three dialects through `App::start_catalog_read`, builds the model with `schema::build`, and opens `TableForm::alter`; a schema or a connection row opens `TableForm::new_table`. The form edits columns, the primary key, simple indexes, and foreign keys; each column keeps its first name, so a rename gives `RENAME COLUMN`, and a column cannot take the original name of a removed column. `TableForm::script` checks the form, then `ddl::alter_script` writes the renames and the DDL of `schema::diff` (a SQLite rebuild when needed, refused when it would lose CHECK, COLLATE, a trigger, or a generated column). A complex index stays read-only. `Ctrl+S` or **Write DDL** opens the script in a new console and runs nothing. A view, a source without the schema compare, and a connection without a known schema refuse with a reason.

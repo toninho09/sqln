@@ -21,6 +21,7 @@ mod close;
 mod follow;
 mod paging;
 mod structure;
+mod visits;
 
 /// One tab of the tab row, with its index in the list of its kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +62,8 @@ pub(super) struct Tabs {
     pub(super) screen: Screen,
     /// The count of opened tabs.
     pub(super) opened: u64,
+    /// The back and forward lists of the tabs on screen.
+    pub(super) visits: visits::Visits,
 }
 
 impl Tabs {

@@ -33,4 +33,5 @@ mod run_preview;
 mod run_subquery;
 mod shortcuts;
 mod store;
+mod table_form;
 mod transfer_form;

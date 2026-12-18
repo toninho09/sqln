@@ -14,3 +14,4 @@ ignore
 pi-warden.md
 .junie
 __pycache__/
+.claude/settings.local.json

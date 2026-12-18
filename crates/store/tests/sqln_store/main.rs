@@ -12,3 +12,4 @@ mod profile;
 mod script_file;
 mod script_list;
 mod script_move;
+mod snippets;

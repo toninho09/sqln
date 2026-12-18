@@ -33,6 +33,7 @@ pub fn script(
         family,
         schema: target.schema.clone(),
         removals,
+        renames: Vec::new(),
         lines: Vec::new(),
     };
     match family {
@@ -53,6 +54,7 @@ pub fn create_text(model: &SchemaModel, name: &str) -> Option<String> {
         family: family(model.dialect)?,
         schema: model.schema.clone(),
         removals: false,
+        renames: Vec::new(),
         lines: Vec::new(),
     };
     create_table(&mut writer, table);
@@ -71,11 +73,102 @@ pub fn create_text(model: &SchemaModel, name: &str) -> Option<String> {
     Some(writer.lines.join("\n"))
 }
 
+/// Returns the script that makes one table of `current` equal to the same table of
+/// `edited`: the renames of columns first, then each other change, with removals. For a
+/// new table, `current` has no such table. Without a change, the script is empty.
+pub fn alter_script(
+    current: &SchemaModel,
+    edited: &SchemaModel,
+    renames: &[(String, String)],
+    table: &str,
+) -> Result<String, String> {
+    let (Some(family), Some(wanted)) = (family(current.dialect), edited.tables.get(table)) else {
+        return Ok(String::new());
+    };
+    let dialect = current.dialect;
+    let old = current.tables.get(table);
+    let mut target = current.clone();
+    if let Some(found) = target.tables.get_mut(table) {
+        for (from, to) in renames {
+            super::edit::rename_column(found, dialect, from, to);
+        }
+    }
+    let mut wanted = wanted.clone();
+    let generated = wanted
+        .columns
+        .iter()
+        .any(|column| column.generated.is_some());
+    if matches!(family, Family::Sqlite) {
+        // SQLite gives no expression of a generated column, so its rebuild cannot keep it.
+        wanted.sql = (!generated).then(|| {
+            super::edit::sqlite_table_text(&wanted, old.and_then(|old| old.sql.as_deref()))
+        });
+    }
+    let mut source = target.clone();
+    source.tables.insert(table.to_owned(), wanted);
+    let differences = super::schema::diff(&source, &target);
+    if differences.is_empty() && renames.is_empty() {
+        return Ok(String::new());
+    }
+    if matches!(family, Family::Sqlite) {
+        let rebuild = rebuilt_tables(&differences, true).contains(table);
+        let drop_column = differences.iter().any(|difference| {
+            difference.change == Change::Drop
+                && matches!(difference.target, Some(Object::Column(_)))
+        });
+        if rebuild || drop_column {
+            let old_sql = old.and_then(|old| old.sql.as_deref());
+            let mut lost = Vec::new();
+            if old_sql.is_some_and(|sql| super::edit::has_word(sql, "CHECK")) {
+                lost.push("a CHECK constraint");
+            }
+            if old_sql.is_some_and(|sql| super::edit::has_word(sql, "COLLATE")) {
+                lost.push("a COLLATE clause");
+            }
+            if old.is_some_and(|old| old.has_triggers) {
+                lost.push("a trigger");
+            }
+            if generated {
+                lost.push("a generated column");
+            }
+            if !lost.is_empty() {
+                return Err(crate::text::table_form_sqlite_unsupported(table, &lost));
+            }
+        }
+    }
+    let mut writer = Writer {
+        dialect,
+        family,
+        schema: current.schema.clone(),
+        removals: true,
+        renames: Vec::new(),
+        lines: Vec::new(),
+    };
+    let name = writer.table(table);
+    writer.renames = renames
+        .iter()
+        .map(|(from, to)| {
+            format!(
+                "ALTER TABLE {name} RENAME COLUMN {} TO {}",
+                writer.name(from),
+                writer.name(to)
+            )
+        })
+        .collect();
+    match family {
+        Family::Sqlite => sqlite_script(&mut writer, &source, &target, &differences),
+        Family::Postgres | Family::MySql => server_script(&mut writer, &differences),
+    }
+    Ok(writer.lines.join("\n"))
+}
+
 struct Writer {
     dialect: Dialect,
     family: Family,
     schema: String,
     removals: bool,
+    /// The renames of columns, which come first after the start of the transaction.
+    renames: Vec<String>,
     lines: Vec<String>,
 }
 
@@ -100,6 +193,12 @@ impl Writer {
         } else {
             self.lines
                 .push(crate::text::sql_comment(&format!("{sql};")));
+        }
+    }
+
+    fn write_renames(&mut self) {
+        for sql in std::mem::take(&mut self.renames) {
+            self.statement(sql);
         }
     }
 
@@ -150,6 +249,7 @@ fn server_script(writer: &mut Writer, differences: &[Difference]) {
         let schema = writer.name(&writer.schema);
         writer.statement(format!("SET LOCAL search_path TO {schema}"));
     }
+    writer.write_renames();
     for difference in of_kind(differences, is_foreign) {
         drop_object(writer, difference);
     }
@@ -340,9 +440,11 @@ fn constraint_body(writer: &Writer, constraint: &Constraint) -> String {
     let Some(target) = &constraint.target else {
         return constraint.definition.clone();
     };
-    let actions = constraint
-        .definition
-        .rfind(" ON UPDATE ")
+    // The query gives `ON UPDATE` first, and the form can write only `ON DELETE`.
+    let actions = [" ON UPDATE ", " ON DELETE "]
+        .iter()
+        .filter_map(|word| constraint.definition.find(word))
+        .min()
         .map_or("", |at| &constraint.definition[at..]);
     format!(
         "FOREIGN KEY ({}) REFERENCES {} ({}){actions}",
@@ -533,6 +635,7 @@ fn sqlite_script(
         writer.statement("PRAGMA foreign_keys = OFF".to_owned());
     }
     writer.statement("BEGIN".to_owned());
+    writer.write_renames();
     let kept = || {
         differences
             .iter()

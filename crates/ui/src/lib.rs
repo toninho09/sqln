@@ -2,6 +2,7 @@
 //! This crate never depends on the application coordination in `sqln`.
 
 pub mod browser;
+pub mod chart_panel;
 pub mod chart_view;
 pub mod compare_tab;
 pub mod console;

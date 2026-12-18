@@ -1,6 +1,7 @@
 //! The results grid of the console view: its drawing and the cells under a position.
 
 use super::*;
+use sqln_core::grid::highlight::{CellMark, SCALE_MARKS, SCALE_STEPS};
 
 /// Lists the visible columns as `(column, x, width)`.
 pub(super) fn visible_columns(
@@ -103,6 +104,11 @@ pub fn draw_grid(
         return;
     }
     let mut rows = usize::from(area.height - 1);
+    result.formats.prepare(&result.table);
+    let leads = result.lead_columns();
+    for (column, lead) in leads.into_iter().enumerate() {
+        result.table.set_lead(column, lead);
+    }
     let table = &result.table;
     let body = grid_body(area, table);
     let width = usize::from(body.width);
@@ -149,10 +155,14 @@ pub fn draw_grid(
         } else {
             theme.row_number
         };
-        let mark = result.edits.row_mark(row_index).map(|mark| match mark {
-            crate::data_edit::RowMark::Insert => '+',
-            crate::data_edit::RowMark::Delete => '-',
-        });
+        let mark = result
+            .edits
+            .row_mark(row_index)
+            .map(|mark| match mark {
+                crate::data_edit::RowMark::Insert => '+',
+                crate::data_edit::RowMark::Delete => '-',
+            })
+            .or_else(|| result.refresh_added(row_index).then_some('+'));
         let marked_style = if mark.is_some() {
             number
                 .patch(theme.hint)
@@ -173,6 +183,7 @@ pub fn draw_grid(
                     .as_ref()
                     .is_some_and(|search| check(search, row_index, *column))
             };
+            let format = result.formats.mark(*column, value);
             let style = if focused && row_index == view.row && *column == view.col {
                 theme.cell_cursor
             } else if found(RowSearch::is_current) {
@@ -181,13 +192,16 @@ pub fn draw_grid(
                 theme.search_match
             } else if selected {
                 theme.cell_selected
+            } else if let Some(format) = format {
+                format_style(format, theme)
             } else if matches!(value, Value::Null) {
                 theme.null
             } else {
                 Style::new()
             };
-            let changed =
-                result.edits.changed(row_index, *column) || result.diff_changed(row_index, *column);
+            let changed = result.edits.changed(row_index, *column)
+                || result.diff_changed(row_index, *column)
+                || result.refresh_changed(row_index, *column);
             let style = if changed {
                 style
                     .patch(theme.hint)
@@ -195,9 +209,17 @@ pub fn draw_grid(
             } else {
                 style
             };
-            if changed && *width > 0 {
+            // A changed cell shows `*` before its value; a cell of a scale shows its step.
+            let lead = match format {
+                _ if changed => Some('*'),
+                Some(CellMark::Step(step)) => Some(SCALE_MARKS[step]),
+                _ => None,
+            };
+            if let Some(lead) = lead
+                && *width > 0
+            {
                 draw_cell(buffer, x + 1, y, width.saturating_sub(1), value, style);
-                buffer.set_stringn(*x, y, "*", 1, style);
+                buffer.set_stringn(*x, y, lead.to_string(), 1, style);
             } else {
                 draw_cell(buffer, *x, y, *width, value, style);
             }
@@ -223,6 +245,19 @@ pub fn draw_grid(
             theme,
         )
     });
+}
+
+/// Returns the style of a cell with a conditional format. Each style has a modifier, so
+/// the format shows also without colors: a scale also shows its step marks.
+fn format_style(mark: CellMark, theme: &Theme) -> Style {
+    use ratatui::style::Modifier;
+    match mark {
+        CellMark::Step(step) if step < 2 => theme.hint,
+        CellMark::Step(step) if step + 1 == SCALE_STEPS => theme.key,
+        CellMark::Step(_) => Style::new(),
+        CellMark::Negative => theme.error.add_modifier(Modifier::BOLD),
+        CellMark::Equal => theme.mark_good.add_modifier(Modifier::UNDERLINED),
+    }
 }
 
 /// Returns the track of the horizontal bar of the columns, when the grid needs one:

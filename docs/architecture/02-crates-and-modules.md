@@ -29,7 +29,7 @@ sqln-vault                           │  sqln-duckdb, sqln-redis, sqln-kafka,
 | `sqln-export` | `crates/export` | The export writers (`ExportWriter`, `Encoder`) and the formats of "Copy as" |
 | `sqln-exec` | `crates/exec` | `ai`, `analysis`, `arrange`, `command_log`, `compare`, `complete`, `connection`, `data_edit`, `definition`, `diagram`, `dialect`, `exec` (types only), `import`, `navigator`, `plan`, `table_sql` |
 | `sqln-runtime` | `crates/runtime` | `exec`: the types of `sqln-exec` and `Manager`, with the console tasks and jobs |
-| `sqln-ui` | `crates/ui` | `browser`, `chart_view`, `compare_tab`, `console`, `diagram_tab`, `edit_form`, `editor`, `export_form`, `form`, `generate`, `help`, `history`, `import_form`, `palette`, `parameters`, `prompt` (the state of the text, name, and password prompts; `ui::prompt` draws them), `result`, `settings`, `tab_item`, `table`, `ui` |
+| `sqln-ui` | `crates/ui` | `browser`, `chart_panel`, `chart_view`, `compare_tab`, `console`, `diagram_tab`, `edit_form`, `editor`, `export_form`, `form`, `generate`, `help`, `history`, `import_form`, `palette`, `parameters`, `prompt` (the state of the text, name, and password prompts; `ui::prompt` draws them), `result`, `settings`, `tab_item`, `table`, `ui` |
 | `sqln` | root, `src/` | `app`, `batch`, `cli`, `mcp`, `terminal`, and the binary |
 
 A change recompiles the changed crate and the crates above it in the graph:
@@ -97,10 +97,11 @@ Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unw
 | `plan` | Query plan commands, database output readers, and tree rows |
 | `cycle` | Moves in a list that goes around at the ends: the focus of a dialog, the choice of a field (`step`, `next_choice`, `next_optional`) |
 | `mark_list` | Searchable list with a mark for each selected name |
-| `chart` | Chart columns, hints of the connectors, and bounded builds of series, buckets, and bars from loaded rows |
+| `chart` | Chart columns, column types, aggregates and intervals, hints of the connectors, round axis ticks, number formats, and bounded builds of series, buckets, and bars from loaded rows |
 | `chart_view` | Chart view of a console result: build, cursor, selected and hidden series |
+| `chart_panel` | Panel of the chart columns: the draft, the column types, the focus, and the chart of before |
 | `result` | Grid of one result with cursor and search, used by consoles and tables |
-| `analysis` | Bounded jobs for column profiles, ordered text charts, and loaded-result differences; shared-budget scratch data and reports |
+| `analysis` | Bounded jobs for column profiles, ordered text charts, loaded-result differences, and the changed cells after an auto-refresh (`refresh`); shared-budget scratch data and reports |
 | `arrange` | Order of the saved connections and their folders: top-level items, moves, folder names, and the new order of one file |
 | `app/folders` | Keys, folder list, folder names, and folder removal of the explorer |
 | `app/analysis` | Analysis command availability, column and key choices, job coordination, and report windows |
@@ -109,7 +110,7 @@ Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unw
 | `data_edit` | Pending rows, budgeted snapshots, key predicates, update SQL, review, and cursor restoration |
 | `structure` | Catalog queries of the structure tab, per database, scope, and section |
 | `diagram` | ER diagram: catalog queries, model, layout of boxes and lines, Mermaid text. `diagram_tab` holds the state of a diagram tab |
-| `compare` | Structure and data compare: catalog queries, model of a schema, differences, sync DDL, rows by key, and the dialog. `compare_tab` holds the state of a compare tab |
+| `compare` | Structure and data compare: catalog queries, model of a schema, differences, sync DDL, rows by key, and the dialog. `compare::table_form` is the model of the table form, and `compare::edit` changes a table model for its DDL. `compare_tab` holds the state of a compare tab |
 | `line_input` | Single-line text field, used by the filter bar fields |
 | `batch` | The commands without the interface: `--execute`, `describe`, and `connections test`; saved-name resolution, terminal authorization, credentials, and result delivery |
 | `cli` | The commands that only write to standard output: `help`, `connections list`, and `completions` |
@@ -118,13 +119,13 @@ Every crate uses the lints of `[workspace.lints]`. They deny `unsafe_code`, `unw
 | `progress` | Read counts that the screen shows during a read |
 | `pool` | Limit, queue, reservation, and cleaning |
 | `connector` | Contract and PostgreSQL, MySQL, SQLite, DuckDB, Redis/Valkey, Kafka, Databricks, ClickHouse, Trino, libSQL, MongoDB, Elasticsearch, Cassandra/ScyllaDB, Prometheus, and Loki connectors, with the Schema Registry client and the field paths of a schema (`kafka/fields.rs`), which are the columns of a topic |
-| `grid` | Rows in one block each (`row`), widths, search, budget, TSV, and readable JSON shape (`json`) |
+| `grid` | Rows in one block each (`row`), widths, search, budget, TSV, readable JSON shape (`json`), and the conditional formats of a column (`highlight`) |
 | `export` | Export formats and temporary file, and the text of **Copy as** (`copy`). `export_form` holds the modal form |
 | `import` | File readers, `INSERT` text, batches, and the error log. `import_form` holds the modal form |
 | `find` | Text comparison of the two searches |
 | `clipboard` | System clipboard and OSC 52 |
 | `terminal` | Terminal setup and restore |
-| `store` | Folders of the scopes, `config.json`, console scripts, `workspace.json`, atomic writes, and locks |
+| `store` | Folders of the scopes, `config.json`, console scripts, snippets (`snippets`), `workspace.json`, atomic writes, and locks |
 | `script_file` | Saved state of a console: hash, line ending, save wait, and write problem |
 | `creds` | Credential identities, session passwords, and the vault adapters, with `zeroize` |
 | `vault` | System vault access, without provider text in its errors |
@@ -143,7 +144,7 @@ The vault calls are synchronous, but `Manager::spawn_blocking` runs them off the
 `app` applies the key priority and the mouse. `app/keys/chain.rs` holds the key priority as one ordered list of stages: each stage takes the key or passes it to the next one. `app/modal.rs` lists the windows over the screen in one order: the first open window gets the keys, the mouse, the paste, and the hint, and it is drawn on top. Each window has one file in `app/modal/` with a `ModalView`: how it knows it is open, its keys, mouse, paste, drawing, and hint, and the flags `blocks` (stops the background work), `over_ai` (gets the keys before the AI prompts), `ai_under` (the AI prompts are drawn under it), and `keeps_sequence` (keeps a pending key sequence). To add a window, add its file and its line in `Modal::ALL`.
 `App::screen` holds the tab on screen as one `Screen` value. `sqln_ui::tab_item::TabItem` is the shared contract of the table, diagram, and compare tabs; `App::close_item` closes any of them with the same steps.
 The `DEFAULTS` table of `input` limits a grid action to some grids with `only(...)`; `Action::on_grid` reads it.
-`app/agent`, `app/ai`, `app/analysis.rs`, `app/auth.rs` (with `app/auth/`), `app/auto_refresh`, `app/browse.rs`, `app/close.rs`, `app/commands.rs`, `app/compare`, `app/conflicts`, `app/connections.rs` (with `app/connections/`), `app/data_edit`, `app/definition.rs`, `app/diagram`, `app/draw.rs`, `app/effects.rs`, `app/events.rs`, `app/export`, `app/folders.rs`, `app/guard.rs`, `app/header_sort.rs`, `app/hints.rs`, `app/history`, `app/import`, `app/key_help.rs`, `app/keys.rs` (with `app/keys/`), `app/main_loop.rs`, `app/menus.rs`, `app/modal.rs` (with `app/modal/`), `app/mouse.rs` (with `app/mouse/`), `app/persist.rs` (with `app/persist/`), `app/review.rs`, `app/run_sql.rs`, `app/scripts`, `app/session.rs`, `app/settings.rs`, `app/sql_file`, and `app/tables.rs` divide that code. `App` groups the window state in `Modals` (`app/modal.rs`) and the tabs in `Tabs` (`app/tables.rs`).
+`app/agent`, `app/ai`, `app/analysis.rs`, `app/auth.rs` (with `app/auth/`), `app/auto_refresh`, `app/browse.rs`, `app/close.rs`, `app/commands.rs`, `app/compare`, `app/conflicts`, `app/connections.rs` (with `app/connections/`), `app/data_edit`, `app/definition.rs`, `app/diagram`, `app/draw.rs`, `app/effects.rs`, `app/events.rs`, `app/export`, `app/folders.rs`, `app/guard.rs`, `app/header_sort.rs`, `app/hints.rs`, `app/history`, `app/import`, `app/key_help.rs`, `app/keys.rs` (with `app/keys/`), `app/main_loop.rs`, `app/menus.rs`, `app/modal.rs` (with `app/modal/`), `app/mouse.rs` (with `app/mouse/`), `app/persist.rs` (with `app/persist/`), `app/review.rs`, `app/run_sql.rs`, `app/scripts`, `app/session.rs`, `app/settings.rs`, `app/sql_file`, `app/table_form.rs`, and `app/tables.rs` divide that code. `App` groups the window state in `Modals` (`app/modal.rs`) and the tabs in `Tabs` (`app/tables.rs`).
 A feature can keep its decisions in a `rules` module that reads plain data (connections, a tab, a catalog) and never `App`, and return `Effect` values (`app/effects.rs`): a status message, a note after it, a copy, or a new console with a text. The state of a feature can hold the same decisions as methods that take plain inputs and return effects, as `HistoryLog::note` and `HistoryLog::write` do, so the `impl App` part only reads the inputs and applies the effects. New feature code follows that shape, and old code moves to it when it changes. `App::apply` is the one place that performs them, and the unit tests of `rules` check the effects without an `App`. `app/auto_refresh`, `app/compare`, `app/conflicts`, `app/data_edit`, `app/diagram`, `app/export`, `app/history`, `app/import`, `app/scripts`, and `app/sql_file` each keep such a `rules.rs` beside their `mod.rs`. The `mod.rs` keeps the work that needs the services of `App`: authorization, the manager, the agent, the tab order, and the files.
 `store` keeps the folders and files. It does not depend on `app` or `ui`.
 Its configuration reader uses driver-independent connector target types.

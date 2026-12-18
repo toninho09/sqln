@@ -79,12 +79,16 @@ pub struct ConsoleLayout {
     /// The range bar of a Prometheus result. Its height is 0 without a bar.
     pub range: Rect,
     pub results: Rect,
+    /// The panel of the chart columns. It is empty when the panel is closed.
+    pub chart_panel: super::chart_panel::ChartPanelLayout,
     /// The rows that the editor and the results share.
     pub split: Rect,
 }
 
 pub struct BarData<'a> {
     pub show_system_commands: bool,
+    /// The separator of the digit groups of the full numbers of a chart.
+    pub chart_numbers: crate::chart::NumberFormat,
     pub parameters_shortcut: &'a str,
     pub connection: &'a str,
     pub namespace: Namespace,
@@ -515,27 +519,57 @@ pub fn draw_console(
         theme,
     );
 
+    let mut chart_panel = super::chart_panel::ChartPanelLayout::default();
     if console.showing_messages() {
         console
             .messages
             .set_show_system_commands(bar.show_system_commands);
         draw_messages(frame, results, console, theme);
     } else if let Some(result) = console.results.get_mut(console.active) {
+        let (chart_area, panel_area) = super::chart_panel::panel_areas(results);
+        let chart_area = if result.chart_panel.is_some() {
+            chart_area
+        } else {
+            results
+        };
         match &result.chart {
             Some(chart) => {
-                super::chart::draw_chart(frame.buffer_mut(), results, chart, focused, theme)
+                super::chart::draw_chart(
+                    frame.buffer_mut(),
+                    chart_area,
+                    chart,
+                    focused,
+                    theme,
+                    bar.chart_numbers,
+                );
             }
             None => draw_grid(frame.buffer_mut(), results, result, focused, theme),
+        }
+        if let Some(panel) = &result.chart_panel {
+            chart_panel = super::chart_panel::draw_chart_panel(
+                frame,
+                panel_area,
+                panel,
+                &result.table.columns,
+                result.chart_first_interval().as_deref(),
+                theme,
+            );
         }
         if let Some(bar) = &result.range {
             super::searchbar::draw_range_bar(frame, range, bar, focused, theme);
         }
         let line = match &result.search {
             Some(search) => search_line(search, &result.table, theme),
-            None => Line::from(Span::styled(
-                format!(" {}", printable(&result.summary)),
-                theme.hint,
-            )),
+            None => {
+                let summary = match result.refresh_summary() {
+                    Some(changes) => format!("{}{}{changes}", result.summary, text::SUMMARY_GAP),
+                    None => result.summary.clone(),
+                };
+                Line::from(Span::styled(
+                    format!(" {}", printable(&summary)),
+                    theme.hint,
+                ))
+            }
         };
         frame.render_widget(Paragraph::new(line), summary);
     }
@@ -552,6 +586,7 @@ pub fn draw_console(
         tabs,
         range,
         results,
+        chart_panel,
         split,
     }
 }

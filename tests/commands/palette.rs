@@ -70,6 +70,25 @@ fn the_palette_offers_every_command_in_some_state() {
     s.wait(|app| !app.console().is_busy() && app.console().results.len() == 2);
     s.prefix('j');
     s.keep_offered(&mut missing);
+    // The chart view of the result.
+    s.press('V');
+    s.keep_offered(&mut missing);
+    // A hidden series of the chart.
+    // The count of the hidden series, once the chart has its data.
+    let hidden = |app: &App| {
+        let console = app.console();
+        let chart = console.results[console.active].chart.as_ref()?;
+        chart.data().map(|_| chart.hidden_count())
+    };
+    s.wait(|app| hidden(app).is_some());
+    let console = s.app.console_mut();
+    let active = console.active;
+    if let Some(chart) = console.results[active].chart.as_mut() {
+        chart.click_series(0);
+    }
+    assert_eq!(hidden(&s.app), Some(1));
+    s.keep_offered(&mut missing);
+    s.press('V');
 
     // A slow query that only Stop can end.
     s.prefix('k');
@@ -295,6 +314,14 @@ fn the_palette_finds_grid_commands_and_technical_aliases() {
     let screen = s.palette("DDL");
     assert!(palette_offers_command(&screen), "{screen}");
     assert!(screen.contains("items"), "{screen}");
+}
+
+#[test]
+fn the_palette_finds_the_letters_of_a_command_in_order_and_shows_the_best_match_first() {
+    let mut s = Screen::new("fuzzy-palette", KeyboardMode::Conventional, &[]);
+    s.results("SELECT id, label FROM items;");
+    s.choose("cpycell");
+    assert_eq!(s.clipboard.borrow().text, "1\n");
 }
 
 #[test]

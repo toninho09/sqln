@@ -119,6 +119,13 @@ impl App {
     }
 
     pub(super) fn route_event(&mut self, event: Event) {
+        // A background event can change the tab on screen before this input.
+        self.note_visit();
+        self.route_input(event);
+        self.note_visit();
+    }
+
+    fn route_input(&mut self, event: Event) {
         // The AI prompts are under the question dialog and the password.
         if !self.top_modal().is_some_and(|modal| modal.over_ai) {
             if let Event::Paste(text) = &event

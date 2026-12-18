@@ -66,6 +66,6 @@ fn hint(form: &SettingsForm) -> &'static [text::HintPart] {
         settings::Field::Sections => text::HINT_SETTINGS_SECTIONS,
         settings::Field::Save | settings::Field::Cancel => text::HINT_FORM_BUTTON,
         field if form.input(field).is_some() => text::HINT_SETTINGS_TEXT,
-        _ => text::HINT_FORM,
+        _ => text::HINT_SETTINGS_CHOICE,
     }
 }

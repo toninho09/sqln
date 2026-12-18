@@ -245,6 +245,10 @@ pub const GUIDE: &[GuideText] = &[
                 "In the diagram, save it as an SVG file",
             ),
             (Action::NavigatorCompare, "Compare the selected item"),
+            (
+                Action::NavigatorTableForm,
+                "Write the DDL of a changed or a new table in a form",
+            ),
             (Action::OpenCompare, "Compare two schemas or tables"),
             (
                 Action::CompareScript,

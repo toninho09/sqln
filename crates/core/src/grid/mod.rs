@@ -2,6 +2,7 @@
 
 mod binary;
 mod budget;
+pub mod highlight;
 pub mod json;
 pub mod paste;
 mod row;
@@ -137,6 +138,9 @@ pub struct ResultTable {
     /// The column whose header shows the arrow of an order. It is two cells wider, so
     /// the arrow does not cut its name.
     sorted: Option<usize>,
+    /// The columns whose cells show a mark before the value, such as the step of a
+    /// scale. Each one is one cell wider, so the mark does not cut the value.
+    lead: Vec<bool>,
 }
 
 static NEXT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -167,6 +171,7 @@ impl ResultTable {
             natural,
             manual,
             sorted: None,
+            lead: Vec::new(),
         }
     }
 
@@ -218,19 +223,32 @@ impl ResultTable {
     }
 
     pub fn width(&self, column: usize) -> usize {
-        self.manual[column].unwrap_or_else(|| {
-            let natural = self.natural[column];
-            if self.sorted != Some(column) {
-                return natural;
-            }
-            let header = printable(&self.columns[column]).width() + SORT_ARROW_WIDTH;
-            natural.max(header.min(MAX_COLUMN_WIDTH))
-        })
+        let lead = usize::from(self.lead.get(column).copied().unwrap_or(false));
+        if let Some(width) = self.manual[column] {
+            return width + lead;
+        }
+        let natural = self.natural[column] + lead;
+        if self.sorted != Some(column) {
+            return natural;
+        }
+        let header = printable(&self.columns[column]).width() + SORT_ARROW_WIDTH;
+        natural.max(header.min(MAX_COLUMN_WIDTH))
     }
 
     /// Sets the column whose header shows the arrow of an order.
     pub fn set_sorted(&mut self, column: Option<usize>) {
         self.sorted = column;
+    }
+
+    /// Sets a column whose cells show a mark before the value.
+    pub fn set_lead(&mut self, column: usize, lead: bool) {
+        if column >= self.lead.len() {
+            if !lead || column >= self.columns.len() {
+                return;
+            }
+            self.lead.resize(self.columns.len(), false);
+        }
+        self.lead[column] = lead;
     }
 
     pub fn set_width(&mut self, column: usize, width: usize) {

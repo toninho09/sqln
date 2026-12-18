@@ -523,3 +523,74 @@ fn dropping_an_unfinished_job_releases_its_scratch_memory() {
     drop(job);
     assert_eq!(budget.used(), 0);
 }
+
+#[test]
+fn a_refresh_by_key_marks_changed_cells_and_new_rows_and_counts_gone_rows() {
+    use Value::{Number, Text};
+    use sqln_exec::analysis::RefreshPrint;
+    let old = table(
+        &["id", "name"],
+        &[
+            vec![Number("1"), Text("a")],
+            vec![Number("2"), Text("b")],
+            vec![Number("3"), Text("c")],
+        ],
+    );
+    let print = RefreshPrint::of(&old, &["id".to_owned()]);
+    // The rows come in another order: the key finds each row.
+    let new = table(
+        &["id", "name"],
+        &[
+            vec![Number("2"), Text("B")],
+            vec![Number("1.0"), Text("a")],
+            vec![Number("4"), Text("d")],
+        ],
+    );
+    let marks = print.marks(&new).expect("same columns");
+    assert_eq!(marks.cells, [(0, 1)].into_iter().collect());
+    assert_eq!(marks.added, [2].into_iter().collect());
+    assert_eq!((marks.changed, marks.removed), (1, 1));
+    assert!(marks.changed_cell(new.generation, 0, 1));
+    assert!(!marks.changed_cell(new.generation, 1, 1));
+    assert!(marks.added_row(new.generation, 2));
+    assert_eq!(
+        sqln_core::text::refresh_changes(marks.changed, marks.added.len(), marks.removed),
+        "1 row changed, 1 new, 1 gone"
+    );
+}
+
+#[test]
+fn a_refresh_without_a_key_compares_row_n_with_row_n() {
+    use Value::{Number, Text};
+    use sqln_exec::analysis::RefreshPrint;
+    let old = table(
+        &["id", "name"],
+        &[vec![Number("1"), Text("a")], vec![Number("2"), Text("b")]],
+    );
+    // A key name that the result does not have falls back to the position.
+    let print = RefreshPrint::of(&old, &["missing".to_owned()]);
+    let new = table(
+        &["id", "name"],
+        &[
+            vec![Number("1"), Text("a")],
+            vec![Number("2"), Text("x")],
+            vec![Number("3"), Text("c")],
+        ],
+    );
+    let marks = print.marks(&new).expect("same columns");
+    assert_eq!(marks.cells, [(1, 1)].into_iter().collect());
+    assert_eq!(marks.added, [2].into_iter().collect());
+    assert_eq!(marks.removed, 0);
+
+    // A shorter result counts the rows that left.
+    let short = table(&["id", "name"], &[vec![Number("1"), Text("a")]]);
+    let marks = print.marks(&short).expect("same columns");
+    assert!(marks.cells.is_empty() && marks.added.is_empty());
+    assert_eq!(marks.removed, 1);
+    assert_eq!(sqln_core::text::refresh_changes(0, 0, 1), "1 gone");
+
+    // Other columns give no marks, and the same rows change nothing.
+    let other = table(&["id"], &[vec![Number("1")]]);
+    assert!(print.marks(&other).is_none());
+    assert!(print.marks(&old).expect("same columns").is_empty());
+}

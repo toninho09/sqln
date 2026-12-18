@@ -222,6 +222,13 @@ impl App {
     }
 
     pub(in crate::app) fn poll_agent_jobs(&mut self) {
+        let open: Vec<ConsoleId> = self
+            .tabs
+            .consoles
+            .iter()
+            .filter(|console| console.transaction != TransactionState::None)
+            .map(|console| console.id)
+            .collect();
         let ids: Vec<_> = self
             .agent
             .jobs
@@ -231,6 +238,7 @@ impl App {
                     && job.state != "building_artifact"
                     && !job.executions.is_empty()
                     && job.ends.len() == job.executions.len()
+                    && !job.consoles.iter().any(|console| open.contains(console))
             })
             .map(|(id, _)| id.clone())
             .collect();

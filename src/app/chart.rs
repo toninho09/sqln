@@ -1,29 +1,11 @@
-//! The chart view of a console result: the switch between the grid and the chart, and
-//! the list that chooses the chart columns.
+//! The chart view of a console result: the switch between the grid and the chart, the
+//! chart type, and the panel that chooses the chart columns.
 
-use super::{App, Picker, PickerKind};
-use crate::chart::{ChartKind, ChartSpec};
+use super::App;
+use crate::chart::ChartKind;
 use crate::console::ResultTab;
 use crate::input::Action;
 use crate::ui::text;
-
-/// A step of the list of the chart columns. The columns of the result must stay the same
-/// between steps.
-pub(super) struct Choice {
-    columns: Vec<String>,
-    step: Step,
-}
-
-enum Step {
-    Kind,
-    X(ChartKind),
-    /// The kind, the X column, and the chosen value columns.
-    Values(ChartKind, Option<usize>, Vec<usize>),
-    /// The chart without its series, and the chosen series columns.
-    Series(ChartSpec, Vec<usize>),
-}
-
-const KINDS: [ChartKind; 3] = [ChartKind::Line, ChartKind::Volume, ChartKind::Bar];
 
 impl App {
     /// True when a range result of PromQL or LogQL opens as a chart. Without a store, the
@@ -87,6 +69,22 @@ impl App {
         true
     }
 
+    /// True when the panel of the chart columns is open on the result on screen.
+    pub(super) fn chart_panel_open(&self) -> bool {
+        self.chart_result()
+            .is_some_and(|result| result.chart_panel.is_some())
+    }
+
+    /// Gives the result of the open panel of the chart columns to `act`.
+    pub(super) fn on_chart_panel(&mut self, act: impl FnOnce(&mut ResultTab)) {
+        if let Some(result) = self
+            .chart_result_mut()
+            .filter(|result| result.chart_panel.is_some())
+        {
+            act(result);
+        }
+    }
+
     fn chart_result_mut(&mut self) -> Option<&mut ResultTab> {
         self.chart_result()?;
         let console = self.console_mut();
@@ -99,6 +97,16 @@ impl App {
             Action::ChartColumns => self
                 .chart_result()
                 .is_some_and(|result| result.edits.is_empty()),
+            Action::ChartKind => self.chart_result().is_some_and(|result| {
+                result.chart.is_some() && result.chart_panel.is_none() && result.edits.is_empty()
+            }),
+            Action::ChartShowAll => self.chart_result().is_some_and(|result| {
+                result.chart_panel.is_none()
+                    && result
+                        .chart
+                        .as_ref()
+                        .is_some_and(|chart| chart.hidden_count() > 0)
+            }),
             Action::ChartServerCount => self.server_count().is_some(),
             _ => false,
         }
@@ -214,7 +222,13 @@ impl App {
             Some(Err(reason)) => return Err((*reason).to_owned()),
             None => return Err(text::CHART_READING.to_owned()),
         };
-        crate::chart::svg::to_svg(data, &chart.hidden, scale).map_err(str::to_owned)
+        crate::chart::svg::to_svg(
+            data,
+            &chart.hidden,
+            scale,
+            self.config.preferences.chart_numbers,
+        )
+        .map_err(str::to_owned)
     }
 
     pub(super) fn perform_chart(&mut self, action: Action) {
@@ -232,140 +246,29 @@ impl App {
                     result.toggle_chart();
                 }
             }
-            Action::ChartColumns => self.chart_picker(Step::Kind, 0),
+            Action::ChartColumns => {
+                if let Some(result) = self.chart_result_mut() {
+                    result.open_chart_panel();
+                }
+            }
+            Action::ChartKind => {
+                self.status = match self.chart_result_mut().map(ResultTab::next_chart_kind) {
+                    Some(Ok(kind)) => Some(text::chart_kind_shown(kind)),
+                    Some(Err(reason)) => Some(reason.to_owned()),
+                    None => return,
+                };
+            }
+            Action::ChartShowAll => {
+                if let Some(chart) = self
+                    .chart_result_mut()
+                    .and_then(|result| result.chart.as_mut())
+                {
+                    chart.show_all();
+                    self.status = Some(text::CHART_ALL_SHOWN.to_owned());
+                }
+            }
             Action::ChartServerCount => self.run_server_count(),
             _ => {}
         }
     }
-
-    fn chart_picker(&mut self, step: Step, cursor: usize) {
-        let Some(result) = self.chart_result() else {
-            return;
-        };
-        let columns = result.table.columns.clone();
-        let current = result.chart_columns().unwrap_or_default();
-        let names = || columns.iter().map(|name| crate::grid::printable(name));
-        let checks = |chosen: &[usize]| {
-            let mut items = vec![text::CHART_PICK_DONE.to_owned()];
-            items.extend(names().enumerate().map(|(index, name)| {
-                let mark = if chosen.contains(&index) { "x" } else { " " };
-                format!("[{mark}] {}: {name}", index + 1)
-            }));
-            items
-        };
-        let (title, items, cursor) = match &step {
-            Step::Kind => {
-                let start = KINDS
-                    .iter()
-                    .position(|kind| *kind == current.kind)
-                    .unwrap_or(0);
-                let items = KINDS.iter().map(|kind| text::chart_kind(*kind).to_owned());
-                (text::CHART_PICK_KIND, items.collect(), cursor.max(start))
-            }
-            Step::X(kind) => {
-                let mut items: Vec<String> = names().collect();
-                let mut start = current.x.unwrap_or(0);
-                if *kind == ChartKind::Bar {
-                    items.insert(0, text::CHART_PICK_ROWS.to_owned());
-                    start = current.x.map_or(0, |x| x + 1);
-                }
-                (text::CHART_PICK_X, items, start)
-            }
-            Step::Values(_, _, chosen) => (text::CHART_PICK_VALUES, checks(chosen), cursor),
-            Step::Series(_, chosen) => (text::CHART_PICK_SERIES, checks(chosen), cursor),
-        };
-        self.modals.picker = Some(Picker {
-            kind: PickerKind::Chart(Choice { columns, step }),
-            title: title.to_owned(),
-            cursor: cursor.min(items.len().saturating_sub(1)),
-            items,
-            loading: false,
-        });
-    }
-
-    pub(super) fn choose_chart(&mut self, choice: Choice, cursor: usize) {
-        let Some(result) = self.chart_result() else {
-            self.status = Some(text::CHART_UNAVAILABLE.into());
-            return;
-        };
-        if result.table.columns != choice.columns {
-            self.status = Some(text::CHART_STALE.into());
-            return;
-        }
-        let current = result.chart_columns().unwrap_or_default();
-        match choice.step {
-            Step::Kind => {
-                let kind = KINDS.get(cursor).copied().unwrap_or_default();
-                self.chart_picker(Step::X(kind), 0);
-            }
-            Step::X(kind) => {
-                let x = match kind {
-                    ChartKind::Bar => cursor.checked_sub(1),
-                    _ => Some(cursor),
-                };
-                if kind == ChartKind::Volume {
-                    let spec = ChartSpec {
-                        kind,
-                        x,
-                        ys: Vec::new(),
-                        series: Vec::new(),
-                    };
-                    let series = current.series.clone();
-                    self.chart_picker(Step::Series(spec, series), 0);
-                    return;
-                }
-                let ys = current
-                    .ys
-                    .iter()
-                    .copied()
-                    .filter(|y| Some(*y) != x)
-                    .collect();
-                self.chart_picker(Step::Values(kind, x, ys), 0);
-            }
-            Step::Values(kind, x, chosen) if cursor > 0 => {
-                let chosen = toggle(chosen, cursor - 1);
-                self.chart_picker(Step::Values(kind, x, chosen), cursor);
-            }
-            Step::Values(kind, x, chosen) => {
-                if chosen.is_empty() {
-                    self.status = Some(text::CHART_PICK_NO_VALUE.into());
-                    self.chart_picker(Step::Values(kind, x, chosen), 0);
-                    return;
-                }
-                let spec = ChartSpec {
-                    kind,
-                    x,
-                    ys: chosen,
-                    series: Vec::new(),
-                };
-                let series = current
-                    .series
-                    .iter()
-                    .copied()
-                    .filter(|column| Some(*column) != x && !spec.ys.contains(column))
-                    .collect();
-                self.chart_picker(Step::Series(spec, series), 0);
-            }
-            Step::Series(spec, chosen) if cursor > 0 => {
-                let chosen = toggle(chosen, cursor - 1);
-                self.chart_picker(Step::Series(spec, chosen), cursor);
-            }
-            Step::Series(mut spec, chosen) => {
-                spec.series = chosen;
-                if let Some(result) = self.chart_result_mut() {
-                    result.show_chart(spec);
-                }
-            }
-        }
-    }
-}
-
-/// Adds a column to the chosen ones, or removes it.
-fn toggle(mut chosen: Vec<usize>, column: usize) -> Vec<usize> {
-    if let Some(place) = chosen.iter().position(|&at| at == column) {
-        chosen.remove(place);
-    } else {
-        chosen.push(column);
-    }
-    chosen
 }

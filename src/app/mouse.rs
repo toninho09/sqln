@@ -496,6 +496,13 @@ impl App {
         let Some((index, row)) = self.select_navigator_row(mouse) else {
             return;
         };
+        // One click on a row of more items shows the next items.
+        if matches!(row.kind, RowKind::More(_)) {
+            self.workspace
+                .navigator
+                .show_more(&row, &self.workspace.connections);
+            return;
+        }
         // The mark of a branch stands after the indent of its row.
         let mark = usize::from(area.x + TREE_PAD) + row.indent() * 2;
         if usize::from(mouse.column) == mark && Navigator::is_branch(&row) {

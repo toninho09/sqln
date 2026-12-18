@@ -31,16 +31,16 @@ fn grid_keys_move_select_and_copy_tsv() {
 }
 
 #[test]
-fn alt_arrows_reach_the_limits_of_the_grid() {
+fn alt_arrows_home_and_end_reach_the_limits_of_the_grid() {
     let mut f = Fixture::new("grid-limits");
     f.run_script("SELECT 1 AS a, 2 AS b UNION ALL SELECT 3, 4;");
     f.prefix('j');
     f.press(crate::common::alt(KeyCode::Down));
-    f.press(crate::common::alt(KeyCode::Right));
+    f.press(crate::common::key(KeyCode::End));
     let view = f.app.console_mut().results[0].view;
     assert_eq!((view.row, view.col), (1, 1));
     f.press(crate::common::alt(KeyCode::Up));
-    f.press(crate::common::alt(KeyCode::Left));
+    f.press(crate::common::key(KeyCode::Home));
     let view = f.app.console_mut().results[0].view;
     assert_eq!((view.row, view.col), (0, 0));
 }
@@ -557,4 +557,15 @@ fn the_database_mode_refuses_a_column_whose_name_repeats() {
     assert_eq!(console.results[0].source.sql, "SELECT 1 AS n, 2 AS n");
     assert!(console.results[0].sort().is_none());
     f.assert_sees("Two columns have the same name");
+}
+
+#[test]
+fn alt_left_in_the_editor_moves_by_word_and_does_not_go_back() {
+    let mut f = Fixture::new("editor-alt-left");
+    f.write("SELECT abc");
+    let before = f.app.console_mut().editor.cursor();
+    f.press(crate::common::alt(KeyCode::Left));
+    let after = f.app.console_mut().editor.cursor();
+    assert!(after.col < before.col, "{before:?} {after:?}");
+    assert!(!f.sees(sqln::ui::text::NAVIGATE_NOTHING_BACK));
 }

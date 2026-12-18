@@ -12,6 +12,7 @@ use crossterm::event::KeyEvent;
 use crate::arrange::{self, Item};
 use crate::catalog::{Columns, Group, Object, RelationKind, RelationRef, Schema};
 use crate::connection::{CatalogState, Connection};
+use crate::dialect::features;
 use crate::exec::ConnectionId;
 use crate::filter_list::{holds_words, words_of};
 use crate::line_input::{Edit, LineInput};
@@ -24,23 +25,110 @@ pub const MIN_WIDTH: u16 = 12;
 /// The console keeps this width when the navigator grows.
 pub const MIN_MAIN_WIDTH: u16 = 40;
 const PAGE_ROWS: isize = 20;
+/// A long list shows this many items, and its last row shows this many more.
+pub const LIST_STEP: usize = 50;
+/// A prefix folder needs this many relations.
+pub const PREFIX_MIN: usize = 10;
 
 mod filter;
 mod row;
 
 use filter::{TreeFilter, filtered_rows, is_match, push_groups, row_kind};
 use row::Key;
-pub use row::{Row, RowKind, RowNote};
+use row::prefix_separator;
+pub use row::{Row, RowKind, RowNote, name_prefix};
 
 /// The open items of one connection. A key of `schemas` is an open schema, and its
 /// value holds the open relations of that schema. `groups` holds the open groups of each
-/// schema.
+/// schema, and `prefixes` the open prefix folders. `shown` holds, for each schema, the
+/// count of the items that its long lists show.
 #[derive(Debug, Default)]
 struct Expansion {
     open: bool,
     consoles: bool,
     schemas: HashMap<String, HashSet<String>>,
     groups: HashMap<String, HashSet<Group>>,
+    prefixes: HashMap<String, HashSet<String>>,
+    shown: HashMap<String, Shown>,
+}
+
+/// One long list of a schema.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum ListKey {
+    Relations,
+    Prefix(String),
+    Group(Group),
+}
+
+/// The count of the items that each long list of a schema shows. A list without an entry
+/// shows `LIST_STEP` items.
+type Shown = HashMap<ListKey, usize>;
+
+/// Returns the count of the items that a list shows. `None` shows all the items.
+fn shown_count(shown: Option<&Shown>, list: &ListKey, all: bool) -> usize {
+    if all {
+        return usize::MAX;
+    }
+    shown
+        .and_then(|shown| shown.get(list))
+        .copied()
+        .unwrap_or(LIST_STEP)
+}
+
+/// Returns the list of a row in a list.
+fn list_key(row: &Row, connections: &[Connection]) -> ListKey {
+    match (row.group(), row.prefix(connections)) {
+        (Some(group), _) => ListKey::Group(group),
+        (None, Some(prefix)) if row.kind != RowKind::Prefix => ListKey::Prefix(prefix.to_owned()),
+        _ => ListKey::Relations,
+    }
+}
+
+/// Adds the first `shown` items of a list of `count` items. When items stay, it adds the
+/// row `more` with their count, and returns the counts for `Row::cut` of the parent.
+fn push_cut<T>(
+    rows: &mut Vec<Row>,
+    count: usize,
+    shown: usize,
+    more: Row,
+    items: impl Iterator<Item = T>,
+    mut push: impl FnMut(&mut Vec<Row>, T),
+) -> Option<(usize, usize)> {
+    for item in items.take(shown) {
+        push(rows, item);
+    }
+    (count > shown).then(|| {
+        rows.push(Row {
+            column: count - shown,
+            ..more
+        });
+        (shown, count)
+    })
+}
+
+/// Returns the note of a row whose list is cut.
+fn shown_note(row: &Row) -> Option<RowNote> {
+    row.cut
+        .map(|(shown, total)| RowNote::Shown { shown, total })
+}
+
+/// Returns the prefix folders of a schema: each prefix with `PREFIX_MIN` relations or
+/// more, with the positions of its relations, in the order of its first relation.
+fn prefix_folders(schema: &Schema, separator: char) -> Vec<(&str, Vec<usize>)> {
+    let mut folders: Vec<(&str, Vec<usize>)> = Vec::new();
+    let mut places: HashMap<&str, usize> = HashMap::new();
+    for (relation, item) in schema.relations.iter().enumerate() {
+        let Some(prefix) = name_prefix(&item.name, separator) else {
+            continue;
+        };
+        let place = *places.entry(prefix).or_insert_with(|| {
+            folders.push((prefix, Vec::new()));
+            folders.len() - 1
+        });
+        folders[place].1.push(relation);
+    }
+    folders.retain(|(_, members)| members.len() >= PREFIX_MIN);
+    folders
 }
 
 #[derive(Debug)]
@@ -127,14 +215,27 @@ impl Navigator {
 
     /// Lists the visible rows.
     pub fn rows(&self, connections: &[Connection]) -> Vec<Row> {
+        self.list_rows(connections, false)
+    }
+
+    /// Lists the rows. With `all`, the long lists show all their items.
+    fn list_rows(&self, connections: &[Connection], all: bool) -> Vec<Row> {
         if let Some(words) = self.filter_words() {
-            return filtered_rows(connections, &words);
+            let shown = |connection: usize, schema: &str, list: &ListKey| {
+                let shown = self.filter.as_ref().and_then(|filter| {
+                    filter
+                        .shown
+                        .get(&(connections[connection].id, schema.to_owned()))
+                });
+                shown_count(shown, list, all)
+            };
+            return filtered_rows(connections, &words, shown);
         }
         let mut rows = Vec::with_capacity(connections.len());
         for item in arrange::top_items(connections) {
             match item {
                 Item::Connection(connection) => {
-                    self.push_connection(&mut rows, connections, connection, false);
+                    self.push_connection(&mut rows, connections, connection, false, all);
                 }
                 Item::Folder { folder, members } => {
                     rows.push(Row {
@@ -144,10 +245,12 @@ impl Navigator {
                         relation: 0,
                         column: 0,
                         in_folder: false,
+                        in_prefix: false,
+                        cut: None,
                     });
                     if !self.closed_folders.contains(&folder) {
                         for connection in members {
-                            self.push_connection(&mut rows, connections, connection, true);
+                            self.push_connection(&mut rows, connections, connection, true, all);
                         }
                     }
                 }
@@ -163,6 +266,7 @@ impl Navigator {
         connections: &[Connection],
         connection: usize,
         in_folder: bool,
+        all: bool,
     ) {
         let item = &connections[connection];
         let row = Row {
@@ -172,6 +276,8 @@ impl Navigator {
             relation: 0,
             column: 0,
             in_folder,
+            in_prefix: false,
+            cut: None,
         };
         rows.push(row);
         let Some(open) = self.expansion.get(&item.id).filter(|open| open.open) else {
@@ -197,6 +303,7 @@ impl Navigator {
             if hidden_schema(item.dialect.language(), &schema_item.name) {
                 continue;
             }
+            let schema_index = rows.len();
             rows.push(Row {
                 kind: RowKind::Schema,
                 schema,
@@ -205,32 +312,102 @@ impl Navigator {
             let Some(relations) = open.schemas.get(&schema_item.name) else {
                 continue;
             };
-            for (relation, relation_item) in schema_item.relations.iter().enumerate() {
-                rows.push(Row {
+            let shown = open.shown.get(&schema_item.name);
+            let parent = Row { schema, ..row };
+            let push_relation = |rows: &mut Vec<Row>, relation: usize, in_prefix: bool| {
+                let relation_item = &schema_item.relations[relation];
+                let relation_row = Row {
                     kind: row_kind(relation_item.kind),
-                    schema,
                     relation,
-                    ..row
-                });
-                if !relations.contains(&relation_item.name) {
-                    continue;
+                    in_prefix,
+                    ..parent
+                };
+                rows.push(relation_row);
+                if relations.contains(&relation_item.name)
+                    && let Columns::Loaded(columns) = &relation_item.columns
+                {
+                    rows.extend((0..columns.len()).map(|column| Row {
+                        kind: RowKind::Column,
+                        column,
+                        ..relation_row
+                    }));
                 }
-                if let Columns::Loaded(columns) = &relation_item.columns {
-                    for column in 0..columns.len() {
-                        rows.push(Row {
-                            kind: RowKind::Column,
-                            schema,
-                            relation,
-                            column,
-                            ..row
-                        });
+            };
+            let more = Row {
+                kind: RowKind::More(None),
+                ..parent
+            };
+            let count = schema_item.relations.len();
+            let relations_shown = shown_count(shown, &ListKey::Relations, all);
+            let separator = prefix_separator(item, &schema_item.name);
+            let folders =
+                separator.map_or_else(Vec::new, |separator| prefix_folders(schema_item, separator));
+            if folders.is_empty() {
+                rows[schema_index].cut = push_cut(
+                    rows,
+                    count,
+                    relations_shown,
+                    more,
+                    0..count,
+                    |rows, relation| {
+                        push_relation(rows, relation, false);
+                    },
+                );
+            } else {
+                let open_prefixes = open.prefixes.get(&schema_item.name);
+                for (prefix, members) in &folders {
+                    let prefix_index = rows.len();
+                    rows.push(Row {
+                        kind: RowKind::Prefix,
+                        relation: members[0],
+                        column: members.len(),
+                        ..parent
+                    });
+                    if !open_prefixes.is_some_and(|open| open.contains(*prefix)) {
+                        continue;
                     }
+                    let list = ListKey::Prefix((*prefix).to_owned());
+                    let more = Row {
+                        relation: members[0],
+                        in_prefix: true,
+                        ..more
+                    };
+                    let members_shown = shown_count(shown, &list, all);
+                    let items = members.iter().copied();
+                    rows[prefix_index].cut = push_cut(
+                        rows,
+                        members.len(),
+                        members_shown,
+                        more,
+                        items,
+                        |rows, relation| {
+                            push_relation(rows, relation, true);
+                        },
+                    );
                 }
+                let in_folder = |relation: &usize| {
+                    separator
+                        .and_then(|separator| {
+                            name_prefix(&schema_item.relations[*relation].name, separator)
+                        })
+                        .is_some_and(|prefix| folders.iter().any(|(name, _)| *name == prefix))
+                };
+                let rest: Vec<usize> = (0..count).filter(|relation| !in_folder(relation)).collect();
+                rows[schema_index].cut = push_cut(
+                    rows,
+                    rest.len(),
+                    relations_shown,
+                    more,
+                    rest.into_iter(),
+                    |rows, relation| {
+                        push_relation(rows, relation, false);
+                    },
+                );
             }
             let groups = open.groups.get(&schema_item.name);
-            let parent = Row { schema, ..row };
             let open_group = |group| groups.is_some_and(|groups| groups.contains(&group));
-            push_groups(rows, parent, schema_item, open_group, |_| true);
+            let group_shown = |group| shown_count(shown, &ListKey::Group(group), all);
+            push_groups(rows, parent, schema_item, open_group, |_| true, group_shown);
         }
     }
 
@@ -331,6 +508,7 @@ impl Navigator {
                     input: LineInput::default(),
                     editing: true,
                     before: self.cursor.clone(),
+                    shown: HashMap::new(),
                 });
             }
         }
@@ -339,6 +517,9 @@ impl Navigator {
     /// Moves the cursor to the first match. An empty field returns to the first cursor.
     fn after_filter_change(&mut self, connections: &[Connection]) {
         self.top = 0;
+        if let Some(filter) = &mut self.filter {
+            filter.shown.clear();
+        }
         if self.is_filtered() {
             let rows = self.rows(connections);
             if let Some(row) = rows.iter().find(|row| is_match(row)) {
@@ -425,6 +606,103 @@ impl Navigator {
                     .or_default()
                     .insert(group);
             }
+            let item = &connections[row.connection];
+            if let Some(separator) = prefix_separator(item, &schema.name)
+                && let Some(relation) = row.relation_ref(connections)
+                && let Some(prefix) = name_prefix(&relation.relation, separator)
+            {
+                open.prefixes
+                    .entry(schema.name.clone())
+                    .or_default()
+                    .insert(prefix.to_owned());
+            }
+            self.reveal(&row, connections);
+        }
+    }
+
+    /// Puts the cursor on the item of a row, and shows enough items of its long list.
+    /// The row can come from the filtered tree.
+    fn reveal(&mut self, target: &Row, connections: &[Connection]) {
+        let rows = self.list_rows(connections, true);
+        let Some(index) = rows.iter().position(|row| {
+            row.connection == target.connection
+                && row.schema == target.schema
+                && row.relation == target.relation
+                && row.kind == target.kind
+        }) else {
+            return;
+        };
+        let row = rows[index];
+        let in_list = |other: &Row| {
+            other.depth() == row.depth()
+                && matches!(
+                    other.kind,
+                    RowKind::Table | RowKind::View | RowKind::Object(_)
+                )
+        };
+        let place = rows[..index]
+            .iter()
+            .rev()
+            .take_while(|other| other.depth() >= row.depth())
+            .filter(|other| in_list(other))
+            .count();
+        self.cursor = row.key(connections);
+        let Some(schema) = row.schema_name(connections) else {
+            return;
+        };
+        let list = list_key(&row, connections);
+        let shown = self
+            .expansion
+            .entry(connections[row.connection].id)
+            .or_default()
+            .shown
+            .entry(schema.to_owned())
+            .or_default()
+            .entry(list)
+            .or_insert(LIST_STEP);
+        *shown = (*shown).max((place / LIST_STEP + 1) * LIST_STEP);
+    }
+
+    /// Shows `LIST_STEP` more items of the list of a `More` row. The cursor stays at its
+    /// place, so it goes to the first new item.
+    pub fn show_more(&mut self, row: &Row, connections: &[Connection]) {
+        if !matches!(row.kind, RowKind::More(_)) {
+            return;
+        }
+        let Some(schema) = row.schema_name(connections) else {
+            return;
+        };
+        let rows = self.rows(connections);
+        let index = rows.iter().position(|other| other == row);
+        let id = connections[row.connection].id;
+        let list = list_key(row, connections);
+        let shown = match &mut self.filter {
+            Some(filter) if !words_of(filter.input.text()).is_empty() => {
+                filter.shown.entry((id, schema.to_owned())).or_default()
+            }
+            _ => self
+                .expansion
+                .entry(id)
+                .or_default()
+                .shown
+                .entry(schema.to_owned())
+                .or_default(),
+        };
+        let count = shown.entry(list).or_insert(LIST_STEP);
+        *count = count.saturating_add(LIST_STEP);
+        if let Some(index) = index {
+            self.select_index(index, connections);
+        }
+    }
+
+    /// Forgets the counts of the items that the long lists of a connection show. A new
+    /// catalog shows the first `LIST_STEP` items of each list again.
+    pub fn reset_counts(&mut self, connection: ConnectionId) {
+        if let Some(expansion) = self.expansion.get_mut(&connection) {
+            expansion.shown.clear();
+        }
+        if let Some(filter) = &mut self.filter {
+            filter.shown.retain(|(id, _), _| *id != connection);
         }
     }
 
@@ -458,7 +736,16 @@ impl Navigator {
                     .get(&schema.name)
                     .is_some_and(|groups| groups.contains(&group))
             }),
-            RowKind::Folder | RowKind::Console | RowKind::Column | RowKind::Object(_) => false,
+            RowKind::Prefix => row.catalog_schema(connections).is_some_and(|schema| {
+                open.prefixes
+                    .get(&schema.name)
+                    .is_some_and(|prefixes| prefixes.contains(row.name(connections)))
+            }),
+            RowKind::Folder
+            | RowKind::Console
+            | RowKind::Column
+            | RowKind::Object(_)
+            | RowKind::More(_) => false,
         }
     }
 
@@ -496,7 +783,19 @@ impl Navigator {
                         .insert(group);
                 }
             }
-            RowKind::Folder | RowKind::Console | RowKind::Column | RowKind::Object(_) => {}
+            RowKind::Prefix => {
+                if let Some(schema) = row.catalog_schema(connections) {
+                    open.prefixes
+                        .entry(schema.name.clone())
+                        .or_default()
+                        .insert(row.name(connections).to_owned());
+                }
+            }
+            RowKind::Folder
+            | RowKind::Console
+            | RowKind::Column
+            | RowKind::Object(_)
+            | RowKind::More(_) => {}
         }
     }
 
@@ -515,6 +814,8 @@ impl Navigator {
             RowKind::Schema => {
                 open.schemas.remove(row.name(connections));
                 open.groups.remove(row.name(connections));
+                open.prefixes.remove(row.name(connections));
+                open.shown.remove(row.name(connections));
             }
             RowKind::Table | RowKind::View => {
                 if let Some(relation) = row.relation_ref(connections)
@@ -528,9 +829,27 @@ impl Navigator {
                     && let Some(groups) = open.groups.get_mut(&schema.name)
                 {
                     groups.remove(&group);
+                    if let Some(shown) = open.shown.get_mut(&schema.name) {
+                        shown.remove(&ListKey::Group(group));
+                    }
                 }
             }
-            RowKind::Folder | RowKind::Console | RowKind::Column | RowKind::Object(_) => {}
+            RowKind::Prefix => {
+                let prefix = row.name(connections);
+                if let Some(schema) = row.catalog_schema(connections)
+                    && let Some(prefixes) = open.prefixes.get_mut(&schema.name)
+                {
+                    prefixes.remove(prefix);
+                    if let Some(shown) = open.shown.get_mut(&schema.name) {
+                        shown.remove(&ListKey::Prefix(prefix.to_owned()));
+                    }
+                }
+            }
+            RowKind::Folder
+            | RowKind::Console
+            | RowKind::Column
+            | RowKind::Object(_)
+            | RowKind::More(_) => {}
         }
     }
 
@@ -547,6 +866,8 @@ impl Navigator {
             RowKind::Consoles => key.consoles = false,
             RowKind::Schema => key.schema = None,
             RowKind::Group(_) => key.group = None,
+            RowKind::Prefix => key.prefix = None,
+            RowKind::More(_) => key.more = false,
             RowKind::Console | RowKind::Table | RowKind::View | RowKind::Object(_) => {
                 key.relation = None;
             }
@@ -611,10 +932,13 @@ impl Navigator {
                         .then_some(RowNote::Filtered),
                 }
             }
-            RowKind::Schema => row
-                .catalog_schema(connections)?
-                .partial
-                .then_some(RowNote::Partial),
+            RowKind::Schema => {
+                if row.catalog_schema(connections)?.partial {
+                    Some(RowNote::Partial)
+                } else {
+                    shown_note(row)
+                }
+            }
             RowKind::Table | RowKind::View => {
                 let relation = row.relation_ref(connections)?;
                 connections[row.connection]
@@ -629,8 +953,10 @@ impl Navigator {
                 .map(|_| RowNote::Open),
             RowKind::Group(group) => {
                 let schema = row.catalog_schema(connections)?;
-                Some(RowNote::Count(schema.objects_of(group).count()))
+                shown_note(row).or(Some(RowNote::Count(schema.objects_of(group).count())))
             }
+            RowKind::Prefix => shown_note(row).or(Some(RowNote::Count(row.column))),
+            RowKind::More(_) => Some(RowNote::More(row.column)),
             _ => None,
         }
     }
@@ -639,7 +965,7 @@ impl Navigator {
     pub fn is_branch(row: &Row) -> bool {
         !matches!(
             row.kind,
-            RowKind::Console | RowKind::Column | RowKind::Object(_)
+            RowKind::Console | RowKind::Column | RowKind::Object(_) | RowKind::More(_)
         )
     }
 }

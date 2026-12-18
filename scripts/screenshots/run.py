@@ -30,6 +30,8 @@ ROOT = SOURCE.parent.parent
 BINARY = ROOT / "target/debug/sqln"
 WORK = ROOT / "target/screenshots/work"
 OUTPUT = ROOT / "target/screenshots/images"
+# The folder of the scenario that this process runs: OUTPUT/<scenario>.
+scenario_output = OUTPUT
 SHEETS = ROOT / "target/screenshots/sheets"
 IMAGES = ROOT / "docs/images"
 
@@ -47,6 +49,15 @@ CHART_SQL = """-- Orders over time
 SELECT created_at, status, total
 FROM orders
 ORDER BY created_at"""
+
+BARS_SQL = """-- Sales by product and status
+SELECT p.name AS product,
+       sum(CASE WHEN o.status = 'paid' THEN o.total ELSE 0 END) AS paid,
+       sum(CASE WHEN o.status = 'shipped' THEN o.total ELSE 0 END) AS shipped
+FROM orders AS o
+JOIN products AS p ON p.id = o.product_id
+GROUP BY p.name
+ORDER BY p.name"""
 
 
 def write_json(path, value):
@@ -91,7 +102,9 @@ def sqln(painter, rows=30, columns=110, connection=None, preferences=None, comma
         "HOME": str(work / "home"), "XDG_CONFIG_HOME": str(work / "config"),
     }
     terminal = Terminal(
-        BINARY, work / "demo", env, painter, OUTPUT, rows, columns, command=command)
+        BINARY, work / "demo", env, painter, scenario_output, rows, columns, command=command)
+    # The project folder, so a scenario can change its database while SQLN runs.
+    terminal.folder = work / "demo"
     try:
         yield terminal
     finally:
@@ -162,6 +175,20 @@ def chart_view(painter):
         t.key("^w", "j")
         t.key("V")
         t.shot("chart-view", "4 series")
+        # The panel of the chart columns at the right of the chart.
+        t.key("B")
+        t.shot("chart-panel", "Apply")
+        t.key("esc")
+        # Grouped bars: the panel adds the second value column.
+        t.key("^w", "k", "^a")
+        t.paste(BARS_SQL)
+        t.key("f5")
+        t.until("4 rows")
+        t.key("^w", "j")
+        t.key("V")
+        t.key("B")
+        t.key("down", "down", "right", " ", "enter")
+        t.shot("chart-bars", "■2 shipped")
 
 
 def loki_tail(painter):
@@ -255,6 +282,31 @@ def table(painter):
         open_orders_table(t)
         t.key("i")
         t.shot("table-structure", "Foreign keys")
+    with sqln(painter) as t:
+        open_schema(t)
+        t.key("down", "down", "T")
+        t.shot("table-form", "Write DDL")
+    with sqln(painter) as t:
+        open_orders_table(t)
+        move_right(t, 4)
+        t.key("M", "enter")
+        t.shot("column-format", "▇")
+    with sqln(painter) as t:
+        open_orders_table(t)
+        t.key("^p")
+        t.paste("autoRefresh")
+        t.key("enter")
+        t.until("Auto-refresh is off")
+        # Cancel, Off, then 1s.
+        t.key("right", "right", "enter")
+        t.until("auto 1s")
+        # Another client changes one row and adds one, so the next read marks both.
+        database = sqlite3.connect(t.folder / "store.db")
+        database.executescript(
+            "UPDATE orders SET status = 'shipped' WHERE id = 1002;"
+            "INSERT INTO orders VALUES(1015,3,1,1,89,'paid','2026-11-30');")
+        database.close()
+        t.shot("refresh-marks", "1 row changed, 1 new")
     with sqln(painter) as t:
         open_orders_table(t)
         t.key("^w", "h")
@@ -370,9 +422,9 @@ def prometheus(painter):
         with sqln(painter, connection=connection) as t:
             trust_destination(t, "metrics")
             t.key("down", "down", "right")
-            t.until("http_requests_t")
+            t.until("http_requests_")
             t.settle()
-            t.shot("prometheus-explorer", "http_requests_t")
+            t.shot("prometheus-explorer", "http_requests_")
             t.key("^w", "l")
             t.paste("sum by (job, status) (rate(http_requests_total[5m])) OVER 1h STEP 5m")
             t.key("f5")
@@ -399,9 +451,12 @@ def loki(painter):
         with sqln(painter, connection=connection) as t:
             trust_destination(t, "streams", shot="trust-dialog")
             t.key("down", "down", "right")
-            t.until('{env="prod"')
+            t.until('{job="api", le')
+            # The cursor on a stream shows its full selector in the status line.
+            t.key("down")
+            t.until('EXPLORER   {env="prod"')
             t.settle()
-            t.shot("loki-explorer", '{env="prod"')
+            t.shot("loki-explorer", '{job="api", le')
             t.key("^w", "l")
             t.paste('{job="api"} |= "error" OVER 1h LIMIT 500')
             t.key("f5")
@@ -422,7 +477,7 @@ def loki_server_count(painter):
         with sqln(painter, connection=connection) as t:
             trust_destination(t, "streams")
             t.key("down", "down", "right")
-            t.until('{env="prod"')
+            t.until('{job="api", le')
             t.key("^w", "l")
             t.paste('{job="api"} |= "error" OVER 1h LIMIT 500')
             t.key("f5")
@@ -672,8 +727,15 @@ def seed_cassandra():
                    check=True, capture_output=True)
 
 
+# Twelve topics with the prefix `events.`: the explorer puts them in one folder.
+EVENT_TOPICS = [
+    "cart", "checkout", "click", "login", "logout", "page_view",
+    "payment", "refund", "review", "search", "shipment", "signup",
+]
+
+
 def seed_kafka():
-    """Makes the `orders` topic and writes six messages in the Kafka service."""
+    """Makes the `orders` topic with six messages, and the `events.` topics, in the Kafka service."""
     topics = COMPOSE + [
         "exec", "-T", "kafka", "/opt/kafka/bin/kafka-topics.sh",
         "--bootstrap-server", "kafka:29092",
@@ -690,6 +752,13 @@ def seed_kafka():
         time.sleep(1)
     subprocess.run(topics + ["--create", "--topic", "orders", "--partitions", "1",
                              "--if-not-exists"], check=True, capture_output=True)
+    # One process makes all the topics: a process for each topic is slow.
+    create = "; ".join(
+        "/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create"
+        f" --topic events.{name} --partitions 1 --if-not-exists"
+        for name in EVENT_TOPICS)
+    subprocess.run(COMPOSE + ["exec", "-T", "kafka", "sh", "-c", create],
+                   check=True, capture_output=True)
     messages = "\n".join(json.dumps({
         "id": index, "customer": name, "total": total, "status": status,
     }) for index, (name, total, status) in enumerate([
@@ -817,11 +886,20 @@ def cassandra(painter):
 
 
 def kafka(painter):
-    """A finite read of the `orders` topic of the Kafka service."""
+    """The topics of the explorer and a finite read of the `orders` topic of the Kafka service."""
     seed_kafka()
     connection = {"name": "billing", "kind": "kafka", "host": "127.0.0.1", "port": 19092}
     with sqln(painter, connection=connection) as t:
         trust_destination(t, "Consoles")
+        t.key("down", "down", "right")
+        t.until("events. (12)")
+        t.key("down", "right")
+        t.until("events.cart")
+        # The cursor on a cut name shows the full name in the status line.
+        t.key("down", "down")
+        t.until("EXPLORER   events.checkout")
+        t.settle()
+        t.shot("kafka-explorer", "events. (12)")
         t.key("^w", "l")
         t.paste("CONSUME orders FROM earliest")
         t.key("f5")
@@ -1057,8 +1135,19 @@ def differs(image, old):
 
 
 def run_scenario(name):
-    # A painter for each process, because a process cannot send its fonts to another one.
-    SCENARIOS[name](Painter())
+    """Runs a scenario into its own folder, so the images of the other scenarios stay
+    when it fails. A failure names the scenario and its last shot."""
+    global scenario_output
+    scenario_output = OUTPUT / name
+    scenario_output.mkdir(parents=True)
+    Terminal.last_shot = None
+    try:
+        # A painter for each process, because a process cannot send its fonts to another one.
+        SCENARIOS[name](Painter())
+    except BaseException as error:
+        shot = Terminal.last_shot
+        where = f"after the shot {shot}" if shot else "before the first shot"
+        raise SystemExit(f"Scenario {name} failed {where}: {error}") from None
 
 
 def main(names):
@@ -1071,11 +1160,18 @@ def main(names):
         folder.mkdir(parents=True)
     selected = names or list(SCENARIOS)
     # Processes, not threads, because each scenario forks a pseudo-terminal.
+    failed = {}
     with ProcessPoolExecutor(max_workers=len(selected)) as pool:
-        # The list raises the failure of a scenario.
-        list(pool.map(run_scenario, selected))
-    # The images change only after each scenario passes.
-    images = sorted(OUTPUT.glob("*.png"))
+        runs = {name: pool.submit(run_scenario, name) for name in selected}
+        for name, run in runs.items():
+            try:
+                run.result()
+            except BaseException as error:
+                failed[name] = error
+    # Only the images of the scenarios that passed change docs/images.
+    passed = [name for name in selected if name not in failed]
+    images = sorted((image for name in passed for image in (OUTPUT / name).glob("*.png")),
+                    key=lambda image: image.name)
     changed = [image for image in images if differs(image, IMAGES / image.name)]
     for image in changed:
         shutil.copy(image, IMAGES)
@@ -1084,6 +1180,11 @@ def main(names):
     print(f"{len(changed)} images changed in docs/images.")
     for image in changed:
         print(f"  docs/images/{image.name}")
+    if failed:
+        for error in failed.values():
+            print(error, file=sys.stderr)
+        raise SystemExit(f"{len(failed)} of {len(selected)} scenarios failed: "
+                         f"{', '.join(failed)}. The other scenarios updated docs/images.")
     # A part of the scenarios cannot show which images have no scenario.
     if not names:
         unused = sorted({p.name for p in IMAGES.glob("*.png")} - {p.name for p in images})
@@ -1094,7 +1195,8 @@ def main(names):
     linked = " ".join(text.read_text() for text in texts)
     unlinked = sorted(p.name for p in IMAGES.glob("*.png") if p.name not in linked)
     if unlinked:
-        raise SystemExit(f"No document shows these images: {', '.join(unlinked)}")
+        raise SystemExit(f"No document shows these images: {', '.join(unlinked)}. "
+                         "Show each image in README.md or a document of docs/.")
 
 
 if __name__ == "__main__":

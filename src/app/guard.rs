@@ -4,7 +4,8 @@ use super::App;
 use crate::editor::RunPlan;
 use crate::exec::ConnectionId;
 use crate::grid::printable;
-use crate::sql::run_risk;
+use crate::sql::{production_row_limit, run_risk};
+use crate::store::config::DEFAULT_PRODUCTION_ROW_LIMIT;
 use crate::ui::text::{self, RunRisk};
 
 /// The longest part of a statement that the question shows.
@@ -50,6 +51,34 @@ impl App {
             Some(other) => format!("{note} {other}"),
             None => note,
         });
+    }
+
+    /// Returns the row limit of a run: a write of rows on a production connection in
+    /// autocommit, on a source with transactions. A read-only connection needs none,
+    /// because the database refuses the write. The value 0 turns the limit off.
+    pub(super) fn production_row_limit(
+        &self,
+        connection: ConnectionId,
+        plan: &RunPlan,
+        manual: bool,
+    ) -> Option<u64> {
+        let item = self.connection(connection)?;
+        let limit = self
+            .config
+            .persist
+            .as_ref()
+            .map_or(DEFAULT_PRODUCTION_ROW_LIMIT, |persist| {
+                persist.production_row_limit
+            });
+        production_row_limit(
+            &plan.statements,
+            item.dialect,
+            limit,
+            item.is_production(),
+            item.capabilities.transactions,
+            self.is_read_only(connection),
+            manual,
+        )
     }
 
     /// Returns the question that a run needs. A read-only connection needs none,

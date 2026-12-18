@@ -93,6 +93,9 @@ pub enum EditAfter {
     NewRow,
     /// Toggles the delete mark of the row.
     Delete { row: usize },
+    /// Does nothing: the read only gives the primary key to the marks of an
+    /// auto-refresh. Its failure stays silent, and the marks then match by position.
+    Refresh,
     /// Applies a TSV block at the given cell.
     Paste {
         row: usize,
@@ -121,6 +124,9 @@ pub struct TableTab {
     pub structure: Option<Structure>,
     pub result: ResultTab,
     pub edit_metadata: Option<crate::data_edit::Metadata>,
+    /// The hashes of the rows before an auto-refresh. The end of the new read compares
+    /// them with the new rows.
+    refresh_print: Option<sqln_exec::analysis::RefreshPrint>,
     pub edit_execution: Option<ExecutionId>,
     pub edit_uncertain: bool,
     pub edit_after: Option<EditAfter>,
@@ -183,6 +189,7 @@ impl TableTab {
             structure: None,
             result: ResultTab::new(0, Vec::new()),
             edit_metadata: None,
+            refresh_print: None,
             edit_execution: None,
             edit_uncertain: false,
             edit_after: None,
@@ -246,6 +253,17 @@ impl TableTab {
         let page = self.page();
         let offset = page * self.page_size.max(1);
         let sql = self.page_sql(dialect, offset).ok()?;
+        // The primary key matches the rows when the edit metadata is loaded; else the
+        // rows match by position.
+        let key = self
+            .edit_metadata
+            .as_ref()
+            .map(|metadata| metadata.table.primary.clone())
+            .unwrap_or_default();
+        self.refresh_print = Some(sqln_exec::analysis::RefreshPrint::of(
+            &self.result.table,
+            &key,
+        ));
         self.total = None;
         self.pending = false;
         self.clear_rows(budget);
@@ -451,9 +469,12 @@ impl TableTab {
     }
 
     /// Frees the rows of the grid and their budget.
+    /// Removes the rows. The conditional formats stay, because they apply by column name.
     pub fn clear_rows(&mut self, budget: &Budget) {
         budget.release(self.result.table.bytes);
+        let formats = std::mem::take(&mut self.result.formats);
         self.result = ResultTab::new(0, Vec::new());
+        self.result.formats = formats;
     }
 
     /// Starts a query from the first page with the texts of the fields. A text that
@@ -537,6 +558,7 @@ impl TableTab {
         }
         self.clear_rows(budget);
         self.edit_metadata = None;
+        self.refresh_print = None;
         self.pending = false;
         self.applied_filter = filter;
         self.applied_order = order;
@@ -678,7 +700,9 @@ impl TableTab {
             }) if self.is_current(key.execution)
                 && self.load.as_ref().is_some_and(|load| load.first) =>
             {
+                let formats = std::mem::take(&mut self.result.formats);
                 self.result = ResultTab::new(0, columns);
+                self.result.formats = formats;
                 self.result.column_types = types;
                 self.result.progress = progress.map(ReadMeter::new);
                 self.result.masked = masked;
@@ -789,6 +813,12 @@ impl TableTab {
         self.phase = Phase::Idle;
         self.run.finish(end);
         self.result.cut_short |= page && end != ExecutionEnd::Completed;
+        if page {
+            let print = self.refresh_print.take();
+            if done && end == ExecutionEnd::Completed {
+                self.result.refresh_marks = print.and_then(|print| print.marks(&self.result.table));
+            }
+        }
         // A page that ended early leaves rows that the next page continues.
         if page && !done && self.loaded() > 0 {
             self.has_more = true;

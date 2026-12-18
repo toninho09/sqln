@@ -77,6 +77,10 @@ impl Features for Kafka {
     fn time_range(&self) -> Option<&'static dyn TimeRange> {
         None
     }
+
+    fn prefix_folders(&self) -> Option<(&'static str, char)> {
+        Some((sqln_lang::kafka::TOPICS, '.'))
+    }
 }
 
 impl Commands for Kafka {

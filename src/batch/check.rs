@@ -11,7 +11,7 @@ use crate::ui::text;
 /// Opens one session inside the connect limit of the connection, and closes it. It
 /// saves nothing and creates no database.
 pub fn test_connection(access: Access) -> Result<(), Error> {
-    let (mut definition, stored) = resolve(&access)?;
+    let (mut definition, stored, _) = resolve(&access)?;
     auth::authenticate(&mut definition, stored.as_ref(), &access)?;
     let _copy = super::url::prepare(&mut definition, stored.as_ref(), &access, false)?;
     let mut executor = Executor::new()?;

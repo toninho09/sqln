@@ -1,7 +1,7 @@
 //! The settings dialog. It edits the preferences of one scope and writes nothing
 //! before the save.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use sqln_core::cycle::{dialog_stops, next_choice, next_optional};
 
 use crate::ai::{Credential, Provider, Reasoning};
@@ -15,9 +15,9 @@ use crate::store::Scope;
 use crate::store::config::{
     AgentAccess, AgentDefault, DEFAULT_AUDIT_PRODUCTION, DEFAULT_BELL_AFTER_SECONDS,
     DEFAULT_CAP_IN_SQL, DEFAULT_CHART_AUTO_OPEN, DEFAULT_FORMAT_JSON, DEFAULT_MCP,
-    DEFAULT_MCP_REMEMBER_CLIENTS, DEFAULT_PIN_SESSIONS, DEFAULT_QUERY_HISTORY, DEFAULT_REOPEN_TABS,
-    DEFAULT_SHOW_SYSTEM_COMMANDS, ExplorerSide, HeaderSort, KeyboardName, Keymaps, Preferences,
-    ThemeName,
+    DEFAULT_MCP_REMEMBER_CLIENTS, DEFAULT_PIN_SESSIONS, DEFAULT_PRODUCTION_ROW_LIMIT,
+    DEFAULT_QUERY_HISTORY, DEFAULT_REOPEN_TABS, DEFAULT_SHOW_SYSTEM_COMMANDS, ExplorerSide,
+    HeaderSort, KeyboardName, Keymaps, NumberFormat, Preferences, ThemeName,
 };
 use crate::ui::text;
 use crate::ui::theme::ThemeCatalog;
@@ -161,6 +161,10 @@ impl SettingsForm {
         self.draft().header_sort
     }
 
+    pub fn chart_numbers(&self) -> Option<NumberFormat> {
+        self.draft().chart_numbers
+    }
+
     pub fn theme(&self) -> Option<ThemeName> {
         self.draft().theme.clone()
     }
@@ -204,6 +208,7 @@ impl SettingsForm {
             Field::Budget => Some(&draft.budget),
             Field::UndoLimit => Some(&draft.undo_limit),
             Field::BellAfter => Some(&draft.bell_after),
+            Field::ProductionRowLimit => Some(&draft.production_row_limit),
             Field::AiModel => Some(&draft.ai.model),
             Field::AiEndpoint => Some(&draft.ai.endpoint),
             Field::AiPath => Some(&draft.ai.path),
@@ -243,6 +248,7 @@ impl SettingsForm {
             Field::Budget => Some(&mut draft.budget),
             Field::UndoLimit => Some(&mut draft.undo_limit),
             Field::BellAfter => Some(&mut draft.bell_after),
+            Field::ProductionRowLimit => Some(&mut draft.production_row_limit),
             Field::AiModel => Some(&mut draft.ai.model),
             Field::AiEndpoint => Some(&mut draft.ai.endpoint),
             Field::AiPath => Some(&mut draft.ai.path),
@@ -272,6 +278,7 @@ impl SettingsForm {
             Field::Budget => mebibytes(global.grid_budget_bytes).map(|value| value.to_string()),
             Field::UndoLimit => mebibytes(global.undo_limit_bytes).map(|value| value.to_string()),
             Field::BellAfter => global.bell_after_seconds.map(|value| value.to_string()),
+            Field::ProductionRowLimit => global.production_row_limit.map(|value| value.to_string()),
             Field::ReopenTabs => global
                 .reopen_tabs
                 .map(|value| text::on_off(value).to_owned()),
@@ -306,6 +313,9 @@ impl SettingsForm {
             Field::HeaderSort => global
                 .header_sort
                 .map(|sort| text::header_sort_name(sort).to_owned()),
+            Field::ChartNumbers => global
+                .chart_numbers
+                .map(|format| text::chart_number_format(format).to_owned()),
             Field::Mcp => global.mcp.map(|value| text::on_off(value).to_owned()),
             Field::McpDefault => global
                 .mcp_default_access
@@ -350,6 +360,9 @@ impl SettingsForm {
             _ if field == Field::BellAfter => {
                 text::default_value(&DEFAULT_BELL_AFTER_SECONDS.to_string())
             }
+            _ if field == Field::ProductionRowLimit => {
+                text::default_value(&DEFAULT_PRODUCTION_ROW_LIMIT.to_string())
+            }
             _ if field == Field::SuggestionKeys => {
                 text::default_value(text::suggestion_keys_name(SuggestionKeys::default()))
             }
@@ -364,6 +377,9 @@ impl SettingsForm {
             }
             _ if field == Field::HeaderSort => {
                 text::default_value(text::header_sort_name(HeaderSort::default()))
+            }
+            _ if field == Field::ChartNumbers => {
+                text::default_value(text::chart_number_format(NumberFormat::default()))
             }
             _ if field == Field::Mcp => text::default_value(text::on_off(DEFAULT_MCP)),
             _ if field == Field::McpDefault => {
@@ -477,6 +493,17 @@ impl SettingsForm {
                 let order = [None, Some(HeaderSort::Memory), Some(HeaderSort::Database)];
                 self.draft_mut().header_sort =
                     next_choice(&order, self.draft().header_sort, forward);
+            }
+            Field::ChartNumbers => {
+                let order = [
+                    None,
+                    Some(NumberFormat::ThinSpace),
+                    Some(NumberFormat::Comma),
+                    Some(NumberFormat::Dot),
+                    Some(NumberFormat::Plain),
+                ];
+                self.draft_mut().chart_numbers =
+                    next_choice(&order, self.draft().chart_numbers, forward);
             }
             Field::Theme => {
                 let choices = self.themes.choices();
@@ -629,12 +656,28 @@ impl SettingsForm {
         }
     }
 
+    /// `Ctrl+S` presses Save from each field. An open theme edit has no Save button, so
+    /// the key refuses there.
+    fn save_key(&mut self) -> SettingsRequest {
+        if self.ai_busy {
+            return SettingsRequest::None;
+        }
+        if self.themes.is_editing() {
+            self.note = Some(text::SETTINGS_SAVE_THEME_OPEN.to_owned());
+            return SettingsRequest::None;
+        }
+        SettingsRequest::Save
+    }
+
     pub fn on_key(&mut self, key: KeyEvent, vim: bool) -> SettingsRequest {
         if self.shortcuts.is_recording() {
             self.record_shortcut(key);
             return SettingsRequest::None;
         }
         self.note = None;
+        if key.code == KeyCode::Char('s') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            return self.save_key();
+        }
         if self.shortcut_key(key, vim) {
             return SettingsRequest::None;
         }
@@ -839,6 +882,7 @@ impl SettingsForm {
         preferences.theme = draft.theme.clone();
         preferences.explorer_side = draft.explorer_side;
         preferences.header_sort = draft.header_sort;
+        preferences.chart_numbers = draft.chart_numbers;
         preferences.mcp = draft.mcp;
         preferences.mcp_default_access = draft.mcp_default;
         preferences.mcp_max_access = draft.mcp_max;
@@ -860,6 +904,10 @@ impl SettingsForm {
         preferences.batch_bytes = parse(&draft.batch_bytes, text::FIELD_SETTINGS_BATCH_BYTES)?
             .map(|bytes| u64::try_from(bytes).unwrap_or(u64::MAX));
         preferences.bell_after_seconds = parse_seconds(&draft.bell_after, text::FIELD_BELL_AFTER)?;
+        preferences.production_row_limit = parse_row_limit(
+            &draft.production_row_limit,
+            text::FIELD_PRODUCTION_ROW_LIMIT,
+        )?;
         preferences.grid_budget_bytes =
             parse_bytes(&draft.budget, text::FIELD_BUDGET, base.grid_budget_bytes)?;
         preferences.undo_limit_bytes = parse_bytes(

@@ -427,5 +427,5 @@ fn the_list_of_keys_names_the_pages_in_a_table_and_the_results_in_a_console() {
     for _ in sqln::ui::text::GUIDE {
         f.code(KeyCode::Tab);
     }
-    f.assert_sees("Next result");
+    f.down_until_seen("Next result");
 }

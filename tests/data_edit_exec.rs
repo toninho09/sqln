@@ -117,10 +117,11 @@ impl Harness {
                     relation: table.into(),
                 },
                 dialect: self.dialect,
+                refresh: false,
             })
             .unwrap()
         {
-            Outcome::Metadata(metadata) => metadata,
+            Outcome::Metadata(metadata) => *metadata,
             other => panic!("{other:?}"),
         }
     }
@@ -335,6 +336,7 @@ fn mysql_tables_without_transactional_storage_refuse_grid_editing() {
                 relation: "sqln_grid_edit_myisam".into(),
             },
             dialect: Dialect::MySql,
+            refresh: false,
         })
         .unwrap_err();
     assert_eq!(error.message, text::EDIT_ENGINE);
@@ -463,6 +465,7 @@ fn grid_operations_never_take_or_rollback_a_manual_console_transaction() {
                 relation: "items".into(),
             },
             dialect: Dialect::Sqlite,
+            refresh: false,
         })
         .unwrap_err();
     assert_eq!(error.message, text::EDIT_MANUAL_TRANSACTION);

@@ -288,6 +288,7 @@ fn the_explorer_page_lists_the_commands_of_a_connection() {
             "i Show the structure",
             "d ER diagram",
             "c Compare",
+            "T Table form",
             "y Copy the name",
             "/ Filter the tables",
         ]

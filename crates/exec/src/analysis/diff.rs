@@ -191,6 +191,26 @@ pub fn changed_cell(table: &ResultTable, row: usize, column: usize) -> bool {
     }
 }
 
+/// Returns which columns hold a changed cell in a difference table.
+pub fn changed_columns(table: &ResultTable) -> Vec<bool> {
+    let columns = table.columns.len();
+    let mut changed = vec![false; columns];
+    for (row, current) in table.rows.iter().enumerate() {
+        if !matches!(cell(current, 0), Value::Text(label) if label == BEFORE) {
+            continue;
+        }
+        let Some(partner) = table.rows.get(row + 1) else {
+            continue;
+        };
+        for (column, flag) in changed.iter_mut().enumerate().skip(1) {
+            if !same(cell(current, column), cell(partner, column)) {
+                *flag = true;
+            }
+        }
+    }
+    changed
+}
+
 fn cell(row: &Row, column: usize) -> Value<'_> {
     row.get(column).unwrap_or(Value::Null)
 }

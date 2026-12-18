@@ -60,6 +60,7 @@ use sqln::import::statement::{Conflict, Target, TargetColumn};
 use sqln::import::{ImportFormat, ImportJob, ImportMode, ImportProgress, ReadOptions, log_path};
 use sqln::plan::{Explain, PlanView, plan_view};
 use sqln::sql::{Dialect, split};
+use sqln::store::config::HeaderSort;
 use sqln::structure::{Scope, Section, SessionSignal, signal_sql, structure_sql};
 use sqln::ui::text;
 use sqln::ui::theme::Theme;
@@ -328,10 +329,16 @@ struct Screen {
 
 impl Screen {
     fn open(server: &Server) -> Self {
+        Self::open_with(server, HeaderSort::Memory)
+    }
+
+    /// Opens the screen with the order of a header in memory or in the database.
+    fn open_with(server: &Server, header_sort: HeaderSort) -> Self {
         let options = Options {
             keyboard: KeyboardMode::Conventional,
             connector: Some(connector(server)),
             label: Some("test server".to_owned()),
+            header_sort,
             ..Options::default()
         };
         let clipboard = Rc::new(RefCell::new(MemoryClipboard::default()));

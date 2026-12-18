@@ -22,6 +22,8 @@ pub(super) struct DefinitionRead {
     results: Vec<Vec<GridRow>>,
     /// The reason of a failed statement.
     failure: Option<String>,
+    /// The read opens the table form, not a console with the DDL.
+    form: bool,
 }
 
 impl App {
@@ -57,15 +59,26 @@ impl App {
     /// Reads the DDL of an object in a temporary task of the pool. The end opens a new
     /// console with the text.
     pub(super) fn start_definition(&mut self, connection: ConnectionId, target: Target) {
-        if self.config_blocked() {
-            return;
-        }
         let Some(dialect) = self.connection(connection).map(|item| item.dialect) else {
             return;
         };
         let Some(statements) = definition_sql(dialect, &target) else {
             return;
         };
+        self.start_catalog_read(connection, target, statements, false);
+    }
+
+    /// Runs the statements of a read in a temporary task of the pool.
+    pub(super) fn start_catalog_read(
+        &mut self,
+        connection: ConnectionId,
+        target: Target,
+        statements: Vec<String>,
+        form: bool,
+    ) {
+        if self.config_blocked() {
+            return;
+        }
         let Some(console) = self
             .runtime
             .manager
@@ -82,6 +95,7 @@ impl App {
             execution: None,
             results: Vec::new(),
             failure: None,
+            form,
         });
         self.authorize(
             connection,
@@ -120,6 +134,8 @@ impl App {
             only_schema: true,
             skip_audit: true,
             copy_input: None,
+            row_limit: None,
+            row_limit_unattended: false,
             ..RunOptions::default()
         };
         read.execution = Some(manager.run(console, statements, options));
@@ -206,7 +222,16 @@ impl App {
         let (dialect, name) = (item.dialect, item.name.clone());
         if end != ExecutionEnd::Completed {
             let reason = read.failure.or(message);
-            self.status = Some(reason.unwrap_or_else(|| text::DEFINITION_STOPPED.to_owned()));
+            let stopped = if read.form {
+                text::TABLE_FORM_STOPPED
+            } else {
+                text::DEFINITION_STOPPED
+            };
+            self.status = Some(reason.unwrap_or_else(|| stopped.to_owned()));
+            return;
+        }
+        if read.form {
+            self.end_table_form_read(read.connection, read.target, &read.results);
             return;
         }
         match definition_text(dialect, &read.target, &name, &read.results) {

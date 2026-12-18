@@ -40,14 +40,13 @@ fn the_help_of_a_table_lists_its_own_keys() {
         f.code(KeyCode::Tab);
     }
     f.assert_sees("Help · Conventional · Table");
-    f.code(KeyCode::Down);
-    f.code(KeyCode::Down);
-    f.assert_sees("Sort by the column");
-    f.assert_not_sees("Close the result");
-    for _ in 0..4 {
-        f.code(KeyCode::Down);
-    }
-    f.assert_not_sees("Load more rows");
+    f.down_through(|screen| {
+        assert!(!screen.contains("Close the result"), "{screen}");
+        assert!(!screen.contains("Load more rows"), "{screen}");
+    });
+    // Ctrl+U goes back to the top of the page.
+    f.press(ctrl('u'));
+    f.down_until_seen("Sort by the column");
     f.code(KeyCode::Esc);
     f.focus_filter();
     f.code(KeyCode::F(1));

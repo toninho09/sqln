@@ -91,6 +91,63 @@ fn full_access_asks_before_a_write_without_where_and_in_production() {
 }
 
 #[test]
+fn full_access_asks_commit_or_rollback_above_the_production_row_limit() {
+    let sql = "WITH RECURSIVE n(x) AS (SELECT 3 UNION ALL SELECT x + 1 FROM n WHERE x < 1003) \
+               INSERT INTO things(id, name) SELECT x, 'n' FROM n";
+    let mut h = Harness::defined("full-row-limit-rollback", |definition| {
+        definition.production = true;
+    });
+    h.grant(3);
+    let job = h.query(sql);
+    h.wait_question(&job);
+    h.key(KeyCode::Right);
+    h.key(KeyCode::Enter);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        h.app.drain_events();
+        let screen = h.draw(80, 24);
+        if screen.contains(sqln::ui::text::TITLE_ROW_LIMIT) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{screen}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // Rollback is the first option.
+    h.key(KeyCode::Esc);
+    let reply = h.wait_job(&job);
+    assert_eq!(reply["status"], "failed", "{reply}");
+    assert_eq!(
+        reply["message"],
+        sqln::ui::text::AGENT_ROW_LIMIT_ROLLED_BACK
+    );
+    assert_eq!(h.count(), 2);
+
+    let mut h = Harness::defined("full-row-limit-commit", |definition| {
+        definition.production = true;
+    });
+    h.grant(3);
+    let job = h.query(sql);
+    h.wait_question(&job);
+    h.key(KeyCode::Right);
+    h.key(KeyCode::Enter);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        h.app.drain_events();
+        let screen = h.draw(80, 24);
+        if screen.contains(sqln::ui::text::TITLE_ROW_LIMIT) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{screen}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    h.key(KeyCode::Right);
+    h.key(KeyCode::Enter);
+    let reply = h.wait_job(&job);
+    assert_eq!(reply["status"], "completed", "{reply}");
+    assert_eq!(h.count(), 1003);
+}
+
+#[test]
 fn full_access_keeps_a_read_only_connection_read_only() {
     let mut h = Harness::defined("full-read-only", |definition| {
         definition.read_only = true;

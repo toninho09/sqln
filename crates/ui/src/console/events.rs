@@ -39,13 +39,30 @@ impl Console {
                 let auto = self.chart_auto_open;
                 let wanted = self.chart_number;
                 let mut forced = false;
+                let kept = self.filling.and_then(|place| self.take_kept_chart(place));
                 if let Some(result) = self.filling_mut() {
                     result.column_types = types;
                     result.masked = masked;
                     forced = wanted == Some(result.number);
                     let opens = chart.as_ref().is_some_and(ChartHint::opens_chart);
                     result.chart_hint = chart;
-                    if (auto || forced) && opens {
+                    // A new run of the same statement keeps the formats of the columns
+                    // that stay, and the chart choices when the columns are the same.
+                    let kept = kept.and_then(|mut kept| {
+                        result.refresh_print = kept.print.take();
+                        kept.formats.keep_columns(&result.table.columns);
+                        result.formats = std::mem::take(&mut kept.formats);
+                        (kept.columns == result.table.columns).then_some(kept)
+                    });
+                    let shown = match kept {
+                        Some(kept) if !forced => {
+                            result.chart_spec = kept.spec;
+                            result.chart_hidden = kept.hidden;
+                            kept.shown
+                        }
+                        _ => (auto || forced) && opens,
+                    };
+                    if shown {
                         result.toggle_chart();
                     }
                 }
@@ -103,6 +120,9 @@ impl Console {
                         }
                     }
                     result.limit = limit;
+                    if let Some(print) = result.refresh_print.take() {
+                        result.refresh_marks = print.marks(&result.table);
+                    }
                     // The list can hold room for twice its rows, and no more rows arrive.
                     result.table.rows.shrink_to_fit();
                 }
@@ -164,6 +184,9 @@ impl Console {
             ExecEvent::TransactionChanged { state, .. } => {
                 self.set_transaction(state);
                 return Some(Signal::TransactionChanged);
+            }
+            ExecEvent::RowLimitPassed { rows, limit, .. } => {
+                return Some(Signal::RowLimitPassed { rows, limit });
             }
             ExecEvent::TransactionFailed { message, state, .. } => {
                 self.set_transaction(state);
@@ -365,8 +388,10 @@ impl Console {
         budget: &Budget,
     ) -> Signal {
         let _ = budget;
-        // The run ended, so no more grid takes the order of a click on a header.
+        // The run ended, so no more grid takes the order of a click on a header, and no
+        // more tab takes the chart choices of an earlier run.
         self.sort_run = None;
+        self.kept_charts.clear();
         let last = self.last_made.and_then(|place| self.index_of(place));
         if end == ExecutionEnd::Refused {
             // A refused execution started no statement. The console must not wait for

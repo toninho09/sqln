@@ -39,6 +39,10 @@ pub enum Action {
     OpenStatementRuns,
     /// Opens an external `.sql` file as a console: a copy, or a link that saves to it.
     OpenSqlFile,
+    /// Opens the global search with the snippets, to insert one at the cursor.
+    InsertSnippet,
+    /// Saves the selected text of the editor as a snippet.
+    SaveSnippet,
     OpenSessions,
     /// Opens the sessions that wait for a lock, with the sessions that hold it.
     OpenLocks,
@@ -85,6 +89,8 @@ pub enum Action {
     Quit,
     NextTab,
     PreviousTab,
+    NavigateBack,
+    NavigateForward,
     ToggleNavigator,
     ChooseSchema,
     ReloadConfig,
@@ -113,6 +119,7 @@ pub enum Action {
     NavigatorStructure,
     NavigatorDiagram,
     NavigatorCompare,
+    NavigatorTableForm,
     NavigatorSessions,
     NavigatorLocks,
     NavigatorQueries,
@@ -142,12 +149,17 @@ pub enum Action {
     GridClearSelection,
     GridCopy,
     GridCopyAs,
+    GridFormat,
     GridOpenValue,
     GridOpenRow,
     GridProfile,
     GridChart,
     GridView,
     ChartColumns,
+    /// Shows the chart in the next chart type that fits its columns.
+    ChartKind,
+    /// Shows all the hidden series of the chart.
+    ChartShowAll,
     ChartServerCount,
     GridComparePrevious,
     /// Runs the statement of the result on another connection, then compares the rows.

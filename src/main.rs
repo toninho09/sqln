@@ -94,6 +94,8 @@ struct Cli {
     when: Option<batch::Condition>,
     exec: Option<String>,
     exit_on_match: bool,
+    /// Opens the demo database with its guide console.
+    demo: bool,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
@@ -250,6 +252,7 @@ fn options(mut args: impl Iterator<Item = String>, mode: Mode) -> Result<Command
                 }
             }
             "--exit-on-match" => cli.exit_on_match = true,
+            "--demo" => cli.demo = true,
             "--yes" => cli.yes = true,
             "--single-transaction" => cli.single_transaction = true,
             "--continue-on-error" => cli.continue_on_error = true,
@@ -412,6 +415,14 @@ fn check(cli: &mut Cli, mut words: Vec<String>) -> Result<(), String> {
         cli.interval.is_some() || cli.when.is_some() || cli.exec.is_some() || cli.exit_on_match;
     if cli.mode != Mode::Watch && watching {
         return Err("--interval, --when, --exec, and --exit-on-match need sqln watch.".into());
+    }
+    let demo_alone = cli.mode == Mode::Open
+        && cli.target.is_none()
+        && cli.connection.is_none()
+        && cli.execute.is_none()
+        && cli.script.is_none();
+    if cli.demo && !demo_alone {
+        return Err(text::DEMO_ALONE.into());
     }
     if cli.mode != Mode::Describe && (cli.schema.is_some() || cli.ddl) {
         return Err("--schema and --ddl need sqln describe.".into());
@@ -647,6 +658,15 @@ fn options_of(cli: Cli) -> Result<Options, StartError> {
     }
     if let Some(target) = &cli.target {
         open(&mut options, target, cli.connection_options.clone())?;
+    }
+    if cli.demo
+        && let Some(store) = &options.store
+    {
+        let path = store.global.dir.join("demo.db");
+        sqln::app::demo::create(&path).map_err(|error| text::demo_failed(&error))?;
+        options.database = Some(path);
+        options.session_target = true;
+        options.demo = true;
     }
     Ok(options)
 }

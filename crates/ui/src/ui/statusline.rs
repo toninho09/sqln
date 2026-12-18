@@ -66,6 +66,9 @@ pub struct StatusData<'a> {
     pub auto: Option<u64>,
     /// True when the console keeps its session between executions.
     pub pinned: bool,
+    /// The full name of the cursor row of the explorer, when the tree cuts it. It takes
+    /// the place of the connection, the schema, and the state.
+    pub tree_name: Option<&'a str>,
 }
 
 fn panel_label(panel: StatusPanel, theme: &Theme) -> (&'static str, Style) {
@@ -239,6 +242,22 @@ pub fn draw_statusline(frame: &mut Frame, area: Rect, data: &StatusData, theme: 
     let width = usize::from(area.width);
     let fixed = label.width() + GAP.len() * 2 + state_width + 1;
 
+    if let Some(full) = data.tree_name {
+        let name = printable(full);
+        let fixed = label.width() + GAP.len() + 1;
+        let mut optional = Optional::new(data);
+        optional.schema = None;
+        while fixed + name.width() + optional.width() > width && optional.remove_next() {}
+        let room = width.saturating_sub(fixed + optional.width());
+        let left = vec![
+            Span::styled(label, label_style),
+            Span::raw(GAP),
+            Span::raw(short_name(&name, room)),
+        ];
+        frame.render_widget(Paragraph::new(Line::from(left)), area);
+        draw_right(frame, area, optional, theme);
+        return;
+    }
     let mut optional = Optional::new(data);
     while fixed + name.width().min(MIN_NAME) + optional.width() > width && optional.remove_next() {}
     let room = width.saturating_sub(fixed + optional.width());
@@ -260,7 +279,11 @@ pub fn draw_statusline(frame: &mut Frame, area: Rect, data: &StatusData, theme: 
         left.push(Span::styled(part, style));
     }
     frame.render_widget(Paragraph::new(Line::from(left)), area);
+    draw_right(frame, area, optional, theme);
+}
 
+/// Draws the parts at the right end of the row.
+fn draw_right(frame: &mut Frame, area: Rect, mut optional: Optional, theme: &Theme) {
     let mut right = Vec::new();
     if let Some(selection) = optional.selection.take() {
         right.push(Span::styled(selection, theme.status_detail));

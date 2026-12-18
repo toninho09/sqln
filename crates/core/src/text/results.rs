@@ -48,6 +48,10 @@ pub const PLAN_HINT: &str = "Hint";
 pub const PLAN_HINT_HOT: &str = "hot";
 pub const PLAN_HINT_SEQ_SCAN: &str = "seq scan";
 pub const PLAN_HINT_ESTIMATE_OFF: &str = "estimate off";
+/// Returns the hint for an index on the columns that a full scan filters.
+pub fn plan_hint_index(columns: &[String]) -> String {
+    format!("index? ({})", columns.join(", "))
+}
 pub const RESULT_READING: &str = "This result receives rows. Ctrl+W x stops the script.";
 pub const NO_MESSAGES: &str = "No messages.";
 pub const MESSAGES_TAB: &str = "Messages";
@@ -394,5 +398,20 @@ pub fn row_title(row: usize, loaded: usize) -> String {
 pub fn row_footer(columns: usize) -> String {
     format!(" {} ", plural(columns, "column"))
 }
+
+pub fn title_column_format(column: &str) -> String {
+    format!("Format {}", crate::grid::printable(column))
+}
+
+/// The choices of the format of a column, in the order of the list.
+pub const COLUMN_FORMATS: [&str; 4] = [
+    "Color scale",
+    "Negative values",
+    "Values equal to this cell",
+    "Clear the format",
+];
+pub const FORMAT_NOT_NUMBERS: &str =
+    "The column has values that are not numbers. Use \"Values equal to this cell\".";
+pub const FORMAT_NO_CELL: &str = "No cell to format. Run a query that returns rows.";
 
 pub const ANALYSIS_UNAVAILABLE: &str = "Analysis unavailable. Wait for the result. A comparison needs another complete result tab with the same columns.";

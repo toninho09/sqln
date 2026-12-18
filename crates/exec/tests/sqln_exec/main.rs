@@ -17,6 +17,8 @@ mod join_suggestions;
 mod loki;
 mod mongodb;
 mod navigator;
+mod plan;
 mod prometheus;
+mod table_form;
 mod table_sql;
 mod transfer;

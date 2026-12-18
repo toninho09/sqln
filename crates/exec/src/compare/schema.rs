@@ -27,6 +27,8 @@ pub struct Table {
     pub indexes: Vec<Index>,
     /// The `CREATE TABLE` text of SQLite.
     pub sql: Option<String>,
+    /// True when SQLite has a trigger on this table.
+    pub has_triggers: bool,
 }
 
 impl Table {
@@ -107,8 +109,10 @@ pub fn build(dialect: Dialect, schema: &str, results: &[Vec<Row>]) -> SchemaMode
     };
     read_indexes(&mut model, dialect, rows(2), texts.as_ref());
     if let Some(texts) = &texts {
+        let triggers = sqlite_triggers(rows(3));
         for table in model.tables.values_mut() {
             table.sql = texts.get(&("table", table.name.clone())).cloned();
+            table.has_triggers = triggers.contains(&table.name);
         }
     }
     resolve_targets(&mut model);
@@ -350,7 +354,7 @@ fn index_part(row: &Row, dialect: Dialect) -> (String, String) {
         }
         Some(Family::Postgres) => {
             let part = row.text(4).unwrap_or_default();
-            (unquoted(&part), part)
+            (unquoted(&part, '"'), part)
         }
         Some(Family::Sqlite) | None => {
             let part = row.text(4).unwrap_or_else(|| "<expression>".to_owned());
@@ -359,14 +363,17 @@ fn index_part(row: &Row, dialect: Dialect) -> (String, String) {
     }
 }
 
-/// Removes the quotes of a name that PostgreSQL writes, so that a part compares with the
-/// name of another database.
-fn unquoted(part: &str) -> String {
+/// Removes the quotes of a quoted name, so that a part compares with the name of
+/// another database. A name without quotes, or with a quote inside, stays as it is.
+pub(super) fn unquoted(part: &str, quote: char) -> String {
+    let doubled = quote.to_string().repeat(2);
     match part
-        .strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
+        .strip_prefix(quote)
+        .and_then(|rest| rest.strip_suffix(quote))
     {
-        Some(inner) if !inner.replace("\"\"", "").contains('"') => inner.replace("\"\"", "\""),
+        Some(inner) if !inner.replace(&doubled, "").contains(quote) => {
+            inner.replace(&doubled, &quote.to_string())
+        }
         _ => part.to_owned(),
     }
 }
@@ -389,6 +396,14 @@ pub fn after_parenthesis(text: &str, dialect: Dialect) -> &str {
             token.kind == TokenKind::Punctuation && &text[token.start()..token.end()] == "("
         })
         .map_or("", |token| &text[token.start()..])
+}
+
+/// Returns the tables of SQLite that have a trigger.
+fn sqlite_triggers(rows: &[Row]) -> BTreeSet<String> {
+    rows.iter()
+        .filter(|row| row.text(0).as_deref() == Some("trigger"))
+        .filter_map(|row| row.text(2))
+        .collect()
 }
 
 /// Returns the text of each table and index of SQLite, by kind and name.

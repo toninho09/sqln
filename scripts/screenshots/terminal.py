@@ -214,6 +214,9 @@ class Terminal:
     false after that.
     """
 
+    # The name of the last image of the process, for the message of a failure.
+    last_shot = None
+
     def __init__(self, binary, folder, env, painter, output, rows, columns, command=None):
         self.painter, self.output = painter, output
         self.ended = False
@@ -303,6 +306,7 @@ class Terminal:
         self.until(expect, quiet=quiet)
         fix_clock(self.screen)
         self.painter.draw(self.screen, Path(self.output) / f"{name}.png")
+        Terminal.last_shot = name
         print(name, flush=True)
 
     def close(self):

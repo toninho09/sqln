@@ -34,7 +34,7 @@ pub struct Describe {
 
 /// Reads in a read-only session, and creates no database.
 pub fn describe(access: Access, request: Describe) -> Result<(), Error> {
-    let (mut definition, stored) = resolve(&access)?;
+    let (mut definition, stored, _) = resolve(&access)?;
     let language = dialect_of(&definition).language();
     if request.object.is_some() && matches!(language, Language::Redis | Language::Mongodb) {
         return Err(Error::usage(text::DESCRIBE_NO_STRUCTURE));
@@ -334,7 +334,7 @@ fn read_statements(
             ..RunOptions::default()
         },
     );
-    let summary = drain(context, execution, false, false, sinks)?;
+    let summary = drain(context, execution, false, false, None, sinks)?;
     if summary.signal {
         return Err(Error::failed(STOPPED));
     }

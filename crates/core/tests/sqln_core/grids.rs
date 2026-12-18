@@ -8,6 +8,8 @@ const LIMITED: &[(Action, [bool; 3])] = &[
     (Action::GridCompareConnection, [true, false, false]),
     (Action::GridView, [true, false, false]),
     (Action::ChartColumns, [true, false, false]),
+    (Action::ChartKind, [true, false, false]),
+    (Action::ChartShowAll, [true, false, false]),
     (Action::ChartServerCount, [true, false, false]),
     (Action::GridPreviousResult, [true, true, false]),
     (Action::GridNextResult, [true, true, false]),

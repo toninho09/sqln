@@ -147,15 +147,24 @@ pub enum Focus {
 pub enum AfterTransaction {
     Close,
     UseAutocommit,
+    /// The console stays as it is, such as after the question of a production write.
+    Stay,
 }
 
 /// What the application must do after an execution event.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Signal {
-    ExecutionFinished { schema_changed: bool },
+    ExecutionFinished {
+        schema_changed: bool,
+    },
     ConfirmClose,
     TransactionChanged,
     TransactionFailed(String),
+    /// A production write changed more rows than its limit. Its transaction is open.
+    RowLimitPassed {
+        rows: u64,
+        limit: u64,
+    },
 }
 
 pub struct Console {
@@ -242,6 +251,9 @@ pub struct Console {
     /// The number of a result tab that opens as a chart whatever the setting says: the
     /// count of lines that the chart asked the server for.
     pub chart_number: Option<usize>,
+    /// The chart choices of the tabs that a new run of their statement removed. A tab of
+    /// the run with the same place and the same columns takes them back.
+    kept_charts: Vec<KeptChart>,
     first_not_executed: Option<usize>,
     keep_marks: bool,
     statements: Vec<String>,
@@ -261,6 +273,20 @@ fn first_word(sql: &str) -> &str {
     sql.split(|c: char| !c.is_ascii_alphabetic())
         .find(|word| !word.is_empty())
         .unwrap_or("")
+}
+
+/// The choices of a tab that a new run removed: the chart and the column formats.
+struct KeptChart {
+    place: (usize, bool, usize),
+    columns: Vec<String>,
+    spec: Option<crate::chart::ChartSpec>,
+    /// True when the chart was on screen in place of the grid.
+    shown: bool,
+    /// The names of the series that the chart hid.
+    hidden: Vec<String>,
+    formats: sqln_core::grid::highlight::ColumnFormats,
+    /// The hashes of the rows, when an auto-refresh removed the tab.
+    print: Option<sqln_exec::analysis::RefreshPrint>,
 }
 
 impl Console {
@@ -309,6 +335,7 @@ impl Console {
             pin_missed: false,
             session_hinted: false,
             chart_number: None,
+            kept_charts: Vec::new(),
             auto_ordinals: Vec::new(),
             auto_execution: None,
             explain: None,
@@ -427,14 +454,43 @@ impl Console {
         if removed == 0 {
             return;
         }
-        for result in self.results.drain(first..end) {
+        // Only an auto-refresh marks the cells that changed.
+        let auto = self.auto_execution.is_some() && self.auto_execution == self.execution;
+        for mut result in self.results.drain(first..end) {
+            let print = auto.then(|| sqln_exec::analysis::RefreshPrint::of(&result.table, &[]));
             budget.release(result.table.bytes);
+            // An open panel of the chart columns did not apply its change.
+            result.close_chart_panel();
+            let hidden = match &result.chart {
+                Some(chart) => chart.hidden_names(),
+                None => std::mem::take(&mut result.chart_hidden),
+            };
+            self.kept_charts.push(KeptChart {
+                place: result.place(),
+                columns: std::mem::take(&mut result.table.columns),
+                spec: result.chart_spec,
+                shown: result.chart.is_some(),
+                hidden,
+                formats: std::mem::take(&mut result.formats),
+                print,
+            });
         }
         // The selected tab keeps its place: the tabs before it leave, the ones after it do not.
         if first < self.active {
             self.active -= removed.min(self.active - first);
         }
         self.active = self.active.min(self.results.len());
+    }
+
+    /// Takes the choices that an earlier run of the same tab left: the chosen chart
+    /// columns, the chart or the grid on screen, the hidden series, and the column
+    /// formats. `None` when no earlier tab has the place.
+    fn take_kept_chart(&mut self, place: (usize, bool, usize)) -> Option<KeptChart> {
+        let index = self
+            .kept_charts
+            .iter()
+            .position(|kept| kept.place == place)?;
+        Some(self.kept_charts.swap_remove(index))
     }
 
     /// Shows the differences of two results in a new tab after the grids of statement

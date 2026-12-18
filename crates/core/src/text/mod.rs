@@ -17,6 +17,7 @@ mod kafka;
 mod menus;
 mod results;
 mod settings;
+mod table_form;
 mod transfer;
 mod workspace;
 
@@ -37,5 +38,6 @@ pub use kafka::*;
 pub use menus::*;
 pub use results::*;
 pub use settings::*;
+pub use table_form::*;
 pub use transfer::*;
 pub use workspace::*;

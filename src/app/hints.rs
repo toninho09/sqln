@@ -338,6 +338,8 @@ impl App {
             (Action::GridProfile, "profile", true),
             (Action::GridView, "chart view", true),
             (Action::ChartColumns, "chart columns", true),
+            (Action::ChartKind, "chart type", true),
+            (Action::ChartShowAll, "show all", true),
             (Action::ChartServerCount, "count on server", true),
             (Action::GridChart, "chart", true),
             (Action::GridComparePrevious, "compare", true),
@@ -478,9 +480,14 @@ impl App {
             Some(RowKind::Console) => "open console",
             Some(RowKind::View) => "open view",
             Some(RowKind::Object(_)) => "ddl",
-            Some(RowKind::Schema | RowKind::Consoles | RowKind::Group(_) | RowKind::Folder) => {
-                "open"
-            }
+            Some(RowKind::More(_)) => "show more",
+            Some(
+                RowKind::Schema
+                | RowKind::Consoles
+                | RowKind::Group(_)
+                | RowKind::Folder
+                | RowKind::Prefix,
+            ) => "open",
             _ => "open table",
         };
         let mut commands = if self.console_on_screen() {
@@ -542,6 +549,7 @@ impl App {
             (Action::NavigatorGenerate, "sql/ddl", true),
             (Action::NavigatorDiagram, "diagram", true),
             (Action::NavigatorCompare, "compare", true),
+            (Action::NavigatorTableForm, "table form", true),
             (Action::NavigatorImport, "import", true),
             (Action::NavigatorNewConsole, "new console", relation),
             (Action::NavigatorAdd, "add connection", true),

@@ -136,6 +136,7 @@ impl App {
             let job = Job::Inspect {
                 relation: tab.relation.clone(),
                 dialect,
+                refresh: false,
             };
             if let Some(tab) = self.tabs.tables.iter_mut().find(|tab| tab.id == id) {
                 tab.edit_after = Some(EditAfter::Cell { row, col, null });
@@ -144,6 +145,35 @@ impl App {
         } else {
             self.open_cell_editor(id, row, col, null);
         }
+    }
+
+    /// Reads the primary key of the table on screen, so the marks of an auto-refresh
+    /// match the rows by key. A read-only table reads the key too; a view matches by
+    /// position.
+    pub(super) fn read_refresh_key(&mut self) {
+        let Some(tab) = self.table() else { return };
+        if tab.is_busy()
+            || tab.is_view
+            || tab.structure.is_some()
+            || tab.edit_uncertain
+            || tab.edit_metadata.is_some()
+            || tab.edit_execution.is_some()
+        {
+            return;
+        }
+        let Some(dialect) = self.dialect_of(tab.connection) else {
+            return;
+        };
+        let (id, connection) = (tab.id, tab.connection);
+        let job = Job::Inspect {
+            relation: tab.relation.clone(),
+            dialect,
+            refresh: true,
+        };
+        if let Some(tab) = self.table_mut() {
+            tab.edit_after = Some(EditAfter::Refresh);
+        }
+        self.authorize(connection, Use::Edit { console: id, job });
     }
 
     pub(super) fn revert_cell(&mut self) {
@@ -243,6 +273,7 @@ impl App {
             let job = Job::Inspect {
                 relation: tab.relation.clone(),
                 dialect,
+                refresh: false,
             };
             if let Some(tab) = self.tabs.tables.iter_mut().find(|tab| tab.id == id) {
                 tab.edit_after = Some(EditAfter::Paste { row, col, block });
@@ -310,6 +341,7 @@ impl App {
             let job = Job::Inspect {
                 relation: tab.relation.clone(),
                 dialect,
+                refresh: false,
             };
             if let Some(tab) = self.tabs.tables.iter_mut().find(|tab| tab.id == id) {
                 tab.edit_after = Some(EditAfter::NewRow);
@@ -362,6 +394,7 @@ impl App {
             let job = Job::Inspect {
                 relation: tab.relation.clone(),
                 dialect,
+                refresh: false,
             };
             if let Some(tab) = self.tabs.tables.iter_mut().find(|tab| tab.id == id) {
                 tab.edit_after = Some(EditAfter::Delete { row });
@@ -676,8 +709,9 @@ impl App {
             return;
         };
         let review = matches!(&job, Job::Review { .. });
+        let refresh = matches!(&job, Job::Inspect { refresh: true, .. });
         if self.tabs.tables[index].edit_uncertain
-            || (!review && self.is_read_only(self.tabs.tables[index].connection))
+            || (!review && !refresh && self.is_read_only(self.tabs.tables[index].connection))
         {
             self.tabs.tables[index].phase = Phase::Idle;
             self.tabs.tables[index].edit_close = false;
@@ -731,7 +765,7 @@ impl App {
                 });
                 match result {
                     Ok(Outcome::Metadata(metadata)) => {
-                        tab.edit_metadata = Some(metadata);
+                        tab.edit_metadata = Some(*metadata);
                         match tab.edit_after.take() {
                             Some(EditAfter::Cell { row, col, null }) => {
                                 self.open_cell_editor(id, row, col, null);
@@ -743,7 +777,7 @@ impl App {
                             Some(EditAfter::Paste { row, col, block }) => {
                                 self.apply_paste_grid(id, row, col, &block);
                             }
-                            None => {}
+                            Some(EditAfter::Refresh) | None => {}
                         }
                     }
                     Ok(Outcome::Review(contents)) => {
@@ -783,6 +817,11 @@ impl App {
                                 self.reload_saved_table();
                             }
                         }
+                    }
+                    // The key read of an auto-refresh changes nothing, so its failure
+                    // says nothing.
+                    Err(_) if matches!(tab.edit_after, Some(EditAfter::Refresh)) => {
+                        tab.edit_after = None;
                     }
                     Err(error) => {
                         tab.edit_restore = None;

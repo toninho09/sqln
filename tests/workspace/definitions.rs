@@ -11,7 +11,7 @@ fn the_navigator_opens_a_view_and_its_columns() {
     f.code(KeyCode::Down);
     f.code(KeyCode::Down);
     f.code(KeyCode::Right);
-    f.assert_sees("▸ active_users");
+    f.assert_sees("▸ active_us… (view)");
     f.assert_sees("Order Items");
 }
 

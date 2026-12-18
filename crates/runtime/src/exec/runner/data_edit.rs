@@ -200,12 +200,13 @@ impl ConsoleTask {
         // The interface leaves an unknown state only after an event.
         self.set_transaction(TransactionState::None).await;
         let applying = matches!(&job, Job::Apply { .. });
+        let inspection = matches!(&job, Job::Inspect { refresh: true, .. });
         let mut key = StatementKey {
             console,
             execution,
             index: 0,
         };
-        let result = if self.settings.read_only
+        let result = if (!inspection && self.settings.read_only)
             || !self.binding.pool.capabilities().data_edit
             || !self.binding.pool.capabilities().transactions
         {
@@ -270,14 +271,16 @@ impl ConsoleTask {
     ) -> Result<Outcome, Failure> {
         match job {
             Job::Review { .. } => unreachable!("review runs without a database session"),
-            Job::Inspect { relation, dialect } => {
+            Job::Inspect {
+                relation, dialect, ..
+            } => {
                 // The server mode of a session can change the dialect of the pool.
                 if dialect.base() != self.binding.pool.dialect().base() {
                     return Err(failure(text::EDIT_UNAVAILABLE));
                 }
                 self.edit_metadata(lease, key, relation, commands)
                     .await
-                    .map(Outcome::Metadata)
+                    .map(|metadata| Outcome::Metadata(Box::new(metadata)))
             }
             Job::Apply { metadata, changes } => {
                 if metadata.dialect.base() != self.binding.pool.dialect().base()

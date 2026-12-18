@@ -7,6 +7,17 @@ pub const ADD_CONNECTION_ROW: &str = "Press a to add one";
 pub const NOTE_LOADING: &str = "(loading)";
 pub const NOTE_FAILED: &str = "(failed)";
 pub const MARK_VIEW: &str = "(view)";
+pub const NOT_FOR_MORE_ROW: &str = "This row only shows more items. Press Enter to show them.";
+
+/// The last row of a cut list of the explorer.
+pub fn tree_more(hidden: usize) -> String {
+    format!("… {hidden} more")
+}
+
+/// The note of a row whose list is cut: the items that show and all its items.
+pub fn tree_shown(shown: usize, total: usize) -> String {
+    format!(" ({shown} of {total})")
+}
 pub const NOT_FOR_OBJECT: &str = "This command does not act on this object.";
 pub const DEFINITION_MISSING: &str =
     "The object is not in the database. Read the catalog again with r.";

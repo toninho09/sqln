@@ -314,3 +314,33 @@ fn the_menu_and_the_hint_row_show_the_command() {
     let screen = f.screen();
     assert!(screen.contains(text::TITLE_FOLLOW), "{screen}");
 }
+
+#[test]
+fn alt_arrows_go_back_and_forward_through_the_tabs_and_skip_a_closed_tab() {
+    use crate::common::alt;
+    let mut f = Fixture::new("follow-back");
+    f.open("orders");
+    f.follow();
+    f.press(KeyCode::Enter);
+    f.idle();
+    let target = f.tab().0;
+    assert_ne!(target, "orders");
+    f.app.on_event(Event::Key(alt(KeyCode::Left)));
+    assert_eq!(f.tab().0, "orders", "back returns to the source tab");
+    f.app.on_event(Event::Key(alt(KeyCode::Right)));
+    assert_eq!(f.tab().0, target);
+    f.app.on_event(Event::Key(alt(KeyCode::Right)));
+    assert!(f.screen().contains(text::NAVIGATE_NOTHING_FORWARD));
+
+    f.open("payments");
+    f.app.on_event(Event::Key(alt(KeyCode::Left)));
+    assert_eq!(f.tab().0, target);
+    f.app.on_event(Event::Key(ctrl('w')));
+    f.press(KeyCode::Char('c'));
+    assert_eq!(f.app.tables().len(), 2);
+    let shown = f.tab().0;
+    f.app.on_event(Event::Key(alt(KeyCode::Left)));
+    let back = f.tab().0;
+    assert_ne!(back, target, "a closed tab is skipped");
+    assert_ne!(back, shown);
+}

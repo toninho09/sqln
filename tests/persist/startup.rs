@@ -501,3 +501,42 @@ fn a_start_with_read_only_protects_the_connection_and_saves_nothing_of_it() {
         .unwrap();
     assert_eq!(rows, 1);
 }
+
+#[test]
+fn the_demo_opens_the_shop_database_with_a_guide_and_saves_no_connection() {
+    let (store, _) = global_only("p-demo");
+    let path = store.global.dir.join("demo.db");
+    sqln::app::demo::create(&path).unwrap();
+    let mut session = Session::with(Options {
+        store: Some(store.clone()),
+        database: Some(path.clone()),
+        session_target: true,
+        demo: true,
+        ..Options::default()
+    });
+
+    let guide = session.app.console().editor.text();
+    assert!(guide.contains("press F5 to run it"), "{guide}");
+    assert!(guide.contains("press F to open the customer"), "{guide}");
+    assert!(session.app.console().results.is_empty(), "nothing runs");
+    session.assert_sees("demo");
+
+    session.press(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
+    session.pump_sees("revenue");
+    session.wait(500);
+    let saved = sqln::store::config::load(&store).config.unwrap();
+    assert!(
+        saved.connections.is_empty(),
+        "the demo connection lasts for the session"
+    );
+
+    // A second start reuses the file and its changes.
+    let rows = rusqlite::Connection::open(&path)
+        .unwrap()
+        .query_row("SELECT count(*) FROM orders", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .unwrap();
+    assert_eq!(rows, 2000);
+    sqln::app::demo::create(&path).unwrap();
+}

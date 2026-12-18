@@ -576,6 +576,8 @@ impl App {
             untimed,
             skip_audit: !untimed,
             copy_input: None,
+            row_limit: None,
+            row_limit_unattended: false,
             ..RunOptions::default()
         };
         let execution = self.agent.run(manager, console, statements, options);
@@ -618,6 +620,8 @@ impl App {
             live: false,
             skip_audit: false,
             copy_input: None,
+            row_limit: None,
+            row_limit_unattended: false,
         };
         let execution = manager.run(console, statements, options);
         tab.started_run(execution);
@@ -773,6 +777,7 @@ impl App {
             Action::CloseTab => true,
             Action::GridCopy
             | Action::GridCopyAs
+            | Action::GridFormat
             | Action::GridFind
             | Action::GridSelectAll
             | Action::GridOpenValue

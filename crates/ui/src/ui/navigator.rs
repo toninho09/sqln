@@ -8,12 +8,15 @@ use ratatui::widgets::Paragraph;
 use super::draw_scrollbar;
 use super::icons::{Icons, connection_symbol};
 use super::kit::list::draw_prompt_field;
+use super::kit::measure::fit_label;
 use super::text;
 use super::theme::Theme;
 use crate::arrange::folder_label;
 use crate::connection::Connection;
+use crate::dialect::features;
 use crate::grid::printable;
-use crate::navigator::{Navigator, RowKind, RowNote};
+use crate::navigator::{Navigator, Row, RowKind, RowNote};
+use unicode_width::UnicodeWidthStr;
 
 const MARK_OPEN: &str = "▾";
 const MARK_CLOSED: &str = "▸";
@@ -49,7 +52,93 @@ fn draw_filter(
     (field, tree)
 }
 
-/// Draws the panel, and returns the row of the filter and the rows of the tree.
+/// The areas of the drawn panel.
+pub struct NavigatorLayout {
+    /// The row of the filter.
+    pub filter: Rect,
+    /// The rows of the tree.
+    pub rows: Rect,
+    /// The full name of the cursor row, when the row shows a different text: a cut name
+    /// or a short name.
+    pub cursor_name: Option<String>,
+}
+
+/// The shared parts of the names of the lists of the drawn rows, by connection and
+/// schema. The explorer writes the names without them.
+#[derive(Default)]
+struct SharedParts(Vec<((usize, usize), Vec<String>)>);
+
+impl SharedParts {
+    fn of(&mut self, row: &Row, connections: &[Connection]) -> &[String] {
+        let place = (row.connection, row.schema);
+        if let Some(index) = self.0.iter().position(|(key, _)| *key == place) {
+            return &self.0[index].1;
+        }
+        let item = &connections[row.connection];
+        let parts = match (item.catalog(), row.schema_name(connections)) {
+            (Some(catalog), Some(schema)) => {
+                catalog
+                    .schemas
+                    .get(row.schema)
+                    .map_or_else(Vec::new, |found| {
+                        let mut names = found
+                            .relations
+                            .iter()
+                            .map(|relation| relation.name.as_str());
+                        features(item.dialect).shared_parts(schema, &mut names)
+                    })
+            }
+            _ => Vec::new(),
+        };
+        self.0.push((place, parts));
+        self.0.last().map_or(&[][..], |(_, parts)| parts.as_slice())
+    }
+}
+
+/// Returns the text of a row: its name, its short name, or the count of a `More` row.
+fn row_text(
+    row: &Row,
+    connections: &[Connection],
+    shared: &mut SharedParts,
+) -> (String, Option<String>) {
+    if let Some(folder) = row.folder(connections) {
+        return (printable(&folder_label(connections, &folder)), None);
+    }
+    if let RowKind::More(_) = row.kind {
+        return (text::tree_more(row.column), None);
+    }
+    let name = row.name(connections);
+    if matches!(row.kind, RowKind::Table | RowKind::View) {
+        let item = &connections[row.connection];
+        let parts = shared.of(row, connections);
+        if let Some(short) = features(item.dialect).short_name(name, parts) {
+            return (printable(&short), Some(printable(name)));
+        }
+    }
+    (printable(name), None)
+}
+
+/// Returns the note after the name of a row.
+fn note_span(note: Option<RowNote>, theme: &Theme) -> Option<Span<'static>> {
+    let detail = theme.tree_detail;
+    match note? {
+        RowNote::Loading => Some(Span::styled(format!(" {}", text::NOTE_LOADING), detail)),
+        RowNote::Failed => Some(Span::styled(format!(" {}", text::NOTE_FAILED), theme.error)),
+        RowNote::Partial => Some(Span::styled(
+            format!(" {}", text::NOTE_PARTIAL_KEYS),
+            detail,
+        )),
+        RowNote::Open => Some(Span::styled(text::MARK_OPEN, detail)),
+        RowNote::Filtered => Some(Span::styled(format!(" {}", text::NOTE_FILTERED), detail)),
+        RowNote::Count(count) => Some(Span::styled(format!(" ({count})"), detail)),
+        RowNote::Shown { shown, total } => {
+            Some(Span::styled(text::tree_shown(shown, total), detail))
+        }
+        RowNote::More(_) => None,
+    }
+}
+
+/// Draws the panel, and returns its areas.
 pub fn draw_navigator(
     frame: &mut Frame,
     area: Rect,
@@ -58,8 +147,13 @@ pub fn draw_navigator(
     connected: &[bool],
     focused: bool,
     theme: &Theme,
-) -> (Rect, Rect) {
+) -> NavigatorLayout {
     let (field, area) = draw_filter(frame, area, navigator, focused, theme);
+    let mut layout = NavigatorLayout {
+        filter: field,
+        rows: area,
+        cursor_name: None,
+    };
     let rows = navigator.rows(connections);
     if rows.is_empty() {
         let notes = if navigator.is_filtered() {
@@ -69,7 +163,7 @@ pub fn draw_navigator(
         };
         let lines = notes.map(|note| Line::styled(format!(" {note}"), theme.tree_detail));
         frame.render_widget(Paragraph::new(lines.to_vec()), area);
-        return (field, area);
+        return layout;
     }
     let height = usize::from(area.height);
     let cursor = navigator.cursor_index(&rows, connections);
@@ -82,6 +176,9 @@ pub fn draw_navigator(
 
     let icons = &theme.icons;
     let detail = theme.tree_detail;
+    // The scroll bar takes the last column when the rows do not fit.
+    let width = usize::from(area.width).saturating_sub(usize::from(rows.len() > height));
+    let mut shared = SharedParts::default();
     let mut lines = Vec::with_capacity(height);
     for (offset, row) in rows.iter().enumerate().skip(navigator.top).take(height) {
         let indent = "  ".repeat(row.indent());
@@ -105,9 +202,10 @@ pub fn draw_navigator(
             RowKind::Connection => {
                 spans.push(Span::styled(Theme::icon(icons.disconnected), detail))
             }
-            RowKind::Folder | RowKind::Consoles | RowKind::Schema => {
+            RowKind::Folder | RowKind::Consoles | RowKind::Schema | RowKind::Prefix => {
                 spans.push(Span::styled(Theme::icon(icons.schema), detail));
             }
+            RowKind::More(_) => {}
             RowKind::Console => spans.push(Span::styled(Theme::icon(icons.console), detail)),
             RowKind::Table => spans.push(Span::styled(Theme::icon(icons.table), detail)),
             RowKind::View => spans.push(Span::styled(Theme::icon(icons.view), detail)),
@@ -123,36 +221,31 @@ pub fn draw_navigator(
             ("", "")
         };
         spans.push(Span::styled(Theme::icon(before_name), detail));
-        match row.folder(connections) {
-            Some(folder) => spans.push(Span::raw(printable(&folder_label(connections, &folder)))),
-            None => spans.push(Span::raw(printable(row.name(connections)))),
-        }
+        let mut tail = Vec::new();
         if !after_name.is_empty() {
-            spans.push(Span::styled(format!("  {after_name}"), detail));
+            tail.push(Span::styled(format!("  {after_name}"), detail));
         }
         if row.kind == RowKind::View && icons.view.is_empty() {
-            spans.push(Span::styled(format!(" {}", text::MARK_VIEW), detail));
+            tail.push(Span::styled(format!(" {}", text::MARK_VIEW), detail));
         }
-        match navigator.suffix(row, connections) {
-            Some(RowNote::Loading) => {
-                spans.push(Span::styled(format!(" {}", text::NOTE_LOADING), detail))
-            }
-            Some(RowNote::Failed) => {
-                spans.push(Span::styled(format!(" {}", text::NOTE_FAILED), theme.error))
-            }
-            Some(RowNote::Partial) => spans.push(Span::styled(
-                format!(" {}", text::NOTE_PARTIAL_KEYS),
-                detail,
-            )),
-            Some(RowNote::Open) => spans.push(Span::styled(text::MARK_OPEN, detail)),
-            Some(RowNote::Filtered) => {
-                spans.push(Span::styled(format!(" {}", text::NOTE_FILTERED), detail))
-            }
-            Some(RowNote::Count(count)) => {
-                spans.push(Span::styled(format!(" ({count})"), detail));
-            }
-            None => {}
+        tail.extend(note_span(navigator.suffix(row, connections), theme));
+        let used: usize = spans
+            .iter()
+            .chain(&tail)
+            .map(|span| span.content.width())
+            .sum();
+        let (name, full) = row_text(row, connections, &mut shared);
+        let shown = fit_label(&name, width.saturating_sub(used));
+        if offset == cursor && (shown != name || full.is_some()) {
+            layout.cursor_name = Some(full.unwrap_or(name));
         }
+        let style = if matches!(row.kind, RowKind::More(_)) {
+            detail
+        } else {
+            Default::default()
+        };
+        spans.push(Span::styled(shown, style));
+        spans.extend(tail);
         if offset == cursor {
             let y = area.y + u16::try_from(offset - navigator.top).unwrap_or(0);
             let style = if focused {
@@ -185,5 +278,5 @@ pub fn draw_navigator(
         navigator.top,
         theme,
     );
-    (field, area)
+    layout
 }

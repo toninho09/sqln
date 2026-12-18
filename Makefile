@@ -2,22 +2,35 @@
 
 Q = --quiet
 
-.PHONY: fmt lint test test-changed test-integration bench check audit coverage docs docs-serve screenshots
+.PHONY: fmt lint-docs doc-impact lint test repeat-test test-changed test-integration bench check audit coverage docs docs-serve screenshots
 
 # Format all source files.
 fmt:
 	@cargo fmt --all
 
+# Run the checks of the documents and the agent skills: document paths, skills,
+# links, and the decision index. They compile nothing.
+lint-docs:
+	@scripts/check-doc-paths.sh
+	@scripts/check-skills.sh
+	@scripts/check-doc-links.sh
+	@scripts/decisions-index.sh --check
+
+# Print the documents that name or describe the files that differ from HEAD (or
+# from BASE=<ref>). PATHS="<path> ..." uses only the changed files in these files
+# or folders; USER_DOCS=1 leaves out the documents for agents. It only advises;
+# it never fails.
+doc-impact:
+	@BASE=$(BASE) scripts/doc-impact.sh $(if $(USER_DOCS),--user-docs) $(PATHS)
+
 # Run the linters. Use the test profile to reuse dependency builds.
 # P narrows Clippy to one package, for example P=sqln-ui. The format check, the
-# test-file check, the checks of document paths and links, the decision index
-# check, and the check of unused pub code always cover the workspace.
+# test-file check, the checks of lint-docs, and the check of unused pub code
+# always cover the workspace.
 lint:
 	@cargo fmt --all --check
 	@scripts/check-test-files.sh
-	@scripts/check-doc-paths.sh
-	@scripts/check-doc-links.sh
-	@scripts/decisions-index.sh --check
+	@$(MAKE) --no-print-directory lint-docs
 	@scripts/check-unused-pub.sh
 	@cargo clippy $(if $(P),-p $(P),--workspace) --all-targets --profile test $(Q) -- -D warnings
 
@@ -35,6 +48,12 @@ test:
 		echo "make test: no test matched P='$(P)' T='$(T)' F='$(F)'" >&2; exit 1; \
 	fi; \
 	exit "$$status"
+
+# Run a test N times (default 20) and count the failures, to prove that a test
+# fails only sometimes and that a fix removes the failures. F=<test> is
+# necessary; P and T select as in make test.
+repeat-test:
+	@F='$(F)' P='$(P)' T='$(T)' N='$(N)' scripts/repeat-test.sh
 
 # Run the tests of the packages that differ from HEAD (or from BASE=<ref>) and of
 # the packages that depend on them, through scripts/test-summary.sh. A change of

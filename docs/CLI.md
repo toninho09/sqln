@@ -30,6 +30,7 @@ sqln store.db --execute "SELECT status, count(*) AS n FROM orders GROUP BY statu
 
 ```text
 sqln [options] [target]
+sqln --demo
 sqln <target> --execute <SQL> [--output csv|json|markdown|parquet]
 sqln describe <target> [<object>] [options]
 sqln watch <target> --execute <SQL> [--interval <s>] [--when <condition>]
@@ -49,6 +50,7 @@ Supported URI schemes include `postgres`, `postgresql`, `mysql`, `mariadb`, `red
 |---|---|
 | `--project <folder>` | Select the project root |
 | `--script <file>` | Open a `.sql` file as a console at the start; it needs a target or a saved connection |
+| `--demo` | Open a SQLite shop database with a guide console. `demo.db` stays in the global folder and keeps your changes; the `demo` connection lasts for this session. It takes no target, `--connection`, `--script`, or `--execute` |
 | `--execute <SQL>` | Run SQL without the terminal interface; `-` reads the script from standard input |
 | `--output csv\|json\|markdown\|parquet` | Set the result format for `--execute` and `describe`; optional |
 | `-c <name>`, `--connection <name>` | Open the interface on a saved connection, or select it for `--execute` or `describe` instead of a target |
