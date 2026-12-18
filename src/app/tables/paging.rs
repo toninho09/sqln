@@ -2,10 +2,12 @@
 
 use crate::app::App;
 use crate::catalog::RelationRef;
+use crate::console::Message;
 use crate::exec::{ConnectionId, ConsoleId};
 use crate::input::Action;
 use crate::sql::Dialect;
 use crate::sql::dialect::Language;
+use crate::store::config::HeaderSort;
 use crate::table::{PageRequest, TableTab};
 use crate::ui::text;
 
@@ -169,11 +171,27 @@ impl App {
         self.run_page(request);
     }
 
-    /// Sorts the table by a column. The click on a header and the `s` key do this.
+    /// Orders the table grid by a column. The click on a header and the `s` key do this.
+    /// In the database mode, the table reads its first page again with `ORDER BY`.
     pub(in crate::app) fn sort_table(&mut self, column: usize) {
         let Some(dialect) = self.ready_table() else {
             return;
         };
+        let memory = self.config.preferences.header_sort == HeaderSort::Memory;
+        if memory || self.table().is_some_and(|tab| !tab.sorts_in_database()) {
+            let Some(tab) = self.tabs.table_mut() else {
+                return;
+            };
+            match tab.result.sort_by_header(column) {
+                // Rows that the grid did not load do not take part in the order.
+                Ok(()) if tab.filters && tab.has_more && tab.result.sort().is_some() => {
+                    tab.message = Some(Message::info(text::SORT_LOADED_ROWS));
+                }
+                Ok(()) => {}
+                Err(reason) => self.status = Some(reason.to_owned()),
+            }
+            return;
+        }
         let budget = &self.runtime.budget;
         let request = self
             .tabs

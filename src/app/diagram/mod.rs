@@ -274,6 +274,8 @@ impl App {
             row_cap: Some(usize::MAX),
             skip_audit: true,
             copy_input: None,
+            row_limit: None,
+            row_limit_unattended: false,
             ..RunOptions::default()
         };
         let execution = self.agent.run(manager, console, statements, options);

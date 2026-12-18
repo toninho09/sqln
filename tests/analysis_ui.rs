@@ -9,6 +9,8 @@ use crate::common::Drive as _;
 use crate::common::{cell_of, ctrl, key, mouse, open_table, temp_db};
 use crossterm::event::{Event, KeyCode, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
+use sqln::chart::{Aggregate, ChartKind};
+use sqln::chart_panel::PanelRow;
 use sqln::clipboard::MemoryClipboard;
 use sqln::editor::KeyboardMode;
 use sqln::exec::Settings;
@@ -162,7 +164,7 @@ fn palette_and_panel_menu_show_analysis_with_effective_shortcuts() {
         "keys",
         KeyboardMode::Conventional,
         Settings::default(),
-        &[("gridProfile", &["z"])],
+        &[("gridProfile", &["U"])],
     );
     s.run("SELECT 1 AS x, 2 AS y;");
     let commands = s.app.context_menu();
@@ -170,13 +172,13 @@ fn palette_and_panel_menu_show_analysis_with_effective_shortcuts() {
         commands
             .iter()
             .flat_map(|group| &group.keys)
-            .any(|(key, label)| key == "z" && *label == "Column profile")
+            .any(|(key, label)| key == "U" && *label == "Column profile")
     );
     s.prefix(' ');
     let screen = s.draw(80, 24);
     assert!(screen.contains("Column profile"), "{screen}");
     assert!(screen.contains("Text chart"), "{screen}");
-    s.press(KeyCode::Char('z'));
+    s.press(KeyCode::Char('U'));
     assert!(s.copy_report().contains("Column: x"));
     s.press(KeyCode::Esc);
     s.control('p');
@@ -478,8 +480,27 @@ fn the_chart_view_replaces_the_grid_in_both_modes_without_running_sql() {
     }
 }
 
+/// The chart type in the open panel of the chart columns.
+fn panel_kind(s: &Screen) -> Option<ChartKind> {
+    let result = &s.app.console().results[0];
+    result.chart_panel.as_ref().map(|panel| panel.draft.kind)
+}
+
+/// Opens the panel of the chart columns, chooses the bar chart, and applies it.
+fn apply_bars(s: &mut Screen) {
+    s.press(KeyCode::Char('B'));
+    for _ in ChartKind::ALL {
+        if panel_kind(s) == Some(ChartKind::Bar) {
+            break;
+        }
+        s.press(KeyCode::Right);
+    }
+    s.press(KeyCode::Enter);
+    s.wait();
+}
+
 #[test]
-fn the_chart_columns_list_draws_one_bar_per_row() {
+fn the_chart_panel_draws_one_bar_per_row() {
     let mut s = Screen::new(
         "chart-columns",
         KeyboardMode::Conventional,
@@ -489,24 +510,201 @@ fn the_chart_columns_list_draws_one_bar_per_row() {
     s.run("SELECT 'north' AS region, 10 AS sales UNION ALL SELECT 'south', 4;");
     s.press(KeyCode::Char('B'));
     let screen = s.draw(80, 24);
-    assert!(screen.contains(text::CHART_PICK_KIND), "{screen}");
-    // Bars, with the region on the X axis.
-    s.press(KeyCode::Down);
-    s.press(KeyCode::Down);
-    s.press(KeyCode::Enter);
-    // The list starts on the columns in use: the region names the bars.
-    assert!(s.draw(80, 24).contains(text::CHART_PICK_X));
-    s.press(KeyCode::Enter);
-    // The sales column is checked already; the first row goes on.
+    assert!(screen.contains(text::CHART_PANEL_TITLE), "{screen}");
+    // The panel starts on the columns in use, with the type of each column.
+    assert!(screen.contains("sales"), "{screen}");
+    s.press(KeyCode::Esc);
+    assert!(s.app.console().results[0].chart_panel.is_none());
+    apply_bars(&mut s);
     let screen = s.draw(80, 24);
-    assert!(screen.contains("[x] 2: sales"), "{screen}");
-    s.press(KeyCode::Enter);
-    s.press(KeyCode::Enter);
-    s.wait();
-    let screen = s.draw(80, 24);
+    assert!(!screen.contains(text::CHART_PANEL_TITLE), "{screen}");
     assert!(screen.contains("north"), "{screen}");
     assert!(screen.contains("█"), "{screen}");
     assert!(screen.contains("2 bars"), "{screen}");
+}
+
+#[test]
+fn the_chart_panel_previews_each_change_and_esc_restores_the_chart() {
+    for mode in [KeyboardMode::Conventional, KeyboardMode::Vim] {
+        let mut s = Screen::new("chart-panel", mode, Settings::default(), &[]);
+        s.run("SELECT 'north' AS region, 10 AS sales UNION ALL SELECT 'south', -4;");
+        apply_bars(&mut s);
+        let before = s.app.console().results[0].chart_spec.clone();
+        s.press(KeyCode::Char('B'));
+        // The aggregate changes the chart under the panel at once.
+        while s.app.console().results[0]
+            .chart_panel
+            .as_ref()
+            .unwrap()
+            .focus
+            != PanelRow::Aggregate
+        {
+            s.press(KeyCode::Down);
+        }
+        s.press(KeyCode::Right);
+        let result = &s.app.console().results[0];
+        let shown = result.chart.as_ref().unwrap().spec.clone();
+        assert_eq!(shown.ok().map(|spec| spec.aggregate), Some(Aggregate::Sum));
+        assert_eq!(result.chart_spec, before, "a preview does not apply");
+        s.press(KeyCode::Esc);
+        let result = &s.app.console().results[0];
+        assert_eq!(result.chart_spec, before);
+        let shown = result.chart.as_ref().unwrap().spec.clone();
+        assert_eq!(shown.ok().map(|spec| spec.aggregate), Some(Aggregate::None));
+        // A text X makes no line: the panel explains why and Enter keeps it open.
+        s.press(KeyCode::Char('B'));
+        while panel_kind(&s) != Some(ChartKind::Line) {
+            s.press(KeyCode::Right);
+        }
+        s.press(KeyCode::Down);
+        while s.app.console().results[0]
+            .chart_panel
+            .as_ref()
+            .unwrap()
+            .draft
+            .x
+            != Some(0)
+        {
+            s.press(KeyCode::Right);
+        }
+        s.press(KeyCode::Enter);
+        let screen = s.draw(100, 30);
+        assert!(s.app.console().results[0].chart_panel.is_some());
+        assert!(screen.contains("A line needs"), "{screen}");
+        s.press(KeyCode::Esc);
+        // The panel fits the smallest screen.
+        s.press(KeyCode::Char('B'));
+        let screen = s.draw(80, 24);
+        assert!(screen.contains(text::CHART_PANEL_TITLE), "{screen}");
+        s.press(KeyCode::Esc);
+    }
+}
+
+#[test]
+fn t_shows_the_next_chart_type_that_fits_and_explains_a_refusal() {
+    for mode in [KeyboardMode::Conventional, KeyboardMode::Vim] {
+        let mut s = Screen::new("chart-kind", mode, Settings::default(), &[]);
+        let sql = "SELECT '2026-12-01 10:00:00' AS day, 5 AS sales \
+                   UNION ALL SELECT '2026-12-02 10:00:00', 8;";
+        s.run(sql);
+        s.press(KeyCode::Char('V'));
+        s.wait();
+        let kind = |s: &Screen| {
+            let chart = s.app.console().results[0].chart.as_ref().unwrap();
+            chart.spec.as_ref().ok().map(|spec| spec.kind)
+        };
+        assert_eq!(kind(&s), Some(ChartKind::Line));
+        s.press(KeyCode::Char('t'));
+        assert_eq!(kind(&s), Some(ChartKind::Bar));
+        let screen = s.draw(80, 24);
+        assert!(screen.contains("Chart type: Bars"), "{screen}");
+        s.press(KeyCode::Char('t'));
+        assert_eq!(kind(&s), Some(ChartKind::Volume));
+        s.press(KeyCode::Char('t'));
+        assert_eq!(kind(&s), Some(ChartKind::Line));
+        assert_eq!(s.app.console().editor.text(), sql);
+    }
+    // Only a bar chart fits text columns.
+    let mut s = Screen::new(
+        "chart-kind-refused",
+        KeyboardMode::Conventional,
+        Settings::default(),
+        &[],
+    );
+    s.run("SELECT 'north' AS region, 10 AS sales UNION ALL SELECT 'south', 4;");
+    apply_bars(&mut s);
+    s.press(KeyCode::Char('t'));
+    let screen = s.draw(80, 24);
+    assert!(screen.contains("No other chart type fits"), "{screen}");
+}
+
+#[test]
+fn a_new_run_of_a_statement_keeps_its_chart_choices_while_the_columns_stay() {
+    let mut s = Screen::new(
+        "chart-kept",
+        KeyboardMode::Conventional,
+        Settings::default(),
+        &[],
+    );
+    let bars = "SELECT 'north' AS region, 10 AS sales UNION ALL SELECT 'south', 4;";
+    s.run(bars);
+    apply_bars(&mut s);
+    let spec = s.app.console().results[0].chart_spec.clone();
+    assert!(spec.is_some());
+    s.run(bars);
+    let result = &s.app.console().results[0];
+    assert_eq!(result.chart_spec, spec);
+    assert!(result.chart.is_some(), "the chart comes back on screen");
+    // The grid of a tab stays a grid on the next run.
+    s.press(KeyCode::Char('V'));
+    s.run(bars);
+    let result = &s.app.console().results[0];
+    assert!(result.chart.is_none());
+    assert_eq!(result.chart_spec, spec);
+    // Other columns forget the choices.
+    s.press(KeyCode::Char('V'));
+    s.run("SELECT 'north' AS area, 10 AS sales;");
+    let result = &s.app.console().results[0];
+    assert!(result.chart.is_none());
+    assert!(result.chart_spec.is_none());
+}
+
+#[test]
+fn a_new_run_of_a_statement_hides_the_same_series_by_name() {
+    let mut s = Screen::new(
+        "chart-kept-hidden",
+        KeyboardMode::Conventional,
+        Settings::default(),
+        &[],
+    );
+    let sql = "SELECT 'north' AS region, 10 AS q1, 77 AS q2 UNION ALL SELECT 'south', 4, 99;";
+    s.run(sql);
+    // The panel adds q2 to the values: Bar type, then the Values row.
+    s.press(KeyCode::Char('B'));
+    for _ in ChartKind::ALL {
+        if panel_kind(&s) == Some(ChartKind::Bar) {
+            break;
+        }
+        s.press(KeyCode::Right);
+    }
+    for key in [
+        KeyCode::Down,
+        KeyCode::Down,
+        KeyCode::Right,
+        KeyCode::Char(' '),
+    ] {
+        s.press(key);
+    }
+    s.press(KeyCode::Enter);
+    s.wait();
+    let hidden = |s: &Screen| {
+        s.app.console().results[0]
+            .chart
+            .as_ref()
+            .map(|chart| chart.hidden_names())
+    };
+    // Down selects the series q2 and Enter hides it.
+    s.press(KeyCode::Down);
+    s.press(KeyCode::Enter);
+    let screen = s.draw(80, 24);
+    assert_eq!(hidden(&s), Some(vec!["q2".to_owned()]), "{screen}");
+    s.run(sql);
+    assert_eq!(hidden(&s), Some(vec!["q2".to_owned()]));
+    let screen = s.draw(80, 24);
+    assert!(
+        screen.contains("·2 q2") && screen.contains("1 hidden"),
+        "{screen}"
+    );
+    // `a` shows all the series.
+    s.press(KeyCode::Char('a'));
+    assert_eq!(hidden(&s), Some(Vec::new()));
+    let screen = s.draw(80, 24);
+    assert!(screen.contains(text::CHART_ALL_SHOWN), "{screen}");
+    assert!(
+        screen.contains("■2 q2") && !screen.contains("hidden"),
+        "{screen}"
+    );
+    assert_eq!(s.app.console().editor.text(), sql);
 }
 
 #[test]
@@ -518,14 +716,7 @@ fn the_mouse_moves_the_cursor_of_the_chart_and_leaves_the_hidden_grid() {
         &[],
     );
     s.run("SELECT 'north' AS region, 10 AS sales UNION ALL SELECT 'south', 4;");
-    s.press(KeyCode::Char('B'));
-    for code in [KeyCode::Down, KeyCode::Down, KeyCode::Enter] {
-        s.press(code);
-    }
-    for _ in 0..3 {
-        s.press(KeyCode::Enter);
-    }
-    s.wait();
+    apply_bars(&mut s);
     let screen = s.draw(80, 24);
     let width = |s: &Screen| s.app.console().results[0].table.width(0);
     let widths = width(&s);
@@ -537,7 +728,7 @@ fn the_mouse_moves_the_cursor_of_the_chart_and_leaves_the_hidden_grid() {
     let result = &s.app.console().results[0];
     assert_eq!(result.chart.as_ref().unwrap().cursor, Some(1), "{screen}");
     assert_eq!((result.view.row, result.view.col), (0, 0));
-    assert!(result.view.selection().is_none());
+    assert!(result.view.selection(&result.table).is_none());
     assert_eq!(width(&s), widths);
     // The wheel moves the cursor one bar at a time.
     s.mouse(MouseEventKind::ScrollUp, x, y);
@@ -636,7 +827,7 @@ fn the_chart_commands_show_their_shortcuts_and_custom_keys() {
         "chart-keys",
         KeyboardMode::Conventional,
         Settings::default(),
-        &[("gridView", &["z"])],
+        &[("gridView", &["U"])],
     );
     s.run("SELECT 1 AS x, 2 AS y;");
     let commands = s.app.context_menu();
@@ -644,7 +835,7 @@ fn the_chart_commands_show_their_shortcuts_and_custom_keys() {
         commands
             .iter()
             .flat_map(|group| &group.keys)
-            .any(|(key, label)| key == "z" && *label == "Grid or chart")
+            .any(|(key, label)| key == "U" && *label == "Grid or chart")
     );
     s.control('p');
     s.paste("prometheus time series");
@@ -676,4 +867,62 @@ impl crate::common::Drive for Screen {
     fn app_mut(&mut self) -> &mut App {
         &mut self.app
     }
+}
+
+#[test]
+fn column_formats_mark_cells_refuse_text_and_stay_on_a_new_run() {
+    use sqln::grid::highlight::CellFormat;
+    let mut s = Screen::new(
+        "column-format",
+        KeyboardMode::Conventional,
+        Settings::default(),
+        &[],
+    );
+    let sql = "SELECT 'a' AS name, -5 AS amount UNION ALL SELECT 'b', 10;";
+    s.run(sql);
+    let format = |s: &Screen, column: &str| s.app.console().results[0].formats.of(column).cloned();
+    // A scale on the numbers shows a mark of a step before each value.
+    s.press(KeyCode::Right);
+    s.press(KeyCode::Char('M'));
+    let screen = s.draw(80, 24);
+    assert!(screen.contains("Format amount"), "{screen}");
+    s.press(KeyCode::Enter);
+    assert_eq!(format(&s, "amount"), Some(CellFormat::Scale));
+    let screen = s.draw(80, 24);
+    assert!(screen.contains("▁    -5"), "{screen}");
+    assert!(screen.contains("▇    10"), "{screen}");
+    // The negative values replace the scale.
+    s.press(KeyCode::Char('M'));
+    s.press(KeyCode::Down);
+    s.press(KeyCode::Enter);
+    assert_eq!(format(&s, "amount"), Some(CellFormat::Negative));
+    // A text column refuses a scale and tells what to use.
+    s.press(KeyCode::Left);
+    s.press(KeyCode::Char('M'));
+    s.press(KeyCode::Enter);
+    assert_eq!(format(&s, "name"), None);
+    let screen = s.draw(120, 24);
+    assert!(screen.contains("values that are not numbers"), "{screen}");
+    // Values equal to the cell fit any column.
+    s.press(KeyCode::Char('M'));
+    s.press(KeyCode::Down);
+    s.press(KeyCode::Down);
+    s.press(KeyCode::Enter);
+    assert_eq!(
+        format(&s, "name"),
+        Some(CellFormat::Equal(Some("a".to_owned())))
+    );
+    // A new run keeps the formats of the columns that stay.
+    s.run(sql);
+    assert_eq!(format(&s, "amount"), Some(CellFormat::Negative));
+    s.run("SELECT 'a' AS name;");
+    assert_eq!(format(&s, "amount"), None);
+    assert!(format(&s, "name").is_some());
+    // Clear removes the format.
+    s.press(KeyCode::Char('M'));
+    for _ in 0..3 {
+        s.press(KeyCode::Down);
+    }
+    s.press(KeyCode::Enter);
+    assert_eq!(format(&s, "name"), None);
 }

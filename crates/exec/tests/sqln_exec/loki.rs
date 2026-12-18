@@ -77,3 +77,42 @@ fn agents_accept_reads_but_not_writes_or_live_queries() {
     assert!(check("POST /loki/api/v1/push\n{}").is_err());
     assert!(check(r#"{job="api"} TAIL"#).is_err());
 }
+
+#[test]
+fn the_explorer_writes_streams_without_the_labels_that_all_streams_share() {
+    let features = sqln_exec::dialect::features(Dialect::Loki);
+    let names = [
+        r#"{env="prod", job="api", level="error"}"#,
+        r#"{env="prod", job="web", level="error"}"#,
+        r#"{env="prod", job="api, b", level="error"}"#,
+    ];
+    let shared = features.shared_parts(STREAMS, &mut names.iter().copied());
+    assert_eq!(shared, [r#"env="prod""#, r#"level="error""#]);
+    assert_eq!(
+        features.short_name(names[2], &shared).as_deref(),
+        Some(r#"{job="api, b"}"#)
+    );
+    // A stream of only shared labels keeps its full name.
+    assert_eq!(
+        features.short_name(r#"{env="prod", level="error"}"#, &shared),
+        None
+    );
+    // One stream, or another schema, has no shared labels.
+    assert!(
+        features
+            .shared_parts(STREAMS, &mut names[..1].iter().copied())
+            .is_empty()
+    );
+    assert!(
+        features
+            .shared_parts(LABELS, &mut names.iter().copied())
+            .is_empty()
+    );
+    // Streams without a common label keep their names.
+    let apart = [r#"{job="a"}"#, r#"{host="b"}"#];
+    assert!(
+        features
+            .shared_parts(STREAMS, &mut apart.iter().copied())
+            .is_empty()
+    );
+}

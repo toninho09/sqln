@@ -97,13 +97,22 @@ const OBJECTS_SQL: &str = concat!(
     " AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d \
       WHERE d.classid = o.class AND d.objid = o.oid AND d.deptype = 'e')"
 );
+/// The name, the type, the comment of each column, and whether it is in the primary key.
 const COLUMNS_SQL: &str = "\
-    SELECT a.attname::text \
+    SELECT a.attname::text, pg_catalog.format_type(a.atttypid, a.atttypmod), \
+    pg_catalog.col_description(c.oid, a.attnum::int), \
+    EXISTS (SELECT 1 FROM pg_catalog.pg_index i \
+      WHERE i.indrelid = c.oid AND i.indisprimary AND a.attnum = ANY (i.indkey)) \
     FROM pg_catalog.pg_attribute a \
     JOIN pg_catalog.pg_class c ON c.oid = a.attrelid \
     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
     WHERE n.nspname = $1::text AND c.relname = $2::text AND a.attnum > 0 AND NOT a.attisdropped \
     ORDER BY a.attnum";
+const RELATION_COMMENT_SQL: &str = "\
+    SELECT pg_catalog.obj_description(c.oid, 'pg_class') \
+    FROM pg_catalog.pg_class c \
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+    WHERE n.nspname = $1::text AND c.relname = $2::text";
 /// `unnest` has no schema here: only that form reads two arrays in parallel.
 const FOREIGN_KEYS_SQL: &str = "\
     SELECT k.conname::text, rn.nspname::text, r.relname::text, a.attname::text, t.attname::text \

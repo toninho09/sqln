@@ -4,6 +4,7 @@
 mod context_menu;
 mod copy_as;
 mod count;
+mod explorer_lists;
 mod filter;
 mod hints;
 mod limits;
@@ -51,6 +52,7 @@ use sqln::grid::{Row, Value};
 use sqln::input::SuggestionKeys;
 use sqln::navigator::RowKind;
 use sqln::sql::Dialect;
+use sqln::store::config::HeaderSort;
 use sqln::structure::{Scope, Section};
 use sqln::table::{TableFocus, clicked_order, page_sql};
 use sqln::ui::theme::Theme;
@@ -321,6 +323,18 @@ impl Fixture {
         Self::recorded_with(recorder, Settings::default())
     }
 
+    /// A click on a header reads the table again with `ORDER BY`.
+    fn recorded_database_sort(recorder: Recorder) -> (Self, Arc<Recorder>) {
+        let recorder = Arc::new(recorder);
+        let options = Options {
+            connector: Some(Arc::new(RecordingConnector(recorder.clone()))),
+            label: Some("server".to_owned()),
+            header_sort: HeaderSort::Database,
+            ..Options::default()
+        };
+        (Self::start(options), recorder)
+    }
+
     fn recorded_with(recorder: Recorder, settings: Settings) -> (Self, Arc<Recorder>) {
         Self::recorded_in(recorder, settings, KeyboardMode::Conventional)
     }
@@ -342,10 +356,15 @@ impl Fixture {
     }
 
     fn sqlite(name: &str, setup: &str, settings: Settings) -> Self {
+        Self::sqlite_sorted(name, setup, settings, HeaderSort::Memory)
+    }
+
+    fn sqlite_sorted(name: &str, setup: &str, settings: Settings, sort: HeaderSort) -> Self {
         let path = database(name, setup);
         Self::start(Options {
             database: Some(path),
             settings,
+            header_sort: sort,
             ..Options::default()
         })
     }
@@ -439,6 +458,12 @@ impl Fixture {
         self.screen();
         self.app
             .on_event(mouse(MouseEventKind::Down(MouseButton::Left), column, row));
+    }
+
+    /// Clicks the same header again, on its next cell. Two presses on one cell in less than
+    /// the time of a double click are one double click, which counts as one press.
+    fn click_header_again(&mut self, column: u16, row: u16) {
+        self.click(column + 1, row);
     }
 
     fn click_text(&mut self, text: &str) {

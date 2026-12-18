@@ -32,7 +32,7 @@ impl App {
         }
     }
 
-    pub(super) fn tab_relation(&self, tab: &TableTab) -> Option<&Relation> {
+    pub(in crate::app) fn tab_relation(&self, tab: &TableTab) -> Option<&Relation> {
         let catalog = self.catalog(tab.connection)?;
         let relation = &tab.relation;
         let (_, found) = catalog.relation(Some(&relation.schema), &relation.relation)?;
@@ -42,6 +42,16 @@ impl App {
     /// Follows a key of the row of the cursor. The keys of the table arrive with its
     /// columns, so a table without them reads them first.
     pub(in crate::app) fn follow_key(&mut self) {
+        self.choose_key(false);
+    }
+
+    /// Shows the row that a key of the row of the cursor reaches, in the row window.
+    pub(in crate::app) fn peek_key(&mut self) {
+        self.choose_key(true);
+    }
+
+    /// Chooses a key of the row of the cursor, then follows it or shows its row.
+    fn choose_key(&mut self, peek: bool) {
         if !self.can_follow_key() {
             self.status = Some(text::FOLLOW_REFUSED.to_owned());
             return;
@@ -53,7 +63,7 @@ impl App {
         };
         if relation.columns == Columns::NotLoaded {
             let relation = tab.relation.clone();
-            self.pending.follow = Some(id);
+            self.pending.follow = Some((id, peek));
             self.request_columns(connection, relation);
             return;
         }
@@ -75,13 +85,14 @@ impl App {
         };
         match choices.len() {
             0 => self.status = Some(text::FOLLOW_NONE.to_owned()),
-            1 => self.go_follow(connection, choices.remove(0)),
+            1 => self.use_key(connection, choices.remove(0), peek),
             _ => {
                 self.modals.picker = Some(Picker {
                     items: choices.iter().map(|choice| choice.label.clone()).collect(),
                     kind: PickerKind::Follow {
                         connection,
                         choices,
+                        peek,
                     },
                     title: text::TITLE_FOLLOW.to_owned(),
                     cursor: 0,
@@ -96,13 +107,22 @@ impl App {
         self.open_relation(connection, follow.target, false, Some(follow.filter));
     }
 
+    /// Opens the tab of the target of a key, or shows its row.
+    pub(in crate::app) fn use_key(&mut self, connection: ConnectionId, follow: Follow, peek: bool) {
+        if peek {
+            self.start_fk_peek(connection, follow);
+        } else {
+            self.go_follow(connection, follow);
+        }
+    }
+
     /// Follows the key of a tab that waited for the keys of its table.
     pub(in crate::app) fn continue_follow(
         &mut self,
         connection: ConnectionId,
         relation: &RelationRef,
     ) {
-        let Some(id) = self.pending.follow else {
+        let Some((id, peek)) = self.pending.follow else {
             return;
         };
         let Some(tab) = self.tabs.tables.iter().find(|tab| tab.id == id) else {
@@ -114,7 +134,7 @@ impl App {
         }
         self.pending.follow = None;
         if self.table().is_some_and(|tab| tab.id == id) {
-            self.follow_key();
+            self.choose_key(peek);
         }
     }
 }

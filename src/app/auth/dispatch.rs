@@ -102,6 +102,8 @@ impl App {
                     live: false,
                     skip_audit: false,
                     copy_input: None,
+                    row_limit: None,
+                    row_limit_unattended: false,
                 };
                 let (first, show, kind) = (request.first, request.show, request.kind);
                 let execution = manager.run(console, vec![request.sql], options);
@@ -203,6 +205,9 @@ impl App {
                 if let Some(connection) = self.connection_mut(*id) {
                     connection.requested_columns.retain(|item| item != relation);
                 }
+                // No columns arrive, so the windows that wait for them stop.
+                self.stop_peek(*id, relation);
+                self.stop_usage_keys(*id, relation);
             }
             Use::Test { test, .. } => {
                 if let Some(form) = self

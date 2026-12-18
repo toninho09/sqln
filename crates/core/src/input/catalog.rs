@@ -62,6 +62,14 @@ pub(super) const DEFAULTS: &[Item] = &[
     ),
     both(Action::OpenSqlFile, Region::Global, "openSqlFile", &[], &[]),
     both(
+        Action::InsertSnippet,
+        Region::Global,
+        "insertSnippet",
+        &[],
+        &[],
+    ),
+    both(Action::SaveSnippet, Region::Global, "saveSnippet", &[], &[]),
+    both(
         Action::OpenSessions,
         Region::Global,
         "openSessions",
@@ -122,6 +130,20 @@ pub(super) const DEFAULTS: &[Item] = &[
         Region::Global,
         "followKey",
         &["ctrl+w F"],
+        &[],
+    ),
+    both(
+        Action::WhereUsed,
+        Region::Global,
+        "whereUsed",
+        &["ctrl+w u"],
+        &[],
+    ),
+    both(
+        Action::PeekObject,
+        Region::Global,
+        "peekObject",
+        &["ctrl+w K"],
         &[],
     ),
     both(
@@ -364,6 +386,20 @@ pub(super) const DEFAULTS: &[Item] = &[
         &[],
     ),
     both(
+        Action::NavigateBack,
+        Region::Global,
+        "navigateBack",
+        &["alt+left", "ctrl+w o"],
+        &[],
+    ),
+    both(
+        Action::NavigateForward,
+        Region::Global,
+        "navigateForward",
+        &["alt+right", "ctrl+w i"],
+        &[],
+    ),
+    both(
         Action::ToggleNavigator,
         Region::Global,
         "toggleNavigator",
@@ -548,6 +584,13 @@ pub(super) const DEFAULTS: &[Item] = &[
         &[],
     ),
     both(
+        Action::NavigatorTableForm,
+        Region::Navigator,
+        "navigatorTableForm",
+        &["T"],
+        &[],
+    ),
+    both(
         Action::NavigatorSessions,
         Region::Navigator,
         "navigatorSessions",
@@ -699,14 +742,14 @@ pub(super) const DEFAULTS: &[Item] = &[
         Action::GridFirstColumn,
         Region::Grid,
         "gridFirstColumn",
-        &["alt+left"],
+        &["home"],
         &["0"],
     ),
     both(
         Action::GridLastColumn,
         Region::Grid,
         "gridLastColumn",
-        &["alt+right"],
+        &["end"],
         &["$"],
     ),
     both(
@@ -738,6 +781,7 @@ pub(super) const DEFAULTS: &[Item] = &[
         &["y"],
     ),
     both(Action::GridCopyAs, Region::Grid, "gridCopyAs", &["C"], &[]),
+    both(Action::GridFormat, Region::Grid, "gridFormat", &["M"], &[]),
     both(
         Action::GridOpenValue,
         Region::Grid,
@@ -768,6 +812,54 @@ pub(super) const DEFAULTS: &[Item] = &[
         &["="],
         &[],
     ),
+    both(
+        Action::GridFreezeColumns,
+        Region::Grid,
+        "gridFreezeColumns",
+        &["z"],
+        &[],
+    )
+    .only(Grids::RESULTS),
+    both(
+        Action::GridHideColumn,
+        Region::Grid,
+        "gridHideColumn",
+        &["H"],
+        &[],
+    )
+    .only(Grids::RESULTS),
+    both(
+        Action::GridShowColumns,
+        Region::Grid,
+        "gridShowColumns",
+        &[],
+        &[],
+    )
+    .only(Grids::RESULTS),
+    both(
+        Action::GridMoveColumnLeft,
+        Region::Grid,
+        "gridMoveColumnLeft",
+        &["{"],
+        &[],
+    )
+    .only(Grids::RESULTS),
+    both(
+        Action::GridMoveColumnRight,
+        Region::Grid,
+        "gridMoveColumnRight",
+        &["}"],
+        &[],
+    )
+    .only(Grids::RESULTS),
+    both(
+        Action::GridExpandJson,
+        Region::Grid,
+        "gridExpandJson",
+        &["J"],
+        &[],
+    )
+    .only(Grids::RESULTS),
     both(
         Action::GridCloseResult,
         Region::Grid,
@@ -921,6 +1013,14 @@ pub(super) const DEFAULTS: &[Item] = &[
     )
     .only(Grids::TABLE),
     both(
+        Action::GridPeekKey,
+        Region::Grid,
+        "gridPeekKey",
+        &["P"],
+        &[],
+    )
+    .only(Grids::TABLE),
+    both(
         Action::GridFilterValue,
         Region::Grid,
         "gridFilterValue",
@@ -982,6 +1082,15 @@ pub(super) const DEFAULTS: &[Item] = &[
         Region::Grid,
         "chartColumns",
         &["B"],
+        &[],
+    )
+    .only(Grids::CONSOLE),
+    both(Action::ChartKind, Region::Grid, "chartKind", &["t"], &[]).only(Grids::CONSOLE),
+    both(
+        Action::ChartShowAll,
+        Region::Grid,
+        "chartShowAll",
+        &["a"],
         &[],
     )
     .only(Grids::CONSOLE),

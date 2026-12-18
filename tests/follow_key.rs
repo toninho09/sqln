@@ -159,6 +159,7 @@ fn the_keys_of_the_cursor_column_come_first_and_a_null_key_stays_out() {
         ],
         referencing: vec![key_to(&["id"], "public", "items", &["order id"])],
         notes: Vec::new(),
+        comment: None,
         ..Relation::default()
     };
     let columns = ["id", "customer_id", "shop"].map(str::to_owned);
@@ -313,4 +314,62 @@ fn the_menu_and_the_hint_row_show_the_command() {
     f.wait_for_keys("orders");
     let screen = f.screen();
     assert!(screen.contains(text::TITLE_FOLLOW), "{screen}");
+}
+
+#[test]
+fn alt_arrows_go_back_and_forward_through_the_tabs_and_skip_a_closed_tab() {
+    use crate::common::alt;
+    let mut f = Fixture::new("follow-back");
+    f.open("orders");
+    f.follow();
+    f.press(KeyCode::Enter);
+    f.idle();
+    let target = f.tab().0;
+    assert_ne!(target, "orders");
+    f.app.on_event(Event::Key(alt(KeyCode::Left)));
+    assert_eq!(f.tab().0, "orders", "back returns to the source tab");
+    f.app.on_event(Event::Key(alt(KeyCode::Right)));
+    assert_eq!(f.tab().0, target);
+    f.app.on_event(Event::Key(alt(KeyCode::Right)));
+    assert!(f.screen().contains(text::NAVIGATE_NOTHING_FORWARD));
+
+    f.open("payments");
+    f.app.on_event(Event::Key(alt(KeyCode::Left)));
+    assert_eq!(f.tab().0, target);
+    f.app.on_event(Event::Key(ctrl('w')));
+    f.press(KeyCode::Char('c'));
+    assert_eq!(f.app.tables().len(), 2);
+    let shown = f.tab().0;
+    f.app.on_event(Event::Key(alt(KeyCode::Left)));
+    let back = f.tab().0;
+    assert_ne!(back, target, "a closed tab is skipped");
+    assert_ne!(back, shown);
+}
+
+#[test]
+fn a_peek_shows_the_referenced_row_and_enter_opens_its_table() {
+    let mut f = Fixture::new("follow-peek");
+    f.open("orders");
+    f.press(KeyCode::Right);
+    f.press(KeyCode::Char('P'));
+    f.wait_for_keys("orders");
+    // The keys of the cursor column come first: Enter takes the key to `customers`.
+    f.press(KeyCode::Enter);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        f.app.drain_events();
+        let screen = f.screen();
+        if screen.contains("Ana") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{screen}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(f.tab().0, "orders", "a peek opens no tab");
+    f.press(KeyCode::Enter);
+    f.idle();
+    assert_eq!(
+        f.tab(),
+        ("customers".into(), "\"id\" = 1".into(), String::new(), 1)
+    );
 }

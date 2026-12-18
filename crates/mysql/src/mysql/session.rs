@@ -11,8 +11,8 @@ use tokio::time::timeout;
 
 use super::*;
 use crate::catalog::{
-    Catalog, Columns, ForeignKey, KeyColumn, Relation, RelationKind, RelationRef, Schema,
-    add_objects, group_foreign_keys,
+    Catalog, ColumnNote, Columns, ForeignKey, KeyColumn, Relation, RelationKind, RelationRef,
+    Schema, add_objects, group_foreign_keys,
 };
 use crate::grid::RowWriter;
 use crate::sink::{Flow, ResultSink};
@@ -408,6 +408,7 @@ impl CatalogRead for MySqlSession {
                     foreign_keys: Vec::new(),
                     referencing: Vec::new(),
                     notes: Vec::new(),
+                    comment: None,
                 });
             }
         }
@@ -438,18 +439,43 @@ impl CatalogRead for MySqlSession {
         schema: &str,
         relation: &str,
     ) -> Result<Vec<String>, ExecError> {
-        let command = crate::limited::limited(super::super::relation_command(
-            COLUMNS_SQL,
-            schema,
-            relation,
-        ));
-        crate::trace::observe(
-            self.trace.clone(),
-            command,
-            self.conn().exec(COLUMNS_SQL, (schema, relation)),
-        )
-        .await
-        .map_err(|error| exec_error(&error, COLUMNS_SQL))
+        Ok(self.read_noted_columns(schema, relation).await?.0)
+    }
+
+    /// Each note holds the type of the column and its comment.
+    async fn read_noted_columns(
+        &mut self,
+        schema: &str,
+        relation: &str,
+    ) -> Result<(Vec<String>, Vec<ColumnNote>), ExecError> {
+        let rows: Vec<(String, String, Option<String>, Option<i64>)> =
+            self.read_relation(COLUMNS_SQL, schema, relation).await?;
+        Ok(rows
+            .into_iter()
+            .map(|(name, detail, comment, primary)| {
+                let note = ColumnNote {
+                    detail,
+                    values: Vec::new(),
+                    comment: comment.unwrap_or_default(),
+                    primary: primary == Some(1),
+                };
+                (name, note)
+            })
+            .unzip())
+    }
+
+    async fn read_relation_comment(
+        &mut self,
+        schema: &str,
+        relation: &str,
+    ) -> Result<Option<String>, ExecError> {
+        let rows: Vec<Option<String>> = self
+            .read_relation(RELATION_COMMENT_SQL, schema, relation)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .flatten()
+            .find(|comment| !comment.is_empty()))
     }
 
     async fn read_foreign_keys(
@@ -499,21 +525,32 @@ impl MySqlSession {
 impl MySqlSession {
     /// Reads the keys of a key query: the name, the schema and the name of the other
     /// table, the column of the relation, and the column of the other table.
+    /// Runs a catalog query with the schema and the name of a relation as its parameters.
+    async fn read_relation<T: mysql_async::prelude::FromRow + Send + 'static>(
+        &mut self,
+        sql: &str,
+        schema: &str,
+        relation: &str,
+    ) -> Result<Vec<T>, ExecError> {
+        let command =
+            crate::limited::limited(super::super::relation_command(sql, schema, relation));
+        crate::trace::observe(
+            self.trace.clone(),
+            command,
+            self.conn().exec(sql, (schema, relation)),
+        )
+        .await
+        .map_err(|error| exec_error(&error, sql))
+    }
+
     async fn read_keys(
         &mut self,
         sql: &str,
         schema: &str,
         relation: &str,
     ) -> Result<Vec<ForeignKey>, ExecError> {
-        let command =
-            crate::limited::limited(super::super::relation_command(sql, schema, relation));
-        let rows: Vec<(String, String, String, String, String)> = crate::trace::observe(
-            self.trace.clone(),
-            command,
-            self.conn().exec(sql, (schema, relation)),
-        )
-        .await
-        .map_err(|error| exec_error(&error, sql))?;
+        let rows: Vec<(String, String, String, String, String)> =
+            self.read_relation(sql, schema, relation).await?;
         let pairs = rows.into_iter().map(|row| KeyColumn {
             key: row.0,
             target: RelationRef {

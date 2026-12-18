@@ -18,21 +18,11 @@ The crate of each module and its dependencies: "Module map" below.
 - Bound work between frames and render only visible content.
 - Reject stale execution events. Preserve pool, cancellation, timeout, and memory-budget contracts.
 - Drop sessions whose state or cleanup is unknown.
-- Reuse shared SQL identifier and literal helpers per dialect.
-- Put per-dialect behavior in `sqln_sql::sql::dialect` and `sqln_exec::dialect`. Do not compare `Dialect` values outside them. A command-line path of Redis, Kafka, MongoDB, or Elasticsearch matches on `Dialect::language`. See "Dialects" in `docs/ARCHITECTURE.md`.
-- Use connector `Capabilities` to control which features the interface offers.
+- The rules of dialects and `Capabilities`: skill `dialect-feature`.
 
 ### User experience
 
-- Use `Action` as the command catalog. Share availability across the palette, menus, and hints. Show effective shortcuts.
-- Keep dialogs from triggering background commands. Do not capture text with navigation shortcuts during editing.
-- Preserve conventional mode, Vim mode, custom shortcuts, and mouse support.
-- Support `80×24` terminals and resizing. Keep controls accessible, commands complete, and the selected item visible.
-- Measure terminal text by Unicode display width, not bytes. Use shared text and theme helpers.
-- Give important states text labels. Support terminals without colors or Nerd Fonts.
-- Preserve user text, cursor, and selection where applicable. Do not run SQL when restoring consoles or opening generated SQL.
-- Reuse execution, transaction, and close confirmations. Do not bypass existing protections.
-- Explain refused actions and failures with the reason and a possible next action. Do not fail silently.
+The interface rules: `.agents/skills/add-screen/references/interface.md`.
 
 ### Security and persistence
 
@@ -45,61 +35,23 @@ The crate of each module and its dependencies: "Module map" below.
 
 ### Tests
 
-- Test observable behavior. Use input events and `TestBackend` for interface changes.
-- For bug fixes, add a regression test that reproduces the failure before the fix when possible.
-- Cover relevant modes, custom shortcuts, focus, minimum size, empty data, errors, and cancellation.
-- Put a test in the lowest crate that has its dependencies. Do not add a `pub` item only for tests when the production path works; otherwise list it in `scripts/unused-pub-allow.txt`.
+The test rules: `.agents/skills/deliver/references/tests.md`.
 
 ### Decision records
 
-- A new decision goes at the top of its area file in `docs/decisions/`. When the area file passes 40 KB, move its oldest decisions to the top of `<area>-2.md` (and so on), keep the line that lists the parts at the top of each file, fix the links that `scripts/check-doc-links.sh` reports, and run `scripts/decisions-index.sh`. When it replaces part of an older decision, add a line "Partly replaced by" under the older heading, with a link to the newer heading. When it replaces an older decision completely, move the older section to `docs/decisions/archive/<area>.md`, newest first, and link it from the newer decision. Never delete a decision.
+How to record a decision: skill `write-decision` (`.agents/skills/write-decision/SKILL.md`).
 
 ## Documentation
 
-Keep detailed key maps and feature rules out of `AGENTS.md`.
-
-| The change | Update |
-|---|---|
-| A choice that the owner approved | Add the decision at the top of its area file in `docs/decisions/`. Run `scripts/decisions-index.sh` to rewrite the table "All decisions" in `docs/DECISIONS.md`. |
-| A new module, or a change in how a feature works | The row of the feature in `docs/FEATURE-MAP.md`, with paths from the repository root; `scripts/check-doc-paths.sh` fails on a path that does not exist. The module list of `docs/architecture/02-crates-and-modules.md` and its parts, and the crate list of "Module map" below. |
-| A new database | Each place of "Add a database" in `docs/architecture/04-connector-contract-2.md`. A guide in `docs/<NAME>.md`, with its lines in `scripts/build-docs.sh`, in `book/src/SUMMARY.md` and in the "Documentation" list of `README.md`. |
-| A key, a command, or a hint | `docs/KEYMAP.md`. |
-| A screen, a dialog, or a flow | The matching sketch in `docs/ui/`; a new section also gets its row in the index `docs/UI.md`. The images: run `make screenshots`. |
-| A feature that the user sees | The matching section of `README.md`. The guide of the area: `docs/CONNECTIONS.md`, `docs/CONSOLES.md`, `docs/DATA.md`, `docs/SETTINGS.md`, `docs/CLI.md`, `docs/SECURITY.md`, `docs/KAFKA.md`, `docs/MONGODB.md`, `docs/ELASTICSEARCH.md`, `docs/AI_COMPLETION.md` or `docs/MCP.md`. |
-| A step or a key of a topic of the `F1` guide | The topic in `src/app/key_help.rs`. |
-| The Kafka, MongoDB, Elasticsearch, or Cassandra language | Its `guide.md` in the crate. The AI completion and the MCP agent read it. |
-| The version | `Cargo.toml`, `Cargo.lock`, and the version in the sketches of `docs/ui/`. Then run `make screenshots`: the start screen shows the version. |
-| The rules or the routing for agents | `AGENTS.md`, and this file for the details. |
-
-Tests check three documents against the code: `crates/core/tests/sqln_core/docs.rs` fails when `docs/KEYMAP.md` lacks a default key or `docs/CLI.md` lacks an option, a usage line, or a help topic; `crates/sql/tests/sqln_sql/languages.rs` fails when a text that lists the languages that are not SQL misses one.
-
-`scripts/build-docs.sh` lists the documents of the public site. `AGENTS.md`, this file, `docs/DECISIONS.md`, `docs/decisions/`, `docs/INITIAL_PLAN.md` and `docs/plan/` stay in the repository.
-The release workflow generates the release notes. The repository has no change log file.
+The documents to update for each change: `.agents/skills/deliver/references/documents.md` (skill `deliver`).
 
 ## Makefile commands
 
-- `make fmt`: formats the code.
-- `make lint [P=<package>]`: runs `cargo fmt --all --check`, `scripts/check-test-files.sh`, `scripts/check-doc-paths.sh`, `scripts/check-doc-links.sh`, `scripts/decisions-index.sh --check`, `scripts/check-unused-pub.sh`, and `cargo clippy`. `scripts/check-doc-paths.sh` fails when `AGENTS.md`, a document of `docs/`, or a section of `docs/architecture/`, `docs/ui/`, or `docs/plan/` names a path of `src/`, `crates/`, `tests/`, `benches/`, `scripts/`, or `docs/` that does not exist. `P` limits Clippy to one package, for example `P=sqln-ui`.
-- `make test [P=<package>] [T=<target>] [F=<name>]`: runs the tests of all workspace crates and prints one summary line. Database tests skip when their databases are unavailable. With `P`, `T`, or `F`, `cargo test` runs only that package, that test target, or the tests whose name contains `F`. The target fails when no test matched. `T` is a test target name: `sqln` for `tests/`, `sqln_<crate>` for `crates/<crate>/tests/`.
-- `make test-changed [BASE=<ref>]`: runs the suite of `make test` for the packages that differ from `HEAD` (or from `BASE`, such as `main`) and the workspace packages that depend on them, from `scripts/changed-packages.sh`. A change of `Cargo.toml` or `Cargo.lock` runs the workspace; a change of documents or scripts only prints "no package changed". `make check` still runs everything before delivery.
-- `make test-integration`: builds the tests, then runs the database tests one database group at a time. Each group starts its Docker databases, runs its tests, and removes the databases with their volumes. `DB="sql mongodb"` selects groups. `TLS=1` adds the TLS services of each group, creates the test certificates, and lets no TLS test skip. It fails when a filter of the plan matches no test, and when a test skips without a planned reason. The CI runs `make test-integration TLS=1`. `scripts/test-integration.sh --running` runs all groups one time on services that already run. See `scripts/test-integration.sh`.
-- `make audit`: checks the dependencies against the RustSec advisories with `cargo-deny`. The exceptions and their reasons are in `deny.toml`. The CI runs the same check.
-- `make bench`: runs performance and memory reports, then release-mode latency tests.
-- `make screenshots`: writes the images of `docs/images` again from the running application. Run it when a change makes an image stale, then read each image that it lists as changed. `S` selects scenarios, for example `S=settings`. See `scripts/screenshots/README.md`.
-- `make docs`: builds the documentation site into `book/book`.
-- `make docs-serve`: serves the documentation site locally.
-- `make check`: runs `make lint` and the full test suite.
-- `make coverage`: prints the test coverage into `target/coverage`. Needs `cargo-llvm-cov` and `llvm-tools-preview`.
+All targets of the `Makefile`: `.agents/skills/deliver/references/make.md` (skill `deliver`).
 
 ## Integration tests
 
-- Put a test in the lowest crate that has all its dependencies. A test that needs a driver lists it as a dev-dependency. Each crate with integration tests has one test binary, `crates/<crate>/tests/sqln_<crate>/main.rs`, and each file in that folder is a `mod` of it. `scripts/check-test-files.sh` enforces it.
-- Do not add a `pub` item, or a variant of a `pub` enum, that only the tests use when a test can use the production path. Otherwise, add it to `scripts/unused-pub-allow.txt`.
-- A large file of `tests/`, such as `tests/servers.rs`, holds the shared helpers. Its tests are in `tests/<name>/<area>.rs`, and each of those files is a `mod` of it. `agent`, `ai`, `app`, `auth`, `batch`, `commands`, `duckdb`, `interface`, `kafka`, `persist`, `redis`, `render`, `servers`, `table`, and `workspace` have one file per area in their folders.
-- Put shared helpers in `sqln-testkit` (keys, temporary paths, a temporary folder that removes itself, event waits, execution results, result sink, fake connector, editor fixture). Helpers that need `App` stay in `tests/common`.
-- Start an interface test from `tests/common`: `TestApp` holds an `App` with a memory clipboard, and the `Drive` trait gives a harness `press`, `code`, `prefix`, `type_text`, `paste`, `screen` (100×30), `screen_at`, and `pump_until`. A harness with its own fields implements `Drive` and keeps only its own methods. `sqln_testkit::buffer_text` gives the text of a drawn buffer.
-- Database tests are in `tests/` and in the crate tests. See `compose.test.yaml` and `scripts/test-env.sh` for database services and connection settings.
-- For full TLS: run `make test-integration TLS=1`. See [README.md](../README.md#database-integration).
+Where to put a test, the test binaries, and the shared helpers: `.agents/skills/deliver/references/tests.md` (skill `deliver`).
 
 ## Module map
 

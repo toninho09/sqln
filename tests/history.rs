@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::common::Drive as _;
 use crate::common::{ctrl, key, temp_dir};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use sqln::app::{App, Options};
@@ -24,6 +25,12 @@ const CONNECTION: &str = "g1";
 struct Session {
     app: App,
     global: Root,
+}
+
+impl crate::common::Drive for Session {
+    fn app_mut(&mut self) -> &mut App {
+        &mut self.app
+    }
 }
 
 impl Session {
@@ -323,17 +330,10 @@ fn the_settings_stop_the_notes_at_once() {
     let mut session = Session::new("history-live", "{}");
     session.run("SELECT 1");
     session.prefix(',');
-    // Keyboard, Reopen tabs, and Query history. The store has no project.
-    for _ in 0..3 {
-        session.press(KeyCode::Tab);
-    }
+    session.tab_to_setting(Field::QueryHistory);
     session.press(KeyCode::Right);
     session.press(KeyCode::Right);
-    // Audit log, Bell seconds, Pin sessions, then Save.
-    for _ in 0..4 {
-        session.press(KeyCode::Tab);
-    }
-    session.press(KeyCode::Enter);
+    session.save_settings();
     let text = fs::read_to_string(session.global.config_file()).unwrap();
     assert!(text.contains("\"queryHistory\": false"), "{text}");
     session.run("SELECT 2");

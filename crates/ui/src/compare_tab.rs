@@ -552,6 +552,9 @@ impl CompareTab {
         if !self.show_rows(columns, rows, count, budget) {
             return;
         }
+        // Each change of a row is a pair: the row of the source, then its row in the
+        // target. An order of the grid would separate the pairs.
+        self.result.paired = true;
         let target = &self.sides[1];
         self.script = if count == 0 {
             String::new()

@@ -119,6 +119,13 @@ impl App {
     }
 
     pub(super) fn route_event(&mut self, event: Event) {
+        // A background event can change the tab on screen before this input.
+        self.note_visit();
+        self.route_input(event);
+        self.note_visit();
+    }
+
+    fn route_input(&mut self, event: Event) {
         // The AI prompts are under the question dialog and the password.
         if !self.top_modal().is_some_and(|modal| modal.over_ai) {
             if let Event::Paste(text) = &event
@@ -306,6 +313,7 @@ impl App {
             | self.poll_writes()
             | self.poll_installs()
             | self.poll_search()
+            | self.poll_usages()
             | self.poll_cached_catalogs();
         let changed =
             self.has_work() || ticked || authorized || probed || agent_changed || ai_changed;
@@ -378,9 +386,11 @@ impl App {
                 notes,
                 foreign_keys,
                 referencing,
+                comment,
             } => {
                 let columns = columns.map(|columns| (columns, notes));
-                self.on_columns_loaded(connection, &relation, columns, (foreign_keys, referencing));
+                let keys = (foreign_keys, referencing, comment);
+                self.on_columns_loaded(connection, &relation, columns, keys);
             }
             ExecEvent::ConnectionTested { test, result } => self.on_connection_tested(test, result),
             ExecEvent::DialectRead { connection, result } => {

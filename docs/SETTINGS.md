@@ -14,7 +14,7 @@ The **Scope** field at the top chooses the file that you edit.
 Built-in defaults apply first, then global values, then project values.
 A field shows where its value comes from: `Default: …` or `from global: …`.
 Choose the default choice, or clear a text field, to remove the value from the scope.
-Settings writes nothing before **Save**. `Esc` cancels.
+Settings writes nothing before **Save**. `Ctrl+S` saves from each field. `Esc` cancels.
 
 | Key | Effect |
 |---|---|
@@ -33,6 +33,7 @@ Settings writes nothing before **Save**. `Esc` cancels.
 | **Pin sessions** | On, Off | Off | `pinSessions` | A console keeps its session between runs from the moment it receives a connection, as with `pinSession`. The pool keeps one place free, so with a pool of 5 at most 4 consoles of a connection pin, and a pool of 1 pins none. |
 | **Query history** | On, Off | On | `queryHistory` | Saves statements to `history.jsonl`. |
 | **Audit log** | On, Off | Off | `auditProduction` | Writes each statement of a production connection to `audit.jsonl`. See [Security](SECURITY.md#audit-log-of-production-connections). |
+| **Production rows** | 0 or more | 1000 | `productionRowLimit` | A write of rows (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `REPLACE`) on a production connection in autocommit runs in a transaction. Above this count of changed rows, a console or an agent run asks Commit or Rollback; `--execute` rolls back and fails. `0` turns it off. A plan with its own `BEGIN`, `COMMIT`, or MySQL DDL gets no limit. |
 | **Bell seconds** | 0 or more | 10 | `bellAfterSeconds` | A run of this time or more rings the bell. `0` turns it off. |
 
 ## Editor
@@ -57,7 +58,9 @@ Settings writes nothing before **Save**. `Esc` cancels.
 | **Data (MiB)** | 1 or more | 256 | `gridBudgetBytes` (bytes) | Memory for loaded results. |
 | **Format JSON** | On, Off | On | `formatJson` | Opens JSON values formatted. |
 | **Time charts** | On, Off | On | `chartAutoOpen` | Opens a Prometheus or Loki range result as a chart. `V` switches to the grid. |
+| **Chart numbers** | 1 234.5, 1,234.5, 1.234,5, 1234.5 | 1 234.5 | `chartNumbers` (`thin-space`, `comma`, `dot`, `plain`) | The separator of the digit groups in the full numbers of a chart: the bar values, the cursor line, and the SVG picture. The axes keep the `k` and `M` suffixes. `Ctrl+C` copies a point without separators. |
 | **System commands** | On, Off | Off | `showSystemCommands` | Shows internal and shared commands in **Messages**. |
+| **Header sort** | Memory, Database | Memory | `headerSort` (`memory`, `database`) | What a click on a column header of the console or table grid does. **Memory** orders the loaded rows and runs no SQL. **Database** reads the table again with `ORDER BY`, or runs the console query again inside `SELECT * FROM (…) sqln_sort ORDER BY …`. Two columns with the same name refuse the order. |
 
 ## Appearance
 

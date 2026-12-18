@@ -22,6 +22,14 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str) -> Self {
+        Self::with_read_only(name, false)
+    }
+
+    fn read_only(name: &str) -> Self {
+        Self::with_read_only(name, true)
+    }
+
+    fn with_read_only(name: &str, read_only: bool) -> Self {
         let path = temp_db!(name);
         rusqlite::Connection::open(&path)
             .unwrap()
@@ -30,9 +38,11 @@ impl Fixture {
                  INSERT INTO demo VALUES (1, 'first');",
             )
             .unwrap();
+        let mut definition = Definition::sqlite(SqliteTarget::new(&path));
+        definition.read_only = read_only;
         let app = App::new(
             Options {
-                connections: vec![Definition::sqlite(SqliteTarget::new(&path))],
+                connections: vec![definition],
                 ..Options::default()
             },
             Rc::new(RefCell::new(MemoryClipboard::default())),
@@ -80,6 +90,8 @@ impl Fixture {
             self.press(KeyCode::Right);
         }
         self.press(KeyCode::Enter);
+        // A table tab reads its primary key in the background after the arm.
+        self.idle();
     }
 
     /// Moves the clock past the interval and lets the tick fire.
@@ -285,4 +297,73 @@ fn a_table_tab_reads_its_page_again() {
     f.tick_past(2);
     let screen = f.screen(120, 30);
     assert!(screen.contains("second"), "{screen}");
+}
+
+#[test]
+fn a_table_refresh_marks_the_changed_cells_by_the_primary_key() {
+    let mut f = Fixture::new("auto-table-marks.db");
+    f.insert(2, "second");
+    open_table(&mut f.app, 0, "demo");
+    f.idle();
+    f.arm(1);
+    assert!(f.app.table().is_some_and(|tab| tab.edit_metadata.is_some()));
+    // A new first row moves the other rows down: the key still finds them.
+    let db = rusqlite::Connection::open(&f.path).unwrap();
+    db.execute_batch(
+        "UPDATE demo SET value = 'changed' WHERE id = 2;
+         INSERT INTO demo VALUES (0, 'zero');
+         DELETE FROM demo WHERE id = 1;",
+    )
+    .unwrap();
+    f.tick_past(2);
+    let screen = f.screen(120, 30);
+    assert!(screen.contains(&text::refresh_changes(1, 1, 1)), "{screen}");
+    assert!(screen.contains("*change"), "{screen}");
+}
+
+#[test]
+fn a_read_only_table_refresh_marks_the_changed_cells_by_the_primary_key() {
+    let mut f = Fixture::read_only("auto-read-only-marks.db");
+    rusqlite::Connection::open(&f.path)
+        .unwrap()
+        .execute("INSERT INTO demo (id, value) VALUES (2, 'second')", [])
+        .unwrap();
+    open_table(&mut f.app, 0, "demo");
+    f.idle();
+    f.arm(1);
+    assert!(
+        f.app.table().is_some_and(|tab| tab.edit_metadata.is_some()),
+        "the read-only table reads its primary key"
+    );
+    rusqlite::Connection::open(&f.path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO demo (id, value) VALUES (0, 'zero');
+             UPDATE demo SET value = 'changed' WHERE id = 2;",
+        )
+        .unwrap();
+    f.tick_past(2);
+    let screen = f.screen(120, 30);
+    assert!(screen.contains(&text::refresh_changes(1, 1, 0)), "{screen}");
+    assert!(screen.contains("*change"), "{screen}");
+}
+
+#[test]
+fn a_console_refresh_marks_the_changed_cells_by_the_row_position() {
+    let mut f = Fixture::new("auto-console-marks.db");
+    f.run_script("SELECT id, value FROM demo ORDER BY id;");
+    f.arm(1);
+    rusqlite::Connection::open(&f.path)
+        .unwrap()
+        .execute("UPDATE demo SET value = 'changed' WHERE id = 1", [])
+        .unwrap();
+    f.insert(2, "second");
+    f.tick_past(2);
+    let screen = f.screen(120, 30);
+    assert!(screen.contains(&text::refresh_changes(1, 1, 0)), "{screen}");
+    assert!(screen.contains("*change"), "{screen}");
+    // A manual run clears the marks.
+    f.run_script("SELECT id, value FROM demo ORDER BY id;");
+    let screen = f.screen(120, 30);
+    assert!(!screen.contains("*change"), "{screen}");
 }

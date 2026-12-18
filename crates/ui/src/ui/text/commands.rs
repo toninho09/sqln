@@ -62,6 +62,8 @@ pub fn action_text(action: Action) -> &'static str {
         Action::Quit => "Quit",
         Action::NextTab => "Next tab",
         Action::PreviousTab => "Previous tab",
+        Action::NavigateBack => "Go back to the previous tab",
+        Action::NavigateForward => "Go forward to the next tab of the history",
         Action::ToggleNavigator => "Hide or show the navigator",
         Action::ChooseSchema => "Choose the schema or database",
         Action::FocusLeft => "Go to the left panel",
@@ -83,6 +85,8 @@ pub fn action_text(action: Action) -> &'static str {
         Action::ChangeConnection => "Change the connection of the console",
         Action::OpenSettings => "Open the settings",
         Action::OpenSqlFile => "Open a SQL file as a console",
+        Action::InsertSnippet => "Insert a snippet at the cursor",
+        Action::SaveSnippet => "Save the selection as a snippet",
         Action::GridExport => "Export the result to a file",
         Action::GridImport => "Import a file to this table",
         Action::AutoRefresh => "Auto-refresh of the current tab",
@@ -117,6 +121,9 @@ pub fn action_text(action: Action) -> &'static str {
         Action::GridCancelQuery => "Cancel the query of the session",
         Action::GridEndSession => "End the session",
         Action::GridFollowKey | Action::FollowKey => "Follow a key of the row",
+        Action::GridPeekKey => "Show the row that the key of the cell reaches",
+        Action::WhereUsed => "Show what uses the table or the column",
+        Action::PeekObject => "Show the columns of the table in a window",
         Action::GridFilterValue => "Keep the rows with the value of the cell",
         Action::GridExcludeValue => "Remove the rows with the value of the cell",
         Action::ReloadConfig => "Load the configuration again",
@@ -135,12 +142,15 @@ pub fn action_text(action: Action) -> &'static str {
         Action::GridClearSelection => "Clear the selection",
         Action::GridCopy => "Copy as TSV",
         Action::GridCopyAs => "Copy as CSV, JSON, Markdown, or SQL",
+        Action::GridFormat => "Format the column with a scale or a mark",
         Action::GridOpenValue => "Open the value",
         Action::GridOpenRow => "Open the row",
         Action::GridProfile => "Show the column profile",
         Action::GridChart => "Show a text chart",
         Action::GridView => "Switch between the grid and the chart",
         Action::ChartColumns => "Choose the chart type and columns",
+        Action::ChartKind => "Show the next chart type",
+        Action::ChartShowAll => "Show all the hidden chart series",
         Action::ChartServerCount => "Count the log lines on the server",
         Action::GridComparePrevious => "Compare with another result tab",
         Action::GridCompareConnection => "Run the statement on another connection and compare",
@@ -149,6 +159,12 @@ pub fn action_text(action: Action) -> &'static str {
         Action::GridNarrow => "Make the column narrow",
         Action::GridWiden => "Make the column wide",
         Action::GridAutoWidth => "Use the automatic column width",
+        Action::GridFreezeColumns => "Freeze the columns up to the cursor column",
+        Action::GridHideColumn => "Hide the column in the view",
+        Action::GridShowColumns => "Show all columns",
+        Action::GridMoveColumnLeft => "Move the column to the left",
+        Action::GridMoveColumnRight => "Move the column to the right",
+        Action::GridExpandJson => "Show the keys of the JSON column as columns",
         Action::GridCloseResult => "Close the result",
         Action::GridPreviousResult => "Previous result",
         Action::GridNextResult => "Next result",
@@ -192,6 +208,9 @@ pub fn action_text(action: Action) -> &'static str {
         Action::NavigatorCompare => {
             "Compare the structure or the data of the row with another source"
         }
+        Action::NavigatorTableForm => {
+            "Change the columns, keys, and indexes of the table, or make a new table"
+        }
         Action::CompareScript => "Open the sync script in a new console",
         Action::Transfer => "Transfer the loaded rows to a table of another connection",
         Action::CompareCopy => "Copy the sync script",
@@ -219,6 +238,7 @@ pub fn panel_command_text(action: Action) -> &'static str {
         EditorSelectAll | GridSelectAll => "Select all",
         EditorCopy | GridCopy => "Copy",
         GridCopyAs => "Copy as",
+        GridFormat => "Format column",
         EditorCut => "Cut",
         EditorPaste => "Paste",
         GridToggleSelection => "Start/end selection",
@@ -229,6 +249,8 @@ pub fn panel_command_text(action: Action) -> &'static str {
         GridChart => "Text chart",
         GridView => "Grid or chart",
         ChartColumns => "Chart columns",
+        ChartKind => "Chart type",
+        ChartShowAll => "Show all series",
         ChartServerCount => "Count on the server",
         GridComparePrevious => "Compare results",
         GridCompareConnection => "Compare on other",
@@ -236,6 +258,12 @@ pub fn panel_command_text(action: Action) -> &'static str {
         GridNarrow => "Narrow column",
         GridWiden => "Widen column",
         GridAutoWidth => "Automatic width",
+        GridFreezeColumns => "Freeze columns",
+        GridHideColumn => "Hide column",
+        GridShowColumns => "Show columns",
+        GridMoveColumnLeft => "Move left",
+        GridMoveColumnRight => "Move right",
+        GridExpandJson => "Expand JSON",
         GridCloseResult => "Close result",
         GridPreviousResult => "Previous",
         GridNextResult => "Next",
@@ -258,6 +286,9 @@ pub fn panel_command_text(action: Action) -> &'static str {
         GridStructure => "Structure",
         GridReload | DiagramReload => "Reload",
         GridFollowKey => "Follow key",
+        GridPeekKey => "Peek key",
+        WhereUsed => "Where used",
+        PeekObject => "Peek columns",
         GridFilterValue => "Filter by value",
         GridExcludeValue => "Exclude value",
         GridCancelQuery => "Cancel query",
@@ -295,13 +326,30 @@ pub fn command_aliases(action: Action) -> &'static str {
         Action::GridCopy => "copy cell selection clipboard tsv",
         Action::GridPaste => "paste clipboard tsv cells block",
         Action::GridCopyAs => "copy as csv json markdown insert in list clipboard",
+        Action::GridFormat => "conditional format color scale negative highlight equal values",
         Action::GridFilterValue => "where filter value equals",
         Action::GridExcludeValue => "where filter value exclude not",
         Action::GridProfile => "profile column null distinct min max histogram statistics",
         Action::GridChart => "chart graph bar line numeric",
+        Action::NavigateBack | Action::NavigateForward => "back forward history jump return",
         Action::GridView => "chart graph plot view grid toggle prometheus loki time series",
         Action::ChartColumns => "chart graph plot columns series axis type volume",
+        Action::ChartKind => "chart graph plot type kind line bar volume switch next",
+        Action::ChartShowAll => "chart graph plot series hidden show all legend",
         Action::ChartServerCount => "loki volume count logs lines server count_over_time limit",
+        Action::GridFreezeColumns => "freeze pin lock fixed columns scroll sticky",
+        Action::GridHideColumn | Action::GridShowColumns => {
+            "hide show columns visible layout view unhide"
+        }
+        Action::GridMoveColumnLeft | Action::GridMoveColumnRight => {
+            "move reorder column order left right layout view"
+        }
+        Action::GridExpandJson => "json jsonb document keys flatten expand columns object",
+        Action::GridPeekKey => "foreign key fk peek preview referenced row parent lookup",
+        Action::WhereUsed => {
+            "where used usages references dependencies views routines functions find"
+        }
+        Action::PeekObject => "peek columns table definition go to quick look describe",
         Action::GridComparePrevious => "diff compare result tab execution snapshot",
         Action::GridCompareConnection => {
             "diff compare other connection server environment staging production"

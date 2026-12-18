@@ -322,7 +322,7 @@ fn the_hint_bar_shows_the_keys_of_the_key_map() {
     let overrides = HashMap::from([
         ("run".to_owned(), vec!["f6".to_owned()]),
         ("help".to_owned(), Vec::new()),
-        ("nextTab".to_owned(), vec!["ctrl+w u".to_owned()]),
+        ("nextTab".to_owned(), vec!["ctrl+w y".to_owned()]),
     ]);
     let keymap = Keymap::with_overrides(KeyboardMode::Conventional, &overrides).unwrap();
     let database = crate::common::temp_db!("hint-key-map");
@@ -344,7 +344,7 @@ fn the_hint_bar_shows_the_keys_of_the_key_map() {
         .flat_map(|group| group.keys)
         .map(|(key, _)| key)
         .collect();
-    assert!(keys.contains(&"u".to_owned()), "{keys:?}");
+    assert!(keys.contains(&"y".to_owned()), "{keys:?}");
     assert!(keys.contains(&"N".to_owned()), "{keys:?}");
     assert!(!keys.contains(&"?".to_owned()), "{keys:?}");
 }

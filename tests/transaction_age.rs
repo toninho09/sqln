@@ -125,9 +125,11 @@ fn style_of_state(age: Option<Duration>, theme: &Theme) -> Style {
         data: (0, 1),
         position: None,
         selected_characters: 0,
+        grid: Vec::new(),
         agent: None,
         auto: None,
         pinned: false,
+        tree_name: None,
     };
     let mut terminal = Terminal::new(TestBackend::new(100, 1)).unwrap();
     terminal

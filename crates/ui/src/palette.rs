@@ -42,6 +42,11 @@ pub enum Target {
         connection: ConnectionId,
         target: Box<definition::Target>,
     },
+    /// A saved SQL text. The search inserts it at the cursor of a console.
+    Snippet {
+        name: String,
+        text: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,6 +88,11 @@ pub enum PaletteRequest {
     Definition {
         connection: ConnectionId,
         target: Box<definition::Target>,
+    },
+    /// Inserts a saved SQL text at the cursor of a console. Nothing runs.
+    Snippet {
+        name: String,
+        text: String,
     },
 }
 
@@ -127,7 +137,7 @@ impl Command {
 impl Palette {
     pub fn new(commands: Vec<Command>) -> Self {
         Self {
-            list: FilterList::new(commands, filter_text),
+            list: FilterList::ranked(commands, filter_text),
             search: None,
         }
     }
@@ -218,6 +228,7 @@ impl Palette {
             Some(Target::Definition { connection, target }) => {
                 PaletteRequest::Definition { connection, target }
             }
+            Some(Target::Snippet { name, text }) => PaletteRequest::Snippet { name, text },
             None => PaletteRequest::None,
         }
     }

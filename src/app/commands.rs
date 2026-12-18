@@ -89,6 +89,13 @@ impl App {
             NavigatorMoveUp | NavigatorMoveDown | NavigatorMoveToFolder => on_connection && saved,
             NavigatorOpen => row.as_ref().is_some_and(|row| row.kind != RowKind::Column),
             NavigatorNewConsole | NavigatorRefresh | NavigatorCopyName => row.is_some(),
+            NavigatorExpand
+                if row
+                    .as_ref()
+                    .is_some_and(|row| matches!(row.kind, RowKind::More(_))) =>
+            {
+                true
+            }
             NavigatorExpand => {
                 !filtered
                     && row.as_ref().is_some_and(|row| {
@@ -127,11 +134,13 @@ impl App {
             NavigatorStructure => {
                 !on_console
                     && !on_kind(RowKind::Consoles)
+                    && !on_kind(RowKind::Prefix)
                     && !on_object
                     && item.is_some_and(|item| crate::structure::has_structure(item.dialect))
             }
             NavigatorDiagram => self.can_open_diagram(),
             NavigatorCompare => self.can_compare_row(),
+            NavigatorTableForm => self.can_open_table_form(),
             NavigatorGenerate => self.can_generate(),
             NavigatorImport => self.can_import_row(),
             NavigatorFilter => !self.workspace.navigator.collapsed,
@@ -148,7 +157,10 @@ impl App {
         ) {
             return self.analysis_available(action);
         }
-        if matches!(action, GridView | ChartColumns | ChartServerCount) {
+        if matches!(
+            action,
+            GridView | ChartColumns | ChartKind | ChartShowAll | ChartServerCount
+        ) {
             return self.chart_available(action);
         }
         if self.diagram_index().is_some() {
@@ -197,11 +209,17 @@ impl App {
             GridOpenValue if tab.is_some_and(|tab| tab.pending) => {
                 tab.is_some_and(|tab| !tab.is_busy())
             }
-            GridOpenValue | GridOpenRow | GridCopy | GridCopyAs | GridFind | GridSelectAll
-            | GridToggleSelection => rows,
+            GridOpenValue | GridOpenRow | GridCopy | GridCopyAs | GridFormat | GridFind
+            | GridSelectAll | GridToggleSelection => rows,
             GridFilterValue | GridExcludeValue => rows && self.value_filter_dialect().is_ok(),
             GridClearSelection => result.is_some_and(|result| result.view.anchor.is_some()),
             GridNarrow | GridWiden | GridAutoWidth => columns,
+            GridFreezeColumns | GridHideColumn | GridMoveColumnLeft | GridMoveColumnRight => {
+                result.is_some_and(|result| result.table.view_len() > 1)
+            }
+            GridExpandJson => self.json_expand_available(),
+            GridShowColumns => result
+                .is_some_and(|result| result.table.layout.hidden(result.table.columns.len()) > 0),
             GridCloseResult => {
                 self.console_on_screen()
                     && !self.console().showing_messages()
@@ -244,7 +262,7 @@ impl App {
                     || tab.is_some_and(|tab| !tab.filters && !tab.is_busy())
             }
             GridCancelQuery | GridEndSession => self.can_signal_session(),
-            GridFollowKey => self.can_follow_key(),
+            GridFollowKey | GridPeekKey => self.can_follow_key(),
             _ => rows,
         }
     }
@@ -293,6 +311,7 @@ impl App {
                 RowKind::Connection | RowKind::Console => text::COMMAND_OPEN_CONSOLE,
                 RowKind::Table | RowKind::View => text::COMMAND_OPEN_DATA,
                 RowKind::Object(_) => text::COMMAND_OPEN_DDL,
+                RowKind::More(_) => text::COMMAND_SHOW_MORE,
                 _ => text::COMMAND_TOGGLE_ROW,
             };
         }
@@ -505,6 +524,7 @@ pub(super) fn waits_for_edits(action: Action) -> bool {
             | GridNextResult
             | GridReload
             | GridFollowKey
+            | GridPeekKey
             | FollowKey
             | GridFilterValue
             | GridExcludeValue
@@ -530,13 +550,17 @@ fn command_priority(action: Action) -> u8 {
         GridSortColumn => 10,
         GridOpenRow => 11,
         GridProfile
+        | GridExpandJson
         | GridChart
+        | GridFormat
         | GridComparePrevious
         | GridCompareConnection
         | GridView
         | ChartColumns
+        | ChartKind
+        | ChartShowAll
         | ChartServerCount => 14,
-        GridFollowKey | GridFilterValue | GridExcludeValue => 12,
+        GridFollowKey | GridPeekKey | GridFilterValue | GridExcludeValue => 12,
         GridLoadMore => 13,
         NavigatorStructure => 7,
         NavigatorExpand | NavigatorCollapse => 8,
@@ -572,13 +596,18 @@ fn command_group(action: Action) -> &'static str {
         EditorSave | EditorFind | EditorReplace | EditorSuggestions => text::GROUP_CONSOLE,
         EditorUndo | EditorRedo | EditorSelectAll | EditorCopy | EditorCut | EditorPaste
         | GridSelectAll | GridToggleSelection | GridClearSelection | GridNarrow | GridWiden
-        | GridAutoWidth => text::GROUP_SELECTION_VIEW,
+        | GridAutoWidth | GridFreezeColumns | GridHideColumn | GridShowColumns
+        | GridMoveColumnLeft | GridMoveColumnRight => text::GROUP_SELECTION_VIEW,
         GridProfile
+        | GridExpandJson
         | GridChart
+        | GridFormat
         | GridComparePrevious
         | GridCompareConnection
         | GridView
         | ChartColumns
+        | ChartKind
+        | ChartShowAll
         | ChartServerCount => text::GROUP_ANALYSIS,
         GridFocusFilter | GridFocusOrder | GridSortColumn | GridLoadMore | GridCountRows
         | GridPreviousResult | GridNextResult | GridReload | GridCancelQuery | GridEndSession => {

@@ -13,10 +13,10 @@ make screenshots S="table console"
 |---|---|
 | `home` | `home` |
 | `console` | `query-console`, `command-palette`, `query-plan`, `export-dialog`, `row-view`, `copy-as` |
-| `chart_view` | `chart-view` |
+| `chart_view` | `chart-view`, `chart-panel`, `chart-bars` |
 | `loki_tail` | `loki-tail` at 80×24 |
 | `editor` | `autocomplete`, `parameters`, `confirm-no-where`, `history`, `help` |
-| `table` | `table-*`, `value-editor`, `pending-edits`, `review-changes`, `er-diagram`, `column-profile`, `bar-chart` |
+| `table` | `table-*`, `column-format`, `value-editor`, `pending-edits`, `review-changes`, `er-diagram`, `column-profile`, `bar-chart` |
 | `table_tools` | `explorer-commands`, `explorer-filter`, `generate-sql`, `grid-find`, `follow-key`, `column-filter`, `new-row`, `compare-dialog` |
 | `commands` | `panel-commands`, `editor-commands`, `editor-find`, `rename-console`, `auto-refresh`, `manual-transaction`, `run-error`, `vim-mode`, `value-json` |
 | `ai_completion` | `ai-list`, `ai-consent`, `ai-completion`, with the local fixture `ai_fixture.py` |
@@ -38,7 +38,7 @@ make screenshots S="table console"
 | `kafka_form` | `kafka-form-*` |
 | `redis` | `redis-explorer`, `redis-grid`, `redis-live`: a local server that answers the RESP protocol (`redis_fixture.py`) |
 | `cassandra` | `cassandra-grid`: the CQL grid of the `demo` keyspace of the Cassandra service |
-| `kafka` | `kafka-grid`: a finite read of the `orders` topic of the Kafka service |
+| `kafka` | `kafka-explorer`: the `events.` folder of twelve topics; `kafka-grid`: a finite read of the `orders` topic of the Kafka service |
 | `mcp` | `mcp-access`: the access card of an MCP request, with a local MCP client |
 
 The command does these steps:
@@ -74,7 +74,7 @@ A new version changes `home.png`.
 3. For a general check, open the sheets in `target/screenshots/sheets`.
 4. Check that the text of the documents agrees with the image.
 
-If a scenario fails, the command prints the text that it waits for and the screen. No file of `docs/images` changes.
+If a scenario fails, the command prints the scenario, its last shot, the text that it waits for, and the screen. The images of that scenario do not change; the images of the other scenarios change as usual.
 
 ## Add or change an image
 

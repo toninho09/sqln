@@ -13,7 +13,8 @@ use super::{
     Session, SessionContext, StatementEnd, TransactionCommand, TransactionState, check_stop,
 };
 use crate::catalog::{
-    Catalog, ForeignKey, KeyColumn, RelationRef, Schema, add_objects, group_foreign_keys,
+    Catalog, ColumnNote, ForeignKey, KeyColumn, RelationRef, Schema, add_objects,
+    group_foreign_keys,
 };
 use crate::connector::sqlite::*;
 use crate::connector::worker::{Blocking, Worker, control_sql, worker};
@@ -215,7 +216,18 @@ impl Blocking for SqliteThread<'_> {
         relation: &str,
         trace: &Option<TraceContext>,
     ) -> Result<Vec<String>, ExecError> {
-        read_columns(self.0, schema, relation, trace).map_err(exec_error)
+        Ok(read_noted_columns(self.0, schema, relation, trace)
+            .map_err(exec_error)?
+            .0)
+    }
+
+    fn read_noted_columns(
+        &mut self,
+        schema: &str,
+        relation: &str,
+        trace: &Option<TraceContext>,
+    ) -> Result<(Vec<String>, Vec<ColumnNote>), ExecError> {
+        read_noted_columns(self.0, schema, relation, trace).map_err(exec_error)
     }
 
     fn read_foreign_keys(
@@ -369,20 +381,29 @@ fn read_catalog(conn: &Connection, trace: &Option<TraceContext>) -> rusqlite::Re
     })
 }
 
-fn read_columns(
+fn read_noted_columns(
     conn: &Connection,
     schema: &str,
     relation: &str,
     trace: &Option<TraceContext>,
-) -> rusqlite::Result<Vec<String>> {
+) -> rusqlite::Result<(Vec<String>, Vec<ColumnNote>)> {
     trace::observe_blocking(
         trace,
         format_args!("{COLUMNS_SQL}\nParameters: ?1={relation:?}, ?2={schema:?}"),
         || {
             let mut statement = conn.prepare(COLUMNS_SQL)?;
-            statement
-                .query_map([relation, schema], |row| row.get(0))?
-                .collect()
+            let rows = statement.query_map([relation, schema], |row| {
+                let kind: Option<String> = row.get(1)?;
+                let place: i64 = row.get(2)?;
+                Ok((
+                    row.get(0)?,
+                    column_note(kind.unwrap_or_default(), place > 0),
+                ))
+            })?;
+            Ok(rows
+                .collect::<rusqlite::Result<Vec<_>>>()?
+                .into_iter()
+                .unzip())
         },
     )
 }
@@ -507,6 +528,14 @@ impl CatalogRead for SqliteSession {
         self.worker.read_columns(schema, relation).await
     }
 
+    async fn read_noted_columns(
+        &mut self,
+        schema: &str,
+        relation: &str,
+    ) -> Result<(Vec<String>, Vec<ColumnNote>), ExecError> {
+        self.worker.read_noted_columns(schema, relation).await
+    }
+
     async fn read_foreign_keys(
         &mut self,
         schema: &str,
@@ -522,6 +551,24 @@ impl CatalogRead for SqliteSession {
     ) -> Result<Vec<ForeignKey>, ExecError> {
         self.worker.read_referencing_keys(schema, relation).await
     }
+}
+
+/// Creates a new SQLite file from a script. The rows go to a temporary file first, so a
+/// failure leaves no half file. An existing file is refused.
+pub fn create_file(path: &std::path::Path, script: &str) -> Result<(), String> {
+    if path.exists() {
+        return Err(format!("The file exists: {}", path.display()));
+    }
+    let temporary = path.with_extension("db.tmp");
+    let _ = std::fs::remove_file(&temporary);
+    let written = Connection::open(&temporary)
+        .and_then(|connection| connection.execute_batch(script))
+        .map_err(|error| error.to_string())
+        .and_then(|()| std::fs::rename(&temporary, path).map_err(|error| error.to_string()));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
 }
 
 #[cfg(test)]

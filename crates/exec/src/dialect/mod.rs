@@ -244,6 +244,20 @@ pub trait Features: Sync {
     /// The clause of the range bar of a time series result, or `None` for a source
     /// without one.
     fn time_range(&self) -> Option<&'static dyn TimeRange>;
+    /// The schema whose relations the explorer puts in prefix folders, and the character
+    /// that ends a prefix, or `None`.
+    fn prefix_folders(&self) -> Option<(&'static str, char)> {
+        None
+    }
+    /// The parts that all the names of a list of the schema hold. The explorer writes the
+    /// names without them. Empty when the names stay whole.
+    fn shared_parts(&self, _schema: &str, _names: &mut dyn Iterator<Item = &str>) -> Vec<String> {
+        Vec::new()
+    }
+    /// The name without the shared parts, or `None` when the name stays whole.
+    fn short_name(&self, _name: &str, _shared: &[String]) -> Option<String> {
+        None
+    }
 }
 
 /// The completion of the line commands of a source, such as the Kafka commands.
@@ -284,6 +298,12 @@ pub trait CatalogSql: Sync {
     /// The query of the comments of a schema for AI metadata, or `None` when the
     /// database has no comment catalog. `schema` is a literal already.
     fn ai_comments_sql(&self, schema: &str) -> Option<String>;
+    /// The query of the views, the routines, and the triggers that use a relation or a
+    /// column, or `None` when the database has no such catalog. See
+    /// [`crate::usage::usage_sql`] for its rows.
+    fn usage_sql(&self, _names: &crate::usage::UsageNames) -> Option<String> {
+        None
+    }
 }
 
 /// Returns the features of a dialect.

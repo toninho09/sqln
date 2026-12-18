@@ -141,6 +141,7 @@ fn a_click_on_the_header_explains_the_order() {
         tab.message.as_ref().map(|message| message.text.as_str()),
         Some(text::ELASTIC_NO_SORT_CLICK)
     );
+    assert!(!tab.sorts_in_database(), "the click orders the loaded rows");
 }
 
 #[test]

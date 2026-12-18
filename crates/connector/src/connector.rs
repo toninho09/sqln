@@ -190,6 +190,17 @@ pub fn install_languages() {
     sqln_lang::install();
 }
 
+/// Creates a new SQLite file from a script. A build without the SQLite driver refuses.
+pub fn create_sqlite_file(path: &std::path::Path, script: &str) -> Result<(), String> {
+    #[cfg(feature = "sqlite")]
+    return sqlite::create_file(path, script);
+    #[cfg(not(feature = "sqlite"))]
+    {
+        let _ = (path, script);
+        Err("This build has no SQLite driver. Build SQLN with the `sqlite` feature.".to_owned())
+    }
+}
+
 pub fn open(definition: &Definition) -> Arc<dyn Connector> {
     install_languages();
     match definition.resolved_source() {

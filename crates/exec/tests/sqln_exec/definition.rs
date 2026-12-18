@@ -304,6 +304,7 @@ fn the_text_of_a_table_has_its_keys_its_indexes_and_its_foreign_keys() {
             definition: "btree (customer_id)".into(),
         }],
         sql: None,
+        has_triggers: false,
     };
     let model = SchemaModel {
         dialect: Dialect::Postgres,

@@ -7,6 +7,17 @@ pub const ADD_CONNECTION_ROW: &str = "Press a to add one";
 pub const NOTE_LOADING: &str = "(loading)";
 pub const NOTE_FAILED: &str = "(failed)";
 pub const MARK_VIEW: &str = "(view)";
+pub const NOT_FOR_MORE_ROW: &str = "This row only shows more items. Press Enter to show them.";
+
+/// The last row of a cut list of the explorer.
+pub fn tree_more(hidden: usize) -> String {
+    format!("… {hidden} more")
+}
+
+/// The note of a row whose list is cut: the items that show and all its items.
+pub fn tree_shown(shown: usize, total: usize) -> String {
+    format!(" ({shown} of {total})")
+}
 pub const NOT_FOR_OBJECT: &str = "This command does not act on this object.";
 pub const DEFINITION_MISSING: &str =
     "The object is not in the database. Read the catalog again with r.";
@@ -80,3 +91,65 @@ pub fn remove_folder(name: &str) -> String {
 }
 
 pub const MARK_PRODUCTION: &str = "PROD";
+
+// Where used: the views, routines, keys, consoles, and snippets that name a table or
+// a column.
+
+pub const USAGES_STOPPED: &str = "The read of the usages stopped.";
+pub const USAGES_NEED_RELATION: &str =
+    "Where used acts on a table, a view, or a column. Put the cursor on its name.";
+pub const USAGE_KIND_VIEW: &str = "view";
+pub const USAGE_KIND_ROUTINE: &str = "routine";
+pub const USAGE_KIND_TRIGGER: &str = "trigger";
+pub const USAGE_KIND_KEY: &str = "fk";
+pub const USAGE_KIND_CONSOLE: &str = "console";
+pub const USAGE_KIND_SNIPPET: &str = "snippet";
+pub const USAGE_TEXT_MATCH: &str = "(text match)";
+
+pub fn usages_title(name: &str) -> String {
+    format!("Where used: {name}")
+}
+
+/// The window has no row: nothing names the table or the column.
+pub fn usages_none(name: &str) -> String {
+    format!("No view, routine, key, console, or snippet uses {name}.")
+}
+
+/// A row of the window, such as `view public.v_orders` or `console reports:12`.
+pub fn usage_row(kind: &str, name: &str, text_match: bool) -> String {
+    if text_match {
+        format!("{kind} {name} {USAGE_TEXT_MATCH}")
+    } else {
+        format!("{kind} {name}")
+    }
+}
+
+/// The name of a key of another table: `public.items(order_id) → orders(id)`.
+pub fn usage_key(source: &str, columns: &str, target: &str, target_columns: &str) -> String {
+    format!("{source}({columns}) → {target}({target_columns})")
+}
+
+/// A saved console and the first line that names the table or the column.
+pub fn usage_line(name: &str, line: usize) -> String {
+    format!("{name}:{line}")
+}
+
+// The column window of a table: Ctrl+W K.
+
+pub const PEEK_NEED_RELATION: &str =
+    "The column window acts on a table, a view, or a column. Put the cursor on its name.";
+pub const PEEK_MARK_KEY: &str = "PK";
+
+pub fn peek_title(name: &str) -> String {
+    format!(" columns of {name} ")
+}
+
+/// The columns of the relation did not arrive.
+pub fn peek_no_columns(name: &str) -> String {
+    format!("The columns of {name} are not available.")
+}
+
+/// The mark of a column of a foreign key: `FK → public.orders(id)`.
+pub fn peek_key(target: &str) -> String {
+    format!("FK → {target}")
+}

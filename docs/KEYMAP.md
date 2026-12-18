@@ -93,6 +93,7 @@ Grid Apply controls its own short transaction.
 |---|---|
 | `h`, `j`, `k`, `l`, or arrows | Change panel |
 | `n` and `p` | Next tab and previous tab |
+| `o` and `i` | Go back and go forward through the tabs on screen, as `Alt+Left` and `Alt+Right` outside a text field |
 | `N` | Rename the current console |
 | `a` | Change or attach the console connection |
 | `,` | Open Settings |
@@ -106,6 +107,8 @@ Grid Apply controls its own short transaction.
 | `D` | Show the ER diagram of the tab or of the row |
 | `v` | Compare the tab or the row with another source |
 | `F` | Follow a key of the row of a table tab |
+| `u` | Show where the table or the column under the cursor is used |
+| `K` | Show the columns of the table under the cursor in a window |
 | `e` | Run |
 | `s` | Whole script |
 | `E` | Show the plan of the statement |
@@ -126,6 +129,7 @@ Grid Apply controls its own short transaction.
 
 `Ctrl+W C` and `Ctrl+W R` do not ask for confirmation, like the commit and rollback buttons.
 `Ctrl+W N` uses uppercase `N` and does not replace `Ctrl+W n`.
+`Alt+Left` and `Alt+Right` go back and forward through the tabs that were on screen, also after `F` follows a key. Each tab keeps its cursor. A closed tab is skipped. In the editor and in a text field, `Alt+Left` and `Alt+Right` move by word, so use `Ctrl+W o` and `Ctrl+W i` there.
 `Ctrl+W H` uses uppercase `H` and does not replace `Ctrl+W h`.
 `Ctrl+W h` and `Ctrl+W l` follow the screen. With **Explorer side** set to **Right** in `Settings > Appearance`, `Ctrl+W l` goes to the explorer and `Ctrl+W h` leaves it.
 `Ctrl+W E` and `Ctrl+W A` use uppercase keys and do not replace `Ctrl+W e` and `Ctrl+W a`.
@@ -135,6 +139,7 @@ Grid Apply controls its own short transaction.
 `Ctrl+W D` uses uppercase `D` and does not replace `Ctrl+W d`. With the focus in the explorer, it uses the row, as `d` does. A table tab shows the diagram of its table, and a console shows its current schema.
 `Ctrl+W P` uses uppercase `P` and does not replace `Ctrl+W p`. It focuses the parameters panel when the editor text has parameters.
 `Ctrl+W F` uses uppercase `F`. It acts as `F` in the grid of a table tab, and it gives the reason in another tab.
+`Ctrl+W u` and `Ctrl+W K` read the name under the cursor of the editor, or the table, view, or column row of the explorer. `Ctrl+W K` uses uppercase `K`.
 `Ctrl+W v` opens the dialog of a compare. With the focus in the explorer, it uses the row, as `c` does. A table tab gives its table (**Data**), a console gives its current schema (**Structure**), a diagram gives its focus, and a compare tab opens the dialog with its own sides.
 
 `Ctrl+W Tab` opens a second page of the menu. The page lists the commands of the explorer that act on the current row, with the keys of the explorer, so `Ctrl+W Tab n` is the `n` of the explorer.
@@ -181,6 +186,8 @@ For an unbound task, `→` after the palette shortcut means to choose the named 
 | Comment or uncomment the lines | `Ctrl+W /` | `Ctrl+/` or command palette |
 | Query history | `Ctrl+W H` | Command palette |
 | Open the table or object under the cursor | `Ctrl+W O` | Command palette |
+| Where the table or the column is used | `Ctrl+W u` | Command palette |
+| Columns of the table under the cursor | `Ctrl+W K` | Command palette |
 | Help | `F1` | `Ctrl+W ?` |
 | Command palette | `Ctrl+P` | `Ctrl+W :` |
 | Search every connection | `Ctrl+W G` | Command palette |
@@ -204,7 +211,7 @@ An action without a key stays in the list. A panel key appears only where it wor
 Explorer row commands appear only with focus in the explorer, and name their target.
 
 **Search every connection** (`Ctrl+W G`) opens the palette window with other rows: the tables, views, columns, and objects of the catalogs in memory, the saved consoles of all connections by name and text, and the history of all connections. The first rows come from memory. A background task reads the console files and the history, and the title says so until it ends.
-The words `@table`, `@column`, `@object`, `@console`, and `@history` narrow the list to one kind of row. A console file above 256 KiB matches by name only, and the history reads its last 2000 statements.
+The words `@table`, `@column`, `@object`, `@console`, `@history`, and `@snippet` narrow the list to one kind of row. `Enter` on a snippet inserts its text at the cursor and runs nothing; the palette commands **Insert a snippet at the cursor** and **Save the selection as a snippet** have no key. A console file above 256 KiB matches by name only, and the history reads its last 2000 statements.
 `Enter` opens a table or a column's table, a saved console, or an object's DDL in a new console. A history row opens a new console with the statement on its connection, and nothing runs. A row of a connection without a loaded catalog does not exist: connect the source to see its tables.
 Add connection and scripts without a connection remain global. `Ctrl+W Tab` remains the explicit cross-panel explorer path.
 Apply filters and Clear filters also appear in the palette, without default shortcuts.
@@ -321,6 +328,7 @@ The type chooses Text, Number, Boolean, or NULL. Values stay in the panel and ne
 | Show the structure | `i` | `i` |
 | Show the ER diagram | `d` | `d` |
 | Compare the structure or the data with another source | `c` | `c` |
+| Open the table form: change the table, or make a new table in the schema | `T` | `T` |
 | Show the sessions of the server | `S` | `S` |
 | Show the lock waits of the server | `L` | `L` |
 | Show the running queries of the server | `Q` | `Q` |
@@ -336,6 +344,8 @@ The type chooses Text, Number, Boolean, or NULL. Values stay in the panel and ne
 | Clear the filter | `Esc` | `Esc` |
 
 `Enter` on a connection selects the first open console of it or creates a console.
+A list of more than 50 relations, metrics, or objects shows the first 50 and the row `… 70 more`. `Enter`, `Right`, or a click on that row shows the next 50. The filter still finds every item.
+A name that does not fit ends with `…`. On that row, the status line shows the full name.
 Under a schema, the groups **Routines**, **Sequences**, **Triggers**, and **Types** follow the tables and views. `Right` or `Enter` opens a group.
 `Enter` on an object, or a double click, reads its DDL and opens it in a new console. `g` on an object lists only **DDL**, and `g` on a table or a view lists **DDL** after the templates.
 `y` on an object copies its name without the arguments of a routine or the table of a trigger. `i`, `d`, `c`, and `I` do not act on an object.
@@ -416,6 +426,7 @@ Focus starts on the sidebar. `Tab` walks the sidebar, the scope, the fields of t
 | Previous field | `Shift+Tab`; outside the sidebar, also `Up` |
 | Change an option | `Left` and `Right`; in the Vim mode, also `h` and `l` |
 | Press a button | `Enter` |
+| Save, from each field | `Ctrl+S`, or `Enter` on **Save**. During the edit of a theme, press **Done** or **Back** first |
 | Cancel | `Esc` |
 
 ## Password prompt
@@ -443,7 +454,7 @@ If the vault fails, the session option does not offer global storage in plain te
 |---|---|---|
 | Move | Arrows | `h`, `j`, `k`, and `l` |
 | First and last row | `Alt+Up` and `Alt+Down` | `gg` and `G` |
-| First and last column | `Alt+Left` and `Alt+Right` | `0` and `$` |
+| First and last column | `Home` and `End` | `0` and `$` |
 | Select | `Shift`+arrows | `v` |
 | Select all | `Ctrl+A` | `ggVG` |
 | Copy as TSV | `Ctrl+C` | `y` |
@@ -462,11 +473,17 @@ If the vault fails, the session option does not offer global storage in plain te
 | Open the row vertically | `r` | `r` |
 | Profile the current column | `p` | `p` |
 | Draw a bar or line chart | `b` | `b` |
+| Format the column: color scale, negative values, or values equal to the cell | `M` | `M` |
 | Compare with another result tab, console only | `D` | `D` |
 | Run the statement on another connection and compare, console only | `X` | `X` |
 | Search in the loaded rows | `Ctrl+F` | `/` |
 | Shrink and grow the column | `<` and `>` | `<` and `>` |
 | Automatic column width | `=` | `=` |
+| Freeze the columns up to the cursor, console only | `z` | `z` |
+| Hide the column, console only | `H` | `H` |
+| Show all the columns, console only | Command palette: **Show all columns** | Command palette |
+| Move the column left and right, console only | `{` and `}` | `{` and `}` |
+| Expand the JSON objects of the column into columns, console only | `J` | `J` |
 | Close the result | `x` or `Delete` | `x` or `Delete` |
 | Previous and next result | `[` and `]` | `[` and `]` |
 | Read a tab without a filter again | `R` | `R` |
@@ -481,6 +498,10 @@ In a Loki range bar, Tab goes from **Range** to **Step** to **Limit**. Shift+Tab
 In a Loki live grid, Enter on a `labels` cell opens its full value.
 
 `C` opens **Copy as** with the same cells: CSV, JSON, Markdown table, SQL `INSERT`, and `IN (...)` list. Redis, Kafka, MongoDB, Elasticsearch, Prometheus, Loki, and Cassandra/ScyllaDB offer no `INSERT` and no list. A console result writes `INSERT INTO table_name`.
+`z`, `H`, `{`, and `}` change only the view of the result: the order and the visible columns. The rows, the export, and the statement stay. `Ctrl+C` and **Copy as** follow the view and skip a hidden column; **Export** writes all the columns in the order of the database. `z` freezes the columns up to the cursor, so they stay at the left during a horizontal scroll; `z` again on the last frozen column unfreezes them. The last visible column does not hide and does not freeze. A new run of the statement keeps the view when the column names stay the same. The status line shows "N columns not shown" while a column is hidden.
+`J` reads the first level of the JSON objects of the column in the loaded rows and opens a new result tab with one column for each key, `<column>.<key>`, in the order of their first appearance, up to 64 keys. A value that is not an object gives `NULL`. The new tab does not run again. `J` on an object column of the new tab adds the keys of the next level, and leaves out a key that is already a column.
+With two or more cells selected, the status line shows their count, and for the numbers their sum, average, minimum, and maximum. A hidden value counts only as a cell. On a cell with a date and time, the status line shows the relative time, and `r` adds the local time; a time without a zone shows `no zone`.
+`M` formats the column of the cursor for this session: **Color scale** puts a step mark `▁▂▃▅▇` before each number, **Negative values** marks the values under zero, **Values equal to this cell** marks the same values, and **Clear the format** removes it. A new run of the statement keeps the format of each column that stays. A scale and negative values need a column of numbers.
 The result that still receives rows does not close, and the **Messages** tab does not either.
 On a PromQL result, `f` goes to **Range** and `o` goes to **Step**. `Tab` changes the field. Press `Esc` or click the grid to move the focus back to the grid. Press `Enter` to run the query again with the clause. `F1` opens the key guide from either field.
 
@@ -489,9 +510,20 @@ The palette, panel menu, and hints use the effective shortcuts and the same avai
 Profiles and charts read loaded rows only. Pending edits block them. `gridComparePrevious` opens its differences in a read-only `Diff` result tab. `gridCompareConnection` first runs the statement of the result on another connection of the same kind, in a new tab named after that connection, then asks for the key columns.
 Charts ask for Bar or Line, then X and Y columns. They preserve order and show repeated X occurrences separately.
 
-In a console result, `gridView` (`V`) switches between the grid and the chart view, and `chartColumns` (`B`) chooses the chart type and its columns.
+In a console result, `gridView` (`V`) switches between the grid and the chart view, `chartKind` (`t`) shows the next chart type that fits the columns and names it in the status line, `chartShowAll` (`a`) shows all the hidden series of the chart and confirms it in the status line, and `chartColumns` (`B`) opens the panel of the chart columns at the right of the chart.
+In the panel, the keys are the same in both maps, and `j`, `k`, `h`, `l` also work in Vim mode:
+
+| Action | Key |
+|---|---|
+| Move between the rows and the buttons | `Up` and `Down`, or the mouse wheel |
+| Change the choice of a row; move the pointer of **Values** or **Series** | `Left` and `Right`, or a click on the row |
+| Mark or clear the column under the pointer of **Values** or **Series** | `Space`, or a click on the row |
+| Apply the chart | `Enter`, or a click on **Apply** |
+| Restore the chart from before the panel | `Esc`, or a click on **Cancel** |
+
+Each change redraws the chart under the panel. A choice that makes no chart keeps the panel open with its reason. A click out of the panel does nothing while it is open.
 On the count chart of a Loki log result, `chartServerCount` (no default key) runs a count of all the lines on the server and opens it as a chart in a new tab.
-In the chart view, `gridLeft` and `gridRight` move the cursor over the points, `gridFirstColumn` and `gridLastColumn` go to the ends, `gridUp` and `gridDown` select a series, `gridOpenValue` hides or shows it, `gridClearSelection` removes the cursor, `gridCopy` copies the point under the cursor, and `gridFocusFilter` (`f`) and `gridFocusOrder` (`o`) focus the fields of the range bar.
+In the chart view, `gridLeft` and `gridRight` move the cursor over the points, `gridFirstColumn` and `gridLastColumn` go to the ends, `gridUp` and `gridDown` select a series of lines or of grouped bars, `gridOpenValue` hides or shows it, `gridClearSelection` removes the cursor, `gridCopy` copies the point under the cursor, and `gridFocusFilter` (`f`) and `gridFocusOrder` (`o`) focus the fields of the range bar.
 Comparison asks for another complete result tab with the same columns, then for key columns: Enter toggles a column, and the first row starts the comparison.
 Esc cancels any choice. Mouse clicks select choices. Retention is optional and keeps one previous complete result in memory.
 Only one complete data result per execution can be compared; duplicate keys cancel the report.
@@ -617,16 +649,18 @@ In the table view, the grid also offers:
 |---|---|
 | Focus `WHERE` | `f` |
 | Focus `ORDER BY` | `o` |
-| Sort by the current column | `s` |
+| Sort by the current column, as a click on its header | `s` |
 | Load more | `m` |
 | Count the rows of the applied filter | `c` |
 | Follow a key of the current row | `F` |
+| Show the row that a key of the current row reaches | `P` |
 | Keep the rows with the value of the cell | `+` |
 | Leave out the rows with the value of the cell | `-` |
 | Previous and next page | `[` and `]` |
 
 `F` lists the keys of the row: `→` for a key that leaves the table, and `←` for a key of another table that reads the row. The keys of the column of the cursor come first.
 With one key, `F` goes there at once. A key with `NULL` in the row stays out. A view, a structure, and a sessions tab have no key to follow.
+`P` chooses a key as `F` does, but it reads the row that the key reaches and shows it in a window. The table tab stays. In the window, `Enter` opens the rows of the other table, as `F` does, and `Esc` closes it.
 
 `+` and `-` add a condition on the cell to the `WHERE` field with `AND`, and they read the table. A `NULL` cell gives `IS NULL` or `IS NOT NULL`. `-` writes `<>`, so it also leaves out the rows with `NULL`. Both serve the tables of SQL sources.
 
@@ -709,6 +743,25 @@ In the dialog, `Tab` and the arrows move between the fields, `Left`, `Right`, an
 
 A connection, a schema, and a table field open a list of names with the focus. Text filters the list, also `Space` and the Vim keys. `Up` and `Down` move the mark, and `Enter` or `Tab` choose the marked name and move to the next field. `Left` and `Right` still change a connection or a schema. `Esc` closes the list and keeps the value, and a second `Esc` cancels. A field without a name to show uses the keys of a plain field.
 
+## Table form
+
+`T` on a table or a column row opens the form of its table; on a schema or a connection row it opens the form of a new table. The keys are the same in both maps:
+
+| Action | Key |
+|---|---|
+| Move between the rows and the sections | `Up` and `Down`; also `j` and `k` |
+| Move between the cells of a row | `Left` and `Right`; also `h` and `l` |
+| Go to the next or the previous section | `Tab` and `Shift+Tab` |
+| Edit a text cell | `Enter` or `F2`; `Enter` keeps the text, `Esc` restores it |
+| Change a flag (NULL, key, unique) or the rule on delete | `Space` or `Enter` |
+| Add a row to the section | `a` or `Insert` |
+| Remove the row | `d` or `Delete` |
+| Move a column of a new table | `Alt+Up` and `Alt+Down` |
+| Write the DDL in a new console | `Ctrl+S`, or `Enter` on **Write DDL** |
+| Close | `Esc`; with changes, a second `Esc` discards them |
+
+A click on a cell moves the focus to it. A second click on that cell, or a click on a button, works as `Enter`. The form runs nothing.
+
 ## Question about changed scripts
 
 | Action | Key |
@@ -753,7 +806,8 @@ The initial focus always stays on the option with no effect on the database or t
 | Click on the filter of the palette, history, statement runs, file browser, or help | Put the cursor under the pointer |
 | Wheel on the list of themes in the settings | Move the selected theme, as `Up` and `Down` |
 | Click on the `EXPLORER` title | Give focus to the explorer |
-| Click on the table header | Apply sorting: ascending, descending, and no order |
+| Click on a header of the console or table grid | Sort: ascending, descending, and the order of the read. **Header sort** in Settings chooses the loaded rows (default) or a new read with `ORDER BY`. A double click counts as one click |
+| Click on a header of a compare, transfer, or structure grid | Sort the loaded rows: ascending, descending, and the order of the read. A data compare keeps the order of the compare, because its rows come in pairs |
 | Click on a row number in a result or table grid | Select all columns of that loaded row, including hidden columns |
 | Double click on a table | Open the table view, with two clicks on the same cell within 400 ms |
 | Drag a connection or a folder in the explorer | Move it. A folder row takes a connection at its end. The row of its own folder takes a connection out, at the place of the folder. The empty area below the tree shows `> End of global` or `> End of project` and takes the item to the end of its scope, out of its folder. Another row gives the item its place. The target row shows `>`, and the status line says what the release does |
@@ -767,13 +821,15 @@ The initial focus always stays on the option with no effect on the database or t
 | Horizontal wheel or touchpad on the editor | Move the view one character for each event. Keep the cursor inside the view |
 | Click on an editor scrollbar track | Move the editor view to that position |
 | Drag an editor scrollbar thumb | Move the editor view, including outside the editor until release |
+| Click on the track of the grid horizontal bar | Move the columns of the grid to the window at that position |
+| Drag the thumb of the grid horizontal bar | Move the columns of the grid, including outside the grid until release |
 | Drag on a divider | Resize the panels |
 | Drag on a header border | Resize the column width |
 | Drag on the grid | Select cells |
 | Click on a diagram box | Select the table |
 | Drag on a diagram | Move the view |
 | Wheel on a diagram | Move the view up and down, or to the side with a horizontal wheel |
-| Click on a chart legend item | Select its series |
+| Click on a chart legend item | Select its series. On grouped bars, select it and hide or show it |
 | Click on a chart bar, or on the plot of a line chart | Put the chart cursor on that bar, or on the point of the selected series nearest to that column |
 | Wheel on a chart | Move the chart cursor one point: down and right go forward, up and left go back. The hidden grid does not move |
 | Click on the input of a text prompt | Move the cursor there: rename, the file of a picture, and the AI request |

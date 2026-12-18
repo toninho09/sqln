@@ -156,10 +156,7 @@ fn the_help_lists_the_count_only_while_it_can_act() {
     for _ in sqln::ui::text::GUIDE {
         f.code(KeyCode::Tab);
     }
-    for _ in 0..6 {
-        f.code(KeyCode::Down);
-    }
-    f.assert_sees("Count the rows");
+    f.down_until_seen("Count the rows");
     f.code(KeyCode::Esc);
 
     let (mut f, _) = counted_table(5);
@@ -167,10 +164,7 @@ fn the_help_lists_the_count_only_while_it_can_act() {
     for _ in sqln::ui::text::GUIDE {
         f.code(KeyCode::Tab);
     }
-    for _ in 0..6 {
-        f.code(KeyCode::Down);
-    }
-    f.assert_not_sees("Count the rows");
+    f.down_through(|screen| assert!(!screen.contains("Count the rows"), "{screen}"));
 }
 
 #[test]

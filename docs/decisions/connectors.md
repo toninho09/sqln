@@ -5,6 +5,18 @@
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 The decisions of this area are in 3 files, newest first: part 1 · [part 2](connectors-2.md) · [part 3](connectors-3.md).
 
+## Comments and the primary key in the catalog — 2026-12-18
+
+The owner asked to see the comments of tables and columns where the user works. PostgreSQL, MySQL, and MariaDB read them with the columns of a table.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Read | PostgreSQL: `col_description` and `obj_description`. MySQL and MariaDB: `COLUMN_COMMENT` and `TABLE_COMMENT`. The read of the columns brings the comments, the type, and the primary key mark. Other databases give no comment. | A read of all the comments with the catalog | The columns read stays lazy, as before. |
+| Places | The autocomplete detail shows `type · comment`. The Structure tab has a `comment` column. The status line of a table tab shows the comment of the cursor column. The explorer row of a table or a column shows the comment. | The autocomplete only | The owner chose the four places. |
+| Table comment | It shows after the columns of the table are read. | A new catalog query | The columns read is lazy. |
+| Text | Only the first line of a comment shows, and it goes through `printable`. | The full text | A comment with control sequences must not change the terminal. |
+| SQLite and libSQL | The read of the columns brings the declared type and the primary key mark from `pragma_table_info`. They have no comment. | No note | The owner approved it after the first delivery (2026-12-18): the column window and the autocomplete show the type and `PK` there too. |
+
 ## A connection without TLS to a remote server — 2026-12-15
 
 The owner changed the answer to a remote server without TLS: SQLN asks before the connection instead of connecting with a notice.

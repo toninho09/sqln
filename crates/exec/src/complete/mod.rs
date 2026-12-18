@@ -23,7 +23,8 @@ use self::context::{Analysis, Cte, JoinOn, Position, Reference, analyze};
 pub(crate) use self::kafka::statement_topic;
 use self::keywords::is_reserved;
 use crate::catalog::{
-    Catalog, Columns, ForeignKey, Group, ObjectKind, Relation, RelationKind, RelationRef, Schema,
+    Catalog, ColumnNote, Columns, ForeignKey, Group, ObjectKind, Relation, RelationKind,
+    RelationRef, Schema,
 };
 use crate::dialect::features;
 use crate::sql::{Dialect, Statement, quote_with, split};
@@ -794,8 +795,15 @@ impl Builder {
         let detail = detail.or(Some(&relation.name));
         match &relation.columns {
             Columns::Loaded(columns) => {
-                for column in columns {
-                    self.add_name(column, SuggestionKind::Column, detail);
+                for (index, column) in columns.iter().enumerate() {
+                    // The type and the comment of the column replace the name of the
+                    // relation when the database gives them.
+                    let label = relation
+                        .notes
+                        .get(index)
+                        .map(ColumnNote::label)
+                        .filter(|label| !label.is_empty());
+                    self.add_name(column, SuggestionKind::Column, label.as_deref().or(detail));
                 }
             }
             Columns::NotLoaded => {

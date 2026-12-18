@@ -13,6 +13,7 @@ pub mod file;
 pub mod history;
 pub mod profile;
 pub mod scripts;
+pub mod snippets;
 pub mod themes;
 pub mod workspace;
 

@@ -36,6 +36,8 @@ See [Editor keys](../README.md#editor) for both modes.
 | Format the selection or the statement | `Ctrl+W f` |
 | Comment or uncomment lines | `Ctrl+W /` |
 | Find and replace | `Ctrl+F`, then `Tab` |
+| Show the columns of the table under the cursor | `Ctrl+W K` |
+| List where the table or column under the cursor is used | `Ctrl+W u` |
 
 ![Find and replace bar of the editor](images/editor-find.png)
 
@@ -43,7 +45,7 @@ Formatting changes only line breaks and spaces. One undo reverts it.
 
 ![Autocomplete list with the columns of the customers table](images/autocomplete.png)
 
-Suggestions use the catalog of the connection: schemas, tables, views, columns, aliases, keywords, types, and functions (the built-in ones and, on PostgreSQL and MySQL, yours). After `JOIN`, a table that a foreign key relates to the ones in the query comes with its alias and the condition.
+Suggestions use the catalog of the connection: schemas, tables, views, columns, aliases, keywords, types, and functions (the built-in ones and, on PostgreSQL and MySQL, yours). After `JOIN`, a table that a foreign key relates to the ones in the query comes with its alias and the condition. On PostgreSQL, MySQL, and MariaDB, a column shows its type and the first line of its comment. On SQLite and libSQL, it shows its declared type.
 
 ### Syntax warnings
 
@@ -69,6 +71,12 @@ The **Messages** tab shows the commands, the results, the notices, and each adde
 SQLN keeps that history in memory while the console is open.
 
 ![Console after a script whose second statement failed](images/run-error.png)
+
+### Order a result
+
+Click a column header to order a result: ascending, descending, then the order of the read. The header shows `↑` or `↓`. A double click counts as one click.
+**Header sort** in Settings chooses the order. **Memory** (default) orders the loaded rows and runs no SQL. **Database** runs the query again as `SELECT * FROM (<query>) sqln_sort ORDER BY <column>`, with the same parameters. Only one SQL statement that reads accepts the wrap, and two columns with the same name refuse it.
+A grid with columns out of view shows a horizontal bar on its last row. Click its track or drag its thumb to move the columns.
 
 ### COPY with the client
 

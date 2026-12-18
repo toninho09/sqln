@@ -51,6 +51,14 @@ impl App {
             self.on_folder_action(action, &row);
             return;
         }
+        if matches!(row.kind, RowKind::More(_))
+            && matches!(action, Action::NavigatorOpen | Action::NavigatorExpand)
+        {
+            self.workspace
+                .navigator
+                .show_more(&row, &self.workspace.connections);
+            return;
+        }
         let id = self.workspace.connections[row.connection].id;
         match action {
             Action::NavigatorUp => self
@@ -74,6 +82,7 @@ impl App {
             Action::NavigatorStructure => self.open_row_structure(&row),
             Action::NavigatorDiagram => self.open_row_diagram(&row),
             Action::NavigatorCompare => self.open_row_compare(&row),
+            Action::NavigatorTableForm => self.open_table_form(&row),
             Action::NavigatorSessions => self.open_row_sessions(&row),
             Action::NavigatorLocks => self.open_row_locks(&row),
             Action::NavigatorQueries => {
@@ -90,6 +99,9 @@ impl App {
             }
             Action::NavigatorGenerate => self.open_templates(&row),
             Action::NavigatorImport => self.import_row(&row),
+            Action::NavigatorCopyName if matches!(row.kind, RowKind::More(_)) => {
+                self.status = Some(text::NOT_FOR_MORE_ROW.to_owned());
+            }
             Action::NavigatorCopyName => {
                 let object = row.object(&self.workspace.connections);
                 let name =
@@ -279,11 +291,21 @@ impl App {
     }
 
     /// Opens the table of the cursor. The filter stays, so the next table is near.
+    /// A row of more items shows the next items.
     pub(super) fn accept_tree_filter(&mut self) {
         let row = self
             .workspace
             .navigator
             .current(&self.workspace.connections);
+        if let Some(row) = row
+            .as_ref()
+            .filter(|row| matches!(row.kind, RowKind::More(_)))
+        {
+            self.workspace
+                .navigator
+                .show_more(row, &self.workspace.connections);
+            return;
+        }
         let object = |row: &Row| matches!(row.kind, RowKind::Object(_));
         match row.filter(|row| is_relation(row) || object(row)) {
             Some(row) if self.workspace.navigator.is_filtered() => {

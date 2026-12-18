@@ -136,6 +136,32 @@ pub fn push_cell(out: &mut String, value: Value<'_>, delimiter: u8, null: &str) 
 /// Writes rows of cells, with a line feed after each row and without a header. It reads
 /// the cells of a row in order, because an iterator of cells for each row costs a step
 /// more for each value.
+/// Writes rows with the cells of `columns` in that order, for a grid with a column
+/// layout.
+pub fn encode_columns(rows: &[Row], columns: &[usize]) -> String {
+    let mut out = String::new();
+    for row in rows {
+        let cells: Vec<Value<'_>> = row.cells().collect();
+        for (index, column) in columns.iter().enumerate() {
+            if index > 0 {
+                out.push('\t');
+            }
+            match cells.get(*column).copied() {
+                None | Some(Value::Null) => {}
+                Some(Value::Text(text) | Value::Number(text)) => {
+                    push_field(&mut out, text, b'\t', "")
+                }
+                Some(Value::Binary(bytes)) => match bytes.text() {
+                    Some(text) => push_field(&mut out, text, b'\t', ""),
+                    None => out.push_str(&hex(&bytes)),
+                },
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
 pub fn encode(rows: &[Row], left: usize, right: usize, size: usize) -> String {
     let mut out = String::with_capacity(size);
     let columns = right - left + 1;

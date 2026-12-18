@@ -18,6 +18,7 @@ use super::connection::{
 };
 use crate::connector::target::{HttpAuth, Sasl, SourceKind};
 use crate::input::{KeyboardMode, Keymap, SuggestionKeys};
+pub use sqln_core::chart::NumberFormat;
 
 mod change;
 mod entry;
@@ -75,6 +76,9 @@ pub const DEFAULT_SHOW_SYSTEM_COMMANDS: bool = false;
 pub const DEFAULT_PIN_SESSIONS: bool = false;
 /// A run of this time or more rings the bell at its end. The value 0 stops the bell.
 pub const DEFAULT_BELL_AFTER_SECONDS: u64 = 10;
+/// A write on a production connection that changes more rows than this waits for Commit
+/// or Rollback. The value 0 turns the limit off.
+pub const DEFAULT_PRODUCTION_ROW_LIMIT: u64 = 1000;
 /// The instance opens its MCP endpoint unless a file says otherwise.
 pub const DEFAULT_MCP: bool = true;
 pub const DEFAULT_MCP_REMEMBER_CLIENTS: bool = true;
@@ -142,6 +146,17 @@ impl Default for AgentSettings {
             remember_clients: DEFAULT_MCP_REMEMBER_CLIENTS,
         }
     }
+}
+
+/// What a click on a column header of a grid does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HeaderSort {
+    /// The grid orders the rows that it holds. The database does not run again.
+    #[default]
+    Memory,
+    /// The statement runs again with `ORDER BY`.
+    Database,
 }
 
 /// The side of the screen that shows the explorer.
@@ -332,7 +347,13 @@ pub struct Preferences {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin_sessions: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header_sort: Option<HeaderSort>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart_numbers: Option<NumberFormat>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bell_after_seconds: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub production_row_limit: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestion_keys: Option<SuggestionKeys>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -623,8 +644,15 @@ pub struct Config {
     pub show_system_commands: bool,
     /// True when a console pins its session when it receives a connection.
     pub pin_sessions: bool,
+    /// What a click on a column header of a grid does.
+    pub header_sort: HeaderSort,
+    /// The separator of the digit groups of the full numbers of a chart.
+    pub chart_numbers: NumberFormat,
     /// A run of this time or more rings the bell at its end. The value 0 stops the bell.
     pub bell_after_seconds: u64,
+    /// A write on a production connection that changes more rows waits for Commit or
+    /// Rollback. The value 0 turns the limit off.
+    pub production_row_limit: u64,
     /// The keys that accept a suggestion.
     pub suggestion_keys: SuggestionKeys,
     pub agent: AgentSettings,

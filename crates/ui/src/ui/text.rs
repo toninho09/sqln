@@ -45,6 +45,14 @@ pub fn explorer_side_name(side: crate::store::config::ExplorerSide) -> &'static 
     }
 }
 
+pub fn header_sort_name(sort: crate::store::config::HeaderSort) -> &'static str {
+    use crate::store::config::HeaderSort;
+    match sort {
+        HeaderSort::Memory => "Memory",
+        HeaderSort::Database => "Database",
+    }
+}
+
 pub fn theme_name(name: &crate::store::config::ThemeName) -> &'static str {
     use crate::store::config::ThemeName;
     match name {
@@ -179,6 +187,7 @@ pub fn copy_format_name(format: CopyFormat) -> &'static str {
         CopyFormat::Csv => "CSV",
         CopyFormat::Json => "JSON",
         CopyFormat::Markdown => "Markdown table",
+        CopyFormat::MarkdownWithQuery => "Markdown with the query",
         CopyFormat::SqlInsert => "SQL INSERT",
         CopyFormat::InList => "IN (...) list",
     }

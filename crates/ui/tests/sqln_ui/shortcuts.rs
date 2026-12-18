@@ -444,3 +444,36 @@ fn the_recording_view_has_mouse_buttons_and_no_save_target() {
         })
         .unwrap();
 }
+
+#[test]
+fn ctrl_s_saves_from_each_field_but_a_recording_keeps_it_and_a_theme_edit_refuses_it() {
+    let ctrl_s = KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL);
+    let mut form = form();
+    // The sidebar, a choice, and a text field.
+    for field in [Field::Sections, Field::Keyboard, Field::PageSize] {
+        form.focus_on(field);
+        assert!(
+            matches!(form.on_key(ctrl_s, false), SettingsRequest::Save),
+            "{field:?}"
+        );
+    }
+
+    start(&mut form);
+    assert!(matches!(form.on_key(ctrl_s, false), SettingsRequest::None));
+    assert!(
+        form.shortcuts.is_recording(),
+        "the key is part of the shortcut"
+    );
+    form.on_key(key(KeyCode::Esc), false);
+
+    form.section = SECTIONS
+        .iter()
+        .position(|section| section.fields.contains(&Field::Theme))
+        .unwrap();
+    press(&mut form, Field::ThemeNew);
+    assert!(matches!(form.on_key(ctrl_s, false), SettingsRequest::None));
+    assert_eq!(
+        form.note.as_deref(),
+        Some(sqln_core::text::SETTINGS_SAVE_THEME_OPEN)
+    );
+}

@@ -15,6 +15,7 @@ Press `Enter` on a table or view in the explorer.
 | Load more rows | `m` |
 | Count the rows of the filter | `c` |
 | Follow a foreign key | `F` |
+| See the referenced row of a foreign key | `P` |
 | Show the structure | `i` |
 | Search the loaded rows | `Ctrl+F` (`/` in Vim mode) |
 
@@ -34,6 +35,10 @@ Use a unique `ORDER BY` for stable pages. Without it, pages can repeat or skip r
 
 ![List of the foreign keys of the orders table](images/follow-key.png)
 
+`P` shows the referenced row in the row window and keeps the tab. `Enter` in the window opens the table of the row, as `F`. When no row matches, the status line shows "No referenced row."
+
+On PostgreSQL, MySQL, and MariaDB, the status line shows the comment of the column of the cursor.
+
 ### Generate SQL
 
 Press `g` on a table or a view in the explorer. The list offers a `SELECT` with the columns, and `INSERT`, `UPDATE`, `DELETE`, or DDL by the capabilities of the connection.
@@ -46,6 +51,16 @@ The text goes to the cursor of the console of the connection. Nothing runs.
 `i` opens the structure tab: columns, indexes, foreign keys, and, on PostgreSQL and MySQL, statistics.
 
 ![Structure tab with the columns of the orders table](images/table-structure.png)
+
+### Change or create a table
+
+`T` on a table in the explorer opens the table form: its columns, primary key, indexes, and foreign keys. `T` on a schema or a connection opens the form of a new table. Edit a cell with `Enter`, add a row with `a`, remove it with `d`, and change a flag with `Space`. `Ctrl+S` writes the DDL in a new console of the connection. Nothing runs: read the DDL, then run it.
+
+The form works on PostgreSQL, MySQL, MariaDB, and SQLite. A renamed column gives `RENAME COLUMN`, so its data stays. A SQLite change that `ALTER TABLE` cannot do gives a script that copies the table, except when the rebuild would lose a CHECK, COLLATE clause, trigger, or generated column: the form refuses with the reason. SQLite keeps no name for a foreign key, so the form shows `(no name)`. An index with an expression, another method, a WHERE clause, a prefix, an order, or a collation stays read-only; remove it to drop it. Only a new table changes the order of its columns.
+
+![Table form with the columns and the indexes of the orders table](images/table-form.png)
+
+See [Table form](KEYMAP.md#table-form) for all the keys.
 
 ### Compare tables
 
@@ -74,8 +89,24 @@ See [ER diagrams](../README.md#er-diagrams) for the keys.
 | Copy as TSV | `Ctrl+C` (`y` in Vim mode) |
 | Copy in another format | `C` |
 | Close a result tab | `x` or `Delete` |
+| Format a column for the session | `M` |
+| Freeze the columns up to the cursor, or free them | `z` |
+| Hide the column of the cursor | `H` |
+| Move the column left or right | `{` or `}` |
+| Show all the columns again | **Show all columns** in the palette |
+| Show the keys of a JSON column as columns | `J` |
 
 ![Row window with one column per line](images/row-view.png)
+
+`M` opens a list for the column of the cursor: **Color scale**, **Negative values**, **Values equal to this cell**, and **Clear the format**. The scale puts a step mark `▁▂▃▅▇` before each number, from the minimum to the maximum of the loaded rows. Negative values show in bold, and equal values show underlined. A new run of the same statement keeps the format of each column that stays. A scale or negative values on a column with text values is refused with the reason.
+
+![A color scale on the total column](images/column-format.png)
+
+`z`, `H`, `{`, and `}` change the view only, for the session. The status line shows `N columns not shown`. `Ctrl+C` and **Copy as** follow the order of the view and skip the hidden columns. **Export** writes all the columns. A new run keeps the layout when the column names are the same.
+
+A selection of two or more cells shows `n`, `Σ`, `avg`, `min`, and `max` in the status line. On a time value, the status line shows the relative time, such as `3 min ago`. The row window `r` adds the local time. A value without a zone shows `no zone`.
+
+`J` on a console result opens a new result tab with one `<column>.<key>` column for each first-level key of the JSON objects, at most 64. Nothing runs again. `J` on an object column of the new tab adds the keys of the next level, such as `doc.address.city`. A key that is already a column does not come again.
 
 A JSON value opens formatted by default (**Format JSON** in Settings). `f` in its window switches between the formatted and the raw text.
 
@@ -83,13 +114,14 @@ A JSON value opens formatted by default (**Format JSON** in Settings). `f` in it
 
 ### Copy as
 
-![Copy as menu with five formats](images/copy-as.png)
+![Copy as menu with six formats](images/copy-as.png)
 
 | Format | Rules |
 |---|---|
 | CSV | Has a header. |
 | JSON | |
 | Markdown table | Has a header. |
+| Markdown with the query | Last in the list. The statement in a ```` ```sql ```` block, then the table. Only for a result with a statement. |
 | SQL INSERT | A console result writes `table_name`. Replace it. |
 | `IN (...)` list | One column. `NULL` stays out. |
 
@@ -147,13 +179,30 @@ These keys use only the loaded rows. They run no new query.
 | `D` | Compare with another result tab of the console. The differences open in a `Diff` result tab |
 | `X` | Run the statement of the result on another connection of the same kind, then compare the two grids. The rows of the other connection open in a new tab named after it |
 | `V` | Switch between the grid and the chart view of a console result |
-| `B` | Choose the type and the columns of the chart view |
+| `B` | Open the panel of the chart: type, X, values, series, aggregate, interval, and bar order |
+| `t` | Show the next chart type that fits the columns: Line, Bars, Volume |
+| `a` | Show all the hidden series of the chart |
 
 ![Column profile with counts, minimum, maximum, and a histogram](images/column-profile.png)
 
 ![Text bar chart of order totals](images/bar-chart.png)
 
 ![Chart view of a console result with one line per order status](images/chart-view.png)
+
+In the chart view:
+
+- `Left` and `Right` move the cursor over the points or the bars. The footer shows the full values at the cursor, and `Ctrl+C` copies them.
+- `Up` and `Down` select a series of lines or of grouped bars. `Enter`, or a click on its item in the legend, hides or shows it. The legend marks a hidden series with `·`, and the footer counts the hidden series, as `1 hidden`.
+- `V` keeps the hidden series for the next chart of the tab, and a new run of the same statement hides the series with the same names again.
+- **Chart numbers** in the settings chooses the separator of the full numbers. The axes keep the `k` and `M` suffixes.
+
+`B` opens the panel at the right of the chart. Each change redraws the chart. `Enter` applies the change, and `Esc` restores the chart from before. Each column shows its type, and a choice that makes no chart shows its reason. Under **Interval**, the panel shows the label of the first interval, as `2026-12-07 (Mon)`.
+
+![The panel of the chart columns at the right of a line chart](images/chart-panel.png)
+
+Two value columns, or a series column, give grouped bars: one bar for each series under each label, with a legend of the series.
+
+![Grouped bars of the paid and shipped totals of each product](images/chart-bars.png)
 
 See [Analyze loaded results](../README.md#analyze-loaded-results) for the rules.
 

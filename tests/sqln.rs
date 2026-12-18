@@ -33,6 +33,7 @@ mod history;
 mod home;
 mod http_sources;
 mod import_dialog;
+mod inspect_object;
 mod interface;
 mod kafka;
 mod keymap;

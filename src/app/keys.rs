@@ -156,9 +156,14 @@ impl App {
     }
 
     /// During text input, a character is always text.
+    /// `Alt+Left` and `Alt+Right` move by word in a text field, so they do not go back
+    /// or forward there.
     fn is_text_key(&self, key: KeyEvent, panel: Option<Region>) -> bool {
         let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
-        panel.is_none() && plain && matches!(key.code, KeyCode::Char(_))
+        let word_move = key.modifiers == KeyModifiers::ALT
+            && matches!(key.code, KeyCode::Left | KeyCode::Right);
+        panel.is_none()
+            && ((plain && matches!(key.code, KeyCode::Char(_))) || (word_move && !self.home()))
     }
 
     /// Returns true when the region has a meaning for the key.
@@ -341,9 +346,17 @@ impl App {
             self.perform_analysis(action);
             return true;
         }
+        if action == Action::GridExpandJson {
+            self.expand_json_column();
+            return true;
+        }
         if matches!(
             action,
-            Action::GridView | Action::ChartColumns | Action::ChartServerCount
+            Action::GridView
+                | Action::ChartColumns
+                | Action::ChartKind
+                | Action::ChartShowAll
+                | Action::ChartServerCount
         ) {
             self.perform_chart(action);
             return true;
@@ -395,7 +408,9 @@ impl App {
             Action::ToggleComment => self.comment_console(),
             Action::ToggleSessionPin => self.toggle_pin(),
             Action::OpenHistory => self.open_history(),
-            Action::OpenObject => self.open_object(),
+            Action::OpenObject => self.open_object(super::objects::ObjectIntent::Open),
+            Action::WhereUsed => self.open_object(super::objects::ObjectIntent::Usages),
+            Action::PeekObject => self.open_object(super::objects::ObjectIntent::Peek),
             Action::OpenStatementRuns => self.open_statement_runs(),
             Action::OpenSessions => self.open_sessions(),
             Action::OpenLocks => self.open_locks(),
@@ -404,6 +419,8 @@ impl App {
             Action::OpenUnusedIndexes => self.open_monitor(crate::structure::Scope::UnusedIndexes),
             Action::OpenStatements => self.open_monitor(crate::structure::Scope::Statements),
             Action::OpenSqlFile => self.start_open_sql_file(),
+            Action::InsertSnippet => self.open_snippet_search(),
+            Action::SaveSnippet => self.open_save_snippet(),
             Action::OpenDiagram => self.open_diagram_here(),
             Action::OpenCompare => self.open_compare_here(),
             // A table tab follows the key before this match.
@@ -429,6 +446,8 @@ impl App {
             Action::Quit => self.request_exit(),
             Action::NextTab => self.switch_tab(true),
             Action::PreviousTab => self.switch_tab(false),
+            Action::NavigateBack => self.navigate(false),
+            Action::NavigateForward => self.navigate(true),
             Action::ToggleNavigator => self.toggle_navigator(),
             Action::ChooseSchema => self.open_picker(),
             Action::ReloadConfig => self.reload_config(),
@@ -445,6 +464,7 @@ impl App {
             Action::GridImport => self.open_import(),
             Action::Transfer => self.open_transfer(),
             Action::GridCopyAs => self.open_copy_as(),
+            Action::GridFormat => self.open_column_format(),
             // A table tab takes the value before this match.
             Action::GridFilterValue | Action::GridExcludeValue => {
                 self.status = Some(text::VALUE_FILTER_REFUSED.to_owned());
@@ -471,6 +491,7 @@ impl App {
             | Action::NavigatorStructure
             | Action::NavigatorDiagram
             | Action::NavigatorCompare
+            | Action::NavigatorTableForm
             | Action::NavigatorSessions
             | Action::NavigatorLocks
             | Action::NavigatorQueries
@@ -580,6 +601,7 @@ impl App {
                     showing_json,
                     row: None,
                     edit: cell.filter(|_| editable),
+                    open: None,
                 });
             }
             GridAction::OpenRow(row) => self.show_row(row, 0),
@@ -589,6 +611,8 @@ impl App {
                     self.status = Some(text::RESULT_READING.to_owned());
                 }
             }
+            GridAction::Status(status) if status.is_empty() => {}
+            GridAction::Status(status) => self.status = Some(status),
         }
     }
 
@@ -617,6 +641,7 @@ impl App {
             showing_json: false,
             row: Some(row),
             edit,
+            open: None,
         });
     }
 
@@ -750,6 +775,8 @@ fn home_allows(action: Action) -> bool {
             action,
             Help | OpenPalette
                 | GlobalSearch
+                | NavigateBack
+                | NavigateForward
                 | Quit
                 | ToggleNavigator
                 | ReloadConfig

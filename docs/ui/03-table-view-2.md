@@ -61,6 +61,34 @@ A data compare has the label `name (data)`. The grid has a `Change` column and t
 - A source table that does not fit in the data budget ends the compare with the reason, and no result.
 - The script uses the literals of the target, so a data compare also works between two dialects.
 
+## Table form
+
+`T` on a table or a column row of the explorer opens the form of its table. On a schema or a connection row, it opens the form of a new table, with a **Name** row at the top. The form reads the table in a temporary task of the pool, so the screen does not wait. It is a window over the screen; `Esc` closes it.
+
+```text
+╭ Alter table orders ──────────────────────────────────────────────────────────╮
+│   Columns                                                                    │
+│   Name                  Type               NULL Key Default                  │
+│   id                    integer            [ ]  [x]                          │
+│   customer_id           integer            [x]  [ ]                          │
+│   total                 numeric(10,2)      [x]  [ ]  0                       │
+│   Indexes                                                                    │
+│   Name                          Unique Columns                               │
+│   orders_customer               [ ]    customer_id                           │
+│   Foreign keys                                                               │
+│   (none: press a to add)                                                     │
+│                                                                              │
+│   [Write DDL]  [Close]                                                       │
+╰──────────────────────────────────────────────────────────────────────────────╯
+```
+
+- The cell with the focus has the focus style; a cell in edit shows the cursor. A section without a row shows how to add one.
+- `a` adds a row to the section and starts the edit of its first text cell: a column of a table comes at the end, an index gets the name `ix_<table>_<n>`, and a foreign key `fk_<table>_<n>`.
+- A foreign key row has the columns **Name**, **Columns**, **Target table**, **Target columns**, and **On delete**. `Space` changes the rule on delete.
+- A new column name keeps the first name of the column, so the DDL renames it. The lists of the indexes and of the foreign keys follow the new name.
+- **Write DDL** (`Ctrl+S`) checks the form. A problem shows its reason in the line over the buttons, in the color of an error. Without a problem, the DDL opens in a new console of the connection, and nothing runs.
+- More rows than the window holds scroll with the focus; the buttons stay at the bottom.
+
 ## Copy as
 
 `C` in the grid, or **Copy as** in the palette, opens a list. It copies the selected cells, or the cell of the cursor.
@@ -82,19 +110,54 @@ CSV and Markdown have a header. The `IN` list needs cells of one column, and it 
 `V` in a console result shows the chart in place of the grid, and `V` again shows the grid. A Prometheus or Loki range result opens as a chart.
 
 ```text
- 1 ┤        ⡠⠊⠉⠢⡀
-   │     ⡠⠊      ⠈⠢⣀⣀⡠⠤⠒
-0.5┤⠤⠤⠒⠉
-   │                 │
- 0 ┼─────────────────┼─────────────
-   10:00         10:30         11:00
+ value by time
+ value
+ 1.2┤·····························
+ 1.0┤        ⡠⠊⠉⠢⡀  ●
+ 0.6┤·····⡠⠊·······⠈⠢⣀⣀⡠⠤⠒··········
+ 0.2┤⠤⠤⠒⠉           │
+ 0.0┼───────────────┼───────────── time
+    10:00         10:30         11:00
  ■1 up{job="api"}  ■2 up{job="db"}
- up{job="api"}  2026-12-07 10:40:00.000Z  0.82
+ 2026-12-07 10:40:00.000Z  ■1 0.82  ■2 2.4
 ```
 
-The legend numbers each series, so a terminal without colors still tells them apart. A series takes the metric name with its labels, `up{job="api"}`; a result without a metric names a series by its labels alone, `status="paid"`. The selected series has the reverse style; a hidden series has `·` in place of `■`. Without a cursor, the footer shows the count of series, the bucket of a log count, and the rows that the chart left out. A bar chart has one row per bar: the label, the bar, and the value. An area smaller than 24×5 shows a message in place of the chart.
+The first line is the title: the values, the X column, and the aggregate with its interval. The Y axis has round ticks, with a dotted grid on their rows; the name of the value column is above the axis, and the name of the X column is at the right end of the X axis. The ticks of a time axis are round times. The legend numbers each series, so a terminal without colors still tells them apart. A series takes the metric name with its labels, `up{job="api"}`; a result without a metric names a series by its labels alone, `status="paid"`. The selected series has the reverse style; a hidden series has `·` in place of `■`. The cursor has a `●` on the point of the selected series, and the footer shows the X and the value of each visible series at it. Without a cursor, the footer shows the count of series, the bucket of a log count, and the rows that the chart left out. An area smaller than 24×5 shows a message in place of the chart. An area under 8 rows has no title.
 
-`B` opens a list: the chart type, then the X column, then the value columns and the series columns, with a check mark for each chosen column.
+A bar chart has one row per bar: the label, the bar in blocks of 1/8, and the full value. It has no grid, because each row shows its full value. A negative bar goes left of a `│` zero axis. With two value columns or a series column, each label has one row for each series: the label shows on the first row only, and each row has the number and the color of its series, with a legend under the bars.
+
+```text
+ sales by region
+ north  1 ██████████████▍      12 345.5
+        2 ████████▊             7 100
+ south  1 ████▌                 3 200
+        2     ▐███│            -1 500
+ ■1 sales  ■2 costs
+```
+
+The full values use the setting **Chart numbers**; the axes keep the `k` and `M` suffixes.
+
+A click on an item of the legend of grouped bars selects its series and hides or shows it: the legend shows `·2 costs`, and the bars of that series leave the chart. `Up` and `Down` select a series of grouped bars, and `Enter` hides or shows it; the cursor stays on its bar. While the chart has no cursor, the footer counts the hidden series, as `1 hidden`. A new run of the same statement hides the series with the same names again, and so does the chart that comes back after `V`. `a` shows all the hidden series, and the status line shows `All series shown`. The SVG export writes the count of the hidden series under its legend.
+
+`t` shows the next chart type that fits the columns: Line, Bars, Volume, in a loop. The status line names the new type, as `Chart type: Bars`.
+
+`B` opens the panel of the chart columns at the right of the chart, 36 columns wide. A results area under 72 columns shows the panel over the right part of the chart. Each change redraws the chart under the panel.
+
+```text
+                          ╭ Chart ───────────────────────────╮
+                          │   Type      Bars                 │
+                          │   X         region · text·2      │
+                          │   Values    [x] sales · number   │
+                          │             sales, costs         │
+                          │   Series    [ ] region · text·2  │
+                          │             —                    │
+                          │   Aggregate Sum                  │
+                          │   Order     Value                │
+                          │  [ Apply ]  [ Cancel ]           │
+                          ╰──────────────────────────────────╯
+```
+
+Each column shows its type from the first rows: time, number, or text with its count of distinct values. A column that does not fit the row has a `✗`. **Values** and **Series** show the column under their pointer, with its mark, and the chosen columns under it. **Interval** shows only with a time X and an aggregate, and the line under it shows the label of the first interval, as `2026-12-07 (Mon)`; **Order** shows only for bars; **Values** and **Aggregate** do not show for a volume. A choice that makes no chart keeps the chart of before and shows the reason in red above the buttons. A short panel leaves out the lines of the chosen columns first, then scrolls with the focus.
 
 ## Export
 

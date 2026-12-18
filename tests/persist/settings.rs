@@ -18,6 +18,19 @@ fn the_settings_write_nothing_before_the_save() {
 }
 
 #[test]
+fn ctrl_s_saves_the_settings_from_a_field() {
+    let (store, _) = two_connections("p-settings-ctrl-s");
+    let project = store.project.clone().unwrap();
+    let mut session = Session::start(&store);
+    session.open_results_settings();
+    session.write("77");
+    session.press(ctrl('s'));
+    session.assert_sees("settings are saved");
+    let text = fs::read_to_string(project.config_file()).unwrap();
+    assert!(text.contains("\"pageSize\": 77"), "{text}");
+}
+
+#[test]
 fn the_settings_save_the_kafka_max_scan() {
     let (store, _) = two_connections("p-settings-max-scan");
     let project = store.project.clone().unwrap();
@@ -162,7 +175,15 @@ fn the_settings_show_the_keys_of_the_focused_field() {
         for _ in 0..section {
             session.code(KeyCode::Down);
         }
-        for _ in 0..8 {
+        // Each field of the section, until the focus goes back to the sidebar.
+        session.code(KeyCode::Tab);
+        while session
+            .app
+            .settings_form()
+            .expect("the settings are open")
+            .focus
+            != Setting::Sections
+        {
             let hint = session.app.hint();
             if hint.contains("An empty field removes the value") {
                 assert!(!hint.contains("Left/Right"), "a text field: {hint}");
@@ -259,11 +280,9 @@ fn the_tab_key_stays_in_the_open_section_and_goes_back_to_the_sidebar() {
     let (store, _) = two_connections("p-settings-tab");
     let mut session = Session::start(&store);
     session.prefix(',');
-    // Scope, Keyboard, Reopen tabs, Query history, Bell seconds, Save, Cancel, and the
-    // sidebar.
-    for _ in 0..8 {
-        session.code(KeyCode::Tab);
-    }
+    session.tab_to_setting(Setting::Cancel);
+    // The field after Cancel is the sidebar.
+    session.code(KeyCode::Tab);
     session.code(KeyCode::Down);
     session.assert_sees("Autocomplete");
 }
@@ -368,6 +387,33 @@ fn system_commands_start_off_and_follow_the_preference_scope() {
     let (_, known) = config::preferences_and_hash(&project, Scope::Project).unwrap();
     config::change_preferences(&project, Scope::Project, Preferences::default(), known).unwrap();
     assert!(shown(&store));
+}
+
+#[test]
+fn header_sort_follows_the_preference_scope() {
+    use sqln::store::config::HeaderSort;
+
+    let (store, base) = store("p-header-sort-scopes");
+    let db = database(&base, "s", "").display().to_string();
+    let project = store.project.clone().unwrap();
+    let shown = |store: &Store| config::load(store).config.unwrap().header_sort;
+    write_config(&store.global, "{}", &[sqlite_entry("g1", "s", &db)]);
+    assert_eq!(shown(&store), HeaderSort::Memory);
+    write_config(
+        &store.global,
+        r#"{"headerSort":"database"}"#,
+        &[sqlite_entry("g1", "s", &db)],
+    );
+    assert_eq!(shown(&store), HeaderSort::Database);
+    write_config(&project, r#"{"headerSort":"memory"}"#, &[]);
+    assert_eq!(shown(&store), HeaderSort::Memory, "the project wins");
+    let (_, known) = config::preferences_and_hash(&project, Scope::Project).unwrap();
+    config::change_preferences(&project, Scope::Project, Preferences::default(), known).unwrap();
+    assert_eq!(
+        shown(&store),
+        HeaderSort::Database,
+        "the global value stays"
+    );
 }
 
 #[test]

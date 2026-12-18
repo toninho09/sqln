@@ -126,7 +126,7 @@ fn a_double_click_on_a_cell_opens_the_value_and_one_click_does_not() {
 fn a_double_click_on_a_connection_opens_a_console() {
     let mut f = tree_with_table("double-connection");
     let consoles = f.app.consoles().len();
-    let (column, row) = f.place_of("▾ double-connection.db");
+    let (column, row) = f.place_of("▾ double-connectio…");
     let column = column + 2;
     f.click(column, row);
     f.click(column, row);

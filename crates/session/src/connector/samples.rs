@@ -614,6 +614,8 @@ pub fn fields(
         ColumnNote {
             detail: String::new(),
             values: Vec::new(),
+            comment: String::new(),
+            primary: false,
         };
         columns.len()
     ];

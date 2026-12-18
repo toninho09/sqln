@@ -68,6 +68,8 @@ pub struct TableBar<'a> {
     pub blocked: bool,
     /// True on a tall screen, which has a title row.
     pub title: bool,
+    /// The first line of the comment of the relation, for the title row.
+    pub comment: Option<&'a str>,
 }
 
 fn section_labels(sections: &[Section]) -> Vec<String> {
@@ -268,6 +270,9 @@ fn summary_parts(tab: &TableTab) -> (String, Option<&'static str>) {
     if let Some(auto) = tab.auto_refresh {
         parts.push(text::auto_refresh_label(auto.every.as_secs()));
     }
+    if let Some(changes) = tab.result.refresh_summary() {
+        parts.push(changes);
+    }
     if tab.edit_uncertain {
         parts.push(text::EDIT_UNCERTAIN_LABEL.to_owned());
     }
@@ -351,6 +356,17 @@ pub fn draw_table(
                 &tab.relation.relation,
                 tab.kind(),
             ),
+        };
+        let heading = match bar.comment {
+            Some(comment)
+                if tab
+                    .structure
+                    .as_ref()
+                    .is_none_or(|s| s.scope == Scope::Relation) =>
+            {
+                text::titled_comment(&heading, comment)
+            }
+            _ => heading,
         };
         draw_panel_title(frame, title, &printable(&heading), focused, theme);
     }

@@ -566,6 +566,108 @@ fn manual_mode_opens_a_transaction_and_commit_confirms_it() {
     );
 }
 
+/// Runs a production write with a row limit and returns the run.
+fn run_limited(h: &mut Harness, statements: &[&str], limit: u64) -> Run {
+    let console = h.console;
+    let execution = h.manager.run(
+        console,
+        statements.iter().map(|sql| (*sql).to_owned()).collect(),
+        RunOptions {
+            row_limit: Some(limit),
+            ..RunOptions::default()
+        },
+    );
+    h.collect(execution)
+}
+
+#[test]
+fn a_write_above_the_row_limit_keeps_its_transaction_open_until_the_answer() {
+    let mut h = Harness::open("row-limit", Settings::default());
+    h.run(&["CREATE TABLE t(a)"]);
+
+    // The limit event comes before the end of the run, so the run reads it.
+    let console = h.console;
+    let execution = h.manager.run(
+        console,
+        vec!["INSERT INTO t VALUES (1), (2), (3)".to_owned()],
+        RunOptions {
+            row_limit: Some(2),
+            ..RunOptions::default()
+        },
+    );
+    let passed = h.wait_event(|event| match event {
+        ExecEvent::RowLimitPassed { rows, limit, .. } => Some((rows, limit)),
+        _ => None,
+    });
+    assert_eq!(passed, (3, 2));
+    let run = h.collect(execution);
+    assert_eq!(run.end, Some(ExecutionEnd::Completed));
+
+    h.manager.transaction(console, TransactionCommand::Rollback);
+    h.wait_event(|event| {
+        matches!(
+            event,
+            ExecEvent::TransactionChanged {
+                state: TransactionState::None,
+                ..
+            }
+        )
+        .then_some(())
+    });
+    assert_eq!(
+        h.cell("SELECT count(*) FROM t").get(0).unwrap(),
+        number("0")
+    );
+
+    h.manager.run(
+        console,
+        vec!["INSERT INTO t VALUES (1), (2), (3)".to_owned()],
+        RunOptions {
+            row_limit: Some(2),
+            ..RunOptions::default()
+        },
+    );
+    h.wait_event(|event| matches!(event, ExecEvent::RowLimitPassed { .. }).then_some(()));
+    h.wait_event(|event| matches!(event, ExecEvent::ExecutionFinished { .. }).then_some(()));
+    h.manager.transaction(console, TransactionCommand::Commit);
+    h.wait_event(|event| {
+        matches!(
+            event,
+            ExecEvent::TransactionChanged {
+                state: TransactionState::None,
+                ..
+            }
+        )
+        .then_some(())
+    });
+    assert_eq!(
+        h.cell("SELECT count(*) FROM t").get(0).unwrap(),
+        number("3")
+    );
+}
+
+#[test]
+fn a_write_at_the_row_limit_commits_and_a_failed_write_rolls_back() {
+    let mut h = Harness::open("row-limit-under", Settings::default());
+    h.run(&["CREATE TABLE t(a PRIMARY KEY)"]);
+
+    let run = run_limited(&mut h, &["INSERT INTO t VALUES (1), (2)"], 2);
+    assert_eq!(run.end, Some(ExecutionEnd::Completed));
+    assert_ne!(run.transaction, Some(TransactionState::Open));
+
+    // The second row fails, and the rollback removes the first row of the same run.
+    let run = run_limited(
+        &mut h,
+        &["INSERT INTO t VALUES (3)", "INSERT INTO t VALUES (1)"],
+        5,
+    );
+    assert_eq!(run.end, Some(ExecutionEnd::Failed));
+    assert_eq!(
+        h.cell("SELECT count(*) FROM t").get(0).unwrap(),
+        number("2")
+    );
+}
+
 #[test]
 fn commit_without_a_transaction_reports_a_failure() {
     let mut h = Harness::open("no-tx", Settings::default());

@@ -295,8 +295,9 @@ fn cell(row: &Row, column: usize) -> Value<'_> {
 pub(crate) fn canonical(value: Value<'_>) -> Option<Cow<'_, [u8]>> {
     match value {
         Value::Null => None,
-        Value::Number(text) => Some(match decimal(text) {
-            Some(form) => Cow::Owned(form.into_bytes()),
+        Value::Number(text) => Some(match decimal_form(text) {
+            Some(Cow::Borrowed(form)) => Cow::Borrowed(form.as_bytes()),
+            Some(Cow::Owned(form)) => Cow::Owned(form.into_bytes()),
             None => Cow::Borrowed(text.as_bytes()),
         }),
         Value::Text(text) => Some(Cow::Borrowed(text.as_bytes())),
@@ -325,7 +326,43 @@ pub(crate) fn key_hash(row: &Row, columns: impl Iterator<Item = usize>) -> u64 {
 /// Writes a number in its plain decimal form, without extra zeros: `10.50` and `1.05e1`
 /// give `10.5`. Text that is not a decimal number, such as `NaN`, returns `None`.
 pub fn decimal(text: &str) -> Option<String> {
-    let text = text.trim();
+    decimal_form(text).map(|form| form.into_owned())
+}
+
+/// The form of `decimal`. A text that is already in its plain form is borrowed, so the
+/// common cell of a grid costs no allocation.
+pub fn decimal_form(text: &str) -> Option<Cow<'_, str>> {
+    if is_plain(text) {
+        return Some(Cow::Borrowed(text));
+    }
+    plain(text.trim()).map(Cow::Owned)
+}
+
+/// Returns true when `text` is its own plain form: an optional `-`, then a whole part
+/// without a leading zero, then an optional fraction without a final zero. A zero has no
+/// sign and no fraction.
+fn is_plain(text: &str) -> bool {
+    let (negative, digits) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let point = digits.find('.');
+    let (whole, fraction) = point.map_or((digits, ""), |at| {
+        let (whole, rest) = digits.split_at(at);
+        (whole, &rest[1..])
+    });
+    let digits_only = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    let whole_ok = whole == "0" || whole.as_bytes().first().is_some_and(|byte| *byte != b'0');
+    let fraction_ok = point.is_none() || (!fraction.is_empty() && !fraction.ends_with('0'));
+    digits_only(whole)
+        && digits_only(fraction)
+        && whole_ok
+        && fraction_ok
+        && !(negative && whole == "0" && fraction.is_empty())
+}
+
+/// Writes the plain form of the number in `text`, which has no space around it.
+fn plain(text: &str) -> Option<String> {
     let (negative, rest) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text.strip_prefix('+').unwrap_or(text)),
@@ -345,13 +382,13 @@ pub fn decimal(text: &str) -> Option<String> {
         .to_owned();
     while digits.ends_with('0') {
         digits.pop();
-        exponent += 1;
+        exponent = exponent.checked_add(1)?;
     }
     if digits.is_empty() {
         return Some("0".to_owned());
     }
     // A larger exponent compares as text.
-    if exponent.abs() > MAX_EXPONENT {
+    if exponent.unsigned_abs() > MAX_EXPONENT as u64 {
         return None;
     }
     let mut form = if exponent >= 0 {
@@ -369,4 +406,45 @@ pub fn decimal(text: &str) -> Option<String> {
         form.insert(0, '-');
     }
     Some(form)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every text of up to 5 bytes from a small alphabet gives the same form by the fast
+    /// path and by the full path.
+    #[test]
+    fn a_plain_text_is_its_own_form() {
+        const ALPHABET: [char; 8] = ['0', '1', '9', '.', '-', '+', 'e', ' '];
+        let mut texts = vec![String::new()];
+        for _ in 0..5 {
+            let mut longer = Vec::new();
+            for text in &texts {
+                for byte in ALPHABET {
+                    longer.push(format!("{text}{byte}"));
+                }
+            }
+            texts.extend(longer);
+        }
+        for text in &texts {
+            let full = plain(text.trim());
+            match decimal_form(text) {
+                Some(Cow::Borrowed(form)) => assert_eq!(Some(form), full.as_deref(), "{text:?}"),
+                Some(Cow::Owned(form)) => assert_eq!(Some(form), full, "{text:?}"),
+                None => assert_eq!(None, full, "{text:?}"),
+            }
+        }
+        assert!(matches!(
+            decimal_form("-12.5"),
+            Some(Cow::Borrowed("-12.5"))
+        ));
+        assert!(matches!(decimal_form("12.50"), Some(Cow::Owned(_))));
+    }
+
+    #[test]
+    fn an_exponent_out_of_range_is_not_a_number() {
+        assert_eq!(decimal("100e9223372036854775806"), None);
+        assert_eq!(decimal("1e-9223372036854775808"), None);
+    }
 }

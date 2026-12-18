@@ -650,7 +650,7 @@ impl Manager {
         let events = self.events.clone();
         let trace = self.shared_trace(connection);
         self.runtime.spawn(async move {
-            let ((columns, notes), foreign_keys, referencing) =
+            let ((columns, notes), foreign_keys, referencing, comment) =
                 match binding.pool.acquire_traced(trace).await {
                     Ok(mut lease) => {
                         let session = lease.session();
@@ -659,18 +659,19 @@ impl Manager {
                             let columns = session.read_noted_columns(schema, name).await;
                             // A failure here only costs the suggestions of `JOIN` and the
                             // key navigation.
-                            let (keys, referencing) = match &columns {
+                            let (keys, referencing, comment) = match &columns {
                                 Ok(_) => (
                                     session.read_foreign_keys(schema, name).await,
                                     session.read_referencing_keys(schema, name).await,
+                                    session.read_relation_comment(schema, name).await,
                                 ),
-                                Err(_) => (Ok(Vec::new()), Ok(Vec::new())),
+                                Err(_) => (Ok(Vec::new()), Ok(Vec::new()), Ok(None)),
                             };
-                            (columns, keys, referencing)
+                            (columns, keys, referencing, comment)
                         };
                         let limit = binding.settings().sql_timeout;
                         match within_limit(limit, read).await {
-                            Ok((columns, keys, referencing)) => {
+                            Ok((columns, keys, referencing, comment)) => {
                                 lease.release().await;
                                 let columns = match columns {
                                     Ok((columns, notes)) => (Ok(columns), notes),
@@ -682,12 +683,14 @@ impl Manager {
                                     columns,
                                     keys.unwrap_or_default(),
                                     referencing.unwrap_or_default(),
+                                    comment.ok().flatten(),
                                 )
                             }
                             Err(failure) => (
                                 (Err(failure.one_line()), Vec::new()),
                                 Vec::new(),
                                 Vec::new(),
+                                None,
                             ),
                         }
                     }
@@ -699,6 +702,7 @@ impl Manager {
                             (Err(Failure::from(error).one_line()), Vec::new()),
                             Vec::new(),
                             Vec::new(),
+                            None,
                         )
                     }
                 };
@@ -710,6 +714,7 @@ impl Manager {
                     notes,
                     foreign_keys,
                     referencing,
+                    comment,
                 })
                 .await;
         });

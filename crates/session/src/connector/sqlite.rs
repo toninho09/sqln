@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::ConnectError;
-use crate::catalog::{Columns, Relation, RelationKind};
+use crate::catalog::{ColumnNote, Columns, Relation, RelationKind};
 use crate::sql::{Dialect, quote_identifier};
 
 /// Where a SQLite database lives.
@@ -120,8 +120,19 @@ pub fn triggers_sql(schema: &str) -> String {
     )
 }
 
-/// The columns of a relation. `?1` is the relation and `?2` is the schema.
-pub const COLUMNS_SQL: &str = "SELECT name FROM pragma_table_info(?1, ?2)";
+/// The columns of a relation: the name, the declared type, and the place in the
+/// primary key, or 0. `?1` is the relation and `?2` is the schema.
+pub const COLUMNS_SQL: &str = "SELECT name, type, pk FROM pragma_table_info(?1, ?2)";
+
+/// The note of a column of `COLUMNS_SQL`: its declared type, and true when the column
+/// is part of the primary key. SQLite keeps no comment.
+pub fn column_note(kind: String, primary: bool) -> ColumnNote {
+    ColumnNote {
+        detail: kind,
+        primary,
+        ..ColumnNote::default()
+    }
+}
 
 /// The keys that leave a relation: the number, the other table, the column of the
 /// relation, and the column of the other table. A key without target columns reads the
@@ -157,5 +168,6 @@ pub fn relation(name: String, kind: &str) -> Relation {
         foreign_keys: Vec::new(),
         referencing: Vec::new(),
         notes: Vec::new(),
+        comment: None,
     }
 }

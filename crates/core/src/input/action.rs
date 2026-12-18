@@ -39,6 +39,10 @@ pub enum Action {
     OpenStatementRuns,
     /// Opens an external `.sql` file as a console: a copy, or a link that saves to it.
     OpenSqlFile,
+    /// Opens the global search with the snippets, to insert one at the cursor.
+    InsertSnippet,
+    /// Saves the selected text of the editor as a snippet.
+    SaveSnippet,
     OpenSessions,
     /// Opens the sessions that wait for a lock, with the sessions that hold it.
     OpenLocks,
@@ -54,6 +58,11 @@ pub enum Action {
     OpenCompare,
     /// Follows a key of the row of the cursor of a table tab.
     FollowKey,
+    /// Lists the views, routines, keys, consoles, and snippets that use the table or
+    /// the column under the cursor.
+    WhereUsed,
+    /// Shows the columns of the table under the cursor in a window.
+    PeekObject,
     ExplorerCommands,
     ContextCommands,
     EditorSave,
@@ -85,6 +94,8 @@ pub enum Action {
     Quit,
     NextTab,
     PreviousTab,
+    NavigateBack,
+    NavigateForward,
     ToggleNavigator,
     ChooseSchema,
     ReloadConfig,
@@ -113,6 +124,7 @@ pub enum Action {
     NavigatorStructure,
     NavigatorDiagram,
     NavigatorCompare,
+    NavigatorTableForm,
     NavigatorSessions,
     NavigatorLocks,
     NavigatorQueries,
@@ -142,12 +154,17 @@ pub enum Action {
     GridClearSelection,
     GridCopy,
     GridCopyAs,
+    GridFormat,
     GridOpenValue,
     GridOpenRow,
     GridProfile,
     GridChart,
     GridView,
     ChartColumns,
+    /// Shows the chart in the next chart type that fits its columns.
+    ChartKind,
+    /// Shows all the hidden series of the chart.
+    ChartShowAll,
     ChartServerCount,
     GridComparePrevious,
     /// Runs the statement of the result on another connection, then compares the rows.
@@ -156,6 +173,16 @@ pub enum Action {
     GridNarrow,
     GridWiden,
     GridAutoWidth,
+    /// Freezes the columns up to the cursor column. The same column again stops it.
+    GridFreezeColumns,
+    /// Hides the cursor column in the view.
+    GridHideColumn,
+    /// Shows all the hidden columns again in the order of the table.
+    GridShowColumns,
+    GridMoveColumnLeft,
+    GridMoveColumnRight,
+    /// Adds a column for each key of the JSON objects of the cursor column, in a new tab.
+    GridExpandJson,
     GridCloseResult,
     GridPreviousResult,
     GridNextResult,
@@ -184,6 +211,8 @@ pub enum Action {
     GridCancelQuery,
     GridEndSession,
     GridFollowKey,
+    /// Shows the row that a key of the row of the cursor reaches, in the row window.
+    GridPeekKey,
     GridFilterValue,
     GridExcludeValue,
     CompareScript,

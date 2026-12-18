@@ -11,8 +11,8 @@ use tokio_postgres::{Client, SimpleQueryMessage};
 
 use super::*;
 use crate::catalog::{
-    Catalog, Columns, ForeignKey, KeyColumn, Relation, RelationKind, RelationRef, Schema,
-    add_objects, group_foreign_keys,
+    Catalog, ColumnNote, Columns, ForeignKey, KeyColumn, Relation, RelationKind, RelationRef,
+    Schema, add_objects, group_foreign_keys,
 };
 use crate::grid::RowWriter;
 use crate::sink::{Flow, ResultSink};
@@ -430,6 +430,7 @@ impl CatalogRead for PostgresSession {
                     foreign_keys: Vec::new(),
                     referencing: Vec::new(),
                     notes: Vec::new(),
+                    comment: None,
                 });
             }
         }
@@ -452,24 +453,52 @@ impl CatalogRead for PostgresSession {
         schema: &str,
         relation: &str,
     ) -> Result<Vec<String>, ExecError> {
-        let command = crate::limited::limited(super::super::relation_command(
-            COLUMNS_SQL,
-            schema,
-            relation,
-        ));
-        let rows = crate::trace::observe(
-            self.trace.clone(),
-            command,
-            self.client.query(COLUMNS_SQL, &[&schema, &relation]),
-        )
-        .await
-        .map_err(|error| exec_error(&error, COLUMNS_SQL))?;
-        rows.iter()
-            .map(|row| {
-                row.try_get(0)
-                    .map_err(|error| ExecError::new(describe(&error)))
-            })
-            .collect()
+        Ok(self.read_noted_columns(schema, relation).await?.0)
+    }
+
+    /// Each note holds the type of the column and its comment.
+    async fn read_noted_columns(
+        &mut self,
+        schema: &str,
+        relation: &str,
+    ) -> Result<(Vec<String>, Vec<ColumnNote>), ExecError> {
+        let rows = self.read_relation(COLUMNS_SQL, schema, relation).await?;
+        let field = |row: &tokio_postgres::Row, index| {
+            row.try_get::<_, Option<String>>(index)
+                .map(Option::unwrap_or_default)
+                .map_err(|error| ExecError::new(describe(&error)))
+        };
+        let (mut columns, mut notes) = (Vec::new(), Vec::new());
+        for row in &rows {
+            columns.push(field(row, 0)?);
+            notes.push(ColumnNote {
+                detail: field(row, 1)?,
+                values: Vec::new(),
+                comment: field(row, 2)?,
+                primary: row
+                    .try_get::<_, Option<bool>>(3)
+                    .map_err(|error| ExecError::new(describe(&error)))?
+                    .unwrap_or(false),
+            });
+        }
+        Ok((columns, notes))
+    }
+
+    async fn read_relation_comment(
+        &mut self,
+        schema: &str,
+        relation: &str,
+    ) -> Result<Option<String>, ExecError> {
+        let rows = self
+            .read_relation(RELATION_COMMENT_SQL, schema, relation)
+            .await?;
+        let comment = match rows.first() {
+            Some(row) => row
+                .try_get::<_, Option<String>>(0)
+                .map_err(|error| ExecError::new(describe(&error)))?,
+            None => None,
+        };
+        Ok(comment.filter(|comment| !comment.is_empty()))
     }
 
     async fn read_foreign_keys(
@@ -492,21 +521,31 @@ impl CatalogRead for PostgresSession {
 impl PostgresSession {
     /// Reads the keys of a key query: the name, the schema and the name of the other
     /// table, the column of the relation, and the column of the other table.
+    /// Runs a catalog query with the schema and the name of a relation as its parameters.
+    async fn read_relation(
+        &self,
+        sql: &str,
+        schema: &str,
+        relation: &str,
+    ) -> Result<Vec<tokio_postgres::Row>, ExecError> {
+        let command =
+            crate::limited::limited(super::super::relation_command(sql, schema, relation));
+        crate::trace::observe(
+            self.trace.clone(),
+            command,
+            self.client.query(sql, &[&schema, &relation]),
+        )
+        .await
+        .map_err(|error| exec_error(&error, sql))
+    }
+
     async fn read_keys(
         &self,
         sql: &str,
         schema: &str,
         relation: &str,
     ) -> Result<Vec<ForeignKey>, ExecError> {
-        let command =
-            crate::limited::limited(super::super::relation_command(sql, schema, relation));
-        let rows = crate::trace::observe(
-            self.trace.clone(),
-            command,
-            self.client.query(sql, &[&schema, &relation]),
-        )
-        .await
-        .map_err(|error| exec_error(&error, sql))?;
+        let rows = self.read_relation(sql, schema, relation).await?;
         let pairs = rows.iter().map(|row| {
             Ok(KeyColumn {
                 key: row.try_get(0)?,

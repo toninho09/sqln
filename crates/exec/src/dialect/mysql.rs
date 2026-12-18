@@ -238,4 +238,39 @@ impl CatalogSql for MySql {
             "SELECT TABLE_NAME AS relation,COLUMN_NAME AS column_name,COLUMN_COMMENT AS comment FROM information_schema.COLUMNS WHERE TABLE_SCHEMA={literal} UNION ALL SELECT TABLE_NAME,NULL,TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA={literal}"
         ))
     }
+
+    /// MySQL and MariaDB keep no dependency of a view: each object matches by its text.
+    fn usage_sql(&self, names: &crate::usage::UsageNames) -> Option<String> {
+        let part = |kind: &str, table: &str, schema: &str, name: &str, body: &str| {
+            let text = super::postgres::text_condition(names, &format!("{body} REGEXP "))?;
+            let user = format!(sqln_sql::mysql_user_schemas!("{}"), schema);
+            Some(format!(
+                "SELECT '{kind}' AS kind, {schema} AS schema_name, {name} AS name, 'text' AS found FROM information_schema.{table} WHERE {user} AND {text}"
+            ))
+        };
+        let views = part(
+            "view",
+            "VIEWS",
+            "TABLE_SCHEMA",
+            "TABLE_NAME",
+            "VIEW_DEFINITION",
+        )?;
+        let routines = part(
+            "routine",
+            "ROUTINES",
+            "ROUTINE_SCHEMA",
+            "ROUTINE_NAME",
+            "ROUTINE_DEFINITION",
+        )?;
+        let triggers = part(
+            "trigger",
+            "TRIGGERS",
+            "TRIGGER_SCHEMA",
+            "TRIGGER_NAME",
+            "ACTION_STATEMENT",
+        )?;
+        Some(format!(
+            "{views} UNION ALL {routines} UNION ALL {triggers} ORDER BY 1, 2, 3"
+        ))
+    }
 }

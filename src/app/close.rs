@@ -6,6 +6,7 @@ use super::{App, DialogAction, Screen};
 use crate::connector::{TransactionCommand, TransactionState};
 use crate::console::{AfterTransaction, Signal};
 use crate::exec::ConsoleId;
+use crate::grid::printable;
 use crate::store::config::DEFAULT_BELL_AFTER_SECONDS;
 use crate::ui::text;
 
@@ -43,6 +44,21 @@ impl App {
             }
             Signal::TransactionChanged => self.on_transaction_changed(id),
             Signal::TransactionFailed(message) => self.on_transaction_failed(id, &message),
+            Signal::RowLimitPassed { rows, limit } => {
+                let after = AfterTransaction::Stay;
+                let rollback = DialogAction::Transaction(id, TransactionCommand::Rollback, after);
+                let commit = DialogAction::Transaction(id, TransactionCommand::Commit, after);
+                let name = self.console_connection_name(id);
+                // The first option is the answer of Esc, and it keeps the database as it was.
+                self.show_dialog(
+                    text::TITLE_ROW_LIMIT,
+                    text::row_limit_passed(&name, rows, limit),
+                    vec![
+                        (text::OPTION_ROLLBACK, rollback),
+                        (text::OPTION_COMMIT, commit),
+                    ],
+                );
+            }
         }
     }
 
@@ -59,6 +75,16 @@ impl App {
         self.view.notice.bell |= seconds > 0 && long;
     }
 
+    /// Returns the name of the connection of a console, without control characters.
+    fn console_connection_name(&mut self, id: ConsoleId) -> String {
+        let connection = self
+            .console_by_id(id)
+            .and_then(|console| console.connection);
+        connection
+            .and_then(|connection| self.connection(connection))
+            .map_or_else(String::new, |item| printable(item.plain_name()))
+    }
+
     fn console_name(&mut self, id: ConsoleId) -> String {
         self.console_by_id(id)
             .map_or_else(String::new, |console| console.name.clone())
@@ -71,12 +97,18 @@ impl App {
         if console.transaction != TransactionState::None {
             return;
         }
-        let Some((_, after)) = console.pending_transaction.take() else {
+        let Some((command, after)) = console.pending_transaction.take() else {
             return;
         };
         match after {
             AfterTransaction::Close => self.close_step(id),
             AfterTransaction::UseAutocommit => console.manual = false,
+            AfterTransaction::Stay => {}
+        }
+        if command == TransactionCommand::Rollback
+            && let Some(job) = self.agent_job_for_transaction(id)
+        {
+            self.fail_agent_job(&job, text::AGENT_ROW_LIMIT_ROLLED_BACK);
         }
     }
 

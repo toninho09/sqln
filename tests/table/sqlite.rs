@@ -56,7 +56,12 @@ fn sqlite_keeps_a_comment_in_the_filter_from_removing_the_limit() {
 
 #[test]
 fn sqlite_sorts_by_a_click_on_the_header() {
-    let mut f = Fixture::sqlite("real-click", &numbered(20), Settings::default());
+    let mut f = Fixture::sqlite_sorted(
+        "real-click",
+        &numbered(20),
+        Settings::default(),
+        HeaderSort::Database,
+    );
     f.open_table("t");
     let (column, row) = f.locate_below("[Apply filters]", "name");
     f.click(column, row);
@@ -64,9 +69,23 @@ fn sqlite_sorts_by_a_click_on_the_header() {
     assert_eq!(ids(&f)[0], "1");
     assert_eq!(ids(&f)[1], "10", "text order");
     let (column, row) = f.locate_below("[Apply filters]", "name");
-    f.click(column, row);
+    f.click_header_again(column, row);
     f.loaded();
     assert_eq!(ids(&f)[0], "9");
+}
+
+#[test]
+fn a_header_click_orders_the_loaded_rows_without_a_new_read() {
+    let mut f = Fixture::sqlite("memory-click", &numbered(20), Settings::default());
+    f.open_table("t");
+    let reads = f.app.table().unwrap().applied_order().to_owned();
+    let (column, row) = f.locate_below("[Apply filters]", "name");
+    f.click(column, row);
+    assert!(!f.app.table().unwrap().is_busy(), "no new read starts");
+    assert_eq!(f.app.table().unwrap().applied_order(), reads);
+    assert_eq!(ids(&f)[0], "1");
+    assert_eq!(ids(&f)[1], "10", "text order");
+    f.assert_sees("name ↑ │");
 }
 
 #[test]

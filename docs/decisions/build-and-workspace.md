@@ -4,6 +4,57 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Agent commands — 2026-12-17
+
+The owner asked for commands that make the work of agents simpler. Agents compiled the workspace to check a document change, wrote decision anchors by hand, and missed stale documents after a change.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Document checks | `make lint-docs` runs `scripts/check-doc-paths.sh`, `scripts/check-skills.sh`, `scripts/check-doc-links.sh`, and `scripts/decisions-index.sh --check`. `make lint` runs `make lint-docs`, so the list is in one place. | Run `make lint` for a change of documents only. | `make lint` compiles the workspace for Clippy; the document checks take about 2 s. |
+| New decision | `scripts/new-decision.sh <area> "<title>" [--partly "<older heading>"]` adds the section with the date of today, an empty table, and TODO lines at the top of the area file. With `--partly` it adds or extends "Partly replaced by" under the older heading, with the anchor rule of `scripts/decisions-index.sh`. Then it writes `docs/DECISIONS.md` again. | Write the section and the anchor by hand. | Agents read the area file to copy the form and wrote wrong anchors. |
+| Unfilled decision | `scripts/decisions-index.sh --check` fails while a line of `docs/decisions/` starts with `TODO` or `\| TODO \|`. | No check. | `make check` catches a decision that the script added and nobody filled. |
+| Stale documents | `make doc-impact [BASE=<ref>]` runs `scripts/doc-impact.sh`. It lists the documents that name a changed file, the sections of `docs/FEATURE-MAP.md` whose `Files:` line names it or its folder, and the documents of a short list of path rules (keys, settings, command line, drawing, languages, version, new file, new skill). It marks the documents that the change already edits. | A table that the agent reads and matches by hand. | The documents already name their files, so a search finds most of them; the table only keeps the rows that depend on what the change does. |
+| Filters | `BASE=<ref>` compares with a branch or a commit. `PATHS="<path> ..."` keeps the changed files in these files or folders. `USER_DOCS=1` leaves out `AGENTS.md`, `docs/AGENT-REFERENCE.md`, and `.agents/skills/`. "(changed)" still looks at all the changed files. | One list for the whole tree. | A long branch lists many documents; the filters show the documents of one step or only the guides for users. |
+| Advice only | `make doc-impact` never fails and is not part of `make check`. | Fail when a listed document did not change. | Many listed documents need no edit; a failure would force edits without a reason. |
+| Decisions of a word | `scripts/decisions-for.sh [--list] <text>...` lists the decision sections that name a setting, a key, an action, or a word: file, heading, count of lines, "partly replaced", and the first line. The sections whose heading names the text come first | Open the area file and search in it | An area file has 30–40 KB, and a task needs one section of it. A common word such as "stop" names table rows in about 10 files; in the fifth dry run, the decision of the subject was not in the first 15 lines. |
+| Decisions in doc-impact | `make doc-impact` lists the decision sections that name an action of the key catalog or a setting of the configuration that the diff changes, as "read: names" | A list of decisions in each skill | The names come from the diff, so the list stays correct without edits. |
+| Repeated test | `make repeat-test F=<test> [P] [T] [N=20]` builds one time, runs the test `N` times, counts the failures, and prints the first failure | Run `make test` many times by hand | A test that failed only sometimes (the `(loading)` suffix of `tests/persist/themes.rs`) had no proof of the failure or of its fix. |
+| Screenshot failures | Each scenario writes into its own folder. A failure names the scenario and its last shot; the images of the other scenarios change; the check of images without a scenario does not run after a failure | Stop at the first failure and change no image | A failure lost the images of the scenarios that passed and did not say where the keys went wrong. |
+
+## Agent skills in .agents/skills — 2026-12-17
+
+An agent that adds a feature read `AGENTS.md`, `docs/FEATURE-MAP.md`, `docs/AGENT-REFERENCE.md`, large decision files, and the code to find the same short list of files each time. The owner asked for recipes that make the agent read less, in a layout that pi and other harnesses find.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Folder | `.agents/skills/<name>/SKILL.md` | `.claude/skills/` only | pi, Codex, Cursor, Gemini CLI, OpenCode, and Copilot read `.agents/skills/`. |
+| Claude Code | `.claude/skills` is a relative symlink to `../.agents/skills`, tracked by git | A copy of each skill | One source; Claude Code reads only `.claude/skills`. |
+| Size of a skill | One skill per recipe: `add-setting`, `add-key`, `add-screen`, `add-database`, `add-cli-option`, `add-export-format`, `add-text`, `dialect-feature`, `fix-bug`, `write-decision`, `update-screenshots`, `deliver` | Two large skills by task phase | The harness loads only the skill that matches, so the agent reads one short recipe. |
+| Content of a skill | Exemplar, steps with files and functions, tests, documents, decision headings, and a stop rule; `SKILL.md` at most 4 KB, more text in `references/` | Free text | The agent reads one example and the exact files, and not the area. |
+| Frontmatter | Only `name` (the folder name) and `description` (at most 300 characters) | Fields of one harness | Each harness reads these two fields. |
+| One source | "Decision records", "Documentation", "Makefile commands", and "Integration tests" move from `docs/AGENT-REFERENCE.md` to skills `write-decision` and `deliver`; `docs/AGENT-REFERENCE.md` keeps "Rules in detail" and "Module map", with one line for each moved section | A copy in both places | A copy goes stale. |
+| Check | `scripts/check-skills.sh` in `make lint` checks the format, the symlink, that the Skills table of `AGENTS.md` lists each skill, that each skill name in `AGENTS.md` and in the skills exists, and that each symbol in backticks of a skill is in the code; `scripts/check-doc-paths.sh` checks the paths of the skills | No check | A moved file or a broken skill fails `make lint`. |
+| Skill or map | A task with a skill skips `docs/WHERE-TO-START.md` and `docs/FEATURE-MAP.md`; `docs/WHERE-TO-START.md` keeps only the areas without a skill | Read the map for each task | A dry run read the 10 KB map although the skill gave the files. |
+| Map | `'## Map'` of `docs/FEATURE-MAP.md` lists the number and the name of each feature; the "Files:" line of its section lists the files. `scripts/check-doc-paths.sh` fails when a row and its section heading differ | The files in the map and in each section | One place for each file list, and the map drops from 10 KB to 1.3 KB. The check keeps the map name usable to print the section. |
+| Rules in detail | Interface rules in `.agents/skills/add-screen/references/interface.md`, test rules in `.agents/skills/deliver/references/tests.md`, dialect rules in skill `dialect-feature`; `docs/AGENT-REFERENCE.md` keeps architecture, execution, and safety | All rules in one 3.9 KB section | An agent reads only the rules of its area, and a skill gives them without one more document. |
+| Code search | Search, also with codegraph, with the exact symbol and file names of the skill or the section; search text with `git grep -n --untracked` | Search by a description of the task or by common words; `grep -r` | A search by description in the first dry run returned about 55 KB of files that did not apply. In the second dry run, the words `grid` and `console` still returned about 20 KB of such files, and `grep -r` matched the generated files of `book/`. In the fifth dry run, the shared type `SessionSignal` (33 callers) returned about 15 KB of Kafka, tunnel, and token code; so prefer the driver type or the exact function. |
+| Fix of a skill | A task that finds a wrong or missing step of a skill fixes the skill in the same change, and the final reply names it | A review of the skills at times | A dry run found missing steps in `add-setting` that only a review saw. |
+| Codegraph size | Give codegraph `maxFiles` 3 or 4, and one question per call | No limit | In the second dry run, codegraph returned about 46 KB, and about 20 KB did not apply. |
+| No grep -r in skills | `scripts/check-skills.sh` fails when a skill uses `grep -r` | A rule in `AGENTS.md` only | A skill is copied as it is; a wrong command repeats in each task. |
+| Skill fix-bug | Steps: find the code, check the decisions with `scripts/decisions-for.sh`, write the regression test first, fix in the lowest crate, prove a flaky fix with `make repeat-test` | No skill for a bug | A bug fix is the most common task. |
+| Chart view row | `docs/WHERE-TO-START.md` has a row for the chart view and the chart panel | Only the results grid row | The chart has its own files and decisions. |
+| Where to start file | The table of areas and the map rule move from `AGENTS.md` to `docs/WHERE-TO-START.md`; `AGENTS.md` keeps one line to it and the code search rule | The table in `AGENTS.md` | Each agent reads all of `AGENTS.md`. In the fourth dry run, an agent with a skill read the table (about 2.5 KB) and did not use it. `AGENTS.md` goes from 7.9 KB to 5.7 KB. After the fifth dry run, the execution row names `crates/<driver>/src/`, where the cancel and the reset of each database live, and the map rule gives the `scripts/doc-section.sh` command, because `docs/FEATURE-MAP.md` has 73 KB. |
+
+## Bench profile with thin LTO — 2026-12-16
+
+`cargo bench` built the 4 benches and the `sqln` binary with the release profile: fat LTO and 1 codegen unit. Each link joins the full graph of 652 packages into one module, in one thread. Four links at the same time on a computer with 8 GB of RAM used 5.9 GB of swap, and each link had 22 % of the processor after 34 minutes. The user chose a `bench` profile with thin LTO.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Bench profile | `[profile.bench]` with `lto = "thin"`. `codegen-units = 1` and `strip` come from the release profile | Keep fat LTO and run the links in sequence (`cargo bench -j 1`) | The user chose a build of the benchmarks with less time and memory. A measure of `benches/` is a little different from a measure of a release build, so a document says "bench build" when it gives a number of a benchmark |
+| Release profile | No change: fat LTO | Thin LTO for the release | The decision of 2026-11-20 stays |
+| Latency tests | `make bench` keeps `cargo test --release` for `tests/latency.rs` | `--profile bench` | The latency tests measure the release build. They need one fat LTO link only |
+
 ## Integration tests one group at a time in the CI — 2026-12-08
 
 The CI started all the services with their TLS endpoints at the same time, and `loki-tls` never became healthy: the wget of the Loki image is BusyBox 1.36, and its TLS handshake with the server fails. The user asked to run the tests of each group in sequence, as `make test-integration` does on the computer of a developer.

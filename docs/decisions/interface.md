@@ -4,6 +4,142 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Where used and the column window — 2026-12-18
+
+The owner asked to see what uses a table or a column before a change, and to see the columns of a table without leaving the editor. The plan approved the sources, the keys, and the window.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Where used key | `whereUsed` (`Ctrl+W u`, global) acts on the name under the cursor of the editor, or on a table, view, or column row of the explorer. | A key of the explorer only | Both places name tables. |
+| Sources | The views, routines, and triggers of the database; the keys of other tables from the catalog; the saved consoles of the connection; the snippets. | The database only | A rename breaks the saved texts too. |
+| Database query | PostgreSQL: views through `pg_depend` and `pg_rewrite` (with the column number for a column), routines by a text match of `prosrc` (a trigger function is a routine). MySQL and MariaDB: a text match of `VIEW_DEFINITION`, `ROUTINE_DEFINITION`, and `ACTION_STATEMENT`. SQLite: a text match of `sqlite_schema.sql`. Other databases: keys and files only. A text match shows `(text match)`. | A text match of all | The PostgreSQL dependencies are exact for views. |
+| Files | A whole word, case ignored. A column counts only when the text names its table too. A console over 256 KiB is skipped. | A part of a word | `orders` must not find `orders_old`. |
+| Window | One list that fills while the sources answer, with rows such as `view public.v_orders`, `routine public.total_of (text match)`, `fk public.items(order_id) → orders(id)`, `console reports.sql:12`, and `snippet top-orders`. Without a row it closes with "No view, routine, key, console, or snippet uses {name}." | A wait for all the sources | The first rows show at once. |
+| Enter | A view, a routine, or a trigger opens its DDL; a key opens the table tab; a console opens at the line; a snippet opens in a new console. | Run the object | Nothing runs from the window. |
+| Column window | `peekObject` (`Ctrl+W K`) shows the columns of the table under the cursor in a read-only window: name, type, `PK`, `FK → target`, and the first line of the comment. A column puts the cursor on its line. Missing columns are read first. Arrows, `j`, and `k` scroll, `Enter` opens the table tab, and `Esc` closes. | A tab | A look at the columns must keep the editor. |
+
+## Read-only key of auto-refresh — 2026-12-18
+
+A table on a read-only connection could not read its primary key, so the changed cells compared by position. The owner approved reading the key on a read-only table too.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Read-only table | `read_refresh_key` allows a read-only table (not a view) and reads the primary key metadata | Match by position only | A new first row moves every position |
+| Permission | Only `Job::Inspect` with the refresh flag passes the read-only refusal of edit jobs; every other edit job still refuses | Allow all metadata jobs | Edits stay refused |
+
+## Table form protections — 2026-12-18
+
+The review found that complex indexes blocked the form, a rename to a removed column made invalid DDL, and a SQLite rebuild lost checks, triggers, or generated columns. The owner approved protecting complex indexes and refusing unsafe SQLite changes.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Complex indexes | An index with an expression, a method other than btree, a WHERE clause, opclass, prefix, sort order, or collation stays read-only; edit and flag keys refuse with the reason, `d` still drops it, and the base definition is reused when untouched | Recreate the index from its columns | Recreating loses attributes |
+| Removed names | A column cannot take the original name of a column removed in the same form | Rename before the drop | The database refuses the duplicate name |
+| CHECK constraints | Removing a column named by a CHECK on MySQL or PostgreSQL is refused | Drop the check | The check is not an edited part of the form |
+| SQLite refusal | A rebuild or column drop that would lose a CHECK, COLLATE, trigger, or generated column is refused with the reason before the console opens | Comment-only warning | The DDL must not lose objects silently |
+| Read | Each dialect reads one table with filtered queries (`compare_table_sql`) | Read the whole schema | A large schema waits and keeps memory |
+
+## Table form — 2026-12-17
+
+Partly replaced by [Table form protections — 2026-12-18](#table-form-protections--2026-12-18).
+
+The owner asked for a form that changes the columns, the primary key, the indexes, and the foreign keys of a table, or makes a new table. The form writes the DDL in a new console and runs nothing.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Window | A modal window over the screen, like the transfer form | A new tab | A tab needs a new kind in each tab list, close, visit, and draw path; the form is short work that ends in a console |
+| Open | `T` in the explorer, the row menu "Table form", and the palette; a table or a column row changes its table; a schema or a connection row makes a new table | Two commands "Alter table" and "New table" | One key; the row tells which form |
+| Schema of a new table | The schema of the row; for a connection, its saved schema, else the schema of the session, else `main` for SQLite; else a refusal with the reason | Ask for the schema in the form | The explorer already shows the schemas |
+| Sources | PostgreSQL, MySQL, MariaDB, and SQLite, the dialects of the schema compare; another source and a view get a refusal with the reason | Each SQL source | The form reuses the model and the DDL writer of the schema compare |
+| Read | The read of the schema compare in a temporary task of the pool, like "Show DDL" | A read on the interface thread | The interface never waits for the database |
+| Parts | Columns (name, type, NULL, key, default), indexes (name, unique, columns), foreign keys (name, columns, target table, target columns, on delete) | Checks, triggers, and comments | The owner asked for these parts; the other constraints of the table stay as they are |
+| SQLite key name | A SQLite foreign key shows `(no name)`; its name cell refuses an edit with the reason, and a refusal names the key by its place (`Foreign key 2`) | The number that SQLite reads (`0`, `1`) | SQLite keeps no name for a foreign key; the number only matches the keys of the read |
+| Rename | Each column keeps its first name; a new name gives `ALTER TABLE … RENAME COLUMN` before the other changes, and the indexes and foreign keys of the form follow the new name | A drop and an add | A drop loses the data of the column |
+| Order | `Alt+Up` and `Alt+Down` move a column of a new table; a table that exists refuses with the reason | A rebuild to move a column | The database adds a column at the end; a rebuild for an order is a large change |
+| DDL | `compare::schema::diff` of the changed model and the read model, then `compare::ddl::alter_script`; SQLite gets the rebuild of the schema compare when `ALTER TABLE` cannot do the change | A second DDL writer | One writer for the schema compare and the form |
+| Write | `Ctrl+S` or "Write DDL" checks the form, explains the first problem, and opens the script in a new console of the connection; nothing runs | Run the script from the form | The user reads the DDL first; the run protection of the console applies |
+| Close | `Esc` closes; with changes, the first `Esc` shows that a second `Esc` discards them | A confirmation window | A short way back, with a clear warning |
+| Mouse | A click on a cell moves the focus; a second click or a click on a button works as `Enter` | Keys only | The interface supports the mouse |
+
+## Demo database — 2026-12-17
+
+The owner asked for a way to try SQLN without a database: `sqln --demo` opens a SQLite shop database and a guide console with commented steps.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Command | `sqln --demo`, alone or with `--project`; a target, `--connection`, `--script`, or `--execute` is refused with the reason | A palette command | A first try starts from the shell, before any connection exists |
+| File | `demo.db` in the global folder, created from an embedded script when it does not exist; an existing file stays | A new file at each start | The changes of the user stay; a deleted file comes back at the next `--demo` |
+| Data | Customers, products, orders, and order items with foreign keys; 2000 orders over 12 months from fixed formulas | Random data | The same rows at each creation, and enough months for charts and grouped bars |
+| Creation | The SQLite driver crate writes a temporary file, then renames it; a build without SQLite refuses | rusqlite in the application crate | Driver types stay in their driver crate; a failure leaves no half file |
+| Connection | A session target named `demo`; nothing goes to `config.json` | A saved connection | A demo must not change the saved work of the user |
+| Guide | The first console gets the guide text; nothing runs. The keys come from the key map of the user | Fixed key names | A custom key map and the Vim mode show the keys that work |
+
+## Back and forward through tabs — 2026-12-17
+
+The owner asked to go back to the tab before a jump, such as a foreign key jump with `F`, and forward again. The first and last column keys of the grid move to make room.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Keys | `Alt+Left` goes back and `Alt+Right` goes forward, region Global, in both modes. Palette commands **Go back to the previous tab** and **Go forward to the next tab of the history**, and the `Ctrl+W` prefix keys `o` and `i` | A new prefix key only | User choice. Browsers use the same keys |
+| Grid columns | `Home` and `End` go to the first and the last column; Vim mode keeps `0` and `$` | `Alt+Left`/`Alt+Right` on the grid | User choice: the arrows with `Alt` go to the history |
+| Editor | `Alt+Left` and `Alt+Right` stay word moves in the conventional editor | History in the editor | A word move is a frequent edit key |
+| Record | After each event, a change of the tab on screen puts the old tab on the back list and clears the forward list. Each list keeps at most 50 tabs, by their place in the order of opening | A record only on `F` | Each change of tab is a step that the user can want to undo |
+| Closed tabs | A move skips a closed tab. An empty list shows "No tab to go back to." or "No tab to go forward to." | Remove the tab from the lists on close | A skip needs no work on each close |
+| Place in a tab | Each tab keeps its cursor and scroll, so a back after `F` shows the source row | A saved cursor in the lists | The tab already keeps its view |
+
+## Changed cells after an auto-refresh — 2026-12-17
+
+Partly replaced by [Read-only key of auto-refresh — 2026-12-18](#read-only-key-of-auto-refresh--2026-12-18).
+
+The owner asked to see what an auto-refresh changed. The row key is the primary key when the tab knows it, else the row position.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Marks | A changed cell gets the diff style: hint style, underline, and `*`. A new row gets `+` in place of its number. The summary line adds "3 rows changed, 1 new, 2 gone"; a zero count leaves its part out | A color only | The marks show without colors |
+| Row key | A table tab reads the primary key in the background when the auto-refresh turns on, with the query of a cell edit. Until it arrives, and for a console result, row N compares with row N. A key that repeats keeps its first row | Position only | User choice. A new first row moves all rows, and the key still finds them |
+| Memory | Before the old rows leave, the tab keeps one hash for each cell (at most 200 000 cells). The old rows return to the budget before the new rows arrive | Keep the old table | Two copies of a large result double its memory |
+| Limit | Rows after the limit get no mark. A row that the hashes do not hold is new only when the hashes hold every old row; the gone count needs both results inside the limit | Marks on all rows | The compare runs on the interface thread at the start and at the end of the refresh, so it stays short |
+| Life | Only an auto-refresh makes marks. A manual run, a sort, an edit, or new rows change the table generation and hide the marks; the next auto-refresh replaces them | Marks until a key | The marks belong to one version of the rows |
+| Columns | When the columns change, the refresh makes no marks | Compare by column name | The cells of other columns do not match |
+
+## Ranked filter of lists — 2026-12-17
+
+The owner asked for a fuzzy match and an order by relevance in the palette and the global search. Before, a row matched when its text held each word, in the order of the items.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Match | Each word must match. Per word, the best of: the whole text, the whole first part, a prefix, a whole part, the start of a part, any place, then the letters of the word in order (`usrem` finds `user_email`). A part starts after a character that is not a letter or a digit | Only the words that a text holds | User choice: fuzzy match with ranking |
+| Letters in order | Only a filter of one word, and at most 2 characters of spread per letter | Letters in order for each word | Letters in order of short words match almost any long text |
+| Order | The score orders the rows, a lower score first. Equal scores keep the order of the items. An empty filter keeps the order of the items | A sort by name | The item order already groups the rows; a stable order keeps it |
+| Global search slices | Each new slice of rows merges into the shown rows by score, and the cursor stays on the same row | Order only at the end | The cursor must not jump while the files load |
+| Cost | Lowercase texts once per item; the match of ASCII text needs no allocation | A fuzzy library | The match is short code and needs no new dependency |
+
+## Explorer list counts and Kafka prefixes — 2026-12-17
+
+Completes "Explorer long lists and long names" below.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Count of a cut list | The row above a cut list (schema, prefix folder, group) shows `(50 of 5000)`: the items that show and all the items of the list. A list that shows all its items keeps its old note, such as `(12)`. A partial schema keeps `(partial list)` | A count in the row of more items only | User choice (suggestion 3). The size of the list shows at its start |
+| Kafka prefixes | Topics with the same text up to the first `.` go in a folder `orders. (60)` when 10 or more topics have it, as the Prometheus folders. `Features::prefix_folders` gives the schema and the character that ends a prefix | `_` or `-` as the end of a prefix | User choice (suggestion 4). `.` separates the parts of a topic name by convention |
+
+## Explorer long lists and long names — 2026-12-17
+
+Partly replaced by "Explorer list counts and Kafka prefixes — 2026-12-17".
+
+A large catalog, such as a Kafka cluster with 5 000 topics, does not fill the whole tree, and a long name shows its cut.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Long list | The relations of a schema, the metrics of a prefix folder, and the objects of a group show their first 50 items, then a row `… 4950 more` | A fixed limit of the catalog; a page of the list | User choice (step 50, all connections). One list stays short, and the other items stay one key away |
+| Row of more items | `Enter`, `Right`, or a click on the row shows the next 50 items; the cursor stays on the place of the row, so it is on the first new item | Showing all the items | A step keeps the tree short after each key |
+| Count of shown items | Not saved. It resets when the schema, the folder, or the group closes, and when the catalog reloads | A count in `config.json` | KISS: the count is a view of the moment |
+| Filter | `/` still searches the whole catalog, also the items that are not shown. Its result lists use the same step of 50. `Esc` on a hidden item opens its list up to the step that holds it | Searching only the shown items | User choice. The filter finds any item |
+| Cut name | A name that does not fit ends with `…`; the note after it (`(12)`, `(loading)`, `(view)`) and the engine mark always show | Cutting at the right edge | The cut shows, and the note keeps its meaning |
+| Full name | When the cursor row shows a cut name or a short name, the status line shows `EXPLORER  <full name>` in place of the connection, the schema, and the state; the right part stays when it fits | A tooltip; a wider panel | User choice. The status line is always on the screen |
+| Loki streams | The tree writes each stream without the `label="value"` pairs that all the streams of the list share. A stream of only shared pairs, or a list of one stream, keeps its full name | The full selector | Streams that start with the same labels looked the same |
+| Prometheus prefixes | Metrics with the same text up to the first `_` go in a folder `http_ (12)` when 10 or more metrics have it; the other metrics follow the folders. The filter shows no folders | A folder for each prefix | User choice. A folder of two metrics adds a level without a gain |
+
 ## Command entries by mouse — 2026-12-16
 
 Every command is reachable with the mouse, through the palette or through the menu of a panel.
@@ -41,6 +177,8 @@ The chart view exports SVG and the diagram SVG gains a scale.
 The decisions of this area are in 3 files, newest first: part 1 · [part 2](interface-2.md) · [part 3](interface-3.md).
 
 ## Global search — 2026-12-13
+
+Partly replaced by [Ranked filter of lists — 2026-12-17](#ranked-filter-of-lists--2026-12-17), [Snippet library — 2026-12-17](files-and-persistence.md#snippet-library--2026-12-17).
 
 | Point | Approved decision | Rejected | Reason |
 |---|---|---|---|
@@ -198,6 +336,8 @@ The user asked for more themes inspired by popular developer palettes, including
 | Order | Append the names after Nord | Reorder the existing list | Saved values stay valid, and the settings keep their current choices in place |
 
 ## Auto-refresh of the tab on screen — 2026-11-06
+
+Partly replaced by [Changed cells after an auto-refresh — 2026-12-17](#changed-cells-after-an-auto-refresh--2026-12-17).
 
 The user asks for a repetition of the current view at a fixed interval.
 

@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use tokio::sync::oneshot;
 
 use super::{ExecError, SessionContext, StatementEnd, TransactionCommand, TransactionState};
-use crate::catalog::{Catalog, ForeignKey};
+use crate::catalog::{Catalog, ColumnNote, ForeignKey};
 use crate::sink::ResultSink;
 use crate::sql::parameters::Parameter;
 use crate::trace::{self, TraceContext};
@@ -45,6 +45,15 @@ pub trait Blocking {
         relation: &str,
         trace: &Option<TraceContext>,
     ) -> Result<Vec<String>, ExecError>;
+    /// The columns with their notes. A database without notes returns none.
+    fn read_noted_columns(
+        &mut self,
+        schema: &str,
+        relation: &str,
+        trace: &Option<TraceContext>,
+    ) -> Result<(Vec<String>, Vec<ColumnNote>), ExecError> {
+        Ok((self.read_columns(schema, relation, trace)?, Vec::new()))
+    }
     /// A database without foreign keys returns none.
     fn read_foreign_keys(
         &mut self,
@@ -83,6 +92,7 @@ enum Request {
     Control(TransactionCommand, Reply<()>),
     Catalog(Reply<Catalog>),
     Columns(String, String, Reply<Vec<String>>),
+    NotedColumns(String, String, Reply<(Vec<String>, Vec<ColumnNote>)>),
     ForeignKeys(String, String, Reply<Vec<ForeignKey>>),
     ReferencingKeys(String, String, Reply<Vec<ForeignKey>>),
 }
@@ -132,6 +142,9 @@ impl Inbox {
                 }
                 Request::Columns(schema, relation, reply) => {
                     let _ = reply.send(connection.read_columns(&schema, &relation, &trace));
+                }
+                Request::NotedColumns(schema, relation, reply) => {
+                    let _ = reply.send(connection.read_noted_columns(&schema, &relation, &trace));
                 }
                 Request::ForeignKeys(schema, relation, reply) => {
                     let _ = reply.send(connection.read_foreign_keys(&schema, &relation, &trace));
@@ -205,6 +218,15 @@ impl Worker {
         relation: &str,
     ) -> Result<Vec<String>, ExecError> {
         self.ask(|reply| Request::Columns(schema.to_owned(), relation.to_owned(), reply))
+            .await
+    }
+
+    pub async fn read_noted_columns(
+        &self,
+        schema: &str,
+        relation: &str,
+    ) -> Result<(Vec<String>, Vec<ColumnNote>), ExecError> {
+        self.ask(|reply| Request::NotedColumns(schema.to_owned(), relation.to_owned(), reply))
             .await
     }
 

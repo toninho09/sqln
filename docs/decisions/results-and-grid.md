@@ -4,7 +4,152 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Selection statistics, column layout, cell time, JSON columns, and the key peek — 2026-12-18
+
+The owner asked for grid tools that make a result faster to read: numbers of a selection, a view order of the columns, a readable time, the keys of a JSON column, and the referenced row of a key without a new tab. The owner approved the keys and the rules below with the plan.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Selection statistics | A selection of 2 or more cells shows `n`, `Σ`, `avg`, `min`, and `max` on the right side of the status line, for example `n 12 · Σ 1234.5 · avg 102.9 · min 1 · max 900`. Without a number, only `n` shows. | A window with the statistics | The status line shows them without a key. |
+| Narrow status line | When the row is too narrow, the position, the data use, and the pool go first. The statistics and the other grid parts go after them, then the schema, the selected characters, and the agent. | The statistics go first | The owner approved it after the first delivery (2026-12-18): at 100 columns the statistics did not show. |
+| Masked columns | A column of **Hide columns** counts in `n` only. Its values stay out of the statistics. | Statistics of the masked values | The rule hides the values. A sum shows them indirectly. |
+| Copy with the query | **Copy as** has **Markdown with the query**: a ```` ```sql ```` block with the statement, an empty line, and the Markdown table. It is the last format, so the places of the other formats stay. It shows only when the result has a statement. The mask rules of **Copy as** apply. | A second copy key | One list keeps the formats together. |
+| Column layout keys | `z` freezes the columns up to the cursor column; `z` on the last frozen column frees them. `H` hides the cursor column. `{` and `}` move it left and right. **Show all columns** is in the palette only. The keys are the same in both modes. | `Alt+←/→` to move a column | `Alt+←/→` are the global **Back** and **Forward**. |
+| Layout scope | View only, for the session. A new run keeps the layout when the column names are the same; other names clear it. No file keeps it. The last visible column does not hide and does not freeze, and the refusal tells why. The status line shows `N columns not shown`. | Save the layout | The owner chose the session only. |
+| Copy and export of a layout | `Ctrl+C` and **Copy as** follow the view order and skip the hidden columns. **Export** writes all the columns in the database order. | Export of the view | An export file is the full result. |
+| Cell time | The grid keeps the text of the database. The status line shows the relative time of the cursor cell (`3 min ago`, `in 2 h`). The row window `r` adds `(local 2026-12-18 11:30:00 · 3 min ago)` after a time value with a zone. | Convert the grid text | The database text stays the truth. |
+| Time without a zone | No conversion. The relative time uses the zone of the machine, and the mark `no zone` shows: `(3 min ago · no zone)`. | Read it as UTC | The value has no zone; a conversion would be a guess. |
+| JSON columns | `J` on a column with JSON objects opens a new result tab in memory with the columns of the result and one `<column>.<key>` column for each first-level key, in the order of first arrival, at most 64. A string shows without quotes, a number keeps its digits, an object or array stays JSON, and a missing key or `null` is NULL. A cell over 1 MiB or with invalid JSON gives NULL keys. Nothing runs. | Change the current tab | The source result stays as the database gave it. |
+| Next level | `J` on an object column of a JSON tab adds the keys of that column as `<column>.<key>`, in a new tab. A key that is already a column stays out, so the source column of the first `J` refuses with "No loaded value of the column is a JSON object with a key that is not a column yet." | All levels at once | The owner approved it after the first delivery (2026-12-18). One level at a time keeps each tab small. |
+| JSON limits | Console results only: a table tab refuses with "A table tab does not expand JSON. Run the query in a console to expand it." A masked column refuses. The new columns use the memory limit of the results. | All levels at once | The first level keeps the tab small. |
+| Key peek | `P` in a table tab, where `F` can follow a key, reads the referenced row with `LIMIT 2` in a pool task and shows it in the row window. More than one key opens the choice of `F`. Zero rows shows "No referenced row." `Enter` opens the table tab of the row, as `F`. The run guard and the mask rules of the connection apply. | Open a tab, as `F` | A look at the row does not need a tab. |
+
+## Conditional formats of a column — 2026-12-17
+
+The owner asked for formats that show the values to look at in a grid: a color scale, negative values, and values equal to a cell. The formats stay for the session only, and they must work without colors.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Key | `M` in each grid, in both modes, and the palette command **Format column**. It opens a list for the column of the cursor: Color scale, Negative values, Values equal to this cell, Clear the format. | A form with thresholds | Four choices cover the request with one key and one list. |
+| Rule key | The column name. A new run of the same statement keeps the format of each column that stays, and drops the others. | The column place | A changed `SELECT` moves the places, and a format on the wrong column misleads. |
+| Storage | Session only. No file keeps a format. | Save in the console file | The owner chose the session only. |
+| Scale | Minimum and maximum of the loaded numbers, 5 steps. A step mark `▁▂▃▅▇` comes before each value, and the column is one cell wider for it, so the mark does not cut the value. Low steps use the hint style and the top step uses the key style. The range is calculated again only when the table generation changes. | A color per value only | The marks show the step without colors, and in the no-color theme. |
+| Negative values | Error style and bold. | Color only | Bold shows without colors. |
+| Equal values | Good-mark style and underline. The value is the full text of the cell, and NULL matches NULL. | Partial match | An exact value has one meaning. |
+| Priority | The cursor, the search, and the selection come before a format. A changed cell keeps its `*` mark before a scale mark. | A format over the cursor | The user must always see the cursor and the selection. |
+| Refusal | A scale or negative values on a column with values that are not numbers shows "The column has values that are not numbers. Use "Values equal to this cell"." | A silent skip of the text cells | The user must know why nothing changed. |
+
+## Chart grid lines by chart type — 2026-12-17
+
+The decision "Chart appearance and configuration" approved a dotted grid on the tick rows for all charts. The terminal draws it only on line and volume charts, and the SVG draws grid lines for lines and bars. The owner approved the text that follows the code.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Terminal lines and volume | A dotted grid (`·`) on the empty cells of each Y tick row | No grid | The ticks of the Y axis are rows; the dots help to read a value |
+| Terminal bars | No grid. Each row shows its label, its bar, and its full value | Dotted columns at value ticks | The horizontal bars have no value axis; a grid needs a new axis and crosses the labels and the zero column |
+| SVG | Light grid lines (`#eeeeee`) at the Y ticks of line, volume, and bar charts | The terminal rules in the SVG | The SVG bars are vertical and have a Y axis with ticks |
+
+## Hidden series: keys, count, and new run — 2026-12-17
+
+The owner chose three more improvements of the hidden series.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Keys of grouped bars | `gridUp` and `gridDown` select a series of grouped bars, and the legend marks it as it marks a series of lines. `gridOpenValue` hides or shows the selected series. The cursor stays on its bar; `gridLeft` and `gridRight` still move it | `Enter` on the bar under the cursor | The same keys as the lines; the mouse is not necessary |
+| Count | While the chart has no cursor, the footer shows the count of the series that the user hid, as `1 hidden`, for lines and bars | No count | A hidden series is easy to forget |
+| New run | A new run of the same statement place with the same columns hides the series with the same names again. A new series shows; a name that the data does not have changes nothing. In memory only, as the chosen columns | By place in the data | A name stays when the rows change the order of the series |
+| Grid view | `gridView` (`V`) keeps the names of the hidden series, and the next chart of the tab hides them again. `chartKind` (`t`) and the panel `B` make a new chart that shows all the series | Keep them also through `t` and `B` | The user goes back to the same chart; other columns give other series |
+| Show all | `chartShowAll` (`a`, both modes, palette and menu) shows all the hidden series. It is available only while the chart has a hidden series and the panel is closed. The cursor of the bars stays on its bar, and the status line shows `All series shown` | Only one series at a time | One key restores the full chart |
+| SVG note | The export writes the count of the hidden series under the legend, as `1 hidden`, after the interval of a volume | No note | The picture tells that it is not complete |
+
+## Bar legend, type status, and first interval — 2026-12-17
+
+Partly replaced by [Hidden series: keys, count, and new run — 2026-12-17](#hidden-series-keys-count-and-new-run--2026-12-17).
+
+The owner chose three improvements of the chart view from the list of the review.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Bar legend | A click on an item of the legend of grouped bars selects and hides or shows its series. The legend marks a hidden series with `·`; the bars, the value range, the cursor, and the SVG leave it out. The export of a chart with all its series hidden is refused | No click on a bar legend | The user compares fewer series |
+| Type status | `t` shows the new type in the status line, as `Chart type: Bars` | No message | The user sees which type the key chose |
+| First interval | Under **Interval**, the panel shows the label of the first interval of the chart, with the weekday for a day or a week, as `2026-12-07 (Mon)` | No example | The user sees where an interval starts before applying it |
+
+The click on the legend of the lines still selects the series.
+
+## Chart appearance and configuration — 2026-12-17
+
+Partly replaced by [Bar legend, type status, and first interval — 2026-12-17](#bar-legend-type-status-and-first-interval--2026-12-17), [Chart grid lines by chart type — 2026-12-17](#chart-grid-lines-by-chart-type--2026-12-17).
+
+The chart view showed the data poorly: full blocks only, no negative bars, three Y labels without round numbers, no axis names, and four lists in a row for `B` without a preview. The owner approved these changes in a review of the view. The text chart `b` does not change.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Bars | Blocks of 1/8 (`▏▎▍▌▋▊▉█`); a negative bar goes left of a zero axis | Full blocks only | Small differences and negative values stay visible |
+| Grouped bars | Two value columns or a series column give one line for each series under each label. The label shows on the first line only; each line has the color and the number of its series; a legend shows when there is more than one series | Stacked bars | A line for each series keeps each value readable in text |
+| Axes | Round ticks (1, 2, 5 × 10ⁿ, and round times), their count from the height and the width, a dotted grid on the tick rows, the column names as axis titles, and a title line | Minimum, middle, and maximum | Round numbers read faster |
+| Cursor | A `●` marker on the point; the footer shows the X and the value of each visible series at it. `Ctrl+C` copies the selected point without digit separators | The selected series only | One look compares the series |
+| Numbers | Setting **Chart numbers** (`chartNumbers`): thin space (default), comma, dot (decimal comma), or no separator. The axes keep the `k` and `M` suffixes; the bar values, the footer, and the SVG use the full number. Charts only | One fixed format | User choice |
+| Panel | `B` opens a panel at the right of the chart (36 columns): Type, X, Values, Series, Aggregate, Interval, Order. Each change redraws the chart. A results area under 72 columns shows the panel over the chart | A window in the middle; a strip under the chart | The chart stays in view while the user changes it |
+| Close the panel | `Enter` or **Apply** applies; `Esc` or **Cancel** restores the chart of before. A choice that makes no chart shows its reason in the panel, and `Enter` does not apply it | Apply on each change | The user can try a change and go back |
+| Column types | Each column shows its type from the first rows: time, number, or text with its count of distinct values. A column that does not fit has a `✗`, and the panel gives the reason | Names only | The user sees why a choice fails before trying it |
+| Change the type | `t` (`chartKind`, both modes, palette and menu): Line, Bars, Volume, in a loop. It skips a type that does not fit and explains when no other type fits | Only through `B` | One key tries the next view |
+| New run | A new run of the same statement place (number, plan, part) with the same columns opens in the same view (chart or grid) with the same chosen columns. It overrides **Time charts**. In memory only | Save in the console file; always keep | Other columns make the choices wrong; the file keeps SQL only |
+| Aggregate | Line and Bars: None (default), Sum, Count, Mean, Min, Max, by X and series, over the loaded rows. Count needs no value column | Aggregate in SQL only | A quick look needs no new query |
+| Interval | Only with a time X and an aggregate: Auto (default, at most 120 intervals, as the volume), Minute, Hour, Day, Week (from Monday), Month. UTC, as the axes | Local time | The axes are in UTC |
+| Bar order | Row order (default), Value (largest first; a group by its sum), Label | Row order only | A ranking needs no `ORDER BY` |
+| Volume | Does not change (Loki). The aggregate and the interval do not apply to it | One model for all types | The volume already counts per interval |
+
+The panel model is in `sqln-ui` (`chart_panel`), its drawing in `ui/chart_panel.rs`, and the key window in `src/app/modal/chart_panel.rs`.
+
+## Sort by a click on a header — 2026-12-16
+
+The owner asked for a sort by a click on a header in the console grid, with a global setting. Before this change, only the table tab sorted, with `ORDER BY` on the database.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| 1. Setting | **Header sort** in the Results section of Settings, `headerSort` in `config.json`: **Memory** or **Database** | A key or a command for each mode | The owner asked for a global choice |
+| 2. Default | **Memory**: the grid orders the loaded rows and runs no SQL | **Database** as default | The owner asked for the order in memory by default |
+| 3. Place | The console grid and the table tab. In the table tab, **Database** keeps the old `ORDER BY` read. The grid of a compare, a transfer, a structure, a Kafka topic, a MongoDB collection, and an Elasticsearch index always orders its loaded rows | Only the console | One setting gives the same behavior in both grids. A new read cannot make the rows of a compare or a transfer again, and a structure has no `ORDER BY` |
+| 4. Cycle | Ascending, descending, then the order of the read | Ascending and descending only | The third click gives back the order of the query |
+| 5. Console in **Database** | The query runs again inside `SELECT * FROM (<query>) sqln_sort ORDER BY <column> ASC|DESC`, with the same parameters, in the tab of the same number | Edit the `ORDER BY` of the query text | A wrap works for each query that reads, and the editor text does not change |
+
+Implementation decisions:
+
+- The memory order puts numbers by value first, then text, then binary values, then `NULL`. Descending reverses this, so `NULL` comes first. Equal values keep the order of the read.
+- The cursor and the search stay on their rows. The selection clears.
+- The rows of **Load more** take their place in the memory order. With pending edits, the new rows keep their place and the order stops, because edits name rows by their place.
+- A plan, a compare of two results, a live result, pending edits, and a running console refuse the sort, with the reason.
+- In **Database**, only one SQL statement that reads (`is_plain_read`) accepts the wrap. A statement that needs a question is refused, because a click does not ask.
+- The header shows `↑` or `↓`. The sorted column is 2 cells wider, so the arrow does not cut the name. A width that the user sets stays, and then the arrow stays and the name is cut.
+- In the table tab, a memory order with more pages to load shows that the order applies to the loaded rows. In the console, a memory order of a result that a limit or a stop cut shows the same note.
+- The structure grid of a table tab has no `ORDER BY`, so it always orders its loaded rows, as a compare does. A Kafka topic, a MongoDB collection, and an Elasticsearch index do the same, because a click cannot give their order (`TableTab::sorts_in_database`). Before, the click on MongoDB and Elasticsearch explained **Order**, and on Kafka it did nothing.
+- A double click on a header counts as one click, as on a cell: the second press of a double click does not skip the descending order.
+- A data compare keeps the order of the compare. Its rows come in pairs (the row of the source and its row in the target), and an order separates them. A click on its header explains this.
+- In **Database**, two columns with the same name refuse the order, because the database cannot order by one name. The status line names **Memory**.
+- In **Database**, the order belongs to one run. The end of the run, also a refusal, clears it, so a result that comes later never takes the order of an old click.
+- A memory order reads each number once. The general compare reads the number as `decimal_form` and borrows a plain text, without an allocation. A table with only numbers uses an exact integer key, scaled by the largest fraction length, and a stable radix order; the reader reads the decimal text directly without a copy. Any other table uses the general compare, which compares the two parts of each number without a search for the point. The `grid/order` steps of `benches/hot_paths.rs` order random numbers of up to 9 whole digits and 5 fraction digits. A bench build (thin LTO) orders 1,000 rows, the default row cap, in 0.05 ms, 100,000 rows in 5.2 ms, and 1,000,000 rows in 62 ms, over the target of 50 ms. The tab writes each row directly to its new place, without a sort of the places; the sort of the places took 30 ms of the 87 ms of the step before. The same steps before the radix order and the direct write, in the same build: 0.60 ms, 52 ms, and 731 ms.
+
+## Horizontal scroll bar of the grid — 2026-12-16
+
+The owner reported that a result with many columns shows no horizontal scroll bar. Before this change, the grid had only the vertical bar.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| 1. Display | The bar takes the last row of the grid only while columns are out of view | A row for the bar at all times | The same rule as the editor bar |
+| 2. Mouse | A click on the track moves the view to that place. A drag of the thumb moves the view. A cursor out of the new view moves to its nearest visible column | A bar that only shows the position | The same controls as the editor bars |
+| 3. Place | Each grid: the console, the table tab, a compare, and a transfer | Only the console | All grids use one drawing, and the horizontal wheel already works on them |
+| 4. Unit | Windows of columns: the bar counts the positions from the first column to the start of the last window, which is where the view stops | Columns of all the columns. Display width of all the columns | With columns of different widths, the last window starts before the end that the count of the columns suggests, so a bar by count leaves its thumb short of its end. The display width has no limit |
+
+Implementation decisions:
+
+- A grid with only one data row keeps that row for data and shows no bar, as the editor does.
+- A cursor that moves clears the selection, as the wheel does. A cursor that stays in the view keeps the selection.
+- The view stops at the window that ends at the last column, so the right side of the grid shows no empty space.
+- A new size of the grid ends a drag of the thumb. The bar does not run SQL and does not change a saved file.
+
 ## Mouse on the chart — 2026-12-15
+
+Partly replaced by [Chart appearance and configuration — 2026-12-17](#chart-appearance-and-configuration--2026-12-17) and [Bar legend, type status, and first interval — 2026-12-17](#bar-legend-type-status-and-first-interval--2026-12-17).
 
 The owner approved mouse gestures on the chart view of a result, and that the mouse leaves the grid under a chart.
 
@@ -118,6 +263,8 @@ The count chart of a Loki log result reads the loaded lines only, so `LIMIT` cap
 The statement is built by `sqln_lang::loki::volume_statement`. The editor text does not change.
 
 ## Charts of results — 2026-12-07
+
+Partly replaced by [Chart appearance and configuration — 2026-12-17](#chart-appearance-and-configuration--2026-12-17).
 
 The Prometheus and Loki connectors return time series and logs. A grid of samples hides the shape of a series, so the owner asks for a chart of the result, for these connectors first and for SQL results too.
 

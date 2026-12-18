@@ -449,6 +449,46 @@ fn a_data_compare_lists_the_rows_and_its_script_makes_the_target_equal() {
 }
 
 #[test]
+fn a_click_on_a_header_of_a_data_compare_keeps_the_order_of_the_compare() {
+    let mut f = Fixture::new("compare-data-sort", DATA_SOURCE, DATA_TARGET);
+    f.dialog(&[RowKind::Table], "prices");
+    f.compare();
+    let screen = f.screen();
+    let (x, y) = cell_in_row(&screen, "Change", "id");
+    // Each change of a row is a pair: the row of the source, then its row in the target.
+    let pairs = |f: &Fixture| {
+        f.app
+            .compare()
+            .unwrap()
+            .result
+            .table
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.text(0).unwrap_or_default(),
+                    row.text(1).unwrap_or_default(),
+                )
+            })
+            .collect::<Vec<(String, String)>>()
+    };
+    let before = pairs(&f);
+    assert!(
+        before
+            .windows(2)
+            .any(|pair| pair[1].0 == "  target" && pair[0].1 == pair[1].1),
+        "the grid holds a pair of rows: {before:?}"
+    );
+
+    f.app
+        .on_event(mouse(MouseEventKind::Down(MouseButton::Left), x, y));
+    assert_eq!(pairs(&f), before, "the order of the compare stays");
+    assert!(f.app.compare().unwrap().result.sort().is_none());
+    let screen = f.screen();
+    assert!(screen.contains(text::SORT_PAIRED_ROWS), "{screen}");
+}
+
+#[test]
 fn a_data_compare_exports_its_differences() {
     let mut f = Fixture::new("compare-export", DATA_SOURCE, DATA_TARGET);
     f.dialog(&[RowKind::Table], "prices");
@@ -880,4 +920,60 @@ impl crate::common::Drive for Fixture {
     fn app_mut(&mut self) -> &mut App {
         &mut self.app
     }
+}
+
+#[test]
+fn t_on_a_table_writes_the_ddl_of_the_form_in_a_new_console_and_runs_nothing() {
+    let mut f = Fixture::new("table-form", SOURCE, TARGET);
+    crate::common::select_row(&mut f.app, 1, &[RowKind::Table], "owners");
+    f.char('T');
+    f.wait(|app| app.table_form().is_some(), "the table form");
+    let form = f.app.table_form().unwrap();
+    let names: Vec<&str> = form.columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["id", "name"]);
+    let screen = f.screen();
+    assert!(screen.contains("Alter table owners"), "{screen}");
+    assert!(screen.contains("Write DDL"), "{screen}");
+
+    f.code(KeyCode::Down);
+    f.code(KeyCode::Enter);
+    for _ in 0.."name".len() {
+        f.code(KeyCode::Backspace);
+    }
+    for c in "title".chars() {
+        f.char(c);
+    }
+    f.code(KeyCode::Enter);
+    f.press(ctrl('s'));
+    assert!(f.app.table_form().is_none(), "the console takes the screen");
+    let console = f.app.console();
+    assert_eq!(console.connection, Some(f.app.connections()[1].id));
+    let script = console.editor.text();
+    assert!(
+        script.contains("RENAME COLUMN \"name\" TO \"title\""),
+        "{script}"
+    );
+    // The form runs nothing: the file keeps the old name.
+    let name: String = rusqlite::Connection::open(&f.target)
+        .unwrap()
+        .query_row("SELECT name FROM owners WHERE id = 1", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(name, "one");
+}
+
+#[test]
+fn t_on_a_connection_opens_the_form_of_a_new_table_and_esc_closes_it() {
+    let mut f = Fixture::new("table-form-new", SOURCE, TARGET);
+    crate::common::select_row(&mut f.app, 0, &[RowKind::Connection], "source");
+    f.char('T');
+    let screen = f.screen();
+    let form = f
+        .app
+        .table_form()
+        .unwrap_or_else(|| panic!("no form\n{screen}"));
+    assert!(form.table.is_none());
+    assert_eq!(form.schema, "main");
+    assert!(f.screen().contains(text::TITLE_NEW_TABLE));
+    f.code(KeyCode::Esc);
+    assert!(f.app.table_form().is_none());
 }

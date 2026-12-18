@@ -126,6 +126,23 @@ pub fn auto_refresh_label(seconds: u64) -> String {
     format!("auto {seconds}s")
 }
 
+/// The changes of the last auto-refresh, such as `3 rows changed, 1 new, 2 gone`. A
+/// count of zero leaves its part out.
+pub fn refresh_changes(changed: usize, added: usize, removed: usize) -> String {
+    let mut parts = Vec::new();
+    if changed > 0 {
+        let noun = if changed == 1 { "row" } else { "rows" };
+        parts.push(format!("{changed} {noun} changed"));
+    }
+    if added > 0 {
+        parts.push(format!("{added} new"));
+    }
+    if removed > 0 {
+        parts.push(format!("{removed} gone"));
+    }
+    parts.join(", ")
+}
+
 /// The status note when a failed execution turns the refresh off.
 pub fn auto_refresh_stopped(message: Option<&str>) -> String {
     match message {

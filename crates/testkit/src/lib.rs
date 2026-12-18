@@ -54,6 +54,7 @@ pub fn sample_catalog() -> Catalog {
         foreign_keys: Vec::new(),
         referencing: Vec::new(),
         notes: Vec::new(),
+        comment: None,
     };
     Catalog {
         schemas: vec![

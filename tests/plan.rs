@@ -225,7 +225,31 @@ fn a_hint_is_a_label_of_text() {
     let view = view(Dialect::Postgres, POSTGRES_HINTS);
     assert_eq!(
         cells(&view, text::PLAN_HINT),
-        ["estimate off", "hot, seq scan", ""]
+        ["estimate off", "hot, seq scan, index? (kind)", ""]
+    );
+}
+
+#[test]
+fn a_seq_scan_with_a_filter_names_the_columns_for_an_index() {
+    let postgres = r#"[{"Plan": {
+        "Node Type": "Seq Scan", "Relation Name": "orders", "Total Cost": 4000.0,
+        "Plan Rows": 50000,
+        "Filter": "((status = 'a = b'::text) AND (created_at >= '2026-01-01'::date) AND (lower(email) ~~ 'x%'::text) AND (o.\"Shop Id\" IS NOT NULL) AND (status <> 'c'::text))"
+    }}]"#;
+    let postgres = view(Dialect::Postgres, postgres);
+    assert_eq!(
+        cells(&postgres, text::PLAN_HINT),
+        ["hot, seq scan, index? (status, created_at, Shop Id)"]
+    );
+
+    let mysql = "\
+-> Filter: ((o.total > 5) and (o.user_id is not null) and (o.`kind` in (1,2)))  (cost=100 rows=500)
+    -> Table scan on o  (cost=100.5 rows=50000)
+";
+    let mysql = view(Dialect::MySql, mysql);
+    assert_eq!(
+        cells(&mysql, text::PLAN_HINT),
+        ["", "hot, seq scan, index? (total, user_id, kind)"]
     );
 }
 

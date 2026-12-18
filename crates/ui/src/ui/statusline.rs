@@ -60,12 +60,18 @@ pub struct StatusData<'a> {
     /// The row and the column of the cursor, from 1.
     pub position: Option<(usize, usize)>,
     pub selected_characters: usize,
+    /// The parts about the grid: the numbers of a selection or the time of the cell, and
+    /// the columns that the view does not show. The last parts go first on a short row.
+    pub grid: Vec<String>,
     /// The label of the MCP sessions with access, such as `MCP 1 all`.
     pub agent: Option<&'a str>,
     /// The seconds of the auto-refresh of the tab, when it is armed.
     pub auto: Option<u64>,
     /// True when the console keeps its session between executions.
     pub pinned: bool,
+    /// The full name of the cursor row of the explorer, when the tree cuts it. It takes
+    /// the place of the connection, the schema, and the state.
+    pub tree_name: Option<&'a str>,
 }
 
 fn panel_label(panel: StatusPanel, theme: &Theme) -> (&'static str, Style) {
@@ -156,8 +162,9 @@ fn state_parts(data: &StatusData, theme: &Theme) -> Vec<(String, Style)> {
     parts
 }
 
-/// The parts of the row that can go, in the order of their removal.
+/// The parts of the row that can go. `remove_next` gives the order of their removal.
 struct Optional {
+    grid: Vec<String>,
     selection: Option<String>,
     position: Option<String>,
     data: Option<String>,
@@ -169,6 +176,7 @@ struct Optional {
 impl Optional {
     fn new(data: &StatusData) -> Self {
         Self {
+            grid: data.grid.clone(),
             selection: (data.selected_characters > 0)
                 .then(|| text::selected_characters(data.selected_characters)),
             position: data.position.map(|(row, column)| format!("{row}:{column}")),
@@ -198,18 +206,26 @@ impl Optional {
             + part(self.usage().as_ref())
             + part(self.agent.as_ref())
             + part(self.selection.as_ref())
+            + part(self.grid_text().as_ref())
     }
 
-    /// Removes the next part. It returns false when no part remains.
+    fn grid_text(&self) -> Option<String> {
+        (!self.grid.is_empty()).then(|| self.grid.join(SEPARATOR))
+    }
+
+    /// Removes the next part. It returns false when no part remains. The parts about the
+    /// grid only show for a selection or a special cell, so they stay longer than the
+    /// position and the usage.
     fn remove_next(&mut self) -> bool {
-        for part in [
-            &mut self.position,
-            &mut self.data,
-            &mut self.pool,
-            &mut self.schema,
-            &mut self.selection,
-            &mut self.agent,
-        ] {
+        for part in [&mut self.position, &mut self.data, &mut self.pool] {
+            if part.take().is_some() {
+                return true;
+            }
+        }
+        if self.grid.pop().is_some() {
+            return true;
+        }
+        for part in [&mut self.schema, &mut self.selection, &mut self.agent] {
             if part.take().is_some() {
                 return true;
             }
@@ -239,6 +255,22 @@ pub fn draw_statusline(frame: &mut Frame, area: Rect, data: &StatusData, theme: 
     let width = usize::from(area.width);
     let fixed = label.width() + GAP.len() * 2 + state_width + 1;
 
+    if let Some(full) = data.tree_name {
+        let name = printable(full);
+        let fixed = label.width() + GAP.len() + 1;
+        let mut optional = Optional::new(data);
+        optional.schema = None;
+        while fixed + name.width() + optional.width() > width && optional.remove_next() {}
+        let room = width.saturating_sub(fixed + optional.width());
+        let left = vec![
+            Span::styled(label, label_style),
+            Span::raw(GAP),
+            Span::raw(short_name(&name, room)),
+        ];
+        frame.render_widget(Paragraph::new(Line::from(left)), area);
+        draw_right(frame, area, optional, theme);
+        return;
+    }
     let mut optional = Optional::new(data);
     while fixed + name.width().min(MIN_NAME) + optional.width() > width && optional.remove_next() {}
     let room = width.saturating_sub(fixed + optional.width());
@@ -260,8 +292,16 @@ pub fn draw_statusline(frame: &mut Frame, area: Rect, data: &StatusData, theme: 
         left.push(Span::styled(part, style));
     }
     frame.render_widget(Paragraph::new(Line::from(left)), area);
+    draw_right(frame, area, optional, theme);
+}
 
+/// Draws the parts at the right end of the row.
+fn draw_right(frame: &mut Frame, area: Rect, mut optional: Optional, theme: &Theme) {
     let mut right = Vec::new();
+    if let Some(grid) = optional.grid_text() {
+        right.push(Span::styled(grid, theme.status_detail));
+        right.push(Span::raw(GAP));
+    }
     if let Some(selection) = optional.selection.take() {
         right.push(Span::styled(selection, theme.status_detail));
         right.push(Span::raw(GAP));

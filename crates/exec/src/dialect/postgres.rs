@@ -209,4 +209,39 @@ impl CatalogSql for Postgres {
             "SELECT c.relname::text AS relation, a.attname::text AS column_name, pg_catalog.col_description(c.oid,a.attnum) AS comment FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped WHERE n.nspname={literal} AND c.relkind IN ('r','p','f','v','m') UNION ALL SELECT c.relname::text,NULL::text,pg_catalog.obj_description(c.oid,'pg_class') FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname={literal} AND c.relkind IN ('r','p','f','v','m')"
         ))
     }
+
+    /// Views by their dependencies, which also name each column; routines by the text of
+    /// their body, because PostgreSQL keeps no dependency of a routine body.
+    fn usage_sql(&self, names: &crate::usage::UsageNames) -> Option<String> {
+        let column = names.column.as_ref().map_or_else(String::new, |column| {
+            format!(
+                " JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid AND a.attname = {column}"
+            )
+        });
+        let views = format!(
+            "SELECT DISTINCT 'view' AS kind, vn.nspname::text AS schema_name, v.relname::text AS name, 'depend' AS found FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_rewrite r ON r.oid = d.objid JOIN pg_catalog.pg_class v ON v.oid = r.ev_class JOIN pg_catalog.pg_namespace vn ON vn.oid = v.relnamespace JOIN pg_catalog.pg_class t ON t.oid = d.refobjid JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace{column} WHERE d.classid = 'pg_catalog.pg_rewrite'::regclass AND d.refclassid = 'pg_catalog.pg_class'::regclass AND v.oid <> t.oid AND tn.nspname = {} AND t.relname = {}",
+            names.schema, names.relation
+        );
+        let Some(mut text) = text_condition(names, "p.prosrc ~* ") else {
+            return Some(format!("{views} ORDER BY 1, 2, 3"));
+        };
+        text.insert_str(0, " AND ");
+        Some(format!(
+            "{views} UNION ALL SELECT DISTINCT 'routine', n.nspname::text, p.proname::text, 'text' FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE {}{text} ORDER BY 1, 2, 3",
+            sqln_sql::postgres_user_schemas!()
+        ))
+    }
+}
+
+/// The condition that finds the relation name, and the column name for a column, in the
+/// text of an object: `test` comes before each pattern. `None` when a name cannot be a
+/// pattern.
+pub(super) fn text_condition(names: &crate::usage::UsageNames, test: &str) -> Option<String> {
+    let relation = names.relation_pattern.as_ref()?;
+    let mut condition = format!("{test}{relation}");
+    if names.column.is_some() {
+        let column = names.column_pattern.as_ref()?;
+        condition.push_str(&format!(" AND {test}{column}"));
+    }
+    Some(condition)
 }

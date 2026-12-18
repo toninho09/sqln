@@ -218,7 +218,7 @@ impl App {
                     self.select_folder(new);
                 }
             }
-            NameTarget::Console(_) | NameTarget::Script(_) => {}
+            NameTarget::Console(_) | NameTarget::Script(_) | NameTarget::Snippet(_) => {}
         }
         true
     }

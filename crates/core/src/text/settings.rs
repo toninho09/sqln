@@ -5,6 +5,8 @@ use super::HintPart;
 pub const FIELD_AI_REQUEST: &str = "Request";
 pub const TITLE_SETTINGS: &str = "Settings";
 pub const SETTINGS_SAVED: &str = "The settings are saved.";
+pub const SETTINGS_SAVE_THEME_OPEN: &str =
+    "A theme edit is open. Press Done or Back, then save the settings.";
 pub const CONNECTION_CHANGED_OUTSIDE: &str = "Another program changed or removed the same values of this connection, so SQLN did not save. Reload the files, then make the change again.";
 pub const PROJECT_CONFIG_OUTSIDE: &str = "SQLN did not save, because the project settings file links to a file outside the project. Replace the link in .sqln with a file.";
 pub const SETTINGS_CHANGED_OUTSIDE: &str = "Another program changed the settings file after this window opened, so SQLN did not save. Close the window and open it again to see the change.";
@@ -75,6 +77,7 @@ pub const FIELD_CHART_AUTO_OPEN: &str = "Time charts";
 pub const FIELD_SHOW_SYSTEM_COMMANDS: &str = "System commands";
 pub const FIELD_PIN_SESSIONS: &str = "Pin sessions";
 pub const FIELD_BELL_AFTER: &str = "Bell seconds";
+pub const FIELD_PRODUCTION_ROW_LIMIT: &str = "Production rows";
 pub const FIELD_SUGGESTION_KEYS: &str = "Autocomplete";
 pub const FIELD_UNDO_LIMIT: &str = "Undo (MiB)";
 pub const FIELD_PAGE_SIZE: &str = "Page size";
@@ -86,6 +89,8 @@ pub const FIELD_CAP_IN_SQL: &str = "Limit in SQL";
 pub const FIELD_BUDGET: &str = "Data (MiB)";
 pub const FIELD_THEME: &str = "Default theme";
 pub const FIELD_EXPLORER_SIDE: &str = "Explorer side";
+pub const FIELD_HEADER_SORT: &str = "Header sort";
+pub const FIELD_CHART_NUMBERS: &str = "Chart numbers";
 pub const FIELD_CONNECTION_THEME: &str = "Theme";
 pub const FIELD_CONNECTION_ICON: &str = "Icon";
 pub const FIELD_THEMES: &str = "Custom themes";
@@ -118,6 +123,10 @@ pub fn theme_contrast(count: usize) -> String {
 pub fn settings_number(name: &str) -> String {
     format!("{name} needs a number of 1 or more.")
 }
+pub fn settings_row_limit(name: &str) -> String {
+    format!("{name} needs a number of rows. The value 0 turns the limit off.")
+}
+
 pub fn settings_seconds(name: &str) -> String {
     format!("{name} needs a number of seconds. The value 0 stops the bell.")
 }

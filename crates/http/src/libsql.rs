@@ -12,11 +12,12 @@ use tokio_util::sync::CancellationToken;
 
 use self::hrana::{Api, Arg, Cell, Outcome, Request, Response, StmtResult, Stream};
 use crate::catalog::{
-    Catalog, ForeignKey, KeyColumn, RelationRef, Schema, add_objects, group_foreign_keys,
+    Catalog, ColumnNote, ForeignKey, KeyColumn, RelationRef, Schema, add_objects,
+    group_foreign_keys,
 };
 use crate::connector::sqlite::{
-    COLUMNS_SQL, DATABASES_SQL, FOREIGN_KEYS_SQL, MAIN_SCHEMA, REFERENCING_KEYS_SQL, relation,
-    relations_sql, triggers_sql,
+    COLUMNS_SQL, DATABASES_SQL, FOREIGN_KEYS_SQL, MAIN_SCHEMA, REFERENCING_KEYS_SQL, column_note,
+    relation, relations_sql, triggers_sql,
 };
 use crate::connector::target::NetworkTarget;
 use crate::connector::{
@@ -478,6 +479,14 @@ impl CatalogRead for LibsqlSession {
         schema: &str,
         relation: &str,
     ) -> Result<Vec<String>, ExecError> {
+        Ok(self.read_noted_columns(schema, relation).await?.0)
+    }
+
+    async fn read_noted_columns(
+        &mut self,
+        schema: &str,
+        relation: &str,
+    ) -> Result<(Vec<String>, Vec<ColumnNote>), ExecError> {
         let command = relation_command(COLUMNS_SQL, schema, relation);
         let trace = self.trace.clone();
         let result = trace::observe(
@@ -486,7 +495,16 @@ impl CatalogRead for LibsqlSession {
             self.execute(COLUMNS_SQL, names(schema, relation), usize::MAX),
         )
         .await?;
-        Ok(first_cells(text_rows(result)))
+        Ok(text_rows(result)
+            .into_iter()
+            .filter_map(|row| {
+                let mut cells = row.into_iter();
+                let name = cells.next().flatten()?;
+                let kind = cells.next().flatten().unwrap_or_default();
+                let primary = cells.next().flatten().is_some_and(|place| place != "0");
+                Some((name, column_note(kind, primary)))
+            })
+            .unzip())
     }
 
     async fn read_foreign_keys(

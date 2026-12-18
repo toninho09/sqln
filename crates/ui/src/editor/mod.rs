@@ -4,6 +4,7 @@ mod agent;
 pub mod ai;
 mod buffer;
 mod conventional;
+mod fields;
 mod frame;
 pub mod review;
 mod run;
@@ -218,6 +219,8 @@ pub struct SqlEditor {
     /// The relation whose columns an empty list waits for. The screen shows a note.
     waiting: Option<RelationRef>,
     search: Option<SearchBar>,
+    /// The fields of the last snippet insert, while `Tab` moves between them.
+    fields: Option<fields::FieldSession>,
     status: Option<&'static str>,
     missing_columns: Vec<RelationRef>,
     /// The position of the last request for a list, for a catalog that arrives later.
@@ -287,6 +290,7 @@ impl SqlEditor {
             list_revision: 0,
             waiting: None,
             search: None,
+            fields: None,
             status: None,
             missing_columns: Vec::new(),
             list_request: None,
@@ -510,6 +514,9 @@ impl SqlEditor {
             self.on_search_key(key);
             return;
         }
+        if self.on_field_key(key) {
+            return;
+        }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Char(' ') if ctrl => {
@@ -533,6 +540,7 @@ impl SqlEditor {
             KeyboardMode::Conventional => self.on_conventional_key(key),
             KeyboardMode::Vim => self.on_vim_key(key),
         }
+        self.sync_fields();
         self.update_list(action, catalog);
     }
 
@@ -541,6 +549,7 @@ impl SqlEditor {
         self.restore_scroll_selection();
         self.status = None;
         self.close_suggestions();
+        self.end_fields();
         let mode = self.state.mode;
         match action {
             Action::EditorFind | Action::EditorReplace => {

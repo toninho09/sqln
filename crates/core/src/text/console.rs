@@ -46,6 +46,17 @@ pub fn subquery_question(line: usize, sql: &str, warning: Option<&str>) -> Strin
     )
 }
 pub const EXECUTION_ACTIVE: &str = "The console has an execution in progress.";
+pub const SORT_PLAN: &str = "A plan keeps the order of its steps.";
+pub const SORT_DIFF: &str = "The differences of two results keep the order of the compare.";
+pub const SORT_PAIRED_ROWS: &str =
+    "The rows of a data compare come in pairs, so the grid keeps the order of the compare.";
+pub const SORT_LIVE: &str = "A live result keeps the order of its rows.";
+pub const SORT_LOADED_ROWS: &str =
+    "The order applies to the loaded rows. Load more puts the next rows in their place.";
+pub const SORT_CUT_ROWS: &str =
+    "The order applies to the loaded rows. The read stopped before the last row.";
+pub const SORT_DATABASE_REFUSED: &str = "Only one SQL query that reads can run again with an order. Set Header sort to Memory in Settings to order the loaded rows.";
+pub const SORT_SAME_NAME: &str = "Two columns have the same name, so the database cannot order by one of them. Set Header sort to Memory in Settings to order the loaded rows.";
 /// The first run of a connection waits for the server mode, which changes how the text
 /// splits and which checks apply.
 pub const DIALECT_READING: &str = "Opening a session to read the server mode before the run.";
@@ -148,6 +159,27 @@ pub const BODY_UNKNOWN: &str = "The connection closed with an open transaction. 
 pub const OPTION_CREATE: &str = "Create file";
 pub const OPTION_STOP_CLOSE: &str = "Stop and close";
 pub const OPTION_COMMIT_CLOSE: &str = "Commit and close";
+pub const OPTION_COMMIT: &str = "Commit";
+pub const OPTION_ROLLBACK: &str = "Rollback";
+pub const TITLE_ROW_LIMIT: &str = "Production row limit";
+
+/// The question after a production write that changed more rows than the limit.
+pub fn row_limit_passed(connection: &str, rows: u64, limit: u64) -> String {
+    format!(
+        "The run changed {rows} rows on {connection}. The limit is {limit} rows.\n\
+         The transaction is open. Commit the changes or roll them back."
+    )
+}
+
+/// The error of an unattended run that passed the production row limit.
+pub fn row_limit_rolled_back(rows: u64, limit: u64) -> String {
+    format!(
+        "The run changed {rows} rows, above the limit of {limit} rows. SQLN rolled back the transaction."
+    )
+}
+
+pub const AGENT_ROW_LIMIT_ROLLED_BACK: &str =
+    "The run was rolled back after it passed the production row limit.";
 pub const OPTION_ROLLBACK_CLOSE: &str = "Rollback and close";
 pub const OPTION_COMMIT_AUTO: &str = "Commit and use autocommit";
 pub const OPTION_ROLLBACK_AUTO: &str = "Rollback and use autocommit";
@@ -205,4 +237,95 @@ pub fn create_database(path: &str) -> String {
 
 pub fn transaction_failed(message: &str) -> String {
     format!("The transaction command failed: {message}")
+}
+
+pub const ROW_SNIPPET: &str = "Snippet";
+pub const SNIPPET_BAD_NAME: &str =
+    "The name can hold only letters, digits, '-', and '_'. Type another name.";
+pub const SNIPPET_NO_SELECTION: &str =
+    "No text is selected. Select the SQL in the editor, then save it as a snippet.";
+pub const SNIPPET_NO_CONSOLE: &str = "No console is open. Open a console, then insert the snippet.";
+pub const SNIPPET_NO_FOLDER: &str =
+    "The settings folder is not available, so the snippet cannot be saved.";
+pub const TITLE_SAVE_SNIPPET: &str = "Save as snippet";
+
+/// The palette row of a snippet: `Snippet: top-customers — The best customers`.
+pub fn snippet_row(name: &str, description: &str) -> String {
+    if description.is_empty() {
+        format!("{ROW_SNIPPET}: {name}")
+    } else {
+        format!("{ROW_SNIPPET}: {name} — {description}")
+    }
+}
+
+pub fn snippet_exists(name: &str) -> String {
+    format!("A snippet named {name} exists. Type another name.")
+}
+
+pub fn snippet_not_saved(reason: &str) -> String {
+    format!("The snippet was not saved: {reason}")
+}
+
+pub fn snippet_too_large() -> String {
+    format!(
+        "The snippet was not saved: the text is larger than {} KiB.",
+        256
+    )
+}
+
+pub fn snippet_saved(path: &str) -> String {
+    format!("Snippet saved: {path}")
+}
+
+pub fn snippet_inserted(name: &str) -> String {
+    format!("Snippet inserted: {name}")
+}
+
+/// The status of a snippet with fields: `Tab` moves to the next field.
+pub fn snippet_fields(name: &str) -> String {
+    format!("Snippet inserted: {name}. Tab: next field · Shift+Tab: previous · Esc: stop")
+}
+
+pub const DEMO_NO_KEY: &str = "(no key: use the palette)";
+pub const DEMO_CREATED: &str = "Demo database ready. Follow the steps in the console.";
+
+/// The guide console of `sqln --demo`. `key` returns the key of an action in the key
+/// map of the user, so a custom key map and the Vim mode show the right keys.
+pub fn demo_guide(key: impl Fn(crate::input::Action) -> String) -> String {
+    use crate::input::Action;
+    format!(
+        "\
+-- Welcome to the SQLN demo: a small shop with one year of orders.
+-- The `demo` connection exists for this session only.
+--
+-- 1. Put the cursor on the query below and press {run} to run it.
+-- 2. Press {down} to go to the results. Arrows move the cursor.
+-- 3. Press {view} for a chart of the result, and {panel} to change it.
+-- 4. Press {export} in the results to save them as CSV, JSON, or XLSX.
+-- 5. Press {navigator} for the explorer and open the table orders.
+--    Put the cursor on customer_id and press {follow} to open the customer.
+--    Press {back} to go back to the orders.
+-- 6. Press {palette} for every command, and {search} to search every connection.
+
+SELECT strftime('%Y-%m', o.ordered_at) AS month,
+       p.category,
+       round(sum(i.quantity * p.price), 2) AS revenue
+FROM orders o
+JOIN order_items i ON i.order_id = o.id
+JOIN products p ON p.id = i.product_id
+WHERE o.status <> 'cancelled'
+GROUP BY month, p.category
+ORDER BY month, p.category;
+",
+        run = key(Action::Run),
+        down = key(Action::FocusDown),
+        view = key(Action::GridView),
+        panel = key(Action::ChartColumns),
+        export = key(Action::GridExport),
+        navigator = key(Action::ToggleNavigator),
+        follow = key(Action::GridFollowKey),
+        back = key(Action::NavigateBack),
+        palette = key(Action::OpenPalette),
+        search = key(Action::GlobalSearch),
+    )
 }

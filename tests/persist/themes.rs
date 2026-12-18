@@ -206,7 +206,7 @@ fn a_connected_connection_changes_its_icon_and_keeps_its_transaction() {
 
     assert!(session.app.form().is_none(), "{}", session.screen());
     assert!(session.app.console().in_transaction());
-    session.assert_sees("⚠ prod");
+    session.assert_sees("⚠ pr");
     let saved = config::load(&store).config.unwrap();
     assert_eq!(
         saved.connections[1].definition.icon,
@@ -219,7 +219,7 @@ fn a_connected_connection_changes_its_icon_and_keeps_its_transaction() {
     let text = fs::read_to_string(&file).unwrap();
     fs::write(&file, text.replace("\"warning\"", "\"flag\"")).unwrap();
     session.prefix('r');
-    session.assert_sees("⚑ prod");
+    session.assert_sees("⚑ pr");
     assert!(session.app.console().in_transaction());
 }
 

@@ -134,6 +134,56 @@ fn production_and_read_only_rules_apply_to_saved_connections() {
     );
 }
 
+fn items(path: &std::path::Path) -> i64 {
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row("SELECT count(*) FROM items", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn production_row_limit_rolls_back_execute_and_single_transaction() {
+    let home = Home::new();
+    let path = home.database();
+    home.config_with(
+        false,
+        json!({"productionRowLimit": 2}),
+        json!([{"id":"g1","name":"one","kind":"sqlite","file":path,"production":true}]),
+    );
+    let above = [
+        "--connection",
+        "one",
+        "--execute",
+        "INSERT INTO items VALUES (3), (4), (5)",
+        "--yes",
+    ];
+    let output = home.run(&above);
+    assert_eq!(output.status.code(), Some(1));
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(errors.contains("above the limit of 2 rows"), "{errors}");
+    assert!(errors.contains("rolled back"), "{errors}");
+    assert_eq!(items(&path), 2);
+
+    let mut single = above.to_vec();
+    single.push("--single-transaction");
+    let output = home.run(&single);
+    assert_eq!(output.status.code(), Some(1));
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(errors.contains("above the limit of 2 rows"), "{errors}");
+    assert!(errors.contains("rolled back"), "{errors}");
+    assert_eq!(items(&path), 2);
+
+    let under = home.run(&[
+        "--connection",
+        "one",
+        "--execute",
+        "INSERT INTO items VALUES (3), (4)",
+        "--yes",
+    ]);
+    assert_eq!(under.status.code(), Some(0));
+    assert_eq!(items(&path), 4);
+}
+
 #[test]
 fn continue_on_error_shows_the_fix_of_each_failure() {
     let home = Home::new();
@@ -328,7 +378,7 @@ fn a_production_run_leaves_a_record_when_the_audit_is_on() {
     ]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let records = audit_records(&home);
-    assert_eq!(records.len(), 2, "{records:?}");
+    assert_eq!(records.len(), 3, "{records:?}");
     assert_eq!(records[0]["connection"], "one");
     assert_eq!(records[0]["source"], "batch");
     assert_eq!(records[0]["sql"], "INSERT INTO items VALUES (3)");
@@ -336,6 +386,9 @@ fn a_production_run_leaves_a_record_when_the_audit_is_on() {
     assert_eq!(records[0]["rows"], 1);
     assert_eq!(records[1]["sql"], "SELECT id FROM items");
     assert_eq!(records[1]["rows"], 3);
+    assert_eq!(records[2]["sql"], "COMMIT");
+    assert_eq!(records[2]["source"], "interface");
+    assert_eq!(records[2]["status"], "ok");
 }
 
 #[test]

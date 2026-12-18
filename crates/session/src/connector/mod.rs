@@ -364,6 +364,14 @@ pub trait CatalogRead: Send {
     ) -> Result<(Vec<String>, Vec<ColumnNote>), ExecError> {
         Ok((self.read_columns(schema, relation).await?, Vec::new()))
     }
+    /// Reads the comment of a relation. A source without comments keeps this default.
+    async fn read_relation_comment(
+        &mut self,
+        _schema: &str,
+        _relation: &str,
+    ) -> Result<Option<String>, ExecError> {
+        Ok(None)
+    }
     /// Reads the keys that leave a relation. A source without keys keeps this default.
     async fn read_foreign_keys(
         &mut self,

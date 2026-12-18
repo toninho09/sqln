@@ -348,3 +348,15 @@ fn a_key_of_redis_refuses_the_structure_in_its_grid() {
     assert_eq!(f.app.tables().len(), 1);
     f.assert_sees(sqln::ui::text::STRUCTURE_REFUSED);
 }
+
+#[test]
+fn a_structure_grid_orders_its_loaded_rows_in_each_mode() {
+    for mode in [HeaderSort::Memory, HeaderSort::Database] {
+        let mut f =
+            Fixture::sqlite_sorted("structure-sort", STRUCTURE_SETUP, Settings::default(), mode);
+        f.structure_of_table("items");
+        f.code(KeyCode::Char('s'));
+        assert_eq!(f.first_column(), ["id", "label", "owner"], "{mode:?}");
+        assert!(!f.app.table().unwrap().is_busy(), "no new read");
+    }
+}

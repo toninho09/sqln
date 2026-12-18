@@ -250,7 +250,7 @@ impl Round {
 /// Runs the statement every interval until a signal, a match with `--exit-on-match`,
 /// or three failures in a row.
 pub fn watch(request: Watch) -> Result<(), Error> {
-    let (mut definition, stored) = resolve(&request.access)?;
+    let (mut definition, stored, _) = resolve(&request.access)?;
     let dialect = dialect_of(&definition);
     let statement = single(&request.sql, dialect)?;
     auth::authenticate(&mut definition, stored.as_ref(), &request.access)?;
@@ -338,7 +338,7 @@ fn repeat(
             console,
             stopped: &executor.signals.stopped,
         };
-        let summary = drain(&mut context, execution, false, false, &mut sinks)?;
+        let summary = drain(&mut context, execution, false, false, None, &mut sinks)?;
         if summary.signal {
             return Ok(());
         }

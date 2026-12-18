@@ -5,8 +5,8 @@ use sqln_core::catalog::RelationRef;
 use sqln_core::grid::Value;
 use sqln_core::text;
 use sqln_exec::table_sql::{
-    and_filter, clicked_order, count_sql, page_sql, sort_click_refusal, structure_page_rows,
-    structure_page_sql, value_condition,
+    and_filter, clicked_order, count_sql, page_sql, sort_click_refusal, sorted_sql,
+    structure_page_rows, structure_page_sql, value_condition,
 };
 use sqln_sql::sql::Dialect;
 use sqln_sql::structure::Scope;
@@ -184,5 +184,26 @@ fn a_condition_joins_the_filter_and_a_line_comment_refuses_it() {
     assert_eq!(
         and_filter("a = 1", "id = 'x\ny'", dialect),
         Err(text::VALUE_FILTER_LINES)
+    );
+}
+
+#[test]
+fn a_database_order_wraps_one_query_that_reads() {
+    let sql = sorted_sql("SELECT a FROM t -- note", "a", true, Dialect::Postgres).unwrap();
+    assert_eq!(
+        sql,
+        "SELECT * FROM (\nSELECT a FROM t -- note\n) sqln_sort\nORDER BY a DESC"
+    );
+    assert_eq!(
+        sorted_sql("DELETE FROM t", "a", false, Dialect::Postgres),
+        None
+    );
+    assert_eq!(
+        sorted_sql("SELECT 1; SELECT 2", "a", false, Dialect::Postgres),
+        None
+    );
+    assert_eq!(
+        sorted_sql("db.t.find()", "a", false, Dialect::Mongodb),
+        None
     );
 }

@@ -93,6 +93,13 @@ pub fn registry_password_prompt(user: &str) -> String {
 pub const READ_ONLY_NO_FILE: &str =
     "The database file does not exist. A read-only connection cannot create it.";
 /// The refusal of connection options without a target.
+pub const DEMO_ALONE: &str =
+    "--demo opens its own database. Remove the target, --connection, --script, and --execute.";
+
+pub fn demo_failed(reason: &str) -> String {
+    format!("The demo database was not created: {reason}")
+}
+
 pub const OPTIONS_NEED_TARGET: &str = "Connection options need a target. With --connection, only --read-only works. Change the other options in the connection form.";
 /// The note of a start with `--connection` and `--read-only`.
 pub fn session_read_only(name: &str) -> String {

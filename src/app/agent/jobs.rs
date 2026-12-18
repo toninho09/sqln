@@ -513,6 +513,18 @@ impl App {
             self.fail_agent_job(id, "The execution manager is not available.");
             return;
         };
+        let row_limit = self.agent.jobs.get(id).and_then(|job| {
+            let draft = job.draft.as_ref()?;
+            if draft.read_only || draft.internal || draft.explain.is_some() {
+                return None;
+            }
+            let connection = job.connections.first()?.0;
+            let plan = RunPlan {
+                statements: draft.plan.statements.clone(),
+                ..RunPlan::default()
+            };
+            self.production_row_limit(connection, &plan, false)
+        });
         let Some(job) = self.agent.jobs.get_mut(id) else {
             return;
         };
@@ -531,6 +543,7 @@ impl App {
             );
             let mut options = draft.options.clone();
             options.skip_audit |= draft.internal || draft.explain.is_some();
+            options.row_limit = row_limit;
             let execution = manager.run_agent(
                 console,
                 statements,
@@ -595,6 +608,18 @@ impl App {
     }
     pub(in crate::app) fn fail_agent_job(&mut self, id: &str, message: &str) {
         self.terminate_agent_job(id, "failed", message);
+    }
+
+    /// Returns the agent job that waits for a transaction of this console.
+    pub(in crate::app) fn agent_job_for_transaction(&self, console: ConsoleId) -> Option<String> {
+        self.agent
+            .jobs
+            .iter()
+            .find(|(_, job)| {
+                !matches!(job.state, "completed" | "failed" | "cancelled")
+                    && job.consoles.contains(&console)
+            })
+            .map(|(id, _)| id.clone())
     }
 
     /// Fails a job with a failure that can have a configuration fix.

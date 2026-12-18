@@ -115,6 +115,7 @@ pub(super) struct Draft {
     pub(super) budget: LineInput,
     pub(super) undo_limit: LineInput,
     pub(super) bell_after: LineInput,
+    pub(super) production_row_limit: LineInput,
     pub(super) reopen_tabs: Option<bool>,
     pub(super) query_history: Option<bool>,
     pub(super) audit_production: Option<bool>,
@@ -125,6 +126,8 @@ pub(super) struct Draft {
     pub(super) suggestion_keys: Option<SuggestionKeys>,
     pub(super) theme: Option<ThemeName>,
     pub(super) explorer_side: Option<ExplorerSide>,
+    pub(super) header_sort: Option<HeaderSort>,
+    pub(super) chart_numbers: Option<crate::store::config::NumberFormat>,
     pub(super) mcp: Option<bool>,
     pub(super) mcp_default: Option<AgentDefault>,
     pub(super) mcp_max: Option<AgentAccess>,
@@ -161,6 +164,7 @@ impl Draft {
             budget: number_text(mebibytes(preferences.grid_budget_bytes)),
             undo_limit: number_text(mebibytes(preferences.undo_limit_bytes)),
             bell_after: number_text(preferences.bell_after_seconds),
+            production_row_limit: number_text(preferences.production_row_limit),
             reopen_tabs: preferences.reopen_tabs,
             query_history: preferences.query_history,
             audit_production: preferences.audit_production,
@@ -171,6 +175,8 @@ impl Draft {
             suggestion_keys: preferences.suggestion_keys,
             theme: preferences.theme.clone(),
             explorer_side: preferences.explorer_side,
+            header_sort: preferences.header_sort,
+            chart_numbers: preferences.chart_numbers,
             mcp: preferences.mcp,
             mcp_default: preferences.mcp_default_access,
             mcp_max: preferences.mcp_max_access,
@@ -215,12 +221,19 @@ pub(super) fn parse_bytes(
 
 /// Reads a time in seconds. Here the value 0 has a meaning: it stops the bell.
 pub(super) fn parse_seconds(input: &LineInput, name: &str) -> Result<Option<u64>, String> {
+    parse_whole(input, || text::settings_seconds(name))
+}
+
+/// Reads a count of rows. Here the value 0 has a meaning: it turns the limit off.
+pub(super) fn parse_row_limit(input: &LineInput, name: &str) -> Result<Option<u64>, String> {
+    parse_whole(input, || text::settings_row_limit(name))
+}
+
+/// Reads a whole number that can be 0. An empty field keeps the inherited value.
+fn parse_whole(input: &LineInput, refused: impl FnOnce() -> String) -> Result<Option<u64>, String> {
     let value = input.text().trim();
     if value.is_empty() {
         return Ok(None);
     }
-    value
-        .parse()
-        .map(Some)
-        .map_err(|_| text::settings_seconds(name))
+    value.parse().map(Some).map_err(|_| refused())
 }

@@ -5,16 +5,20 @@ use rusqlite::Connection;
 use rusqlite::types::ValueRef;
 
 use sqln_core::grid::{Binary, Row, Value};
-use sqln_exec::compare::ddl::script;
+use sqln_exec::compare::ddl::{alter_script, script};
+use sqln_exec::compare::edit::{
+    complex_index, foreign_definition, index_definition, on_delete, rename_column, with_on_delete,
+};
 use sqln_exec::compare::schema::{
     Change, Column, Constraint, ConstraintKind, Difference, Index, Object, SchemaModel, Table,
     Target, build, diff,
 };
 use sqln_exec::compare::sql::compare_sql;
+use sqln_exec::compare::table_form::TableForm;
 use sqln_sql::sql::Dialect;
 
 /// Runs the queries of the compare on a SQLite file and builds its model.
-fn read(connection: &Connection) -> SchemaModel {
+pub(super) fn read(connection: &Connection) -> SchemaModel {
     let statements = compare_sql(Dialect::Sqlite, "main").expect("SQLite has queries");
     let results: Vec<Vec<Row>> = statements
         .iter()
@@ -55,7 +59,7 @@ fn read(connection: &Connection) -> SchemaModel {
     build(Dialect::Sqlite, "main", &results)
 }
 
-fn open(sql: &str) -> Connection {
+pub(super) fn open(sql: &str) -> Connection {
     let connection = Connection::open_in_memory().expect("database");
     connection.execute_batch(sql).expect("schema");
     connection
@@ -279,7 +283,7 @@ fn a_rebuild_without_removals_refuses_a_generated_column_of_the_target() {
     assert_eq!(total, 12.0);
 }
 
-fn column(name: &str, ty: &str, nullable: bool) -> Column {
+pub(super) fn column(name: &str, ty: &str, nullable: bool) -> Column {
     Column {
         name: name.to_owned(),
         ty: ty.to_owned(),
@@ -288,7 +292,7 @@ fn column(name: &str, ty: &str, nullable: bool) -> Column {
     }
 }
 
-fn model(dialect: Dialect, schema: &str, tables: Vec<Table>) -> SchemaModel {
+pub(super) fn model(dialect: Dialect, schema: &str, tables: Vec<Table>) -> SchemaModel {
     SchemaModel {
         dialect,
         schema: schema.to_owned(),
@@ -299,7 +303,7 @@ fn model(dialect: Dialect, schema: &str, tables: Vec<Table>) -> SchemaModel {
     }
 }
 
-fn table(name: &str, columns: Vec<Column>, primary: &[&str]) -> Table {
+pub(super) fn table(name: &str, columns: Vec<Column>, primary: &[&str]) -> Table {
     Table {
         name: name.to_owned(),
         columns,
@@ -524,5 +528,325 @@ fn an_object_of_a_removal_comes_from_the_target() {
     assert_eq!(
         script(&from, &to, &differences, false),
         "-- DROP TABLE `app`.`gone`;"
+    );
+}
+
+#[test]
+fn the_form_script_renames_retypes_and_adds_keys_of_a_sqlite_table_and_keeps_its_rows() {
+    let target = open(
+        "CREATE TABLE parent (id INTEGER PRIMARY KEY);
+         CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, qty INTEGER);
+         CREATE INDEX t_name ON t (name);
+         INSERT INTO parent VALUES (1);
+         INSERT INTO t (name, qty) VALUES ('a', 1);",
+    );
+    let current = read(&target);
+    let mut edited = current.clone();
+    let table = edited.tables.get_mut("t").expect("table t");
+    rename_column(table, Dialect::Sqlite, "name", "title");
+    table.columns[2].ty = "REAL".to_owned();
+    table.columns.push(column("parent_id", "INTEGER", true));
+    table.indexes.push(Index {
+        name: "t_qty".to_owned(),
+        unique: false,
+        parts: vec!["qty".to_owned()],
+        definition: index_definition(Dialect::Sqlite, &["qty".to_owned()]),
+    });
+    let target_table = Target {
+        schema: None,
+        table: "parent".to_owned(),
+    };
+    table.constraints.push(Constraint {
+        name: String::new(),
+        kind: ConstraintKind::Foreign,
+        columns: vec!["parent_id".to_owned()],
+        target: Some(target_table.clone()),
+        target_columns: vec!["id".to_owned()],
+        definition: foreign_definition(
+            Dialect::Sqlite,
+            &["parent_id".to_owned()],
+            &target_table,
+            &["id".to_owned()],
+            "CASCADE",
+        ),
+    });
+    let renames = [("name".to_owned(), "title".to_owned())];
+    let text = alter_script(&current, &edited, &renames, "t").unwrap();
+    assert!(
+        text.starts_with("PRAGMA foreign_keys = OFF;\nBEGIN;\nALTER TABLE \"main\".\"t\" RENAME COLUMN \"name\" TO \"title\";"),
+        "{text}"
+    );
+    target.execute_batch(&text).unwrap_or_else(|error| {
+        panic!("the script runs: {error}\n{text}");
+    });
+    let after = read(&target);
+    assert_eq!(diff(&edited, &after), Vec::new(), "{text}");
+    let (title, sql): (String, String) = target
+        .query_row(
+            "SELECT title, (SELECT sql FROM sqlite_master WHERE name = 't') FROM t",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("row");
+    assert_eq!(title, "a");
+    assert!(sql.contains("AUTOINCREMENT"), "{sql}");
+}
+
+#[test]
+fn the_form_script_of_postgres_renames_first_and_writes_new_keys_with_their_rule() {
+    let mut current_table = table(
+        "orders",
+        vec![column("id", "integer", false), column("note", "text", true)],
+        &["id"],
+    );
+    current_table.primary_name = Some("orders_pkey".to_owned());
+    let current = model(Dialect::Postgres, "app", vec![current_table]);
+    let mut edited = current.clone();
+    let table = edited.tables.get_mut("orders").expect("table");
+    rename_column(table, Dialect::Postgres, "note", "comment");
+    table.columns[1].ty = "varchar(200)".to_owned();
+    table.columns.push(column("customer_id", "integer", true));
+    let parts = ["comment".to_owned()];
+    table.indexes.push(Index {
+        name: "orders_comment".to_owned(),
+        unique: true,
+        parts: parts.to_vec(),
+        definition: index_definition(Dialect::Postgres, &parts),
+    });
+    let target = Target {
+        schema: None,
+        table: "customers".to_owned(),
+    };
+    let columns = ["customer_id".to_owned()];
+    table.constraints.push(Constraint {
+        name: "orders_customer".to_owned(),
+        kind: ConstraintKind::Foreign,
+        columns: columns.to_vec(),
+        target: Some(target.clone()),
+        target_columns: vec!["id".to_owned()],
+        definition: foreign_definition(
+            Dialect::Postgres,
+            &columns,
+            &target,
+            &["id".to_owned()],
+            "SET NULL",
+        ),
+    });
+    let renames = [("note".to_owned(), "comment".to_owned())];
+    let text = alter_script(&current, &edited, &renames, "orders").unwrap();
+    let expected = [
+        "BEGIN;",
+        "SET LOCAL search_path TO \"app\";",
+        "ALTER TABLE \"app\".\"orders\" RENAME COLUMN \"note\" TO \"comment\";",
+        "ALTER TABLE \"app\".\"orders\" ALTER COLUMN \"comment\" TYPE varchar(200) USING \"comment\"::varchar(200);",
+        "ALTER TABLE \"app\".\"orders\" ADD COLUMN \"customer_id\" integer;",
+        "CREATE UNIQUE INDEX \"orders_comment\" ON \"app\".\"orders\" USING btree (\"comment\");",
+        "ALTER TABLE \"app\".\"orders\" ADD CONSTRAINT \"orders_customer\" FOREIGN KEY (\"customer_id\") REFERENCES \"customers\" (\"id\") ON DELETE SET NULL;",
+        "COMMIT;",
+    ];
+    assert_eq!(text.lines().collect::<Vec<_>>(), expected, "{text}");
+}
+
+#[test]
+fn the_form_script_of_mysql_keeps_the_rule_of_a_new_foreign_key() {
+    let current = model(
+        Dialect::MySql,
+        "shop",
+        vec![table("items", vec![column("id", "int", false)], &["id"])],
+    );
+    let mut edited = current.clone();
+    let table = edited.tables.get_mut("items").expect("table");
+    table.columns.push(column("box_id", "int", true));
+    let target = Target {
+        schema: None,
+        table: "boxes".to_owned(),
+    };
+    let columns = ["box_id".to_owned()];
+    table.constraints.push(Constraint {
+        name: "items_box".to_owned(),
+        kind: ConstraintKind::Foreign,
+        columns: columns.to_vec(),
+        target: Some(target.clone()),
+        target_columns: vec!["id".to_owned()],
+        definition: foreign_definition(
+            Dialect::MySql,
+            &columns,
+            &target,
+            &["id".to_owned()],
+            "CASCADE",
+        ),
+    });
+    let text = alter_script(&current, &edited, &[], "items").unwrap();
+    assert!(
+        text.ends_with(
+            "ALTER TABLE `shop`.`items` ADD CONSTRAINT `items_box` FOREIGN KEY (`box_id`) \
+             REFERENCES `shop`.`boxes` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE;"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_form_script_creates_a_new_table_and_is_empty_without_a_change() {
+    let current = model(Dialect::Postgres, "app", Vec::new());
+    let parts = ["name".to_owned()];
+    let mut new = table(
+        "tags",
+        vec![column("id", "bigint", false), column("name", "text", false)],
+        &["id"],
+    );
+    new.indexes.push(Index {
+        name: "tags_name".to_owned(),
+        unique: false,
+        parts: parts.to_vec(),
+        definition: index_definition(Dialect::Postgres, &parts),
+    });
+    let edited = model(Dialect::Postgres, "app", vec![new]);
+    let text = alter_script(&current, &edited, &[], "tags").unwrap();
+    assert!(
+        text.contains("CREATE TABLE \"app\".\"tags\" (\n    \"id\" bigint NOT NULL,"),
+        "{text}"
+    );
+    assert!(
+        text.contains("CREATE INDEX \"tags_name\" ON \"app\".\"tags\" USING btree (\"name\");"),
+        "{text}"
+    );
+    assert_eq!(alter_script(&edited, &edited, &[], "tags").unwrap(), "");
+}
+
+#[test]
+fn a_complex_index_stays_unchanged_and_refuses_edits() {
+    let mut current_table = table(
+        "orders",
+        vec![column("id", "integer", false), column("name", "text", true)],
+        &["id"],
+    );
+    current_table.indexes.push(Index {
+        name: "orders_lower".to_owned(),
+        unique: false,
+        parts: vec!["lower(name)".to_owned()],
+        definition: "btree (lower(name))".to_owned(),
+    });
+    let current = model(Dialect::Postgres, "public", vec![current_table]);
+    let mut form = TableForm::alter(current, "orders").expect("orders");
+    assert!(complex_index(
+        Dialect::MySql,
+        &Index {
+            name: "i".to_owned(),
+            unique: false,
+            parts: vec!["name".to_owned()],
+            definition: "(`name`(10))".to_owned(),
+        },
+        &["name".to_owned()]
+    ));
+    form.columns[1].ty = "varchar(80)".to_owned();
+    let script = form.script().unwrap();
+    assert!(script.contains("TYPE varchar(80)"), "{script}");
+    assert!(!script.contains("orders_lower"), "{script}");
+    form.section = sqln_exec::compare::table_form::Section::Indexes;
+    form.row = 0;
+    form.cell = 0;
+    form.start_edit();
+    assert_eq!(
+        form.message.as_deref(),
+        Some(sqln_core::text::TABLE_FORM_COMPLEX_INDEX)
+    );
+    form.indexes[0].name = "renamed".to_owned();
+    assert_eq!(
+        form.script().unwrap_err(),
+        sqln_core::text::TABLE_FORM_COMPLEX_INDEX
+    );
+}
+
+#[test]
+fn a_check_constraint_refuses_the_removal_of_its_column() {
+    let mut current_table = table(
+        "orders",
+        vec![
+            column("id", "integer", false),
+            column("qty", "integer", true),
+        ],
+        &["id"],
+    );
+    current_table.constraints.push(Constraint {
+        name: "orders_qty_check".to_owned(),
+        kind: ConstraintKind::Check,
+        columns: Vec::new(),
+        target: None,
+        target_columns: Vec::new(),
+        definition: "CHECK (qty > 0)".to_owned(),
+    });
+    let current = model(Dialect::Postgres, "public", vec![current_table]);
+    let mut form = TableForm::alter(current, "orders").expect("orders");
+    form.columns.remove(1);
+    assert_eq!(
+        form.script().unwrap_err(),
+        sqln_core::text::table_form_check_removed("orders_qty_check", "qty")
+    );
+}
+
+#[test]
+fn sqlite_refuses_a_rebuild_that_loses_checks_triggers_or_generated_columns() {
+    for (schema, change) in [
+        (
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, qty INTEGER CHECK (qty > 0));",
+            "change type",
+        ),
+        (
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, qty INTEGER);\n\
+             CREATE TRIGGER t_qty AFTER INSERT ON t BEGIN SELECT 1; END;",
+            "change type",
+        ),
+        (
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, qty INTEGER);",
+            "rename",
+        ),
+    ] {
+        let database = open(schema);
+        let mut form = TableForm::alter(read(&database), "t").expect("table t");
+        if change == "change type" {
+            form.columns[1].ty = "TEXT".to_owned();
+        } else {
+            form.columns[1].name = "amount".to_owned();
+        }
+        let result = form.script();
+        if change == "rename" {
+            assert!(result.unwrap().contains("RENAME COLUMN"), "{schema}");
+        } else {
+            let reason = result.unwrap_err();
+            assert!(
+                reason.contains("cannot change t without losing"),
+                "{reason}"
+            );
+        }
+    }
+    let generated = open(
+        "CREATE TABLE t (id INTEGER PRIMARY KEY, qty INTEGER,
+                         total INTEGER GENERATED ALWAYS AS (qty * 2) STORED);",
+    );
+    let mut form = TableForm::alter(read(&generated), "t").expect("table t");
+    form.columns[1].ty = "TEXT".to_owned();
+    let reason = form.script().unwrap_err();
+    assert!(reason.contains("a generated column"), "{reason}");
+}
+
+#[test]
+fn the_rule_on_delete_of_a_foreign_key_reads_and_changes() {
+    let mysql = "FOREIGN KEY (`a`) REFERENCES `t` (`id`) ON UPDATE NO ACTION ON DELETE SET NULL";
+    assert_eq!(on_delete(mysql), "SET NULL");
+    assert_eq!(
+        with_on_delete(mysql, Dialect::MySql, "CASCADE"),
+        "FOREIGN KEY (`a`) REFERENCES `t` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE"
+    );
+    let postgres = "FOREIGN KEY (a) REFERENCES t(id) DEFERRABLE";
+    assert_eq!(on_delete(postgres), "NO ACTION");
+    let cascade = with_on_delete(postgres, Dialect::Postgres, "CASCADE");
+    assert_eq!(
+        cascade,
+        "FOREIGN KEY (a) REFERENCES t(id) ON DELETE CASCADE DEFERRABLE"
+    );
+    assert_eq!(
+        with_on_delete(&cascade, Dialect::Postgres, "NO ACTION"),
+        postgres
     );
 }

@@ -25,7 +25,7 @@ use crate::ui::navigator::TREE_PAD;
 use crate::ui::text;
 use crate::ui::{
     TableControl, column_edge_at, grid_cell_at, grid_row_number_at, header_column_at, main_tab_at,
-    section_at, tab_at,
+    scroll_grid_columns, section_at, tab_at,
 };
 
 mod context;
@@ -44,6 +44,12 @@ pub(super) enum Drag {
         column: usize,
         start: u16,
         width: usize,
+    },
+    /// The thumb of the horizontal bar of a grid: the area of the bar at the press and
+    /// the place of the pointer in the thumb.
+    ColumnBar {
+        area: Rect,
+        grab: usize,
     },
     Navigator,
     Editor,
@@ -149,7 +155,7 @@ impl App {
     }
 
     /// Returns the result grid that the mouse acts on, with its area on the screen.
-    fn active_grid(&mut self) -> Option<(&mut ResultTab, Rect)> {
+    pub(super) fn active_grid(&mut self) -> Option<(&mut ResultTab, Rect)> {
         match self.tabs.screen {
             Screen::Diagram(_) => return None,
             Screen::Compare(index) => {
@@ -344,7 +350,10 @@ impl App {
             {
                 bar.focus = crate::result::RangeFocus::None;
             }
-            if !self.on_chart_press(position) && !self.start_column_drag(mouse) {
+            if !self.on_chart_press(position)
+                && !self.start_grid_drag(mouse)
+                && !self.press_console_header(mouse)
+            {
                 self.press_cell(mouse);
             }
         } else if in_editor {
@@ -354,8 +363,9 @@ impl App {
         }
     }
 
-    /// Returns true when this click and the one before it hit the same cell.
-    fn is_double_click(&mut self, mouse: MouseEvent) -> bool {
+    /// Returns true when this click and the one before it hit the same cell. On a header,
+    /// a double click counts as one click, so it does not skip the descending order.
+    pub(super) fn is_double_click(&mut self, mouse: MouseEvent) -> bool {
         let now = Instant::now();
         let double = self.input.last_click.is_some_and(|(at, column, row)| {
             column == mouse.column && row == mouse.row && now.duration_since(at) <= DOUBLE_CLICK
@@ -396,14 +406,18 @@ impl App {
             }
         } else if area.contains(position) {
             self.focus_table(TableFocus::Grid);
-            if self.start_column_drag(mouse) {
+            if self.start_grid_drag(mouse) {
                 return;
             }
             let header = self
                 .table()
                 .and_then(|tab| header_column_at(&tab.result, area, mouse.column, mouse.row));
             match header {
-                Some(column) => self.sort_table(column),
+                Some(column) => {
+                    if !self.is_double_click(mouse) {
+                        self.sort_table(column);
+                    }
+                }
                 None => self.press_cell(mouse),
             }
         }
@@ -419,7 +433,7 @@ impl App {
             return;
         }
         self.workspace.navigator_focused = false;
-        if !self.start_column_drag(mouse) {
+        if !self.start_grid_drag(mouse) && !self.press_result_header(mouse) {
             self.press_cell(mouse);
         }
     }
@@ -482,6 +496,13 @@ impl App {
         let Some((index, row)) = self.select_navigator_row(mouse) else {
             return;
         };
+        // One click on a row of more items shows the next items.
+        if matches!(row.kind, RowKind::More(_)) {
+            self.workspace
+                .navigator
+                .show_more(&row, &self.workspace.connections);
+            return;
+        }
         // The mark of a branch stands after the indent of its row.
         let mark = usize::from(area.x + TREE_PAD) + row.indent() * 2;
         if usize::from(mouse.column) == mark && Navigator::is_branch(&row) {
@@ -584,6 +605,7 @@ impl App {
     fn on_drag(&mut self, mouse: MouseEvent) {
         match self.input.drag {
             Some(Drag::Column { .. }) => self.drag_column(mouse),
+            Some(Drag::ColumnBar { area, grab }) => self.drag_column_bar(mouse, area, grab),
             Some(Drag::Navigator) => {
                 let body = self.view.layout.body;
                 let limit = body.width.saturating_sub(MIN_MAIN_WIDTH);
@@ -734,6 +756,49 @@ impl App {
         };
         self.status = None;
         self.drop_tree_item(&source, row.as_ref());
+    }
+
+    /// A press on the horizontal bar or on a column edge of the grid starts a drag.
+    fn start_grid_drag(&mut self, mouse: MouseEvent) -> bool {
+        self.start_column_bar_drag(mouse) || self.start_column_drag(mouse)
+    }
+
+    /// A press on the track moves the view to that place, and a press on the thumb only
+    /// holds it.
+    fn start_column_bar_drag(&mut self, mouse: MouseEvent) -> bool {
+        let Some((result, area)) = self.active_grid() else {
+            return false;
+        };
+        let Some(track) = result
+            .column_bar
+            .clone()
+            .filter(|track| track.contains(Position::new(mouse.column, mouse.row)))
+        else {
+            return false;
+        };
+        let (grab, jump) = track.press(mouse);
+        if let Some(left) = jump {
+            scroll_grid_columns(result, area, left);
+        }
+        self.input.drag = Some(Drag::ColumnBar {
+            area: track.area(),
+            grab,
+        });
+        true
+    }
+
+    /// A new size of the grid moves its bar, so the drag ends.
+    fn drag_column_bar(&mut self, mouse: MouseEvent, start: Rect, grab: usize) {
+        let moved = self.active_grid().is_some_and(|(result, area)| {
+            let Some(track) = result.column_bar.clone().filter(|t| t.area() == start) else {
+                return false;
+            };
+            scroll_grid_columns(result, area, track.target(mouse, grab));
+            true
+        });
+        if !moved {
+            self.input.drag = None;
+        }
     }
 
     fn start_column_drag(&mut self, mouse: MouseEvent) -> bool {

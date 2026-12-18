@@ -251,7 +251,8 @@ fn columns(schema: &str, table: &str) -> String {
         "SELECT a.attname::text AS name, {COLUMN_DATA}, \
          CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_index i \
            WHERE i.indrelid = c.oid AND i.indisprimary AND a.attnum = ANY (i.indkey)) \
-         THEN 'PK' END AS key \
+         THEN 'PK' END AS key, \
+         pg_catalog.col_description(c.oid, a.attnum::int) AS comment \
          {COLUMN_SOURCE} AND n.nspname = {schema} AND c.relname = {table} \
          ORDER BY a.attnum"
     )

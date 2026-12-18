@@ -277,6 +277,22 @@ fn same_order(a: &str, b: &str) -> bool {
     words(a) == words(b)
 }
 
+/// Wraps a console query in an outer `ORDER BY` for a click on a column header. It
+/// returns `None` for a text that is not one SQL statement that only reads.
+pub fn sorted_sql(base: &str, column: &str, descending: bool, dialect: Dialect) -> Option<String> {
+    if dialect.language() != Language::Sql
+        || !is_one_statement(base, dialect)
+        || !crate::sql::is_plain_read(base, dialect)
+    {
+        return None;
+    }
+    let name = quote_name(column, dialect, None);
+    let direction = if descending { "DESC" } else { "ASC" };
+    // Each part starts a line, so a line comment at the end of the query stays inside.
+    let sql = format!("SELECT * FROM (\n{base}\n) sqln_sort\nORDER BY {name} {direction}");
+    is_one_statement(&sql, dialect).then_some(sql)
+}
+
 /// Returns the text that a click on a column header gives: ascending, then
 /// descending, then no order.
 pub fn clicked_order(current: &str, column: &str, dialect: Dialect) -> String {

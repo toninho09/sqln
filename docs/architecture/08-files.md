@@ -25,6 +25,7 @@ No scope receives `password`. The plain-text authorized password stays in `crede
     "auditProduction": false,
     "formatJson": true,
     "showSystemCommands": false,
+    "headerSort": "memory",
     "bellAfterSeconds": 10,
     "suggestionKeys": "tab",
     "mcp": true,
@@ -156,6 +157,7 @@ Example:
 | `consoles/<id>.sql` | Global and project | Versionable in the project |
 | `consoles/<id>.json` | Global and project | Versionable in the project |
 | `themes/<id>.json` | Global and project | Versionable in the project |
+| `snippets/<name>.sql` | Global and project | Versionable in the project |
 | `workspace.json` | Global and project | Ignored |
 | `locks/<id>.lock` | Global and project | Ignored |
 | `.gitignore` | Project | Versionable |

@@ -210,13 +210,21 @@ pub const LOKI_NOT_SERVER: &str = "The server is not a Loki server: GET /loki/ap
 pub const LOKI_TOO_LARGE: &str =
     "The answer exceeds the memory limit. Ask for less data, a shorter range, or a lower limit.";
 /// The refusal of the range bar for a statement that needs a question before it runs.
-pub fn range_needs_question(warning: &str) -> String {
-    let reason = warning
+/// Returns the first paragraph of a run question on one line.
+fn question_reason(warning: &str) -> String {
+    warning
         .lines()
         .take_while(|line| !line.is_empty())
         .collect::<Vec<_>>()
-        .join(" ");
+        .join(" ")
+}
+pub fn range_needs_question(warning: &str) -> String {
+    let reason = question_reason(warning);
     format!("{reason} The range bar does not ask. Run the statement from the console.")
+}
+pub fn sort_needs_question(warning: &str) -> String {
+    let reason = question_reason(warning);
+    format!("{reason} A click on a header does not ask. Run the statement from the console.")
 }
 pub const LOKI_RANGE_READ_ONLY: &str = "The range bar runs only LogQL expressions.";
 pub const LOKI_READ_ONLY: &str = "This connection is read only, and this request can write. SQLN runs only the known reads here.";

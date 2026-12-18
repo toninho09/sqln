@@ -17,6 +17,7 @@ use crate::palette::{Command, Palette, Target};
 use crate::store::Root;
 use crate::store::history;
 use crate::store::scripts::{self, ScriptEntry};
+use crate::store::snippets::{self, Snippet};
 use crate::ui::kit::measure::fit;
 use crate::ui::text;
 use crate::wake::Wake;
@@ -88,6 +89,8 @@ struct Job {
     wake: Wake,
     consoles: Vec<(ScriptEntry, Root, String)>,
     history: Option<Root>,
+    /// The folders of the snippets: the project, then the global folder.
+    snippets: (Option<Root>, Option<Root>),
     /// The stable ID of each connection, with its handle and its place.
     places: HashMap<String, (ConnectionId, String)>,
 }
@@ -108,7 +111,11 @@ impl Job {
     }
 
     fn run(self) {
-        let mut batch = Vec::new();
+        let mut batch: Vec<Command> =
+            snippets::load(self.snippets.0.as_ref(), self.snippets.1.as_ref())
+                .iter()
+                .map(snippet_row)
+                .collect();
         for (entry, root, place) in &self.consoles {
             if !self.running() {
                 return;
@@ -157,6 +164,30 @@ fn console_row(entry: &ScriptEntry, root: &Root, place: &str) -> Command {
         target: Target::Console(Box::new(entry.clone())),
         key: None,
         words: format!("@console {body}"),
+    }
+}
+
+/// The row of a snippet, with its text for the filter.
+fn snippet_row(snippet: &Snippet) -> Command {
+    let one_line = snippet
+        .text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    Command {
+        label: text::snippet_row(
+            &printable(&snippet.name),
+            &printable_start(&snippet.description, HISTORY_LINE),
+        ),
+        target: Target::Snippet {
+            name: snippet.name.clone(),
+            text: snippet.text.clone(),
+        },
+        key: None,
+        words: format!(
+            "@snippet {}",
+            one_line.chars().take(HISTORY_WORDS).collect::<String>()
+        ),
     }
 }
 
@@ -230,7 +261,8 @@ impl App {
                             return commands;
                         }
                         let note = relation.notes.get(index);
-                        let detail = note.map_or("", |note| note.detail.as_str());
+                        let label = note.map(|note| printable(&note.label()));
+                        let detail = label.as_deref().unwrap_or("");
                         let name = if detail.is_empty() {
                             format!("{}.{}.{column}", schema.name, relation.name)
                         } else {
@@ -305,6 +337,10 @@ impl App {
             return false;
         };
         let history = Some(persist.store.global.clone());
+        let snippets = (
+            persist.store.project.clone(),
+            Some(persist.store.global.clone()),
+        );
         let mut consoles = Vec::new();
         let mut places = HashMap::new();
         for connection in &self.workspace.connections {
@@ -329,6 +365,7 @@ impl App {
             wake: self.runtime.wake.clone(),
             consoles,
             history,
+            snippets,
             places,
         };
         manager.spawn_blocking(move || job.run());

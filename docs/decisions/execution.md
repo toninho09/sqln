@@ -4,6 +4,48 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Production row limit in all runs — 2026-12-18
+
+The review found that agent and batch runs had no production row limit, and a script with its own transaction was wrapped or lost the limit. The owner approved the limit in every run and no wrap for a script that controls its transaction.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Scope | Console, agent Full, and `--execute`/batch with a production write on a source with `Capabilities::transactions`, not read-only | Console only | Every production change needs the protection |
+| Agent | Agent Full asks **Rollback** or **Commit** above the limit; the job waits for the answer, and Rollback fails the job with the reason | Commit or rollback automatically | The user keeps the choice |
+| Batch | `--execute` and `--single-transaction` roll back above the limit and fail with the message; at or under the limit they commit | Ask on the terminal | A batch has no dialog after the run |
+| Transaction control | A plan with `BEGIN` or a statement ending a transaction gets no automatic transaction and no limit | Wrap the script | SQLite refuses a nested `BEGIN`, a script `COMMIT` ended the runner's transaction, and MySQL DDL ends it by itself |
+| Manual mode | A console in manual transaction mode, or in an open transaction, keeps no limit | A second check inside the transaction | The user already ends that transaction |
+
+## Production row limit — 2026-12-17
+
+Partly replaced by [Production row limit in all runs — 2026-12-18](#production-row-limit-in-all-runs--2026-12-18).
+
+The owner asked for a limit on the rows that one write on a production connection can change. Above the limit, the user chooses Commit or Rollback after the run, with the changes in an open transaction.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Setting | `productionRowLimit`, default 1000, `0` turns it off | A fixed limit | Each team has its own size of a normal change |
+| Scope | A run with `INSERT`, `UPDATE`, `DELETE`, `MERGE`, or `REPLACE` (also after `WITH`) on a production connection in autocommit, on a source with `Capabilities::transactions`, not read-only | DDL and `COPY` | MySQL commits DDL by itself, so a rollback cannot undo it |
+| Manual mode | A run in manual transaction mode, or in an open transaction, has no limit | A second check inside the transaction | The user already ends that transaction with Commit or Rollback |
+| Run | The runner opens a transaction before the first statement and adds the changed rows of each write statement | A count before the write | Only the database knows the count of a write |
+| At or under the limit | The runner commits at the end, as in autocommit | A question for each write | A question on each small write teaches the user to accept it without a read |
+| Failure or stop | The runner rolls back the whole run | A commit of the statements before the failure | A partial production change is harder to repair than none |
+| Above the limit | The transaction stays open on the session of the console; the event `RowLimitPassed` comes before the end of the run, and the dialog asks **Rollback** or **Commit** | An automatic rollback | User choice: run in a transaction, then ask |
+| Default answer | **Rollback** is the first option, so `Esc` rolls back | Commit first | The first option of a dialog never changes the database |
+| Close and quit | The close of a console with the open transaction uses the question of a manual transaction (Commit or Rollback and close) | A silent rollback | The same question covers every open transaction |
+| Audit | `COMMIT` and `ROLLBACK` of the runner go to `audit.jsonl` when `auditProduction` is on | No record | The audit log shows the end of each production change |
+
+## Index hint in the plan — 2026-12-17
+
+The owner asked for a hint that names the columns of a possible index, only in the plan row. No console or DDL comes from it.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Hint | A `seq scan` row with a filter adds the compared columns: `seq scan, index? (status, created_at)` | A `CREATE INDEX` console | User choice: only a hint |
+| Columns | The name just before a compare (`=`, `<`, `>`, `!`, `~`, `LIKE`, `ILIKE`, `IN`, `IS`, `NOT`, `BETWEEN`, `REGEXP`), in order and once each, read with the shared tokenizer. A name after `::` is a type, and a value in quotes is not a name | A parse of the full condition | The tokenizer is shared and knows the quotes of each dialect |
+| Sources | The PostgreSQL `Filter` of the scan node and the MySQL `Filter:` node above the scan. SQLite plans have no filter text, so the hint stays as before | A guess from the statement text | The plan names the filter that the scan applies |
+| No column | A filter without a column name keeps the old hint | An empty `index? ()` | An empty list says nothing |
+
 ## Startup SQL of a connection — 2026-12-15
 
 The owner approved statements that each session of a connection runs, so `SET` and `USE` hold without a pin.
@@ -102,6 +144,8 @@ The owner asked for a command that runs one read again and reacts to its result,
 | Audit | Source | A production connection records each run with the source `watch` | No record | The audit log covers each run of SQL on a production connection |
 
 ## Richer plan grid — 2026-12-12
+
+Partly replaced by [Index hint in the plan — 2026-12-17](#index-hint-in-the-plan--2026-12-17).
 
 The owner asked for a visual query plan. The 2026-11-02 choice of "Query plan and server sessions" in [connectors.md](connectors.md) stays: the plan is a grid, with no widget and no expand or collapse. This adds columns and labels only.
 

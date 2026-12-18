@@ -144,7 +144,6 @@ impl App {
                     self.choose_remote(console, generation, *connection);
                 }
             }
-            PickerKind::Chart(choice) => self.choose_chart(choice, cursor),
             PickerKind::Agent(choices) => {
                 if let Some(choice) = choices.get(cursor) {
                     self.accept_agent_choice(choice.clone());
@@ -200,12 +199,21 @@ impl App {
                     self.copy_as(*format);
                 }
             }
+            PickerKind::ColumnFormat { column, value } => {
+                self.choose_column_format(&column, value, cursor);
+            }
             PickerKind::Follow {
                 connection,
                 mut choices,
+                peek,
             } => {
                 if cursor < choices.len() {
-                    self.go_follow(connection, choices.swap_remove(cursor));
+                    self.use_key(connection, choices.swap_remove(cursor), peek);
+                }
+            }
+            PickerKind::Usages { mut targets, .. } => {
+                if cursor < targets.len() {
+                    self.open_usage(targets.swap_remove(cursor));
                 }
             }
             PickerKind::Folder {

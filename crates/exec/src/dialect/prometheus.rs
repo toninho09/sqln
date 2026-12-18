@@ -148,6 +148,10 @@ const VOCABULARY: Vocabulary = Vocabulary {
 };
 
 impl Features for Prometheus {
+    fn prefix_folders(&self) -> Option<(&'static str, char)> {
+        Some((sqln_lang::prometheus::METRICS, '_'))
+    }
+
     fn vocabulary(&self) -> &'static Vocabulary {
         &VOCABULARY
     }

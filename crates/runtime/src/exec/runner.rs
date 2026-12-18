@@ -26,7 +26,7 @@ use crate::connector::{
 use crate::export::ExportWriter;
 use crate::grid::Budget;
 use crate::pool::Lease;
-use crate::sql::{is_continuous, with_row_limit};
+use crate::sql::{changes_rows, is_continuous, with_row_limit};
 
 /// A delay that stays longer than any statement. It stands for "no time limit".
 const NO_LIMIT: Duration = Duration::from_secs(60 * 60 * 24 * 365);
@@ -260,6 +260,11 @@ impl ConsoleTask {
         let Some(lease) = self.acquire(execution, commands).await else {
             return;
         };
+        // The row limit applies only to a transaction that this run opens.
+        let row_limit = options
+            .row_limit
+            .filter(|_| self.transaction == TransactionState::None);
+        let mut changed_rows: u64 = 0;
         self.emit(ExecEvent::Started { console, execution }).await;
         let Some(lease) = self
             .prepare_session(execution, lease, reserved, &options)
@@ -329,6 +334,13 @@ impl ConsoleTask {
                 _ => (None, None),
             };
             let (status, statement_end) = statement_status(waited, reason);
+            if row_limit.is_some() && changes_rows(sql, self.binding.pool.dialect()) {
+                let rows = statement_end.as_ref().map_or(0, |end| {
+                    end.changed
+                        .unwrap_or(u64::try_from(end.rows).unwrap_or(u64::MAX))
+                });
+                changed_rows = changed_rows.saturating_add(rows);
+            }
             let fix = self.statement_fix(&status, fix, admission.agent_read_only);
             self.observe_session(&mut lease, closed).await;
             end = script_end(&status, reason, end);
@@ -350,9 +362,52 @@ impl ConsoleTask {
 
         let mut message: Option<Failure> =
             state_lost.then(|| Failure::from(crate::text::SESSION_STATE_LOST));
-        // A noninteractive run cannot leave a transaction open. A batch that holds
-        // the transaction ends it with its own COMMIT or ROLLBACK statement.
-        if (admission.agent_run || (options.stream && !options.hold_transaction))
+        // A failed transaction of PostgreSQL stays open until `ROLLBACK`, so it rolls back
+        // with the run that failed.
+        let mut passed = None;
+        if let Some(limit) = row_limit
+            && let Some(active) = lease.as_mut()
+            && matches!(
+                self.transaction,
+                TransactionState::Open | TransactionState::Failed
+            )
+        {
+            if end == ExecutionEnd::Completed && changed_rows > limit {
+                if options.row_limit_unattended {
+                    if let Err(error) = self
+                        .session_control(active, TransactionCommand::Rollback)
+                        .await
+                    {
+                        message = Some(error.into());
+                    } else {
+                        message = Some(Failure::from(crate::text::row_limit_rolled_back(
+                            changed_rows,
+                            limit,
+                        )));
+                    }
+                    end = ExecutionEnd::Failed;
+                } else {
+                    passed = Some(limit);
+                }
+            } else {
+                // At or under the limit, the run commits as in autocommit. After a failure
+                // or a stop, nothing of the run stays.
+                let command = if end == ExecutionEnd::Completed {
+                    TransactionCommand::Commit
+                } else {
+                    TransactionCommand::Rollback
+                };
+                if let Err(error) = self.session_control(active, command).await {
+                    message = Some(error.into());
+                    end = ExecutionEnd::Failed;
+                }
+            }
+        }
+        // A noninteractive run cannot leave a transaction open, except the transaction
+        // that waits for the answer of the production row limit. A batch that holds the
+        // transaction ends it with its own COMMIT or ROLLBACK statement.
+        if passed.is_none()
+            && (admission.agent_run || (options.stream && !options.hold_transaction))
             && let Some(rolled_back) = self
                 .roll_back_left_open(&mut lease, admission.agent_run)
                 .await
@@ -364,6 +419,14 @@ impl ConsoleTask {
         }
         if let Some(lease) = lease {
             self.keep_or_release(lease).await;
+        }
+        if let Some(limit) = passed {
+            self.emit(ExecEvent::RowLimitPassed {
+                console,
+                rows: changed_rows,
+                limit,
+            })
+            .await;
         }
         if let Some(export) = export {
             // The sync can take time, and this task shares its thread with other consoles.
@@ -389,7 +452,8 @@ impl ConsoleTask {
             self.keep_or_release(lease).await;
             return None;
         }
-        if options.manual && self.transaction == TransactionState::None {
+        let own = options.manual || options.row_limit.is_some();
+        if own && self.transaction == TransactionState::None {
             if let Err(error) = lease.session().control(TransactionCommand::Begin).await {
                 self.finish(execution, ExecutionEnd::Failed, Some(error.into()))
                     .await;
@@ -447,20 +511,12 @@ impl ConsoleTask {
         }))
     }
 
-    /// Applies a commit or a rollback on the session of the open transaction.
-    async fn control(&mut self, command: TransactionCommand) {
-        let console = self.console;
-        let Some(mut lease) = self.held.take() else {
-            let message = "No transaction is open.".to_owned();
-            let state = self.transaction;
-            self.emit(ExecEvent::TransactionFailed {
-                console,
-                message,
-                state,
-            })
-            .await;
-            return;
-        };
+    /// Sends `COMMIT` or `ROLLBACK` on a session, and records it in the audit log.
+    async fn session_control(
+        &mut self,
+        lease: &mut Lease,
+        command: TransactionCommand,
+    ) -> Result<(), ExecError> {
         let started = Instant::now();
         let result = lease.session().control(command).await;
         if let Some(sink) = self.settings.audit.as_ref() {
@@ -477,6 +533,24 @@ impl ConsoleTask {
                 started.elapsed(),
             );
         }
+        result
+    }
+
+    /// Applies a commit or a rollback on the session of the open transaction.
+    async fn control(&mut self, command: TransactionCommand) {
+        let console = self.console;
+        let Some(mut lease) = self.held.take() else {
+            let message = "No transaction is open.".to_owned();
+            let state = self.transaction;
+            self.emit(ExecEvent::TransactionFailed {
+                console,
+                message,
+                state,
+            })
+            .await;
+            return;
+        };
+        let result = self.session_control(&mut lease, command).await;
         // The failure goes before the new state, and it carries that state. A failed
         // `COMMIT` can end the transaction, and the end alone would look like a success
         // to a waiting close.

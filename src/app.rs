@@ -15,16 +15,21 @@ mod connections;
 mod copy_file;
 mod data_edit;
 mod definition;
+pub mod demo;
 mod diagram;
 mod draw;
 mod effects;
 mod events;
 mod export;
+mod fk_peek;
 mod folders;
 mod guard;
+mod header_sort;
+mod highlight;
 mod hints;
 mod history;
 mod import;
+mod json_expand;
 mod key_help;
 mod keys;
 mod main_loop;
@@ -45,10 +50,13 @@ mod scripts;
 mod search;
 mod session;
 mod settings;
+mod snippets;
 mod sql_file;
 mod state;
+mod table_form;
 mod tables;
 mod transfer;
+mod usages;
 use tables::{Screen, Tabs};
 
 use std::path::PathBuf;
@@ -78,7 +86,7 @@ use crate::import::ImportChoices;
 use crate::input::{Chord, Keymap, Region, SuggestionKeys};
 use crate::navigator::Navigator;
 use crate::sql::Dialect;
-use crate::store::config::{ExplorerSide, IconName, ThemeName};
+use crate::store::config::{ExplorerSide, HeaderSort, IconName, ThemeName};
 use crate::store::scripts::ScriptEntry;
 use crate::store::{Scope, Store};
 use crate::structure::SessionSignal;
@@ -138,6 +146,8 @@ pub struct Options {
     /// True when the command line names the database. The tabs of the last session
     /// stay closed and stay in their file, and the start offers no project.
     pub session_target: bool,
+    /// True for `sqln --demo`: the start opens the guide console of the demo database.
+    pub demo: bool,
     /// True when a start without a connection and without a tab of the last session
     /// shows the home screen. `main` sets it. Without it, the start keeps an empty
     /// console, as a test that types SQL with no connection needs.
@@ -173,6 +183,10 @@ pub struct Options {
     pub show_system_commands: bool,
     /// True when a console pins its session when it receives a connection.
     pub pin_sessions: bool,
+    /// What a click on a column header of a grid does.
+    pub header_sort: HeaderSort,
+    /// The separator of the digit groups of the full numbers of a chart.
+    pub chart_numbers: crate::store::config::NumberFormat,
     /// The MCP preferences of the configuration.
     pub agent: crate::store::config::AgentSettings,
     pub export_choices: ExportChoices,
@@ -192,6 +206,7 @@ impl Default for Options {
             target_options: Default::default(),
             connections: Vec::new(),
             session_target: false,
+            demo: false,
             start_home: false,
             connector: None,
             label: None,
@@ -211,6 +226,8 @@ impl Default for Options {
             ai_vault: None,
             show_system_commands: crate::store::config::DEFAULT_SHOW_SYSTEM_COMMANDS,
             pin_sessions: crate::store::config::DEFAULT_PIN_SESSIONS,
+            header_sort: HeaderSort::default(),
+            chart_numbers: crate::store::config::NumberFormat::default(),
             agent: crate::store::config::AgentSettings::default(),
             export_choices: ExportChoices::default(),
             import_choices: ImportChoices::default(),
@@ -346,6 +363,16 @@ struct Overlay {
     row: Option<usize>,
     /// The editable cell of a table tab that a value window shows. `F2` edits it.
     edit: Option<CellRef>,
+    /// The table that `Enter` opens: a referenced row, or the columns of a table.
+    open: Option<OverlayOpen>,
+}
+
+/// The table that `Enter` opens from a window.
+enum OverlayOpen {
+    /// The rows of a foreign key, with its filter.
+    Follow(ConnectionId, Follow),
+    /// A table or a view.
+    Relation(ConnectionId, RelationRef, bool),
 }
 
 impl Overlay {
@@ -370,7 +397,6 @@ impl Overlay {
 /// What a row of a list stands for.
 enum PickerKind {
     Analysis(analysis::Choice),
-    Chart(chart::Choice),
     Agent(Vec<agent::Choice>),
     /// The first row is the default of the connection, and the others are schemas.
     Schema {
@@ -405,10 +431,17 @@ enum PickerKind {
     CopyAs {
         formats: Vec<CopyFormat>,
     },
+    /// The conditional formats of a column, and the value of the cell at the cursor.
+    ColumnFormat {
+        column: String,
+        value: Option<String>,
+    },
     /// The keys of a row of a table tab, after the key `F`.
     Follow {
         connection: ConnectionId,
         choices: Vec<Follow>,
+        /// True to show the row of the key, not to open its table.
+        peek: bool,
     },
     /// The folders of the scope of a connection, with a new folder first.
     Folder {
@@ -424,6 +457,11 @@ enum PickerKind {
         keys: Vec<String>,
         /// The cell of the right click: the menu opens next to it.
         at: ratatui::layout::Position,
+    },
+    /// The rows of the window "Where used" of search `search`, with what each opens.
+    Usages {
+        search: u64,
+        targets: Vec<usages::UsageTarget>,
     },
     /// The templates of a relation, then the DDL entry of a relation or an object.
     Generate {
@@ -515,6 +553,7 @@ impl App {
                 import: None,
                 dialects: Vec::new(),
                 dialect_failures: Vec::new(),
+                peek: None,
                 open_object: None,
             },
             background: Background::default(),
@@ -558,6 +597,8 @@ impl App {
                     explorer_side: options.explorer_side,
                     show_system_commands: options.show_system_commands,
                     pin_sessions: options.pin_sessions,
+                    header_sort: options.header_sort,
+                    chart_numbers: options.chart_numbers,
                 },
                 keymap,
                 database: options.database,
@@ -652,6 +693,9 @@ impl App {
             (Some(connection), None) => app.open_console(connection),
             (None, Some(path)) => app.open_sql_file_path(path),
             (None, None) => {}
+        }
+        if options.demo {
+            app.open_demo_guide();
         }
         // The choices of the configuration apply to the first frame, as in each later one.
         app.choose_theme();

@@ -328,3 +328,56 @@ fn a_search_that_reads_the_files_rings_the_main_loop_for_its_slices() {
         crate::common::screen(&mut session.app).contains("Console: ")
     });
 }
+
+#[test]
+fn a_snippet_inserts_at_the_cursor_and_a_selection_saves_as_a_new_snippet() {
+    let (store, base) = global_only("p-snippets");
+    let db = database(&base, "one", "");
+    write_config(
+        &store.global,
+        "{}",
+        &[sqlite_entry("g1", "one", &db.display().to_string())],
+    );
+    let folder = store.global.snippets_dir();
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("by-id.sql"), "-- One row\nWHERE id = :id\n").unwrap();
+    let mut session = Session::start(&store);
+    session.write("SELECT 1 ");
+
+    palette_filter(&mut session, "insert a snippet");
+    session.code(KeyCode::Enter);
+    session.pump_until("the snippet did not arrive", |session| {
+        crate::common::screen(&mut session.app).contains("Snippet: by-id — One row")
+    });
+    session.code(KeyCode::Enter);
+    assert_eq!(
+        session.app.console().editor.text(),
+        "SELECT 1 WHERE id = :id",
+        "the text goes to the cursor and nothing runs"
+    );
+    assert!(session.app.console().results.is_empty());
+    session.assert_sees("Snippet inserted: by-id");
+
+    session.press(ctrl('a'));
+    palette_filter(&mut session, "save the selection as a snippet");
+    session.code(KeyCode::Enter);
+    session.assert_sees("Save as snippet");
+    session.write("by-id");
+    session.code(KeyCode::Enter);
+    session.assert_sees("A snippet named by-id exists");
+    for _ in 0..5 {
+        session.code(KeyCode::Backspace);
+    }
+    session.write("first");
+    session.code(KeyCode::Enter);
+    session.assert_sees("Snippet saved:");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("first.sql")).unwrap(),
+        "--\nSELECT 1 WHERE id = :id\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join("by-id.sql")).unwrap(),
+        "-- One row\nWHERE id = :id\n",
+        "a save never replaces a snippet"
+    );
+}

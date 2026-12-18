@@ -33,7 +33,15 @@ impl App {
                 let name = relation.relation.clone();
                 (Scope::Relation, relation, name)
             }
+            RowKind::Prefix => {
+                self.status = Some(text::NOT_FOR_FOLDER.to_owned());
+                return;
+            }
             RowKind::Folder | RowKind::Consoles | RowKind::Console => return,
+            RowKind::More(_) => {
+                self.status = Some(text::NOT_FOR_MORE_ROW.to_owned());
+                return;
+            }
             RowKind::Group(_) | RowKind::Object(_) => {
                 self.status = Some(text::NOT_FOR_OBJECT.to_owned());
                 return;

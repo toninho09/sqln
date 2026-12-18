@@ -97,6 +97,7 @@ impl App {
             None => tab.auto_refresh = None,
             Some(seconds) => {
                 tab.auto_refresh = Some(AutoRefresh::new(Duration::from_secs(seconds), now));
+                self.read_refresh_key();
             }
         }
     }
@@ -210,6 +211,8 @@ impl App {
             live: false,
             skip_audit: false,
             copy_input: None,
+            row_limit: None,
+            row_limit_unattended: false,
         };
         let plan = RunPlan {
             statements,

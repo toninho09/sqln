@@ -285,17 +285,12 @@ fn the_settings_choose_the_reopening_of_the_tabs() {
     session.prefix(',');
     session.assert_sees("Reopen tabs");
     session.assert_sees("Default: On");
-    session.code(KeyCode::Tab);
-    session.code(KeyCode::Tab);
+    session.tab_to_setting(sqln::settings::Field::ReopenTabs);
     session.code(KeyCode::Right);
     session.assert_sees("< On >");
     session.code(KeyCode::Right);
     session.assert_sees("< Off >");
-    // Query history, Audit log, Bell seconds, Pin sessions, and Save.
-    for _ in 0..5 {
-        session.code(KeyCode::Tab);
-    }
-    session.code(KeyCode::Enter);
+    session.save_settings();
     session.assert_sees("settings are saved");
     let text = fs::read_to_string(store.global.config_file()).unwrap();
     assert!(text.contains("\"reopenTabs\": false"), "{text}");

@@ -152,6 +152,8 @@ In the explorer, a Prometheus connection shows four lists side by side: `metrics
 
 A target without `job` or `instance` uses an empty part in its name.
 
+When 10 or more metrics start with the same text up to the first `_`, they go in a folder, such as `http_ (12)`. The other metrics follow the folders. A list shows its first 50 items and a row `… 70 more`, and the row above the list shows `(50 of 120)`. Press `Enter` on the row of more items to show 50 more. The filter `/` finds every metric and shows no folders.
+
 Press `Enter` on an item to open its structure tab:
 
 - A metric shows its labels as columns. It shows the available metadata under `metadata.type`, `metadata.help`, and `metadata.unit`.

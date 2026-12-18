@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.7.2"
+version = "0.7.3"
 edition = "2024"
 # The oldest Rust that reads this manifest. Cargo 1.98 refuses it.
 rust-version = "1.99"
@@ -236,3 +236,8 @@ debug = 0
 lto = "fat"
 codegen-units = 1
 strip = "symbols"
+
+# The benchmarks use thin LTO. Fat LTO links each bench as one module of the full graph, in one
+# thread, and four links at the same time need more memory than 8 GB.
+[profile.bench]
+lto = "thin"

@@ -2,6 +2,18 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Snippet fields — 2026-12-18
+
+The owner asked for snippets with fields to fill, so a template does not need edits by hand. The plan approved the field syntax and the keys.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Syntax | `${N}` and `${N:text}` on one line, N with at most 4 digits. `$1`, `$$`, and `$tag$` stay as text. | `$1` as a field | PostgreSQL uses `$1` and dollar quotes. |
+| Order | The fields go in the order of N, then of place. `${0}` is the last field. | The place only | The writer of the snippet chooses the order. |
+| Keys | After the insert, the first field is selected. `Tab` goes to the next field, and `Shift+Tab` to the previous one. Typed text replaces the selected field. In the Vim mode the field is a Visual selection; a text key replaces it and enters Insert. | New keys | `Tab` is the usual key of a template. |
+| End | `Tab` on the last field, `Esc`, a command, or a cursor outside all the fields end the fields. An open suggestion list keeps `Tab` first. | A field mark that stays | The fields must not change the later keys of the editor. |
+| Status | "Snippet inserted: {name}. Tab: next field · Shift+Tab: previous · Esc: stop". The insert stays one undo step, and nothing runs. | Silent fields | The user must know the keys. |
+
 ## Open object under the cursor — 2026-12-15
 
 The owner approved `openObject` (`Ctrl+W O`) in the editor of a SQL console.

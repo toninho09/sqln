@@ -4,6 +4,31 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Snippet save format — 2026-12-18
+
+A saved selection that began with `--` lost that line when the file was read again. A selection over 256 KiB was saved but never listed. The owner approved an empty description line and a size refusal.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Save content | `save` writes `--\n` before the text and `\n` after it; the load removes the empty description and returns the exact SQL, including a leading `--` comment | Save raw SQL or change the parser | The existing `-- text` description rule stays, and the round trip keeps every line |
+| Size | A final file over `MOST_BYTES` (256 KiB) is refused in the name dialog | Save the file and skip it on load | A saved snippet must appear in the list |
+| Existing name | An existing file is still refused | Replace the file | A save never overwrites a snippet |
+
+## Snippet library — 2026-12-17
+
+Partly replaced by [Snippet save format — 2026-12-18](#snippet-save-format--2026-12-18).
+
+The owner asked for a library of SQL texts that the user can insert in any console. The texts are files, so a team can version them with the project.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Files | `snippets/<name>.sql` in the project folder `.sqln` and in the global folder. The name is the file stem: letters, digits, `-`, and `_`, at most 64 bytes. A first line `-- text` is the description. A file over 256 KiB, a file that is not UTF-8, and an invalid name are skipped | One JSON file with all snippets | A file per snippet merges well in Git and opens in any editor |
+| Precedence | A project snippet hides a global snippet with the same name | Show both | The project text is the one that the team agreed on |
+| List | The global search reads the snippets in its file task and shows `Snippet: name — description`. The filter word `@snippet` and the text of the snippet narrow it. The palette command **Insert a snippet at the cursor** opens the search with `@snippet ` | A new list window | The search already reads files without a stop of the interface and ranks the matches |
+| Insert | `Enter` on a snippet puts its text at the cursor of the console on screen, as a paste: one undo step. Nothing runs. The parameter panel finds each `:name` by itself. Without a console on screen the insert is refused with the reason | Run the snippet | A text that the user did not read never runs |
+| Save | The palette command **Save the selection as a snippet** asks a name and writes the file in the project, or in the global folder without a project. An existing name and an invalid name are refused in the name dialog, which stays open | Replace the file | A save never overwrites a file silently |
+| Git | `.sqln/.gitignore` does not ignore `snippets/` | Ignore the snippets | The team shares the snippets |
+
 ## XLSX limits and Parquet types — 2026-12-15
 
 The owner approved the following rules for the binary export formats.

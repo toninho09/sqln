@@ -44,10 +44,14 @@ fn kafka_harness() -> Harness {
             ColumnNote {
                 detail: "enum".into(),
                 values: vec!["'OPEN'".into(), "'PAID'".into()],
+                comment: String::new(),
+                primary: false,
             },
             ColumnNote {
                 detail: "double".into(),
                 values: Vec::new(),
+                comment: String::new(),
+                primary: false,
             },
         ],
     );

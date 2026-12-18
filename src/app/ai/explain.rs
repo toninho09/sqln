@@ -179,6 +179,7 @@ impl App {
             showing_json: false,
             row: None,
             edit: None,
+            open: None,
         });
     }
 

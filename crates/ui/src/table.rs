@@ -17,6 +17,7 @@ use crate::exec::{
     ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, ReadMeter, SinkEvent,
     StatementStatus,
 };
+use crate::grid::layout::ColumnLayout;
 use crate::grid::{Budget, Row, row_cost};
 use crate::input::SuggestionKeys;
 use crate::line_input::{Edit, LineInput};
@@ -93,6 +94,9 @@ pub enum EditAfter {
     NewRow,
     /// Toggles the delete mark of the row.
     Delete { row: usize },
+    /// Does nothing: the read only gives the primary key to the marks of an
+    /// auto-refresh. Its failure stays silent, and the marks then match by position.
+    Refresh,
     /// Applies a TSV block at the given cell.
     Paste {
         row: usize,
@@ -120,7 +124,13 @@ pub struct TableTab {
     /// The catalog grid of a structure tab. `None` means a tab of rows.
     pub structure: Option<Structure>,
     pub result: ResultTab,
+    /// The column names and the column layout of the rows that a new read removed. The
+    /// next rows keep the layout when their columns are the same.
+    kept_layout: (Vec<String>, ColumnLayout),
     pub edit_metadata: Option<crate::data_edit::Metadata>,
+    /// The hashes of the rows before an auto-refresh. The end of the new read compares
+    /// them with the new rows.
+    refresh_print: Option<sqln_exec::analysis::RefreshPrint>,
     pub edit_execution: Option<ExecutionId>,
     pub edit_uncertain: bool,
     pub edit_after: Option<EditAfter>,
@@ -182,7 +192,9 @@ impl TableTab {
             kind_word: None,
             structure: None,
             result: ResultTab::new(0, Vec::new()),
+            kept_layout: (Vec::new(), ColumnLayout::default()),
             edit_metadata: None,
+            refresh_print: None,
             edit_execution: None,
             edit_uncertain: false,
             edit_after: None,
@@ -246,6 +258,17 @@ impl TableTab {
         let page = self.page();
         let offset = page * self.page_size.max(1);
         let sql = self.page_sql(dialect, offset).ok()?;
+        // The primary key matches the rows when the edit metadata is loaded; else the
+        // rows match by position.
+        let key = self
+            .edit_metadata
+            .as_ref()
+            .map(|metadata| metadata.table.primary.clone())
+            .unwrap_or_default();
+        self.refresh_print = Some(sqln_exec::analysis::RefreshPrint::of(
+            &self.result.table,
+            &key,
+        ));
         self.total = None;
         self.pending = false;
         self.clear_rows(budget);
@@ -451,9 +474,23 @@ impl TableTab {
     }
 
     /// Frees the rows of the grid and their budget.
+    /// Removes the rows. The conditional formats stay, because they apply by column name.
     pub fn clear_rows(&mut self, budget: &Budget) {
         budget.release(self.result.table.bytes);
+        let formats = std::mem::take(&mut self.result.formats);
+        if !self.result.table.columns.is_empty() {
+            self.kept_layout = self.take_layout();
+        }
         self.result = ResultTab::new(0, Vec::new());
+        self.result.formats = formats;
+    }
+
+    /// Takes the column names and the column layout of the grid.
+    fn take_layout(&mut self) -> (Vec<String>, ColumnLayout) {
+        (
+            std::mem::take(&mut self.result.table.columns),
+            std::mem::take(&mut self.result.table.layout),
+        )
     }
 
     /// Starts a query from the first page with the texts of the fields. A text that
@@ -495,6 +532,13 @@ impl TableTab {
         self.apply(dialect, budget)
     }
 
+    /// Returns true when a click on a header can read again with `ORDER BY`. A structure,
+    /// a Kafka topic, a MongoDB collection, and an Elasticsearch index cannot, so their
+    /// click orders the loaded rows.
+    pub fn sorts_in_database(&self) -> bool {
+        self.filters && !self.filter_only && sort_click_refusal(self.dialect).is_none()
+    }
+
     /// Sorts by a column, as a click on its header does. The applied filter stays,
     /// and a draft in the filter field stays a draft.
     pub fn sort_by(
@@ -530,6 +574,7 @@ impl TableTab {
         }
         self.clear_rows(budget);
         self.edit_metadata = None;
+        self.refresh_print = None;
         self.pending = false;
         self.applied_filter = filter;
         self.applied_order = order;
@@ -671,7 +716,17 @@ impl TableTab {
             }) if self.is_current(key.execution)
                 && self.load.as_ref().is_some_and(|load| load.first) =>
             {
+                let formats = std::mem::take(&mut self.result.formats);
+                // A new read with the same columns keeps the column layout of the view.
+                let (names, layout) = if self.result.table.columns.is_empty() {
+                    std::mem::take(&mut self.kept_layout)
+                } else {
+                    self.take_layout()
+                };
+                let layout = layout.kept_for(&names, &columns);
                 self.result = ResultTab::new(0, columns);
+                self.result.formats = formats;
+                self.result.table.layout = layout;
                 self.result.column_types = types;
                 self.result.progress = progress.map(ReadMeter::new);
                 self.result.masked = masked;
@@ -750,6 +805,7 @@ impl TableTab {
         }
         load.received += rows.len();
         self.result.table.append(rows, bytes);
+        self.result.sort_new_rows();
     }
 
     fn on_page_done(&mut self, limit: ReadLimit, budget: &Budget) {
@@ -781,6 +837,12 @@ impl TableTab {
         self.phase = Phase::Idle;
         self.run.finish(end);
         self.result.cut_short |= page && end != ExecutionEnd::Completed;
+        if page {
+            let print = self.refresh_print.take();
+            if done && end == ExecutionEnd::Completed {
+                self.result.refresh_marks = print.and_then(|print| print.marks(&self.result.table));
+            }
+        }
         // A page that ended early leaves rows that the next page continues.
         if page && !done && self.loaded() > 0 {
             self.has_more = true;

@@ -23,7 +23,7 @@ fn the_run_preview_reports_a_cursor_outside_sql_without_running_it() {
 #[test]
 fn subquery_commands_use_custom_keys_and_confirm_only_the_inner_sql_in_both_modes() {
     for mode in [KeyboardMode::Conventional, KeyboardMode::Vim] {
-        let mut s = Screen::new("subquery", mode, &[("runSubquery", &["f8", "ctrl+w u"])]);
+        let mut s = Screen::new("subquery", mode, &[("runSubquery", &["f8", "ctrl+w y"])]);
         s.paste("SELECT :outside + (SELECT 42 AS answer) AS outer_value;");
         s.app
             .console_mut()
@@ -59,7 +59,7 @@ fn subquery_commands_use_custom_keys_and_confirm_only_the_inner_sql_in_both_mode
         s.code(KeyCode::Esc);
         assert_eq!(s.app.console().editor.text(), original);
         assert_eq!(s.app.console().editor.cursor(), cursor);
-        s.prefix('u');
+        s.prefix('y');
         if mode == KeyboardMode::Vim {
             let shown = s.draw(80, 24);
             let (row, line) = shown

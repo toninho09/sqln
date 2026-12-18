@@ -76,6 +76,25 @@ pub fn group_foreign_keys(pairs: impl IntoIterator<Item = KeyColumn>) -> Vec<For
 pub struct ColumnNote {
     pub detail: String,
     pub values: Vec<String>,
+    /// The comment of the column in the database, or empty.
+    #[serde(default)]
+    pub comment: String,
+    /// The column is part of the primary key.
+    #[serde(default)]
+    pub primary: bool,
+}
+
+impl ColumnNote {
+    /// Returns the type text and the comment, joined, for a suggestion or a search row.
+    /// Only the first line of the comment shows.
+    pub fn label(&self) -> String {
+        let comment = self.comment.lines().next().unwrap_or_default();
+        match (self.detail.is_empty(), comment.is_empty()) {
+            (_, true) => self.detail.clone(),
+            (true, false) => comment.to_owned(),
+            (false, false) => format!("{} · {comment}", self.detail),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +109,9 @@ pub struct Relation {
     /// Empty, or one note for each column, in the order of the columns. They arrive with
     /// the columns.
     pub notes: Vec<ColumnNote>,
+    /// The comment of the relation in the database. It arrives with the columns.
+    #[serde(default)]
+    pub comment: Option<String>,
 }
 
 /// The group of the explorer that holds an object. The order is the order of the tree.
@@ -303,6 +325,7 @@ impl Catalog {
         (columns, notes): (Vec<String>, Vec<ColumnNote>),
         foreign_keys: Vec<ForeignKey>,
         referencing: Vec<ForeignKey>,
+        comment: Option<String>,
     ) {
         let schema = self
             .schemas
@@ -319,6 +342,7 @@ impl Catalog {
             relation.notes = notes;
             relation.foreign_keys = foreign_keys;
             relation.referencing = referencing;
+            relation.comment = comment;
         }
     }
 }

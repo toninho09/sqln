@@ -3,9 +3,11 @@
 
 pub mod data;
 pub mod ddl;
+pub mod edit;
 pub mod form;
 pub mod schema;
 pub mod sql;
+pub mod table_form;
 
 use crate::exec::ConnectionId;
 

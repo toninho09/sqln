@@ -87,6 +87,9 @@ pub(super) struct Persist {
     pub chart_auto_open: bool,
     /// A run of this time or more rings the bell at its end. The value 0 stops the bell.
     pub bell_after_seconds: u64,
+    /// A write on a production connection that changes more rows waits for Commit or
+    /// Rollback. The value 0 turns the limit off.
+    pub production_row_limit: u64,
     pub history: HistoryLog,
     pub profile: ProfileLog,
     /// True when each statement on a production connection goes to the audit log.
@@ -165,6 +168,7 @@ impl Persist {
         let mut format_json = config::DEFAULT_FORMAT_JSON;
         let mut chart_auto_open = config::DEFAULT_CHART_AUTO_OPEN;
         let mut bell_after_seconds = config::DEFAULT_BELL_AFTER_SECONDS;
+        let mut production_row_limit = config::DEFAULT_PRODUCTION_ROW_LIMIT;
         match config {
             Ok(config) => {
                 reopen_tabs = config.reopen_tabs;
@@ -173,6 +177,7 @@ impl Persist {
                 format_json = config.format_json;
                 chart_auto_open = config.chart_auto_open;
                 bell_after_seconds = config.bell_after_seconds;
+                production_row_limit = config.production_row_limit;
                 stored = Self::apply_preferences(options, config);
             }
             Err(failure) => error = Some(failure),
@@ -202,6 +207,7 @@ impl Persist {
             format_json,
             chart_auto_open,
             bell_after_seconds,
+            production_row_limit,
             history: HistoryLog::default(),
             profile: ProfileLog::default(),
             audit_production,
@@ -249,6 +255,8 @@ impl Persist {
         options.explorer_side = config.explorer_side;
         options.show_system_commands = config.show_system_commands;
         options.pin_sessions = config.pin_sessions;
+        options.header_sort = config.header_sort;
+        options.chart_numbers = config.chart_numbers;
         options.agent = config.agent;
         options.ai_completion = config.ai_completion;
         options.export_choices = config.export;

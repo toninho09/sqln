@@ -327,6 +327,8 @@ impl App {
             if let Some(connection) = self.connection_mut(id) {
                 connection.set_catalog(catalog);
             }
+            // The new catalog shows the first items of each long list again.
+            self.workspace.navigator.reset_counts(id);
             self.refresh_consoles(id);
             self.open_pending_diagram(id, true);
             self.finish_open_object(id, true);
@@ -432,6 +434,8 @@ impl App {
                 if let Some(connection) = self.connection_mut(id) {
                     connection.set_catalog(catalog);
                 }
+                // The new catalog shows the first items of each long list again.
+                self.workspace.navigator.reset_counts(id);
                 for relation in self.workspace.navigator.open_relations(id) {
                     self.request_columns(id, relation);
                 }
@@ -463,7 +467,7 @@ impl App {
         id: ConnectionId,
         relation: &RelationRef,
         columns: Result<(Vec<String>, Vec<ColumnNote>), String>,
-        (foreign_keys, referencing): (Vec<ForeignKey>, Vec<ForeignKey>),
+        (foreign_keys, referencing, comment): (Vec<ForeignKey>, Vec<ForeignKey>, Option<String>),
     ) {
         let Some(connection) = self.connection_mut(id) else {
             return;
@@ -485,7 +489,7 @@ impl App {
         match columns {
             Ok(columns) => {
                 if let Some(catalog) = connection.catalog_mut() {
-                    catalog.set_columns(relation, columns, foreign_keys, referencing);
+                    catalog.set_columns(relation, columns, foreign_keys, referencing, comment);
                 }
                 self.refresh_consoles(id);
                 self.persist_catalog(id);
@@ -494,6 +498,8 @@ impl App {
                 self.status = Some(message);
                 self.pending.sql = None;
                 self.pending.follow = None;
+                self.stop_peek(id, relation);
+                self.stop_usage_keys(id, relation);
                 // A refresh would ask for the same columns again, so the lists only stop.
                 for console in &mut self.tabs.consoles {
                     if console.connection == Some(id) {
@@ -508,6 +514,8 @@ impl App {
             }
         }
         self.continue_follow(id, relation);
+        self.continue_usages(id, relation);
+        self.continue_peek(id, relation);
         let same = |(request, _): &mut (SqlRequest, Template)| {
             request.connection == id && request.relation == *relation
         };

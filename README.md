@@ -80,6 +80,7 @@ Start here if SQLN is new to you.
 - **Server monitor.** List the running queries, the slowest statements, the size of each table, and the indexes that no statement reads on PostgreSQL or MySQL.
 - **ER diagrams.** Draw the tables and foreign keys of a schema or a table, and search it, save it as an SVG file, and copy it as Mermaid text.
 - **Compare.** Compare table structures or data across SQL connections, and open a sync script without running it.
+- **Table form.** Change the columns, the primary key, the indexes, and the foreign keys of a table, or make a new table, and open the DDL in a console without running it. PostgreSQL, MySQL, MariaDB, and SQLite.
 - **Transactions.** Use autocommit or manual mode, with transaction state and age on screen.
 - **Saved work.** Save consoles automatically and reopen tabs with their cursor, scroll, and layout.
 - **External SQL files.** Open a `.sql` file from disk as a console: a copy of its text, or a link that writes the file on `Ctrl+S` with change checks.
@@ -121,6 +122,7 @@ Choose the output format, rows, file, and formatting options before writing an e
 ### Command palette and key guide
 
 `Ctrl+P` opens every command, each loaded table, and each saved console. `Ctrl+W` alone shows the second keys of the panels.
+The filter orders the rows by relevance: a whole word or the start of a word comes first. One word can also give its letters in order: `usrem` finds `user_email`.
 
 ![SQLN command palette](docs/images/command-palette.png)
 
@@ -129,6 +131,12 @@ Choose the output format, rows, file, and formatting options before writing an e
 ### Grid tools
 
 Search the loaded rows, follow a foreign key, or keep the rows that share the value of a cell.
+Click a column header to sort: ascending, descending, then the order of the read. **Header sort** in Settings orders the loaded rows (default) or runs the query again with `ORDER BY`.
+A grid with columns out of view shows a horizontal bar on its last row: click its track or drag its thumb to move the columns.
+`M` formats the column of the cursor for the session: a color scale with the step marks `▁▂▃▅▇`, negative values in bold, or the values equal to the current cell underlined. The marks show without colors.
+In a console result, `z` freezes the columns up to the cursor, `H` hides a column, and `{` and `}` move it; **Show all columns** in the palette shows them again. These change only the view, and the copy follows it. `J` expands the JSON objects of a column into new columns in a new result tab.
+In a table tab, `P` shows the row that a foreign key of the current row reaches, in a window, without a new tab.
+Select two or more cells to see their count, sum, average, minimum, and maximum in the status line. On a date and time cell, the status line shows the relative time ("3 h ago").
 
 ![The find bar of a results grid with its matches highlighted](docs/images/grid-find.png)
 
@@ -249,6 +257,16 @@ macOS artifacts target Apple Silicon. Intel Macs require a source build.
 The macOS artifacts are not signed or notarized. They do not replace signed release binaries.
 
 ## Quick start
+
+### Try the demo
+
+Open a small shop database with a guide console. The guide shows the keys of your key map:
+
+```sh
+sqln --demo
+```
+
+The file `demo.db` stays in the global folder and keeps your changes. The `demo` connection lasts for this session.
 
 ### Open a database
 
@@ -461,7 +479,9 @@ Uppercase keys matter: `Ctrl+W C` and `Ctrl+W c` are different actions.
 | Close tab | `Ctrl+W c` |
 | Quit | `Ctrl+W q` |
 
-The command palette also lists each table of the loaded catalogs and each saved console. It opens no connection for that list. **Search every connection** (`Ctrl+W G`) also finds columns, objects, the text of saved consoles, and the history of all connections. `@table`, `@column`, `@object`, `@console`, and `@history` narrow it.
+The command palette also lists each table of the loaded catalogs and each saved console. It opens no connection for that list. **Search every connection** (`Ctrl+W G`) also finds columns, objects, the text of saved consoles, and the history of all connections. `@table`, `@column`, `@object`, `@console`, `@history`, and `@snippet` narrow it.
+
+A snippet is a saved SQL text in `snippets/<name>.sql` of the project `.sqln` folder or of the global folder; a first line `-- text` is its description. **Insert a snippet at the cursor** in the palette lists them, and `Enter` puts the text at the cursor without a run. A snippet can have fields, `${1:name}` or `${1}`: the first field is selected, `Tab` goes to the next field, `Shift+Tab` goes back, and `Esc` stops. **Save the selection as a snippet** writes a new file with an empty description line and refuses a selection over 256 KiB; it never replaces a file.
 
 `Ctrl+Enter` also runs the current query when the terminal supports enhanced keyboard input.
 Use the prefix alternatives if the terminal does not deliver a shortcut.
@@ -509,15 +529,21 @@ See [AI completion](docs/AI_COMPLETION.md) for consent, context limits, and conf
 | Inspect structure | `i` |
 | Show the ER diagram | `d` |
 | Compare structure or data | `c` |
+| Change a table, or make a new table, in a form that writes the DDL | `T` |
 | Show server sessions | `S` |
 | Generate SQL templates or the DDL | `g` |
 | Copy object name | `y` |
+| Where the table or column is used | `Ctrl+W u` |
+| Columns of the table, in a window | `Ctrl+W K` |
 | Disconnect | `D` |
 | Remove saved password, with confirmation | `p` |
 
 ![The filter of the explorer with one matching table](docs/images/explorer-filter.png)
 
 The tree filter searches loaded catalogs only. It does not open a connection to find more objects.
+
+On PostgreSQL and MySQL, the explorer shows the comment of a table, a view, or a column after its name, when the width lets it. Autocomplete shows the type and the comment of a column, and the status line of a table tab shows the comment of the column of the cursor.
+`Ctrl+W u` lists where the table or the column is used: the views, routines, and triggers of the database (PostgreSQL, MySQL, and SQLite), the foreign keys of other tables, the saved consoles of the connection, and the snippets. A row marked `(text match)` comes from a search in the text of the object. `Enter` opens the DDL, the table, the console at its line, or the snippet. `Ctrl+W K` shows the columns of the table under the cursor with their type, key, and comment; `Enter` opens the table.
 
 Under each schema, the explorer shows a group for each kind of object after the tables and views: **Routines**, **Sequences**, **Triggers**, and **Types**. An empty group does not appear.
 The **DDL** entry of the `g` list, or `Enter` on an object, reads the DDL and opens it in a new console of the connection. Nothing runs.
@@ -602,9 +628,13 @@ A console repeats the exact statements of its last run with the current paramete
 a table tab reads the page of the cursor again with the same filter and order.
 A last run that can change data refuses to arm, and a failed repetition turns the
 refresh off. The status line and the table summary show `auto Ns`.
+Each repetition marks what changed: `*` before a changed cell and `+` in place of the number of a new row.
+The summary line adds the counts, such as "3 rows changed, 1 new, 2 gone". A table finds its rows by the primary key; a console result compares row N with row N.
 Closing a tab with pending changes offers Apply, Discard, and Cancel.
 
 ![The auto-refresh dialog](docs/images/auto-refresh.png)
+
+![A table after an auto-refresh, with a changed cell and a new row](docs/images/refresh-marks.png)
 
 ### Inspect, copy, and export
 
@@ -614,7 +644,7 @@ In a results grid:
 - Press `f` in a value window to toggle JSON formatting. Row windows keep JSON compact.
 - Press `Ctrl+F` in conventional mode, or `/` in Vim mode, to search loaded rows.
 - Copy a selection as TSV with `Ctrl+C`, or `y` in Vim mode.
-- Press `C` to copy a selection as CSV, JSON, a Markdown table, SQL `INSERT`, or an `IN` list.
+- Press `C` to copy a selection as CSV, JSON, a Markdown table, SQL `INSERT`, or an `IN` list. In a console result, **Markdown with the query** puts the statement in a SQL block before the table.
 - Press `e` to open the export dialog.
 
 Without a selection, copy uses the current cell. Grid search never queries the database.
@@ -635,6 +665,7 @@ Use these commands in an idle console result or table grid:
 | `D` | Compare the current result tab with another result tab of the console |
 | `V` | Switch a console result between the grid and the chart view |
 | `B` | Choose the chart type and its columns |
+| `t` | Show the next chart type that fits the columns |
 
 The palette and `Ctrl+W Space` offer the same commands and show custom shortcuts.
 Profiles and charts use only loaded rows, or the current table page. An incomplete result carries a label.
@@ -643,7 +674,7 @@ Histograms and chart positions use approximate numbers; non-finite or out-of-ran
 Charts preserve row order. Each repeated X has its own position; X spacing does not represent numeric distance.
 Line charts use consecutive sections without sampling. Scroll to see every section and its point values.
 
-The chart view draws lines over time, a count of log lines per time bucket, or bars. A Prometheus or Loki range result opens as a chart; the setting **Time charts** turns it off. On a Loki log count, **Count the log lines on the server** in the palette counts all the lines, not only the loaded ones, in a new tab. For other results, the chart guesses its columns, and `B` chooses them. Left and right move a cursor over the points, up and down select a series, `Enter` hides it, and `Ctrl+C` copies the point. The chart draws at most 12 series, and its points count in the memory limit of the grid. The [chart view](#chart-view) capture of the tour shows a line per order status.
+The chart view draws lines over time, a count of log lines per time bucket, or bars. A Prometheus or Loki range result opens as a chart; the setting **Time charts** turns it off. On a Loki log count, **Count the log lines on the server** in the palette counts all the lines, not only the loaded ones, in a new tab. For other results, the chart guesses its columns, `B` opens a panel that chooses them with a preview, and `t` shows the next chart type. Left and right move a cursor over the points, up and down select a series of lines or of grouped bars, `Enter` hides it, `a` shows all the hidden series, and `Ctrl+C` copies the point. See [Analyze loaded rows](docs/DATA.md#analyze-loaded-rows) for the panel, the aggregates, and the grouped bars. The chart draws at most 12 series, and its points count in the memory limit of the grid. The [chart view](#chart-view) capture of the tour shows a line per order status.
 
 For result comparison:
 
@@ -683,7 +714,7 @@ For a `.sql` file, use **Open a SQL file as a console** in the command palette o
 ### Query plans
 
 Press `Ctrl+W E` to see the plan of the selection or of the statement at the cursor.
-The **Plan** tab shows a tree. The **Share** column shows the part of the work of each node. The **Hint** column names what to look at: `hot` for the node that does most of the work, `seq scan` for a full scan of 10 000 rows or more, and `estimate off` when the real rows are more than ten times away from the estimate.
+The **Plan** tab shows a tree. The **Share** column shows the part of the work of each node. The **Hint** column names what to look at: `hot` for the node that does most of the work, `seq scan` for a full scan of 10 000 rows or more (with the filtered columns of a possible index, such as `seq scan, index? (status, created_at)`), and `estimate off` when the real rows are more than ten times away from the estimate.
 The database does not run the statement for this plan.
 
 ![The plan of a statement](docs/images/query-plan.png)
@@ -1148,6 +1179,7 @@ A failed build prevents publication. This process does not publish to crates.io 
 
 Keep changes small and add tests for changed behavior. Run `make check` before submitting a change.
 Run integration tests when a change affects connectors or database integration.
+Coding agents read the rules in `AGENTS.md` and the recipes in `.agents/skills/`. `.claude/skills` is a symbolic link to that folder. On Windows, turn on Developer Mode and clone with `git clone -c core.symlinks=true`, so Git makes the link and not a text file.
 Report the OS, terminal, SQLN version, and reproduction steps for a defect. Remove secrets from reports and sample SQL.
 
 ## Documentation

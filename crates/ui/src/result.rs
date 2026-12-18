@@ -9,22 +9,24 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::exec::{ProgressSnapshot, ReadLimit, ReadMeter};
 use crate::grid::json::pretty;
+use crate::grid::stats::SelectionStats;
 use crate::grid::{
-    Budget, GridView, Reservation, ResultTable, Row, RowSearch, Value, printable, row_cost,
+    Budget, GridView, Range, Reservation, ResultTable, Row, RowSearch, Value, printable, row_cost,
 };
 use crate::input::Action;
 use crate::plan::PlanView;
 use crate::ui::kit::measure::fit;
 use crate::ui::text;
 use crate::ui::wrap::Content;
+use sqln_exec::analysis::sorted_rows;
 
 /// The longest name of a column in the row window.
-const ROW_NAME_WIDTH: usize = 32;
+pub(crate) const ROW_NAME_WIDTH: usize = 32;
 /// The longest value in the row window. `Enter` on the grid opens a whole value, and a
 /// limit here keeps a key fast with a very large value.
 const ROW_VALUE_WIDTH: usize = 4096;
 /// The text between a name and its value.
-const ROW_GAP: &str = " : ";
+pub(crate) const ROW_GAP: &str = " : ";
 
 /// The statement that made a result, so a later read, export, or plan uses the text of
 /// that run and not the current editor text.
@@ -35,6 +37,22 @@ pub struct ResultSource {
     pub parameters: Vec<crate::sql::parameters::Parameter>,
     /// True when the execution of this result held one statement.
     pub alone: bool,
+}
+
+/// The column and the direction of the order that a click on a header gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GridSort {
+    pub column: usize,
+    pub descending: bool,
+}
+
+/// A run of a console query with the order of a click on a header.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SortRun {
+    /// The text that runs: `base` with the order, or `base` alone.
+    pub sql: String,
+    pub base: String,
+    pub sort: Option<GridSort>,
 }
 
 pub struct ResultTab {
@@ -69,6 +87,11 @@ pub struct ResultTab {
     /// True when the grid shows the differences of two results. The tab is a snapshot: a
     /// new run of its statement removes it.
     pub diff: bool,
+    /// True when the rows came from the keys of a JSON column of another tab.
+    pub json: bool,
+    /// True when the rows come in pairs: each row of the source stays before its row in
+    /// the target, as in a data compare. An order would separate the pairs.
+    pub paired: bool,
     /// The name of the connection that ran the statement of this result, when it is not
     /// the connection of the console. The tab is a snapshot: a new run of its statement
     /// removes it.
@@ -91,7 +114,37 @@ pub struct ResultTab {
     pub chart: Option<crate::chart_view::ChartView>,
     /// The chart columns that the user chose. A new chart of the tab uses them.
     pub chart_spec: Option<crate::chart::ChartSpec>,
+    /// The names of the series that the next chart of the tab hides. An earlier run of
+    /// the same statement, or the chart that the grid replaced, gives them.
+    pub chart_hidden: Vec<String>,
+    /// The panel that chooses the chart columns, while it is open.
+    pub chart_panel: Option<crate::chart_panel::ChartPanel>,
+    /// The horizontal scroll bar of the last drawing of the grid. The grid shows it
+    /// only while columns are out of view.
+    pub column_bar: Option<crate::editor::Scrollbar>,
+    /// The order that a click on a header gave. `None` keeps the order of the read.
+    sort: Option<GridSort>,
+    /// The place in the read of each loaded row. Empty while the rows have the order of
+    /// the read.
+    read_order: Vec<usize>,
+    /// The statement without the `ORDER BY` of a sort in the database. The next click
+    /// orders this statement.
+    pub sort_base: Option<String>,
+    /// The conditional formats of the columns, by column name. A new run of the same
+    /// statement keeps them.
+    pub formats: sqln_core::grid::highlight::ColumnFormats,
+    /// The cells that the last auto-refresh changed. They show while the table keeps
+    /// the generation of the refresh.
+    pub refresh_marks: Option<sqln_exec::analysis::RefreshMarks>,
+    /// The hashes of the rows of the earlier run, while an auto-refresh reads the new
+    /// rows. The end of the read turns them into `refresh_marks`.
+    pub refresh_print: Option<sqln_exec::analysis::RefreshPrint>,
+    /// The numbers of the last selection, so a frame does not read the cells again.
+    stats_cache: std::cell::RefCell<Option<(StatsKey, SelectionStats)>>,
 }
+
+/// The state that the numbers of a selection come from.
+type StatsKey = (u64, usize, Range, sqln_core::grid::layout::ColumnLayout);
 
 /// The fields of the range bar of a Prometheus or a Loki result. `Enter` runs the
 /// expression again with the selected range, step, and limit.
@@ -134,6 +187,8 @@ pub enum GridAction {
     /// The window of one row of the grid.
     OpenRow(usize),
     CloseResult,
+    /// A text for the status line, such as the reason that refuses a layout change.
+    Status(String),
 }
 
 /// The text of the value window. A binary value that is not text stays as bytes, so the
@@ -221,6 +276,8 @@ impl ResultTab {
             plan: false,
             plan_nodes: Vec::new(),
             diff: false,
+            json: false,
+            paired: false,
             remote: None,
             live: None,
             dropped: 0,
@@ -230,24 +287,285 @@ impl ResultTab {
             chart_hint: None,
             chart: None,
             chart_spec: None,
+            chart_hidden: Vec::new(),
+            chart_panel: None,
+            column_bar: None,
+            sort: None,
+            read_order: Vec::new(),
+            sort_base: None,
+            formats: Default::default(),
+            refresh_marks: None,
+            refresh_print: None,
+            stats_cache: std::cell::RefCell::new(None),
+        }
+    }
+
+    /// Returns the numbers of a selection of two or more cells, or `None` for a smaller
+    /// selection.
+    pub fn selection_stats(&self) -> Option<SelectionStats> {
+        let range = self.view.selection(&self.table)?;
+        if range.top == range.bottom && range.left == range.right {
+            return None;
+        }
+        let key = (
+            self.table.generation,
+            self.table.rows.len(),
+            range,
+            self.table.layout.clone(),
+        );
+        if let Some((cached, stats)) = &*self.stats_cache.borrow()
+            && *cached == key
+        {
+            return Some(*stats);
+        }
+        let stats = sqln_core::grid::stats::selection_stats(&self.table, range);
+        *self.stats_cache.borrow_mut() = Some((key, stats));
+        Some(stats)
+    }
+
+    /// Returns the order of the next click on the header of `column`: ascending, then
+    /// descending, then the order of the read.
+    pub fn next_sort(&self, column: usize) -> Option<GridSort> {
+        match self.sort {
+            Some(sort) if sort.column == column && !sort.descending => Some(GridSort {
+                column,
+                descending: true,
+            }),
+            Some(sort) if sort.column == column => None,
+            _ => Some(GridSort {
+                column,
+                descending: false,
+            }),
+        }
+    }
+
+    /// Returns the reason that the loaded rows cannot change their order.
+    pub fn sort_refusal(&self) -> Option<&'static str> {
+        if self.plan {
+            Some(text::SORT_PLAN)
+        } else if self.diff {
+            Some(text::SORT_DIFF)
+        } else if self.paired {
+            Some(text::SORT_PAIRED_ROWS)
+        } else if self.live.is_some() {
+            Some(text::SORT_LIVE)
+        } else if !self.edits.is_empty() {
+            Some(text::EDIT_RESOLVE)
+        } else {
+            None
+        }
+    }
+
+    /// Orders the loaded rows as a click on the header of `column` does. The cursor and
+    /// the search stay on their rows. It returns the reason of a refusal.
+    pub fn sort_by_header(&mut self, column: usize) -> Result<(), &'static str> {
+        if let Some(reason) = self.sort_refusal() {
+            return Err(reason);
+        }
+        if column < self.table.columns.len() {
+            self.set_sort(self.next_sort(column));
+            self.apply_sort();
+        }
+        Ok(())
+    }
+
+    /// Orders the rows again after new rows came. Pending edits name rows by their
+    /// place, so the rows stay in place and the order stops.
+    pub fn sort_new_rows(&mut self) {
+        if self.sort.is_none() {
+            return;
+        }
+        if self.edits.is_empty() {
+            self.apply_sort();
+        } else {
+            self.set_sort(None);
+        }
+    }
+
+    /// Returns the order that a click on a header gave. `None` keeps the order of the read.
+    pub fn sort(&self) -> Option<GridSort> {
+        self.sort
+    }
+
+    /// Sets the order that the header shows. It does not move the rows.
+    pub fn set_sort(&mut self, sort: Option<GridSort>) {
+        self.sort = sort;
+        self.table.set_sorted(sort.map(|sort| sort.column));
+    }
+
+    fn apply_sort(&mut self) {
+        let count = self.table.rows.len();
+        // The rows after the last order came last in the read.
+        let mut tie = std::mem::take(&mut self.read_order);
+        let known = tie.len();
+        tie.extend(known..count);
+        let order = match self.sort {
+            Some(sort) => sorted_rows(&self.table, sort.column, sort.descending, &tie),
+            None => {
+                let mut order: Vec<usize> = (0..count).collect();
+                order.sort_unstable_by_key(|&row| tie[row]);
+                order
+            }
+        };
+        // The new place of each old row.
+        let mut place = vec![0; count];
+        for (new, &old) in order.iter().enumerate() {
+            place[old] = new;
+        }
+        // Each row goes directly to its new place. A sort of the places costs more time.
+        let rows = std::mem::take(&mut self.table.rows);
+        let mut placed = vec![Row::default(); count];
+        for (old, row) in rows.into_iter().enumerate() {
+            placed[place[old]] = row;
+        }
+        self.table.rows = placed;
+        self.table.invalidate();
+        // Without an order, the rows have the order of the read again.
+        self.read_order = match self.sort {
+            Some(_) => order.iter().map(|&old| tie[old]).collect(),
+            None => Vec::new(),
+        };
+        if let Some(&row) = place.get(self.view.row) {
+            self.view.row = row;
+        }
+        self.view.anchor = None;
+        if let Some(search) = &self.search {
+            let query = search.query().to_owned();
+            let mut search = RowSearch::new((self.view.row, self.view.col));
+            search.push_str(&query);
+            self.search = Some(search);
         }
     }
 
     /// Shows the chart in place of the grid, or the grid in place of the chart.
     pub fn toggle_chart(&mut self) {
-        self.chart = match self.chart {
-            Some(_) => None,
-            None => Some(self.new_chart()),
+        self.chart = match self.chart.take() {
+            // The grid keeps the names of the hidden series for the next chart.
+            Some(chart) => {
+                self.chart_hidden = chart.hidden_names();
+                None
+            }
+            None => {
+                let mut chart = self.new_chart();
+                chart.hide_by_name(std::mem::take(&mut self.chart_hidden));
+                Some(chart)
+            }
         };
     }
 
     /// Shows the chart with chosen columns.
     pub fn show_chart(&mut self, spec: crate::chart::ChartSpec) {
         self.chart_spec = Some(spec.clone());
+        self.chart_hidden.clear();
         self.chart = Some(crate::chart_view::ChartView::with_spec(
             &self.table,
             Ok(spec),
         ));
+    }
+
+    /// Shows the chart of the next chart type that fits the columns, and returns that
+    /// type. The error explains why no other type fits.
+    pub fn next_chart_kind(&mut self) -> Result<crate::chart::ChartKind, &'static str> {
+        let current = self.chart_columns().ok_or(crate::text::CHART_NO_KIND)?;
+        let next = current.next_kind(&self.table)?;
+        let kind = next.kind;
+        self.show_chart(next);
+        Ok(kind)
+    }
+
+    /// Opens the panel of the chart columns over the chart. It starts from the columns
+    /// in use.
+    pub fn open_chart_panel(&mut self) {
+        let draft = self.chart_columns().unwrap_or_default();
+        self.chart_panel = Some(crate::chart_panel::ChartPanel::new(
+            &self.table,
+            draft,
+            self.chart_spec.clone(),
+        ));
+        self.preview_chart();
+    }
+
+    /// Applies a key to the panel of the chart columns.
+    pub fn on_chart_panel_key(&mut self, key: crate::chart_panel::PanelKey) {
+        if let Some(panel) = &mut self.chart_panel {
+            let step = panel.on_key(key);
+            self.after_panel_step(step);
+        }
+    }
+
+    /// Applies a click on a row of the panel of the chart columns.
+    pub fn on_chart_panel_click(&mut self, row: crate::chart_panel::PanelRow) {
+        if let Some(panel) = &mut self.chart_panel {
+            let step = panel.on_click(row);
+            self.after_panel_step(step);
+        }
+    }
+
+    fn after_panel_step(&mut self, step: crate::chart_panel::PanelStep) {
+        use crate::chart_panel::PanelStep;
+        match step {
+            PanelStep::Moved => {}
+            PanelStep::Changed => self.preview_chart(),
+            PanelStep::Apply => {
+                let Some(panel) = &mut self.chart_panel else {
+                    return;
+                };
+                match panel.check(&self.table) {
+                    Ok(()) => {
+                        let draft = panel.draft.clone();
+                        self.chart_panel = None;
+                        self.show_chart(draft);
+                    }
+                    Err(reason) => panel.reason = Some(reason),
+                }
+            }
+            PanelStep::Cancel => self.close_chart_panel(),
+        }
+    }
+
+    /// Closes the panel of the chart columns without its change.
+    pub fn close_chart_panel(&mut self) {
+        if let Some(panel) = self.chart_panel.take() {
+            (self.chart, self.chart_spec) = panel.into_before(self.chart.take());
+        }
+    }
+
+    /// Draws the draft of the panel in place of the chart. A draft that makes no chart
+    /// keeps the chart on screen and shows its reason in the panel.
+    /// The text of the first interval of the chart that the panel shows, when the chart
+    /// joins the rows of a time X by interval.
+    pub fn chart_first_interval(&self) -> Option<String> {
+        let panel = self.chart_panel.as_ref()?;
+        let chart = self.chart.as_ref()?;
+        if chart.spec.as_ref().ok() != Some(&panel.draft) {
+            return None;
+        }
+        let Some(Ok(data)) = chart.data() else {
+            return None;
+        };
+        data.first_interval(panel.draft.bucket)
+    }
+
+    fn preview_chart(&mut self) {
+        let Some(panel) = &mut self.chart_panel else {
+            return;
+        };
+        let check = panel.check(&self.table);
+        panel.reason = check.err();
+        let shown = self
+            .chart
+            .as_ref()
+            .is_some_and(|chart| chart.spec.as_ref().ok() == Some(&panel.draft));
+        if shown {
+            return;
+        }
+        let spec = match check {
+            Ok(()) => Ok(panel.draft.clone()),
+            Err(reason) if self.chart.is_none() => Err(reason),
+            Err(_) => return,
+        };
+        panel.keep_before(self.chart.take());
+        self.chart = Some(crate::chart_view::ChartView::with_spec(&self.table, spec));
     }
 
     fn new_chart(&self) -> crate::chart_view::ChartView {
@@ -283,10 +601,65 @@ impl ResultTab {
         self.diff && sqln_exec::analysis::changed_cell(&self.table, row, column)
     }
 
+    /// Returns which columns show a mark before the value: a scale step, a changed
+    /// cell, or a changed cell of the difference.
+    pub fn lead_columns(&self) -> Vec<bool> {
+        let count = self.table.columns.len();
+        let mut leads = self.formats.scales(&self.table.columns);
+        let merge = |leads: &mut Vec<bool>, other: Vec<bool>| {
+            for (lead, flag) in leads.iter_mut().zip(other) {
+                *lead |= flag;
+            }
+        };
+        if let Some(marks) = &self.refresh_marks {
+            merge(
+                &mut leads,
+                marks.changed_columns(self.table.generation, count),
+            );
+        }
+        merge(&mut leads, self.edits.changed_columns(count));
+        if self.diff {
+            merge(
+                &mut leads,
+                sqln_exec::analysis::changed_columns(&self.table),
+            );
+        }
+        leads
+    }
+
+    /// Returns true when the last auto-refresh changed the cell.
+    pub fn refresh_changed(&self, row: usize, column: usize) -> bool {
+        self.refresh_marks
+            .as_ref()
+            .is_some_and(|marks| marks.changed_cell(self.table.generation, row, column))
+    }
+
+    /// Returns true when the last auto-refresh added the row.
+    pub fn refresh_added(&self, row: usize) -> bool {
+        self.refresh_marks
+            .as_ref()
+            .is_some_and(|marks| marks.added_row(self.table.generation, row))
+    }
+
+    /// The summary of the last auto-refresh, while its marks show.
+    pub fn refresh_summary(&self) -> Option<String> {
+        let marks = self.refresh_marks.as_ref()?;
+        if marks.generation != self.table.generation || marks.is_empty() {
+            return None;
+        }
+        Some(text::refresh_changes(
+            marks.changed,
+            marks.added.len(),
+            marks.removed,
+        ))
+    }
+
     /// Returns the name of the tab.
     pub fn label(&self) -> String {
         let prefix = if self.diff {
             Some(text::DIFF_TAB)
+        } else if self.json {
+            Some(text::JSON_TAB)
         } else if self.explained || self.plan {
             Some(text::PLAN_TAB)
         } else {
@@ -432,7 +805,18 @@ impl ResultTab {
             .zip(values)
             .map(|((name, used), value)| {
                 let free = width - used;
-                format!("{name}{:free$}{ROW_GAP}{}", "", row_value(value))
+                let line = format!("{name}{:free$}{ROW_GAP}{}", "", row_value(value));
+                // A time value shows its local time and its distance to now after it.
+                match value {
+                    Value::Text(value) => match sqln_core::time_text::time_info_now(value) {
+                        Some(info) => format!(
+                            "{line}{ROW_GAP}{}",
+                            text::row_local_time(info.local.as_deref(), &info.relative)
+                        ),
+                        None => line,
+                    },
+                    _ => line,
+                }
             })
             .collect();
         Some(RowWindow {
@@ -631,8 +1015,15 @@ impl ResultTab {
         let view = &mut self.view;
         let extend = extend || (vim && view.anchor.is_some());
         let last_row = table.rows.len().saturating_sub(1);
-        let last_col = table.columns.len().saturating_sub(1);
+        let last_position = table.view_len().saturating_sub(1);
         match action {
+            Action::GridFreezeColumns
+            | Action::GridHideColumn
+            | Action::GridShowColumns
+            | Action::GridMoveColumnLeft
+            | Action::GridMoveColumnRight => {
+                return GridAction::Status(change_layout(action, table, view));
+            }
             Action::GridFind => self.search = Some(RowSearch::new((view.row, view.col))),
             Action::GridNarrow => table.resize(view.col, -1),
             Action::GridWiden => table.resize(view.col, 1),
@@ -640,8 +1031,10 @@ impl ResultTab {
             Action::GridCloseResult => return GridAction::CloseResult,
             Action::GridFirstRow => view.move_to(0, view.col, table, extend),
             Action::GridLastRow => view.move_to(last_row, view.col, table, extend),
-            Action::GridFirstColumn => view.move_to(view.row, 0, table, extend),
-            Action::GridLastColumn => view.move_to(view.row, last_col, table, extend),
+            Action::GridFirstColumn => view.move_to_position(view.row, 0, table, extend),
+            Action::GridLastColumn => {
+                view.move_to_position(view.row, last_position, table, extend);
+            }
             Action::GridUp => view.move_by(-1, 0, table, extend),
             Action::GridDown => view.move_by(1, 0, table, extend),
             Action::GridLeft => view.move_by(0, -1, table, extend),
@@ -659,6 +1052,57 @@ impl ResultTab {
             _ => {}
         }
         GridAction::None
+    }
+}
+
+/// Changes the column layout of the view at the cursor column and returns the status
+/// text.
+fn change_layout(action: Action, table: &mut ResultTable, view: &mut GridView) -> String {
+    let columns = table.columns.len();
+    let Some(position) = table.position_of(view.col) else {
+        return String::new();
+    };
+    match action {
+        Action::GridFreezeColumns => {
+            if !table.layout.toggle_freeze(position, columns) {
+                return text::FREEZE_LAST_COLUMN.to_owned();
+            }
+            match table.layout.frozen() {
+                0 => text::COLUMNS_UNFROZEN.to_owned(),
+                frozen => text::columns_frozen(frozen),
+            }
+        }
+        Action::GridHideColumn => {
+            if !table.layout.hide(position, columns) {
+                return text::HIDE_LAST_COLUMN.to_owned();
+            }
+            let name = table.columns[view.col].clone();
+            // The cursor goes to the column that takes the place of the hidden column.
+            let next = position.min(table.view_len().saturating_sub(1));
+            view.anchor = None;
+            view.move_to_position(view.row, next, table, false);
+            text::column_hidden(&name)
+        }
+        Action::GridShowColumns => {
+            if table.layout.hidden(columns) == 0 {
+                return text::NO_HIDDEN_COLUMNS.to_owned();
+            }
+            table.layout.show_all();
+            text::COLUMNS_SHOWN.to_owned()
+        }
+        _ => {
+            let step = if action == Action::GridMoveColumnLeft {
+                -1
+            } else {
+                1
+            };
+            if table.layout.move_by(position, step, columns).is_none() {
+                return text::MOVE_COLUMN_EDGE.to_owned();
+            }
+            // The cursor stays on its column, so the anchor of a selection goes away.
+            view.anchor = None;
+            String::new()
+        }
     }
 }
 

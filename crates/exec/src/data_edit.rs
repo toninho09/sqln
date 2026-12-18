@@ -163,6 +163,22 @@ impl Edits {
                 .is_some_and(|row| row.columns.contains(&col))
     }
 
+    /// Returns which columns hold a changed cell.
+    pub fn changed_columns(&self, columns: usize) -> Vec<bool> {
+        let mut changed = vec![false; columns];
+        for column in self
+            .rows
+            .values()
+            .flat_map(|row| row.columns.iter())
+            .chain(self.inserts.values().flat_map(|row| row.columns.iter()))
+        {
+            if let Some(flag) = changed.get_mut(*column) {
+                *flag = true;
+            }
+        }
+        changed
+    }
+
     pub fn is_insert(&self, row: usize) -> bool {
         self.inserts.contains_key(&row)
     }
@@ -1030,6 +1046,9 @@ pub enum Job {
     Inspect {
         relation: RelationRef,
         dialect: Dialect,
+        /// True for the key read of an auto-refresh, which is allowed on a read-only
+        /// connection.
+        refresh: bool,
     },
     Review {
         metadata: Metadata,
@@ -1043,7 +1062,7 @@ pub enum Job {
 
 #[derive(Debug)]
 pub enum Outcome {
-    Metadata(Metadata),
+    Metadata(Box<Metadata>),
     Review(String),
     Applied,
 }

@@ -1,8 +1,10 @@
 //! The results grid of the console view: its drawing and the cells under a position.
 
 use super::*;
+use sqln_core::grid::highlight::{CellMark, SCALE_MARKS, SCALE_STEPS};
 
-/// Lists the visible columns as `(column, x, width)`.
+/// Lists the visible columns as `(column, x, width)`: first the frozen columns, then the
+/// columns from the view position `left`.
 pub(super) fn visible_columns(
     table: &ResultTable,
     view: &GridView,
@@ -10,10 +12,15 @@ pub(super) fn visible_columns(
 ) -> Vec<(usize, u16, u16)> {
     let mut x = area.x;
     let mut columns = Vec::new();
-    for index in view.left..table.columns.len() {
+    let frozen = table.layout.frozen();
+    let positions = (0..frozen).chain(view.left.max(frozen)..table.view_len());
+    for position in positions {
         if x >= area.right() {
             break;
         }
+        let Some(index) = table.model_at(position) else {
+            break;
+        };
         let width = u16::try_from(table.width(index))
             .unwrap_or(u16::MAX)
             .min(area.right() - x);
@@ -74,20 +81,26 @@ pub(super) fn draw_row_number(
     }
 }
 
-/// Writes the rule after the row numbers and the rule after each column.
+/// Writes the rule after the row numbers and the rule after each column. The rule after
+/// the last of the `frozen` first columns is double, so it shows without colors.
 pub(super) fn draw_rules(
     buffer: &mut Buffer,
     body: Rect,
     columns: &[(usize, u16, u16)],
+    frozen: usize,
     y: u16,
     theme: &Theme,
 ) {
-    let edges = columns
-        .iter()
-        .map(|(_, x, width)| x.saturating_add(*width).saturating_add(1));
-    for x in std::iter::once(body.x.saturating_sub(2)).chain(edges) {
+    let edges = columns.iter().enumerate().map(|(index, (_, x, width))| {
+        (
+            x.saturating_add(*width).saturating_add(1),
+            index + 1 == frozen,
+        )
+    });
+    for (x, double) in std::iter::once((body.x.saturating_sub(2), false)).chain(edges) {
         if x < body.right() {
-            buffer.set_stringn(x, y, "│", 1, theme.grid_rule);
+            let rule = if double { "║" } else { "│" };
+            buffer.set_stringn(x, y, rule, 1, theme.grid_rule);
         }
     }
 }
@@ -102,23 +115,51 @@ pub fn draw_grid(
     if area.height == 0 || area.width == 0 {
         return;
     }
-    let rows = usize::from(area.height - 1);
+    let mut rows = usize::from(area.height - 1);
+    result.formats.prepare(&result.table);
+    let leads = result.lead_columns();
+    for (column, lead) in leads.into_iter().enumerate() {
+        result.table.set_lead(column, lead);
+    }
     let table = &result.table;
     let body = grid_body(area, table);
-    result
-        .view
-        .keep_visible(rows, table, usize::from(body.width));
+    let width = usize::from(body.width);
+    result.view.keep_visible(rows, table, width);
+    let fitting = result.view.fitting_columns(table, width);
+    // Columns out of view take the last row for the horizontal bar. A grid with only
+    // one row keeps that row for data.
+    let track = column_bar_track(result, area, rows);
+    if track.is_some() {
+        rows -= 1;
+        result.view.keep_visible(rows, table, width);
+    }
     let view = result.view;
     let columns = visible_columns(table, &view, body);
+    let frozen = table.layout.frozen().min(columns.len());
+    let positions: Vec<usize> = columns
+        .iter()
+        .map(|(column, _, _)| table.position_of(*column).unwrap_or(usize::MAX))
+        .collect();
+    let plain = table.layout.is_identity();
 
     buffer.set_style(Rect { height: 1, ..area }, theme.header);
     for (column, x, width) in &columns {
-        let (name, _) = fit(&printable(&table.columns[*column]), usize::from(*width));
-        buffer.set_stringn(*x, area.y, name, usize::from(*width), theme.header);
+        let width = usize::from(*width);
+        // The sorted column is wider by the arrow. A narrow width that the user sets
+        // keeps the arrow visible, and the name takes the remaining width.
+        let arrow = match result.sort() {
+            Some(sort) if sort.column == *column && width > crate::grid::SORT_ARROW_WIDTH => {
+                if sort.descending { " ↓" } else { " ↑" }
+            }
+            _ => "",
+        };
+        let (name, _) = fit(&printable(&table.columns[*column]), width - arrow.width());
+        let name = format!("{name}{arrow}");
+        buffer.set_stringn(*x, area.y, name, width, theme.header);
     }
-    draw_rules(buffer, body, &columns, area.y, theme);
+    draw_rules(buffer, body, &columns, frozen, area.y, theme);
 
-    let selection = view.selection();
+    let selection = view.selection(table);
     for (offset, row) in table.rows.iter().skip(view.top).take(rows).enumerate() {
         let y = area.y + 1 + offset as u16;
         let row_index = view.top + offset;
@@ -132,10 +173,14 @@ pub fn draw_grid(
         } else {
             theme.row_number
         };
-        let mark = result.edits.row_mark(row_index).map(|mark| match mark {
-            crate::data_edit::RowMark::Insert => '+',
-            crate::data_edit::RowMark::Delete => '-',
-        });
+        let mark = result
+            .edits
+            .row_mark(row_index)
+            .map(|mark| match mark {
+                crate::data_edit::RowMark::Insert => '+',
+                crate::data_edit::RowMark::Delete => '-',
+            })
+            .or_else(|| result.refresh_added(row_index).then_some('+'));
         let marked_style = if mark.is_some() {
             number
                 .patch(theme.hint)
@@ -144,11 +189,21 @@ pub fn draw_grid(
             number
         };
         draw_row_number(buffer, area, body, y, row_index + 1, mark, marked_style);
-        draw_rules(buffer, body, &columns, y, theme);
-        for ((column, x, width), value) in columns.iter().zip(row.cells().skip(view.left)) {
+        draw_rules(buffer, body, &columns, frozen, y, theme);
+        // A layout picks the cells of the row; the plain order reads them in a row.
+        let cells: Vec<Value<'_>> = if plain {
+            row.cells().skip(view.left).take(columns.len()).collect()
+        } else {
+            let all: Vec<Value<'_>> = row.cells().collect();
+            columns
+                .iter()
+                .map_while(|(column, _, _)| all.get(*column).copied())
+                .collect()
+        };
+        for (((column, x, width), value), position) in columns.iter().zip(cells).zip(&positions) {
             let selected = selection.is_some_and(|range| {
                 (range.top..=range.bottom).contains(&row_index)
-                    && (range.left..=range.right).contains(column)
+                    && (range.left..=range.right).contains(position)
             });
             let found = |check: fn(&RowSearch, usize, usize) -> bool| {
                 result
@@ -156,6 +211,7 @@ pub fn draw_grid(
                     .as_ref()
                     .is_some_and(|search| check(search, row_index, *column))
             };
+            let format = result.formats.mark(*column, value);
             let style = if focused && row_index == view.row && *column == view.col {
                 theme.cell_cursor
             } else if found(RowSearch::is_current) {
@@ -164,13 +220,16 @@ pub fn draw_grid(
                 theme.search_match
             } else if selected {
                 theme.cell_selected
+            } else if let Some(format) = format {
+                format_style(format, theme)
             } else if matches!(value, Value::Null) {
                 theme.null
             } else {
                 Style::new()
             };
-            let changed =
-                result.edits.changed(row_index, *column) || result.diff_changed(row_index, *column);
+            let changed = result.edits.changed(row_index, *column)
+                || result.diff_changed(row_index, *column)
+                || result.refresh_changed(row_index, *column);
             let style = if changed {
                 style
                     .patch(theme.hint)
@@ -178,20 +237,78 @@ pub fn draw_grid(
             } else {
                 style
             };
-            if changed && *width > 0 {
+            // A changed cell shows `*` before its value; a cell of a scale shows its step.
+            let lead = match format {
+                _ if changed => Some('*'),
+                Some(CellMark::Step(step)) => Some(SCALE_MARKS[step]),
+                _ => None,
+            };
+            if let Some(lead) = lead
+                && *width > 0
+            {
                 draw_cell(buffer, x + 1, y, width.saturating_sub(1), value, style);
-                buffer.set_stringn(*x, y, "*", 1, style);
+                buffer.set_stringn(*x, y, lead.to_string(), 1, style);
             } else {
                 draw_cell(buffer, *x, y, *width, value, style);
             }
         }
     }
-    let track = Rect {
+    let rows_track = Rect {
         y: area.y + 1,
-        height: area.height - 1,
+        height: rows as u16,
         ..area
     };
-    draw_scrollbar(buffer, track, table.rows.len(), rows, view.top, theme);
+    draw_scrollbar(buffer, rows_track, table.rows.len(), rows, view.top, theme);
+    result.column_bar = track.and_then(|track| {
+        // The bar counts the positions from the first column after the frozen ones to
+        // the start of the last window, which is where `scroll_columns_to` stops.
+        let frozen = table.layout.frozen();
+        let total = result.view.last_window_start(table, width) - frozen + fitting;
+        crate::ui::draw_scrollbar_oriented(
+            buffer,
+            track,
+            total,
+            fitting,
+            view.left.saturating_sub(frozen),
+            ratatui::widgets::ScrollbarOrientation::HorizontalBottom,
+            theme,
+        )
+    });
+}
+
+/// Returns the style of a cell with a conditional format. Each style has a modifier, so
+/// the format shows also without colors: a scale also shows its step marks.
+fn format_style(mark: CellMark, theme: &Theme) -> Style {
+    use ratatui::style::Modifier;
+    match mark {
+        CellMark::Step(step) if step < 2 => theme.hint,
+        CellMark::Step(step) if step + 1 == SCALE_STEPS => theme.key,
+        CellMark::Step(_) => Style::new(),
+        CellMark::Negative => theme.error.add_modifier(Modifier::BOLD),
+        CellMark::Equal => theme.mark_good.add_modifier(Modifier::UNDERLINED),
+    }
+}
+
+/// Returns the track of the horizontal bar of the columns, when the grid needs one:
+/// columns stay out of view, and at least two rows stay for the data.
+pub(super) fn column_bar_track(result: &ResultTab, area: Rect, rows: usize) -> Option<Rect> {
+    let body = grid_body(area, &result.table);
+    let last = result
+        .view
+        .last_window_start(&result.table, usize::from(body.width));
+    (last > result.table.layout.frozen() && rows > 1 && !body.is_empty()).then(|| Rect {
+        y: area.bottom() - 1,
+        height: 1,
+        ..body
+    })
+}
+
+/// Moves the first visible column of the grid to `left`, as its horizontal bar does. The
+/// bar counts from the first column after the frozen ones.
+pub fn scroll_grid_columns(result: &mut ResultTab, area: Rect, left: usize) {
+    let width = usize::from(grid_body(area, &result.table).width);
+    let left = left.saturating_add(result.table.layout.frozen());
+    result.view.scroll_columns_to(left, &result.table, width);
 }
 
 /// Returns the column that ends at a screen cell of the header row.
@@ -245,8 +362,15 @@ pub(super) fn column_at(
         .map(|(index, _, _)| index)
 }
 
+/// Returns the row at a screen row. The horizontal bar row holds no row.
 pub(super) fn grid_row_at(result: &ResultTab, area: Rect, row: u16) -> Option<usize> {
-    if row <= area.y || row >= area.bottom() {
+    // The bar comes from the layout of this area, not from the last draw, which can
+    // have another size.
+    let rows = usize::from(area.height.saturating_sub(1));
+    let bottom = area
+        .bottom()
+        .saturating_sub(u16::from(column_bar_track(result, area, rows).is_some()));
+    if row <= area.y || row >= bottom {
         return None;
     }
     let index = result.view.top + usize::from(row - area.y - 1);

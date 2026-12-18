@@ -132,16 +132,17 @@ impl From<io::Error> for Error {
 }
 
 /// Resolves a target without opening a database or asking for credentials.
-fn resolve(access: &Access) -> Result<(Definition, Option<config::Stored>), Error> {
+fn resolve(access: &Access) -> Result<(Definition, Option<config::Stored>, u64), Error> {
     let config = config::load(&access.store)
         .config
         .map_err(|error| Error::failed(error.to_string()))?;
+    let row_limit = config.production_row_limit;
     let flags = access.connection_options.clone();
     if let Some(name) = &access.connection {
         let stored = config::find_connection(&config, name, access.scope).map_err(Error::usage)?;
         let mut definition = stored.definition.clone();
         definition.apply(&flags).map_err(Error::usage)?;
-        return Ok((definition, Some(stored.clone())));
+        return Ok((definition, Some(stored.clone()), row_limit));
     }
     let target = access
         .target
@@ -177,7 +178,7 @@ fn resolve(access: &Access) -> Result<(Definition, Option<config::Stored>), Erro
     definition
         .apply(&connection_options)
         .map_err(Error::usage)?;
-    Ok((definition, None))
+    Ok((definition, None, row_limit))
 }
 
 fn allow_create(definition: &mut Definition, yes: bool) -> Result<(), Error> {
@@ -386,8 +387,8 @@ impl Executor {
 
 /// Runs without restoring or changing consoles, workspace, or export preferences.
 pub fn run(options: Options) -> Result<(), Error> {
-    let (mut definition, stored) = resolve(&options.access)?;
-    let dialect = dialect_of(&definition);
+    let (mut definition, stored, configured_limit) = resolve(&options.access)?;
+    let mut dialect = dialect_of(&definition);
     let statements = split(&options.sql, dialect)?;
     if options.single_transaction && dialect.is_command_line() {
         return Err(Error::usage(
@@ -415,6 +416,7 @@ pub fn run(options: Options) -> Result<(), Error> {
         Ok(None) => statements,
         Ok(Some(server)) => {
             // The mode of the server can change the split and the checks of the text.
+            dialect = server;
             let again = split(&options.sql, server)?;
             let changed = again != statements;
             let read = run_risk(&again, server, &definition);
@@ -429,6 +431,22 @@ pub fn run(options: Options) -> Result<(), Error> {
             return Err(error);
         }
     };
+    let transactions = crate::connector::open(&definition)
+        .capabilities()
+        .transactions;
+    let row_limit = sql::production_row_limit(
+        &statements,
+        dialect,
+        configured_limit,
+        definition.production,
+        transactions,
+        definition.read_only,
+        false,
+    );
+    let changes: Vec<bool> = statements
+        .iter()
+        .map(|sql| sql::changes_rows(sql, dialect))
+        .collect();
     let console = executor.console(connection)?;
     let result = {
         let mut sinks = Sinks::new(
@@ -443,7 +461,14 @@ pub fn run(options: Options) -> Result<(), Error> {
             stopped: &executor.signals.stopped,
         };
         crate::log::event("batch started");
-        execute(&mut context, &statements, &options, &mut sinks)
+        execute(
+            &mut context,
+            &statements,
+            &changes,
+            &options,
+            row_limit,
+            &mut sinks,
+        )
     };
     executor.manager.close_console(console);
     executor.manager.remove_connection(connection);
@@ -519,7 +544,9 @@ struct Drain<'a> {
 fn execute(
     context: &mut Drain<'_>,
     statements: &[String],
+    changes: &[bool],
     options: &Options,
+    row_limit: Option<u64>,
     sinks: &mut Sinks<'_>,
 ) -> Result<(), Error> {
     let execution = context.manager.run(
@@ -530,10 +557,23 @@ fn execute(
             manual: options.single_transaction,
             hold_transaction: options.single_transaction,
             continue_on_error: options.continue_on_error,
+            row_limit: if options.single_transaction {
+                None
+            } else {
+                row_limit
+            },
+            row_limit_unattended: !options.single_transaction,
             ..RunOptions::default()
         },
     );
-    let mut summary = drain(context, execution, true, options.continue_on_error, sinks)?;
+    let mut summary = drain(
+        context,
+        execution,
+        true,
+        options.continue_on_error,
+        Some(changes),
+        sinks,
+    )?;
     if summary.signal {
         return Err(Error::failed(STOPPED));
     }
@@ -546,8 +586,9 @@ fn execute(
     {
         summary.fail_output(error);
     }
+    let over_limit = row_limit.filter(|limit| summary.changed_rows > *limit);
     // The transaction stays open on the held session. End it with one statement.
-    let (close_sql, kind) = if summary.failed() {
+    let (close_sql, kind) = if summary.failed() || over_limit.is_some() {
         ("ROLLBACK", "rollback")
     } else {
         ("COMMIT", "commit")
@@ -560,7 +601,7 @@ fn execute(
             ..RunOptions::default()
         },
     );
-    let closing = drain(context, closing_execution, false, false, sinks)?;
+    let closing = drain(context, closing_execution, false, false, None, sinks)?;
     if summary.failed() {
         return finish(&summary, statements.len(), options.continue_on_error, sinks);
     }
@@ -568,6 +609,12 @@ fn execute(
         return Err(Error::failed(format!(
             "The {kind} failed: {}",
             explain(&closing, 1, false)
+        )));
+    }
+    if let Some(limit) = over_limit {
+        return Err(Error::failed(crate::ui::text::row_limit_rolled_back(
+            summary.changed_rows,
+            limit,
         )));
     }
     Ok(())
@@ -620,6 +667,8 @@ fn explain(summary: &Summary, total: usize, continue_on_error: bool) -> Failure 
 struct Summary {
     end: Option<ExecutionEnd>,
     run_message: Option<Failure>,
+    /// The rows changed by the write statements of the run.
+    changed_rows: u64,
     /// Instruction failures: the one-based number of the instruction for the user
     /// script, zero for a read without numbers, and the failure.
     failures: Vec<(usize, Failure)>,
@@ -653,6 +702,7 @@ fn drain(
     execution: u64,
     numbered: bool,
     continue_on_error: bool,
+    changes: Option<&[bool]>,
     sinks: &mut Sinks<'_>,
 ) -> Result<Summary, Error> {
     let manager = context.manager;
@@ -691,6 +741,16 @@ fn drain(
                 let index = usize::from(numbered) * (key.index + 1);
                 match status {
                     StatementStatus::Success => {
+                        if numbered
+                            && changes
+                                .is_some_and(|flags| flags.get(key.index).copied().unwrap_or(false))
+                        {
+                            let count = end.as_ref().map_or(0, |end| {
+                                end.changed
+                                    .unwrap_or(u64::try_from(end.rows).unwrap_or(u64::MAX))
+                            });
+                            summary.changed_rows = summary.changed_rows.saturating_add(count);
+                        }
                         if numbered
                             && !end.is_some_and(|end| end.has_columns)
                             && let Some(changed) = end.and_then(|end| end.changed)

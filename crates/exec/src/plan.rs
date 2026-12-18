@@ -8,7 +8,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::dialect::features;
 use crate::grid::{ResultTable, Row, RowWriter, Value};
-use crate::sql::Dialect;
+use crate::sql::{self, Dialect, TokenKind};
 use crate::text;
 
 /// The cells of the bar in the `Share` column.
@@ -149,7 +149,7 @@ pub fn plan_view(dialect: Dialect, raw: &ResultTable) -> Option<PlanView> {
         PlanFormat::SqliteRows => read_sqlite(raw)?,
     };
     let shares = shares(&reading.nodes);
-    let columns = columns(&reading.nodes, &shares);
+    let columns = columns(dialect, &reading.nodes, &shares);
     let tree = columns.first()?.cells.iter().flatten();
     let nodes = reading
         .nodes
@@ -336,7 +336,10 @@ fn sqlite_scans_table(detail: &str) -> bool {
 /// Returns the labels that mark a node: `hot` for the node that does most of the work,
 /// `seq scan` for a full scan of many rows, and `estimate off` for rows far from the
 /// estimate. A label is text, so a terminal without color shows it too.
-fn hints(nodes: &[Node], shares: &[Option<f64>]) -> Vec<Option<String>> {
+///
+/// A `seq scan` with a filter also names the columns of the filter, because an index on
+/// them can replace the scan.
+fn hints(dialect: Dialect, nodes: &[Node], shares: &[Option<f64>]) -> Vec<Option<String>> {
     let hottest = shares
         .iter()
         .enumerate()
@@ -348,24 +351,108 @@ fn hints(nodes: &[Node], shares: &[Option<f64>]) -> Vec<Option<String>> {
         .iter()
         .enumerate()
         .map(|(index, node)| {
-            let mut labels = Vec::new();
+            let mut labels: Vec<String> = Vec::new();
             if hottest == Some(index) {
-                labels.push(text::PLAN_HINT_HOT);
+                labels.push(text::PLAN_HINT_HOT.to_owned());
             }
             if node.scan && node.actual_rows.or(node.rows) >= Some(SEQ_SCAN_ROWS) {
-                labels.push(text::PLAN_HINT_SEQ_SCAN);
+                labels.push(text::PLAN_HINT_SEQ_SCAN.to_owned());
+                let columns = scan_filter(nodes, index)
+                    .map(|filter| filter_columns(filter, dialect))
+                    .unwrap_or_default();
+                if !columns.is_empty() {
+                    labels.push(text::plan_hint_index(&columns));
+                }
             }
             if node.loops != Some(0.0)
                 && let Some((estimate, actual)) = node.rows.zip(node.actual_rows)
             {
                 let (small, large) = (estimate.min(actual).max(1.0), estimate.max(actual));
                 if large >= ESTIMATE_MIN_ROWS && large / small > ESTIMATE_FACTOR {
-                    labels.push(text::PLAN_HINT_ESTIMATE_OFF);
+                    labels.push(text::PLAN_HINT_ESTIMATE_OFF.to_owned());
                 }
             }
             (!labels.is_empty()).then(|| labels.join(", "))
         })
         .collect()
+}
+
+/// Returns the filter of a scan: the `Filter` of a PostgreSQL node, or the `Filter:` node
+/// just above a MySQL scan.
+fn scan_filter(nodes: &[Node], index: usize) -> Option<&str> {
+    let node = &nodes[index];
+    let own = node.detail.as_deref().and_then(|detail| {
+        detail
+            .split(" · ")
+            .find_map(|part| part.strip_prefix("Filter: "))
+    });
+    own.or_else(|| {
+        let parent = nodes[..index]
+            .iter()
+            .rev()
+            .find(|other| other.depth < node.depth)?;
+        (parent.depth + 1 == node.depth)
+            .then(|| parent.name.strip_prefix("Filter: "))
+            .flatten()
+    })
+}
+
+/// Returns the columns that a condition compares, in order and once each: the name just
+/// before `=`, `<`, `>`, `!`, `~`, `LIKE`, `ILIKE`, `IN`, `IS`, `NOT`, or `BETWEEN`. A name
+/// after `::` is a type, a value in quotes is not a name, and a cast in parentheses
+/// (`(status)::text = ...`) does not separate the column from the operator.
+fn filter_columns(filter: &str, dialect: Dialect) -> Vec<String> {
+    const OPERATORS: [&str; 7] = ["like", "ilike", "in", "is", "not", "between", "regexp"];
+    const NOT_NAMES: [&str; 5] = ["and", "or", "null", "true", "false"];
+    let tokens: Vec<_> = sql::tokenize(filter, dialect)
+        .into_iter()
+        .filter(|token| token.kind != TokenKind::Comment)
+        .collect();
+    let text = |token: &sql::Token| &filter[token.start()..token.end()];
+    let mut columns: Vec<String> = Vec::new();
+    for at in 0..tokens.len().saturating_sub(1) {
+        let name = &tokens[at];
+        let column = match name.kind {
+            TokenKind::Word => {
+                let word = text(name).to_ascii_lowercase();
+                if NOT_NAMES.contains(&word.as_str()) || OPERATORS.contains(&word.as_str()) {
+                    continue;
+                }
+                text(name).to_owned()
+            }
+            TokenKind::QuotedIdentifier => {
+                let quoted = text(name);
+                quoted[1..quoted.len().saturating_sub(1).max(1)].to_owned()
+            }
+            _ => continue,
+        };
+        // A cast of a column in parentheses: `(status)::text = ...`. The cast does not make
+        // the column a type.
+        let mut next = at + 1;
+        while next + 3 < tokens.len()
+            && text(&tokens[next]) == ")"
+            && text(&tokens[next + 1]) == ":"
+            && text(&tokens[next + 2]) == ":"
+            && tokens[next + 3].kind == TokenKind::Word
+        {
+            next += 4;
+        }
+        // A cast at the end of the filter compares nothing.
+        let Some(next) = tokens.get(next) else {
+            continue;
+        };
+        let compares = match next.kind {
+            TokenKind::Punctuation => matches!(text(next), "=" | "<" | ">" | "!" | "~"),
+            TokenKind::Word => OPERATORS.contains(&text(next).to_ascii_lowercase().as_str()),
+            _ => false,
+        };
+        // A name after `::` is a type, not a column.
+        let cast = at > 0 && text(&tokens[at - 1]) == ":";
+        if compares && !cast && !column.is_empty() && !columns.contains(&column) {
+            columns.push(column);
+        }
+    }
+    columns
 }
 
 /// Returns the part of the work that each node does by itself, from 0 to 1. It uses the
@@ -433,7 +520,7 @@ fn share_text(share: f64) -> String {
     )
 }
 
-fn columns(nodes: &[Node], shares: &[Option<f64>]) -> Vec<Column> {
+fn columns(dialect: Dialect, nodes: &[Node], shares: &[Option<f64>]) -> Vec<Column> {
     let numbers = |read: fn(&Node) -> Option<f64>| -> Vec<Option<String>> {
         nodes
             .iter()
@@ -473,7 +560,7 @@ fn columns(nodes: &[Node], shares: &[Option<f64>]) -> Vec<Column> {
             }),
         ),
         (text::PLAN_DETAIL, false, texts(|node| node.detail.clone())),
-        (text::PLAN_HINT, false, hints(nodes, shares)),
+        (text::PLAN_HINT, false, hints(dialect, nodes, shares)),
     ];
     columns
         .into_iter()

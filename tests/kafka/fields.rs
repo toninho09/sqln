@@ -34,6 +34,8 @@ fn loaded() -> Catalog {
             .map(|(_, detail, values)| ColumnNote {
                 detail: detail.to_owned(),
                 values: values.iter().map(|value| (*value).to_owned()).collect(),
+                comment: String::new(),
+                primary: false,
             })
             .to_vec();
     }

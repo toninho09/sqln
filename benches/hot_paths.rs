@@ -124,6 +124,7 @@ fn large_catalog(tables: usize, columns: usize) -> Catalog {
             foreign_keys: Vec::new(),
             referencing: Vec::new(),
             notes: Vec::new(),
+            comment: None,
         })
         .collect();
     Catalog {
@@ -328,6 +329,34 @@ fn result(row_count: usize, columns: usize) -> ResultTab {
     tab
 }
 
+/// A table of one column of random numbers of up to 9 whole digits and 5 fraction digits.
+/// The seed is fixed, so two runs order the same values.
+fn number_result(row_count: usize) -> ResultTab {
+    let mut state = 0x1234_5678_9ABC_DEF0u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let mut cells = RowWriter::default();
+    let rows = (0..row_count)
+        .map(|_| {
+            let text = format!(
+                "{}{}.{:05}",
+                if next() & 1 == 0 { "-" } else { "" },
+                next() % 1_000_000_000,
+                next() % 100_000
+            );
+            cells.push(Value::Number(&text));
+            cells.finish()
+        })
+        .collect();
+    let mut tab = ResultTab::new(1, vec!["n".to_owned()]);
+    tab.table.append(rows, 0);
+    tab
+}
+
 fn value_result(text: String) -> ResultTab {
     let mut tab = ResultTab::new(1, vec!["value".to_owned()]);
     tab.table
@@ -408,6 +437,27 @@ fn grid(bench: &mut Bench) {
             }
         },
     );
+    // A memory order of the loaded rows. 1,000 rows is the default row cap.
+    for (name, row_count) in [
+        (
+            "grid/order 1,000 rows of numbers by a click on a header",
+            1_000,
+        ),
+        (
+            "grid/order 100,000 rows of numbers by a click on a header",
+            100_000,
+        ),
+        (
+            "grid/order 1,000,000 rows of numbers by a click on a header",
+            LARGE_TABLE,
+        ),
+    ] {
+        bench.step(
+            name,
+            || number_result(row_count),
+            |tab| tab.sort_by_header(0),
+        );
+    }
     bench.rate(
         "grid/classify a binary value",
         (LARGE_VALUE, "bytes"),

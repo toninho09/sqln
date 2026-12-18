@@ -131,6 +131,8 @@ pub(super) struct ScreenLayout {
     pub(super) navigator_filter: Rect,
     /// The rows of the tree, without its title and without the field of its filter.
     pub(super) navigator: Rect,
+    /// The full name of the cursor row of the tree, when the row shows a different text.
+    pub(super) tree_name: Option<String>,
     pub(super) divider: Option<u16>,
     pub(super) main_tabs: Vec<MainTab>,
     /// The **Quit** button at the right end of the main tabs.
@@ -154,6 +156,7 @@ pub(super) struct ScreenLayout {
     pub(super) text_prompt: crate::ui::prompt::TextPromptLayout,
     pub(super) compare_form: CompareLayout,
     pub(super) transfer_form: crate::ui::transfer::TransferLayout,
+    pub(super) table_form: crate::ui::table_form::TableFormLayout,
     pub(super) overlay: Rect,
     pub(super) form: FormLayout,
     pub(super) settings: SettingsLayout,
@@ -188,6 +191,8 @@ pub(super) struct Preferences {
     pub(super) explorer_side: ExplorerSide,
     pub(super) show_system_commands: bool,
     pub(super) pin_sessions: bool,
+    pub(super) header_sort: HeaderSort,
+    pub(super) chart_numbers: crate::store::config::NumberFormat,
 }
 
 /// The state of the message on the clock and of the bell.
@@ -212,8 +217,9 @@ pub(super) struct Pending {
     pub(super) copy_file: super::copy_file::CopyFile,
     /// The file that waits for the answer of the copy-or-linked question.
     pub(super) sql_file: Option<sql_file::PendingSqlFile>,
-    /// A table tab whose key `F` waits for the keys of its table.
-    pub(super) follow: Option<ConsoleId>,
+    /// The table tab whose key `F` or `P` waits for the keys of its table, and true for
+    /// `P`, which shows the row of the key.
+    pub(super) follow: Option<(ConsoleId, bool)>,
     /// A table tab that opens the import dialog after its first page.
     pub(super) import: Option<ConsoleId>,
     /// The runs that wait for a session to read the dialect of the server.
@@ -221,8 +227,10 @@ pub(super) struct Pending {
     /// The reason of the last failed read of the server mode of each connection, until
     /// an agent request takes it.
     pub(super) dialect_failures: Vec<(ConnectionId, String)>,
+    /// The column window that waits for the columns of its relation.
+    pub(super) peek: Option<super::objects::Inspected>,
     /// A console that opens the object under its cursor when the catalog arrives.
-    pub(super) open_object: Option<(ConsoleId, String, usize)>,
+    pub(super) open_object: Option<(ConsoleId, String, usize, super::objects::ObjectIntent)>,
 }
 
 /// The reads, exports, imports, and writes in progress.
@@ -246,6 +254,8 @@ pub(super) struct Background {
     pub(super) installs: connections::Installs,
     /// The slices of rows that the global search reads from the files.
     pub(super) search: super::search::SearchChannel,
+    /// The search of the window "Where used".
+    pub(super) usages: Option<super::usages::UsageSearch>,
 }
 
 /// The first choices of the next export and import dialogs.

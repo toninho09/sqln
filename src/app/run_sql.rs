@@ -42,6 +42,15 @@ fn run_point(editor: &crate::editor::SqlEditor) -> RunPoint {
     (editor.revision(), editor.cursor(), editor.selection_range())
 }
 
+/// A statement that the interface wrote, with the text of the refusal of a statement
+/// that needs a question.
+pub(super) struct Written {
+    pub(super) statement: String,
+    pub(super) ordinal: usize,
+    pub(super) parameters: Vec<crate::sql::parameters::Parameter>,
+    pub(super) question: fn(&str) -> String,
+}
+
 impl App {
     pub(super) fn run(&mut self, target: RunTarget) {
         self.pending.copy_file.forget();
@@ -108,21 +117,8 @@ impl App {
         statement: String,
         ordinal: usize,
     ) -> bool {
-        let Some(connection) = self.tabs.consoles[index].connection else {
+        let Some(connection) = self.written_target(index) else {
             return false;
-        };
-        if self.config_blocked() {
-            return false;
-        }
-        let console = &self.tabs.consoles[index];
-        if console.is_busy() {
-            self.status = Some(text::EXECUTION_ACTIVE.to_owned());
-            return false;
-        }
-        let plan = RunPlan {
-            statements: vec![statement],
-            ordinals: vec![ordinal],
-            ..RunPlan::default()
         };
         // The refusal names the language of the console, whether the text is not an
         // expression or it writes.
@@ -130,20 +126,55 @@ impl App {
             .dialect_of(connection)
             .and_then(|dialect| crate::dialect::features(dialect).time_range());
         let (expression, refused) = match range {
-            Some(range) => (
-                range.is_expression(&plan.statements[0]),
-                range.read_only_text(),
-            ),
+            Some(range) => (range.is_expression(&statement), range.read_only_text()),
             None => (false, text::PROMETHEUS_RANGE_READ_ONLY),
         };
         if !expression {
             self.status = Some(refused.to_owned());
             return false;
         }
-        // The range bar runs at once, so a statement that needs a question goes back to
+        let written = Written {
+            statement,
+            ordinal,
+            parameters: Vec::new(),
+            question: text::range_needs_question,
+        };
+        self.run_written(index, written)
+    }
+
+    /// Returns the connection of the console of `index` when a statement that the
+    /// interface wrote can run now: the configuration is not blocked and no execution is
+    /// in progress. It returns `None` when it refuses, with the reason in the status line.
+    fn written_target(&mut self, index: usize) -> Option<ConnectionId> {
+        let connection = self.tabs.consoles[index].connection?;
+        if self.config_blocked() {
+            return None;
+        }
+        let console = &self.tabs.consoles[index];
+        if console.is_busy() {
+            self.status = Some(text::EXECUTION_ACTIVE.to_owned());
+            return None;
+        }
+        Some(connection)
+    }
+
+    /// Runs one statement that the interface wrote, outside the editor. The result takes
+    /// the tab of number `ordinal + 1`, and the editor and its marks do not change. It
+    /// returns false when it refuses, with the reason in the status line.
+    pub(super) fn run_written(&mut self, index: usize, written: Written) -> bool {
+        let Some(connection) = self.written_target(index) else {
+            return false;
+        };
+        let console = &self.tabs.consoles[index];
+        let plan = RunPlan {
+            statements: vec![written.statement],
+            ordinals: vec![written.ordinal],
+            ..RunPlan::default()
+        };
+        // The statement runs at once, so a statement that needs a question goes back to
         // the console with the reason.
         if let Some(warning) = self.run_warning(connection, &plan) {
-            self.status = Some(text::range_needs_question(&warning));
+            self.status = Some((written.question)(&warning));
             return false;
         }
         if console.run_blocked(&plan, false, &self.runtime.budget) {
@@ -161,10 +192,12 @@ impl App {
             continue_on_error: false,
             hold_transaction: false,
             untimed: false,
-            parameters: Vec::new(),
+            parameters: written.parameters,
             live: false,
             skip_audit: false,
             copy_input: None,
+            row_limit: None,
+            row_limit_unattended: false,
         };
         let revision = console.editor.revision();
         let console = console.id;
@@ -354,6 +387,8 @@ impl App {
                     live: true,
                     skip_audit: false,
                     copy_input: self.pending.copy_file.take(console.id),
+                    row_limit: self.production_row_limit(connection, &plan, manual),
+                    row_limit_unattended: false,
                 };
                 let console = &self.tabs.consoles[index];
                 let revision = console.editor.revision();
@@ -408,6 +443,7 @@ impl App {
             showing_json: false,
             row: None,
             edit: None,
+            open: None,
         });
     }
 
