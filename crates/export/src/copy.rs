@@ -11,26 +11,31 @@ pub enum CopyFormat {
     Csv,
     Json,
     Markdown,
+    /// The statement in a code block, then the Markdown table.
+    MarkdownWithQuery,
     SqlInsert,
     InList,
 }
 
 impl CopyFormat {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Csv,
         Self::Json,
         Self::Markdown,
         Self::SqlInsert,
         Self::InList,
+        Self::MarkdownWithQuery,
     ];
 
-    /// Lists the formats of a dialect. A command-line dialect has no SQL formats.
-    pub fn offered(dialect: Dialect) -> Vec<Self> {
+    /// Lists the formats of a dialect. A command-line dialect has no SQL formats. A
+    /// result without a statement has no format with the statement.
+    pub fn offered(dialect: Dialect, statement: bool) -> Vec<Self> {
         Self::ALL
             .into_iter()
             .filter(|format| {
                 !dialect.is_command_line() || !matches!(format, Self::SqlInsert | Self::InList)
             })
+            .filter(|format| statement || *format != Self::MarkdownWithQuery)
             .collect()
     }
 }
@@ -44,19 +49,30 @@ pub struct Copied {
 }
 
 /// Writes the cells of `range` in a format. `insert_table` is the target of `INSERT`, as
-/// the statement writes it. The error is the reason that the user reads.
+/// the statement writes it. `statement` is the text of the statement of the result. The
+/// error is the reason that the user reads.
 pub fn copy_text(
     table: &ResultTable,
     range: Range,
     format: CopyFormat,
     insert_table: &str,
+    statement: Option<&str>,
     dialect: Dialect,
 ) -> Result<Copied, String> {
-    let columns = range.left..range.right.saturating_add(1);
+    // The columns of the range are view positions: a copy follows the order of the view
+    // and leaves out the columns that the view does not show.
+    let columns = table.view_columns(range.left, range.right);
     let failed = || text::COPY_FAILED.to_owned();
-    let names = table.columns.get(columns.clone()).ok_or_else(failed)?;
+    if columns.is_empty() {
+        return Err(failed());
+    }
+    let names: Vec<String> = columns
+        .iter()
+        .map(|column| table.columns[*column].clone())
+        .collect();
+    let names = names.as_slice();
     let rows = (range.top..=range.bottom)
-        .map(|row| table.cells_in(row, &columns))
+        .map(|row| table.cells_of(row, &columns).map(Vec::into_iter))
         .collect::<Option<Vec<_>>>()
         .ok_or_else(failed)?;
     let mut skipped_nulls = 0;
@@ -71,6 +87,14 @@ pub fn copy_text(
         CopyFormat::Json => encode(names, rows, options(ExportFormat::Json))?,
         CopyFormat::SqlInsert => encode(names, rows, options(ExportFormat::SqlInsert))?,
         CopyFormat::Markdown => markdown(names, rows),
+        CopyFormat::MarkdownWithQuery => {
+            let statement = statement.ok_or_else(|| text::COPY_NO_STATEMENT.to_owned())?;
+            format!(
+                "{}\n{}",
+                code_block(statement, dialect),
+                markdown(names, rows)
+            )
+        }
         CopyFormat::InList => {
             if names.len() != 1 {
                 return Err(text::COPY_IN_ONE_COLUMN.to_owned());
@@ -111,6 +135,19 @@ fn encode<'a>(
     };
     written.map_err(|error| error.to_string())?;
     String::from_utf8(out.into_inner()).map_err(|error| error.to_string())
+}
+
+/// Writes a statement in a fenced code block. The fence is longer than each run of
+/// backticks in the statement, so the statement cannot close it.
+fn code_block(statement: &str, dialect: Dialect) -> String {
+    let longest = statement
+        .split(|c| c != '`')
+        .map(str::len)
+        .max()
+        .unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    let language = if dialect.is_command_line() { "" } else { "sql" };
+    format!("{fence}{language}\n{}\n{fence}\n", statement.trim())
 }
 
 fn markdown<'a>(names: &[String], rows: Vec<impl Iterator<Item = Value<'a>>>) -> String {

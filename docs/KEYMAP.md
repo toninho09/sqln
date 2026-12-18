@@ -107,6 +107,8 @@ Grid Apply controls its own short transaction.
 | `D` | Show the ER diagram of the tab or of the row |
 | `v` | Compare the tab or the row with another source |
 | `F` | Follow a key of the row of a table tab |
+| `u` | Show where the table or the column under the cursor is used |
+| `K` | Show the columns of the table under the cursor in a window |
 | `e` | Run |
 | `s` | Whole script |
 | `E` | Show the plan of the statement |
@@ -137,6 +139,7 @@ Grid Apply controls its own short transaction.
 `Ctrl+W D` uses uppercase `D` and does not replace `Ctrl+W d`. With the focus in the explorer, it uses the row, as `d` does. A table tab shows the diagram of its table, and a console shows its current schema.
 `Ctrl+W P` uses uppercase `P` and does not replace `Ctrl+W p`. It focuses the parameters panel when the editor text has parameters.
 `Ctrl+W F` uses uppercase `F`. It acts as `F` in the grid of a table tab, and it gives the reason in another tab.
+`Ctrl+W u` and `Ctrl+W K` read the name under the cursor of the editor, or the table, view, or column row of the explorer. `Ctrl+W K` uses uppercase `K`.
 `Ctrl+W v` opens the dialog of a compare. With the focus in the explorer, it uses the row, as `c` does. A table tab gives its table (**Data**), a console gives its current schema (**Structure**), a diagram gives its focus, and a compare tab opens the dialog with its own sides.
 
 `Ctrl+W Tab` opens a second page of the menu. The page lists the commands of the explorer that act on the current row, with the keys of the explorer, so `Ctrl+W Tab n` is the `n` of the explorer.
@@ -183,6 +186,8 @@ For an unbound task, `→` after the palette shortcut means to choose the named 
 | Comment or uncomment the lines | `Ctrl+W /` | `Ctrl+/` or command palette |
 | Query history | `Ctrl+W H` | Command palette |
 | Open the table or object under the cursor | `Ctrl+W O` | Command palette |
+| Where the table or the column is used | `Ctrl+W u` | Command palette |
+| Columns of the table under the cursor | `Ctrl+W K` | Command palette |
 | Help | `F1` | `Ctrl+W ?` |
 | Command palette | `Ctrl+P` | `Ctrl+W :` |
 | Search every connection | `Ctrl+W G` | Command palette |
@@ -474,6 +479,11 @@ If the vault fails, the session option does not offer global storage in plain te
 | Search in the loaded rows | `Ctrl+F` | `/` |
 | Shrink and grow the column | `<` and `>` | `<` and `>` |
 | Automatic column width | `=` | `=` |
+| Freeze the columns up to the cursor, console only | `z` | `z` |
+| Hide the column, console only | `H` | `H` |
+| Show all the columns, console only | Command palette: **Show all columns** | Command palette |
+| Move the column left and right, console only | `{` and `}` | `{` and `}` |
+| Expand the JSON objects of the column into columns, console only | `J` | `J` |
 | Close the result | `x` or `Delete` | `x` or `Delete` |
 | Previous and next result | `[` and `]` | `[` and `]` |
 | Read a tab without a filter again | `R` | `R` |
@@ -488,6 +498,9 @@ In a Loki range bar, Tab goes from **Range** to **Step** to **Limit**. Shift+Tab
 In a Loki live grid, Enter on a `labels` cell opens its full value.
 
 `C` opens **Copy as** with the same cells: CSV, JSON, Markdown table, SQL `INSERT`, and `IN (...)` list. Redis, Kafka, MongoDB, Elasticsearch, Prometheus, Loki, and Cassandra/ScyllaDB offer no `INSERT` and no list. A console result writes `INSERT INTO table_name`.
+`z`, `H`, `{`, and `}` change only the view of the result: the order and the visible columns. The rows, the export, and the statement stay. `Ctrl+C` and **Copy as** follow the view and skip a hidden column; **Export** writes all the columns in the order of the database. `z` freezes the columns up to the cursor, so they stay at the left during a horizontal scroll; `z` again on the last frozen column unfreezes them. The last visible column does not hide and does not freeze. A new run of the statement keeps the view when the column names stay the same. The status line shows "N columns not shown" while a column is hidden.
+`J` reads the first level of the JSON objects of the column in the loaded rows and opens a new result tab with one column for each key, `<column>.<key>`, in the order of their first appearance, up to 64 keys. A value that is not an object gives `NULL`. The new tab does not run again. `J` on an object column of the new tab adds the keys of the next level, and leaves out a key that is already a column.
+With two or more cells selected, the status line shows their count, and for the numbers their sum, average, minimum, and maximum. A hidden value counts only as a cell. On a cell with a date and time, the status line shows the relative time, and `r` adds the local time; a time without a zone shows `no zone`.
 `M` formats the column of the cursor for this session: **Color scale** puts a step mark `▁▂▃▅▇` before each number, **Negative values** marks the values under zero, **Values equal to this cell** marks the same values, and **Clear the format** removes it. A new run of the statement keeps the format of each column that stays. A scale and negative values need a column of numbers.
 The result that still receives rows does not close, and the **Messages** tab does not either.
 On a PromQL result, `f` goes to **Range** and `o` goes to **Step**. `Tab` changes the field. Press `Esc` or click the grid to move the focus back to the grid. Press `Enter` to run the query again with the clause. `F1` opens the key guide from either field.
@@ -640,12 +653,14 @@ In the table view, the grid also offers:
 | Load more | `m` |
 | Count the rows of the applied filter | `c` |
 | Follow a key of the current row | `F` |
+| Show the row that a key of the current row reaches | `P` |
 | Keep the rows with the value of the cell | `+` |
 | Leave out the rows with the value of the cell | `-` |
 | Previous and next page | `[` and `]` |
 
 `F` lists the keys of the row: `→` for a key that leaves the table, and `←` for a key of another table that reads the row. The keys of the column of the cursor come first.
 With one key, `F` goes there at once. A key with `NULL` in the row stays out. A view, a structure, and a sessions tab have no key to follow.
+`P` chooses a key as `F` does, but it reads the row that the key reaches and shows it in a window. The table tab stays. In the window, `Enter` opens the rows of the other table, as `F` does, and `Esc` closes it.
 
 `+` and `-` add a condition on the cell to the `WHERE` field with `AND`, and they read the table. A `NULL` cell gives `IS NULL` or `IS NOT NULL`. `-` writes `<>`, so it also leaves out the rows with `NULL`. Both serve the tables of SQL sources.
 

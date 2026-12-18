@@ -12,7 +12,7 @@ pub use sqln_core::{
 };
 pub use sqln_exec::{
     ai, analysis, arrange, command_log, compare, complete, connection, data_edit, definition,
-    diagram, dialect, import, navigator, plan, table_sql, transfer,
+    diagram, dialect, import, navigator, plan, table_sql, transfer, usage,
 };
 pub use sqln_export as export;
 pub use sqln_runtime::exec;

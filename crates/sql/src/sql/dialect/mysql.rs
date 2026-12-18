@@ -288,7 +288,8 @@ const COLUMN_DATA: &str = "\
 
 fn columns(schema: &str, table: &str) -> String {
     format!(
-        "SELECT {COLUMN_DATA}, IF(COLUMN_KEY = 'PRI', 'PK', NULL) AS `key` \
+        "SELECT {COLUMN_DATA}, IF(COLUMN_KEY = 'PRI', 'PK', NULL) AS `key`, \
+         NULLIF(COLUMN_COMMENT, '') AS `comment` \
          FROM information_schema.COLUMNS \
          WHERE TABLE_SCHEMA = {schema} AND TABLE_NAME = {table} \
          ORDER BY ORDINAL_POSITION"

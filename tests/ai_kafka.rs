@@ -260,6 +260,8 @@ fn kafka_app(dialect: Dialect, provider: Provider) -> App {
     let note = |detail: &str, values: &[&str]| ColumnNote {
         detail: detail.into(),
         values: values.iter().map(|value| (*value).to_owned()).collect(),
+        comment: String::new(),
+        primary: false,
     };
     connector.set_columns(
         "orders",

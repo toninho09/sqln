@@ -346,6 +346,10 @@ impl App {
             self.perform_analysis(action);
             return true;
         }
+        if action == Action::GridExpandJson {
+            self.expand_json_column();
+            return true;
+        }
         if matches!(
             action,
             Action::GridView
@@ -404,7 +408,9 @@ impl App {
             Action::ToggleComment => self.comment_console(),
             Action::ToggleSessionPin => self.toggle_pin(),
             Action::OpenHistory => self.open_history(),
-            Action::OpenObject => self.open_object(),
+            Action::OpenObject => self.open_object(super::objects::ObjectIntent::Open),
+            Action::WhereUsed => self.open_object(super::objects::ObjectIntent::Usages),
+            Action::PeekObject => self.open_object(super::objects::ObjectIntent::Peek),
             Action::OpenStatementRuns => self.open_statement_runs(),
             Action::OpenSessions => self.open_sessions(),
             Action::OpenLocks => self.open_locks(),
@@ -595,6 +601,7 @@ impl App {
                     showing_json,
                     row: None,
                     edit: cell.filter(|_| editable),
+                    open: None,
                 });
             }
             GridAction::OpenRow(row) => self.show_row(row, 0),
@@ -604,6 +611,8 @@ impl App {
                     self.status = Some(text::RESULT_READING.to_owned());
                 }
             }
+            GridAction::Status(status) if status.is_empty() => {}
+            GridAction::Status(status) => self.status = Some(status),
         }
     }
 
@@ -632,6 +641,7 @@ impl App {
             showing_json: false,
             row: Some(row),
             edit,
+            open: None,
         });
     }
 

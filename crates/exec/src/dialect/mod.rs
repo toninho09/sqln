@@ -298,6 +298,12 @@ pub trait CatalogSql: Sync {
     /// The query of the comments of a schema for AI metadata, or `None` when the
     /// database has no comment catalog. `schema` is a literal already.
     fn ai_comments_sql(&self, schema: &str) -> Option<String>;
+    /// The query of the views, the routines, and the triggers that use a relation or a
+    /// column, or `None` when the database has no such catalog. See
+    /// [`crate::usage::usage_sql`] for its rows.
+    fn usage_sql(&self, _names: &crate::usage::UsageNames) -> Option<String> {
+        None
+    }
 }
 
 /// Returns the features of a dialect.

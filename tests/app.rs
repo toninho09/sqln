@@ -11,6 +11,7 @@ mod json_colors;
 mod messages;
 mod open_file;
 mod result_tabs;
+mod result_tools;
 mod results;
 mod running;
 mod screens;

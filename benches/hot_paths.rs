@@ -124,6 +124,7 @@ fn large_catalog(tables: usize, columns: usize) -> Catalog {
             foreign_keys: Vec::new(),
             referencing: Vec::new(),
             notes: Vec::new(),
+            comment: None,
         })
         .collect();
     Catalog {

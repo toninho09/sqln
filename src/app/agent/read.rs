@@ -246,7 +246,11 @@ impl App {
             ));
         }
         let next = offset + rows.len();
-        let selection = grid.view.selection().map(|range| json!({"top":range.top,"bottom":range.bottom,"left":range.left,"right":range.right}));
+        let selection = grid.view.selection(&grid.table).map(|range| {
+            // The agent reads model columns; a column layout only changes the view.
+            let model = |position: usize| grid.table.model_at(position).unwrap_or(position);
+            json!({"top":range.top,"bottom":range.bottom,"left":model(range.left),"right":model(range.right)})
+        });
         // One type for each column; `null` where the connector gives no type.
         let types: Vec<_> = (0..grid.table.columns.len())
             .map(|column| grid.column_types.get(column).cloned().flatten())

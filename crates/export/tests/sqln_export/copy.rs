@@ -32,7 +32,15 @@ fn range(top: usize, bottom: usize, left: usize, right: usize) -> Range {
 }
 
 fn copy(range: Range, format: CopyFormat) -> Result<String, String> {
-    copy_text(&table(), range, format, "table_name", Dialect::Postgres).map(|copied| copied.text)
+    copy_text(
+        &table(),
+        range,
+        format,
+        "table_name",
+        None,
+        Dialect::Postgres,
+    )
+    .map(|copied| copied.text)
 }
 
 #[test]
@@ -75,6 +83,7 @@ fn an_in_list_takes_one_column_and_leaves_out_null() {
         range(0, 2, 1, 1),
         CopyFormat::InList,
         "",
+        None,
         Dialect::Postgres,
     )
     .unwrap();
@@ -101,8 +110,71 @@ fn a_range_outside_the_rows_gives_a_reason() {
 #[test]
 fn a_command_line_source_has_no_sql_formats() {
     assert_eq!(
-        CopyFormat::offered(Dialect::Redis),
+        CopyFormat::offered(Dialect::Redis, false),
         [CopyFormat::Csv, CopyFormat::Json, CopyFormat::Markdown]
     );
-    assert_eq!(CopyFormat::offered(Dialect::Sqlite).len(), 5);
+    assert_eq!(CopyFormat::offered(Dialect::Sqlite, false).len(), 5);
+    assert_eq!(CopyFormat::offered(Dialect::Sqlite, true).len(), 6);
+}
+
+#[test]
+fn markdown_with_the_query_puts_the_statement_before_the_table() {
+    let table = table();
+    let copied = copy_text(
+        &table,
+        range(0, 0, 0, 0),
+        CopyFormat::MarkdownWithQuery,
+        "",
+        Some("SELECT id FROM t\n"),
+        Dialect::Postgres,
+    )
+    .unwrap();
+    assert_eq!(
+        copied.text,
+        "```sql\nSELECT id FROM t\n```\n\n| id |\n| --- |\n| 1 |\n"
+    );
+    // A statement with backticks gets a longer fence.
+    let copied = copy_text(
+        &table,
+        range(0, 0, 0, 0),
+        CopyFormat::MarkdownWithQuery,
+        "",
+        Some("SELECT `id` FROM ```t"),
+        Dialect::MySql,
+    )
+    .unwrap();
+    assert!(copied.text.starts_with("````sql\n"), "{}", copied.text);
+    assert_eq!(
+        copy(range(0, 0, 0, 0), CopyFormat::MarkdownWithQuery).unwrap_err(),
+        text::COPY_NO_STATEMENT
+    );
+}
+
+#[test]
+fn a_copy_follows_the_column_layout_of_the_view() {
+    let mut table = table();
+    // The view shows `note` before `id`.
+    table.layout.move_by(0, 1, 2);
+    let copied = copy_text(
+        &table,
+        range(0, 0, 0, 1),
+        CopyFormat::Csv,
+        "",
+        None,
+        Dialect::Postgres,
+    )
+    .unwrap();
+    assert_eq!(copied.text, "note,id\n\"a,b \"\"c\"\"\",1\n");
+    // A hidden column is not in the copy.
+    table.layout.hide(0, 2);
+    let copied = copy_text(
+        &table,
+        range(0, 0, 0, 0),
+        CopyFormat::Csv,
+        "",
+        None,
+        Dialect::Postgres,
+    )
+    .unwrap();
+    assert_eq!(copied.text, "id\n1\n");
 }

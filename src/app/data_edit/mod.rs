@@ -241,13 +241,13 @@ impl App {
         if tab.focus != TableFocus::Grid || tab.result.search.is_some() {
             return None;
         }
-        let anchor = tab
-            .result
-            .view
-            .selection()
-            .map_or((tab.result.view.row, tab.result.view.col), |range| {
-                (range.top, range.left)
-            });
+        let anchor = tab.result.view.selection(&tab.result.table).map_or(
+            (tab.result.view.row, tab.result.view.col),
+            |range| {
+                let left = tab.result.table.model_at(range.left).unwrap_or(range.left);
+                (range.top, left)
+            },
+        );
         Some((tab.id, tab.connection, anchor))
     }
 

@@ -41,3 +41,16 @@ fn a_cast_column_of_postgres_still_names_the_filter_column() {
         ["hot, seq scan, index? (status, created_at, kind)"]
     );
 }
+
+#[test]
+fn a_cast_at_the_end_of_the_filter_does_not_stop_the_plan() {
+    // Regression: `(active)::boolean` ends the filter, so no token follows the cast.
+    let postgres = r#"[{"Plan": {
+        "Node Type": "Seq Scan", "Relation Name": "users", "Total Cost": 4000.0,
+        "Plan Rows": 50000,
+        "Filter": "(active)::boolean"
+    }}]"#;
+    let hints = hints(Dialect::Postgres, postgres);
+    assert_eq!(hints.len(), 1);
+    assert!(!hints[0].contains("active"), "{hints:?}");
+}

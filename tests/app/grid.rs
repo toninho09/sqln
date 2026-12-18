@@ -183,7 +183,10 @@ fn clicking_a_result_row_number_selects_and_copies_the_whole_row() {
             assert!(f.app.console().results[0].view.top > 0);
             f.mouse(MouseEventKind::Down(MouseButton::Left), column, row);
             let result = &f.app.console().results[0];
-            let range = result.view.selection().expect("the row is selected");
+            let range = result
+                .view
+                .selection(&result.table)
+                .expect("the row is selected");
             assert_eq!(
                 (range.top, range.bottom, range.left, range.right),
                 (20, 20, 0, 2)
@@ -193,7 +196,10 @@ fn clicking_a_result_row_number_selects_and_copies_the_whole_row() {
             f.press(ctrl('c'));
             assert_eq!(f.clipboard.borrow().text, format!("21\t{:040}\t210\n", 21));
             f.press(key(KeyCode::Esc));
-            assert!(f.app.console().results[0].view.selection().is_none());
+            assert!({
+                let result = &f.app.console().results[0];
+                result.view.selection(&result.table).is_none()
+            });
         }
     }
 }

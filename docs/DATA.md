@@ -15,6 +15,7 @@ Press `Enter` on a table or view in the explorer.
 | Load more rows | `m` |
 | Count the rows of the filter | `c` |
 | Follow a foreign key | `F` |
+| See the referenced row of a foreign key | `P` |
 | Show the structure | `i` |
 | Search the loaded rows | `Ctrl+F` (`/` in Vim mode) |
 
@@ -33,6 +34,10 @@ Use a unique `ORDER BY` for stable pages. Without it, pages can repeat or skip r
 `F` lists the foreign keys of the current row. `Enter` opens the row of the referenced table.
 
 ![List of the foreign keys of the orders table](images/follow-key.png)
+
+`P` shows the referenced row in the row window and keeps the tab. `Enter` in the window opens the table of the row, as `F`. When no row matches, the status line shows "No referenced row."
+
+On PostgreSQL, MySQL, and MariaDB, the status line shows the comment of the column of the cursor.
 
 ### Generate SQL
 
@@ -85,6 +90,11 @@ See [ER diagrams](../README.md#er-diagrams) for the keys.
 | Copy in another format | `C` |
 | Close a result tab | `x` or `Delete` |
 | Format a column for the session | `M` |
+| Freeze the columns up to the cursor, or free them | `z` |
+| Hide the column of the cursor | `H` |
+| Move the column left or right | `{` or `}` |
+| Show all the columns again | **Show all columns** in the palette |
+| Show the keys of a JSON column as columns | `J` |
 
 ![Row window with one column per line](images/row-view.png)
 
@@ -92,19 +102,26 @@ See [ER diagrams](../README.md#er-diagrams) for the keys.
 
 ![A color scale on the total column](images/column-format.png)
 
+`z`, `H`, `{`, and `}` change the view only, for the session. The status line shows `N columns not shown`. `Ctrl+C` and **Copy as** follow the order of the view and skip the hidden columns. **Export** writes all the columns. A new run keeps the layout when the column names are the same.
+
+A selection of two or more cells shows `n`, `Σ`, `avg`, `min`, and `max` in the status line. On a time value, the status line shows the relative time, such as `3 min ago`. The row window `r` adds the local time. A value without a zone shows `no zone`.
+
+`J` on a console result opens a new result tab with one `<column>.<key>` column for each first-level key of the JSON objects, at most 64. Nothing runs again. `J` on an object column of the new tab adds the keys of the next level, such as `doc.address.city`. A key that is already a column does not come again.
+
 A JSON value opens formatted by default (**Format JSON** in Settings). `f` in its window switches between the formatted and the raw text.
 
 ![Value window with a formatted JSON value](images/value-json.png)
 
 ### Copy as
 
-![Copy as menu with five formats](images/copy-as.png)
+![Copy as menu with six formats](images/copy-as.png)
 
 | Format | Rules |
 |---|---|
 | CSV | Has a header. |
 | JSON | |
 | Markdown table | Has a header. |
+| Markdown with the query | Last in the list. The statement in a ```` ```sql ```` block, then the table. Only for a result with a statement. |
 | SQL INSERT | A console result writes `table_name`. Replace it. |
 | `IN (...)` list | One column. `NULL` stays out. |
 

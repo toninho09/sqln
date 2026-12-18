@@ -244,6 +244,7 @@ fn read_catalog(
                     foreign_keys: Vec::new(),
                     referencing: Vec::new(),
                     notes: Vec::new(),
+                    comment: None,
                 })
             })?;
             relations.collect()

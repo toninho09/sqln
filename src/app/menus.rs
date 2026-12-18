@@ -188,6 +188,7 @@ impl App {
                 in_editor && available && !console.editor.is_blank()
             }
             OpenHistory | OpenObject | OpenStatementRuns => in_editor && available,
+            WhereUsed | PeekObject => self.can_inspect_object(),
             RenameConsole | ToggleMode | ChooseSchema | ToggleSessionPin => in_console && available,
             ChangeConnection => {
                 in_console
@@ -250,6 +251,8 @@ impl App {
                     (&[ToggleComment], text::MENU_COMMENT),
                     (&[OpenHistory], text::MENU_HISTORY),
                     (&[OpenObject], text::MENU_OPEN_OBJECT),
+                    (&[PeekObject], text::MENU_PEEK_OBJECT),
+                    (&[WhereUsed], text::MENU_WHERE_USED),
                     (&[OpenStatementRuns], text::MENU_STATEMENT_RUNS),
                 ],
             ),
@@ -414,6 +417,7 @@ impl App {
             Action::OpenDiagram => self.can_open_diagram_here(),
             Action::OpenCompare => self.can_open_compare_here(),
             Action::FollowKey => self.can_follow_key(),
+            Action::WhereUsed | Action::PeekObject => self.can_inspect_object(),
             Action::OpenSessions => self.sessions_connection().is_some_and(|id| {
                 let dialect = self.connection(id).map(|item| item.dialect);
                 dialect.is_some_and(has_sessions)
@@ -445,14 +449,7 @@ impl App {
             Action::ToggleComment => !in_table,
             Action::OpenHistory => !in_table && self.history_is_open_to(connection),
             Action::OpenStatementRuns => !in_table && self.history_is_open_to(connection),
-            Action::OpenObject => {
-                self.editor_has_focus()
-                    && !in_table
-                    && connection.is_some()
-                    && !self.association_pending(console.id)
-                    && !console.editor.dialect().is_command_line()
-                    && !console.editor.is_blank()
-            }
+            Action::OpenObject => self.can_open_object(),
             Action::FocusLeft | Action::FocusRight if action == self.explorer_entry() => {
                 !self.workspace.navigator.collapsed && !self.workspace.navigator_focused
             }

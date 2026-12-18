@@ -214,6 +214,12 @@ impl App {
             GridFilterValue | GridExcludeValue => rows && self.value_filter_dialect().is_ok(),
             GridClearSelection => result.is_some_and(|result| result.view.anchor.is_some()),
             GridNarrow | GridWiden | GridAutoWidth => columns,
+            GridFreezeColumns | GridHideColumn | GridMoveColumnLeft | GridMoveColumnRight => {
+                result.is_some_and(|result| result.table.view_len() > 1)
+            }
+            GridExpandJson => self.json_expand_available(),
+            GridShowColumns => result
+                .is_some_and(|result| result.table.layout.hidden(result.table.columns.len()) > 0),
             GridCloseResult => {
                 self.console_on_screen()
                     && !self.console().showing_messages()
@@ -256,7 +262,7 @@ impl App {
                     || tab.is_some_and(|tab| !tab.filters && !tab.is_busy())
             }
             GridCancelQuery | GridEndSession => self.can_signal_session(),
-            GridFollowKey => self.can_follow_key(),
+            GridFollowKey | GridPeekKey => self.can_follow_key(),
             _ => rows,
         }
     }
@@ -518,6 +524,7 @@ pub(super) fn waits_for_edits(action: Action) -> bool {
             | GridNextResult
             | GridReload
             | GridFollowKey
+            | GridPeekKey
             | FollowKey
             | GridFilterValue
             | GridExcludeValue
@@ -543,6 +550,7 @@ fn command_priority(action: Action) -> u8 {
         GridSortColumn => 10,
         GridOpenRow => 11,
         GridProfile
+        | GridExpandJson
         | GridChart
         | GridFormat
         | GridComparePrevious
@@ -552,7 +560,7 @@ fn command_priority(action: Action) -> u8 {
         | ChartKind
         | ChartShowAll
         | ChartServerCount => 14,
-        GridFollowKey | GridFilterValue | GridExcludeValue => 12,
+        GridFollowKey | GridPeekKey | GridFilterValue | GridExcludeValue => 12,
         GridLoadMore => 13,
         NavigatorStructure => 7,
         NavigatorExpand | NavigatorCollapse => 8,
@@ -588,8 +596,10 @@ fn command_group(action: Action) -> &'static str {
         EditorSave | EditorFind | EditorReplace | EditorSuggestions => text::GROUP_CONSOLE,
         EditorUndo | EditorRedo | EditorSelectAll | EditorCopy | EditorCut | EditorPaste
         | GridSelectAll | GridToggleSelection | GridClearSelection | GridNarrow | GridWiden
-        | GridAutoWidth => text::GROUP_SELECTION_VIEW,
+        | GridAutoWidth | GridFreezeColumns | GridHideColumn | GridShowColumns
+        | GridMoveColumnLeft | GridMoveColumnRight => text::GROUP_SELECTION_VIEW,
         GridProfile
+        | GridExpandJson
         | GridChart
         | GridFormat
         | GridComparePrevious

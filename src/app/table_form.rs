@@ -97,7 +97,12 @@ impl App {
             relation: table,
         };
         let target = Target::relation(&relation, RelationKind::Table);
-        self.start_catalog_read(connection, target, statements, true);
+        self.start_catalog_read(
+            connection,
+            target,
+            statements,
+            super::definition::Purpose::Form,
+        );
     }
 
     /// Opens the form with the rows of a finished read.

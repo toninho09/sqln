@@ -133,6 +133,20 @@ pub(super) const DEFAULTS: &[Item] = &[
         &[],
     ),
     both(
+        Action::WhereUsed,
+        Region::Global,
+        "whereUsed",
+        &["ctrl+w u"],
+        &[],
+    ),
+    both(
+        Action::PeekObject,
+        Region::Global,
+        "peekObject",
+        &["ctrl+w K"],
+        &[],
+    ),
+    both(
         Action::ExplorerCommands,
         Region::Global,
         "explorerCommands",
@@ -799,6 +813,54 @@ pub(super) const DEFAULTS: &[Item] = &[
         &[],
     ),
     both(
+        Action::GridFreezeColumns,
+        Region::Grid,
+        "gridFreezeColumns",
+        &["z"],
+        &[],
+    )
+    .only(Grids::RESULTS),
+    both(
+        Action::GridHideColumn,
+        Region::Grid,
+        "gridHideColumn",
+        &["H"],
+        &[],
+    )
+    .only(Grids::RESULTS),
+    both(
+        Action::GridShowColumns,
+        Region::Grid,
+        "gridShowColumns",
+        &[],
+        &[],
+    )
+    .only(Grids::RESULTS),
+    both(
+        Action::GridMoveColumnLeft,
+        Region::Grid,
+        "gridMoveColumnLeft",
+        &["{"],
+        &[],
+    )
+    .only(Grids::RESULTS),
+    both(
+        Action::GridMoveColumnRight,
+        Region::Grid,
+        "gridMoveColumnRight",
+        &["}"],
+        &[],
+    )
+    .only(Grids::RESULTS),
+    both(
+        Action::GridExpandJson,
+        Region::Grid,
+        "gridExpandJson",
+        &["J"],
+        &[],
+    )
+    .only(Grids::RESULTS),
+    both(
         Action::GridCloseResult,
         Region::Grid,
         "gridCloseResult",
@@ -947,6 +1009,14 @@ pub(super) const DEFAULTS: &[Item] = &[
         Region::Grid,
         "gridFollowKey",
         &["F"],
+        &[],
+    )
+    .only(Grids::TABLE),
+    both(
+        Action::GridPeekKey,
+        Region::Grid,
+        "gridPeekKey",
+        &["P"],
         &[],
     )
     .only(Grids::TABLE),

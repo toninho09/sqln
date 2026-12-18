@@ -22,3 +22,4 @@ mod prometheus;
 mod table_form;
 mod table_sql;
 mod transfer;
+mod usage;

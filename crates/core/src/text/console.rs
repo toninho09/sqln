@@ -281,6 +281,11 @@ pub fn snippet_inserted(name: &str) -> String {
     format!("Snippet inserted: {name}")
 }
 
+/// The status of a snippet with fields: `Tab` moves to the next field.
+pub fn snippet_fields(name: &str) -> String {
+    format!("Snippet inserted: {name}. Tab: next field · Shift+Tab: previous · Esc: stop")
+}
+
 pub const DEMO_NO_KEY: &str = "(no key: use the palette)";
 pub const DEMO_CREATED: &str = "Demo database ready. Follow the steps in the console.";
 

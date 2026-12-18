@@ -22,8 +22,21 @@ pub(super) struct DefinitionRead {
     results: Vec<Vec<GridRow>>,
     /// The reason of a failed statement.
     failure: Option<String>,
-    /// The read opens the table form, not a console with the DDL.
-    form: bool,
+    /// The columns of the first result.
+    columns: Vec<String>,
+    purpose: Purpose,
+}
+
+/// What the end of a catalog read does.
+pub(super) enum Purpose {
+    /// Opens a new console with the DDL.
+    Ddl,
+    /// Opens the table form.
+    Form,
+    /// Adds the views and the routines to the window "Where used" of this search.
+    Usages(u64),
+    /// Shows the row of a foreign key in the row window.
+    Peek(super::fk_peek::PeekRead),
 }
 
 impl App {
@@ -65,7 +78,7 @@ impl App {
         let Some(statements) = definition_sql(dialect, &target) else {
             return;
         };
-        self.start_catalog_read(connection, target, statements, false);
+        self.start_catalog_read(connection, target, statements, Purpose::Ddl);
     }
 
     /// Runs the statements of a read in a temporary task of the pool.
@@ -74,7 +87,7 @@ impl App {
         connection: ConnectionId,
         target: Target,
         statements: Vec<String>,
-        form: bool,
+        purpose: Purpose,
     ) {
         if self.config_blocked() {
             return;
@@ -95,7 +108,8 @@ impl App {
             execution: None,
             results: Vec::new(),
             failure: None,
-            form,
+            columns: Vec::new(),
+            purpose,
         });
         self.authorize(
             connection,
@@ -153,6 +167,9 @@ impl App {
             if let Some(manager) = &mut self.runtime.manager {
                 manager.close_console(read.console);
             }
+            if let Purpose::Usages(search) = read.purpose {
+                self.end_usage_read(search, None);
+            }
         }
     }
 
@@ -185,6 +202,11 @@ impl App {
         let read = &mut self.background.definitions[index];
         let current = event.execution().is_some() && event.execution() == read.execution;
         match event {
+            ExecEvent::Sink(SinkEvent::Columns { key, columns, .. })
+                if current && key.index == 0 && read.columns.is_empty() =>
+            {
+                read.columns = std::mem::take(columns);
+            }
             ExecEvent::Sink(SinkEvent::Rows { key, rows, bytes }) => {
                 // The text is small, and the console holds it, so the rows leave the budget.
                 self.runtime.budget.release(*bytes);
@@ -222,21 +244,34 @@ impl App {
         let (dialect, name) = (item.dialect, item.name.clone());
         if end != ExecutionEnd::Completed {
             let reason = read.failure.or(message);
-            let stopped = if read.form {
-                text::TABLE_FORM_STOPPED
-            } else {
-                text::DEFINITION_STOPPED
+            let stopped = match read.purpose {
+                Purpose::Ddl => text::DEFINITION_STOPPED,
+                Purpose::Form => text::TABLE_FORM_STOPPED,
+                Purpose::Usages(search) => {
+                    self.end_usage_read(search, None);
+                    text::USAGES_STOPPED
+                }
+                Purpose::Peek(_) => text::FK_PEEK_STOPPED,
             };
             self.status = Some(reason.unwrap_or_else(|| stopped.to_owned()));
             return;
         }
-        if read.form {
-            self.end_table_form_read(read.connection, read.target, &read.results);
-            return;
-        }
-        match definition_text(dialect, &read.target, &name, &read.results) {
-            Ok(ddl) => self.open_text_console(read.connection, Some(read.target.schema), &ddl),
-            Err(reason) => self.status = Some(reason.to_owned()),
+        match read.purpose {
+            Purpose::Ddl => match definition_text(dialect, &read.target, &name, &read.results) {
+                Ok(ddl) => self.open_text_console(read.connection, Some(read.target.schema), &ddl),
+                Err(reason) => self.status = Some(reason.to_owned()),
+            },
+            Purpose::Form => {
+                self.end_table_form_read(read.connection, read.target, &read.results);
+            }
+            Purpose::Usages(search) => {
+                let rows = read.results.into_iter().next().unwrap_or_default();
+                self.end_usage_read(search, Some(&rows));
+            }
+            Purpose::Peek(peek) => {
+                let rows = read.results.into_iter().next().unwrap_or_default();
+                self.end_fk_peek(peek, read.columns, rows);
+            }
         }
     }
 }

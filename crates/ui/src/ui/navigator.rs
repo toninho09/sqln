@@ -118,6 +118,9 @@ fn row_text(
     (printable(name), None)
 }
 
+/// The space between the name of a row and its comment.
+const COMMENT_GAP: &str = "  ";
+
 /// Returns the note after the name of a row.
 fn note_span(note: Option<RowNote>, theme: &Theme) -> Option<Span<'static>> {
     let detail = theme.tree_detail;
@@ -244,8 +247,17 @@ pub fn draw_navigator(
         } else {
             Default::default()
         };
+        let rest = width.saturating_sub(used + shown.width());
         spans.push(Span::styled(shown, style));
         spans.extend(tail);
+        // The comment comes last and takes only the free width of the row.
+        if let Some(comment) = row
+            .comment(connections)
+            .filter(|_| rest > COMMENT_GAP.len() + 2)
+        {
+            let comment = fit_label(&printable(comment), rest - COMMENT_GAP.len());
+            spans.push(Span::styled(format!("{COMMENT_GAP}{comment}"), detail));
+        }
         if offset == cursor {
             let y = area.y + u16::try_from(offset - navigator.top).unwrap_or(0);
             let style = if focused {

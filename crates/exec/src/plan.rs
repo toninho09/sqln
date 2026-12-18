@@ -437,7 +437,10 @@ fn filter_columns(filter: &str, dialect: Dialect) -> Vec<String> {
         {
             next += 4;
         }
-        let next = &tokens[next];
+        // A cast at the end of the filter compares nothing.
+        let Some(next) = tokens.get(next) else {
+            continue;
+        };
         let compares = match next.kind {
             TokenKind::Punctuation => matches!(text(next), "=" | "<" | ">" | "!" | "~"),
             TokenKind::Word => OPERATORS.contains(&text(next).to_ascii_lowercase().as_str()),

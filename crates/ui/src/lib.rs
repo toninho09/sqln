@@ -17,6 +17,7 @@ pub mod history;
 pub mod import_form;
 pub mod palette;
 pub mod parameters;
+pub mod peek;
 pub mod prompt;
 pub mod result;
 pub mod runs;

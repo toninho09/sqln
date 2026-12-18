@@ -1,6 +1,7 @@
 //! The catalog, the objects, and the foreign keys.
 
 use super::*;
+use sqln::usage::{UsageKind, read_usages, usage_sql};
 
 #[test]
 fn the_catalog_lists_relations_and_the_current_schema() {
@@ -487,4 +488,116 @@ fn a_foreign_key_to_another_schema_names_that_schema_in_postgres() {
     assert_eq!(keys.len(), 1, "{keys:?}");
     assert_eq!(keys[0].target.schema, "s_fk");
     h.run_ok(&["DROP SCHEMA s_fk CASCADE"]);
+}
+
+#[test]
+fn the_columns_bring_the_comments_and_the_primary_key() {
+    for server in servers() {
+        let mut h = Harness::open(&server, Settings::default());
+        let setup: &[&str] = match server.kind {
+            Kind::Postgres => &[
+                "DROP TABLE IF EXISTS t_comment",
+                "CREATE TABLE t_comment (id int PRIMARY KEY, total numeric)",
+                "COMMENT ON TABLE t_comment IS 'Orders of the shop'",
+                "COMMENT ON COLUMN t_comment.total IS 'Total with tax'",
+            ],
+            Kind::MySql => &[
+                "DROP TABLE IF EXISTS t_comment",
+                "CREATE TABLE t_comment (id int PRIMARY KEY, \
+                 total decimal(10,2) COMMENT 'Total with tax') COMMENT 'Orders of the shop'",
+            ],
+        };
+        h.run_ok(setup);
+        h.manager.load_catalog(h.connection, 0, Vec::new());
+        let catalog = h.wait_event(|event| match event {
+            ExecEvent::CatalogLoaded { catalog, .. } => Some(catalog.unwrap()),
+            _ => None,
+        });
+        let schema = catalog.current_schema.clone().unwrap();
+        h.manager.load_columns(
+            h.connection,
+            RelationRef {
+                schema,
+                relation: "t_comment".into(),
+            },
+        );
+        let (notes, comment) = h.wait_event(|event| match event {
+            ExecEvent::ColumnsLoaded { notes, comment, .. } => Some((notes, comment)),
+            _ => None,
+        });
+        assert_eq!(
+            comment.as_deref(),
+            Some("Orders of the shop"),
+            "{:?}",
+            server.kind
+        );
+        assert_eq!(notes.len(), 2, "{:?}: {notes:?}", server.kind);
+        assert!(notes[0].primary, "{:?}: {notes:?}", server.kind);
+        assert!(!notes[1].primary, "{:?}: {notes:?}", server.kind);
+        assert_eq!(notes[1].comment, "Total with tax", "{:?}", server.kind);
+        assert!(!notes[1].detail.is_empty(), "{:?}: {notes:?}", server.kind);
+        h.run_ok(&["DROP TABLE t_comment"]);
+    }
+}
+
+#[test]
+fn the_usage_query_finds_a_view_and_a_routine_that_name_the_table() {
+    for server in servers() {
+        let mut h = Harness::open(&server, Settings::default());
+        let routine: &[&str] = match server.kind {
+            Kind::Postgres => &[
+                "CREATE FUNCTION f_usage_total() RETURNS bigint LANGUAGE sql \
+                 AS 'SELECT count(*) FROM t_usage'",
+            ],
+            Kind::MySql => &[
+                "CREATE FUNCTION f_usage_total() RETURNS bigint READS SQL DATA \
+                 RETURN (SELECT count(*) FROM t_usage)",
+            ],
+        };
+        h.run_ok(&[
+            "DROP VIEW IF EXISTS v_usage",
+            "DROP FUNCTION IF EXISTS f_usage_total",
+            "DROP TABLE IF EXISTS t_usage",
+            "CREATE TABLE t_usage (id int, total int)",
+            "CREATE VIEW v_usage AS SELECT id FROM t_usage",
+        ]);
+        h.run_ok(routine);
+        h.manager.load_catalog(h.connection, 0, Vec::new());
+        let catalog = h.wait_event(|event| match event {
+            ExecEvent::CatalogLoaded { catalog, .. } => Some(catalog.unwrap()),
+            _ => None,
+        });
+        let schema = catalog.current_schema.clone().unwrap();
+        let sql = usage_sql(server.dialect(), &schema, "t_usage", None).unwrap();
+        let run = h.run_ok(&[&sql]);
+        let found: Vec<(UsageKind, String)> = read_usages(&run.rows, &schema, "t_usage")
+            .into_iter()
+            .map(|usage| (usage.kind, usage.name.to_lowercase()))
+            .collect();
+        assert!(
+            found.contains(&(UsageKind::View, "v_usage".to_owned())),
+            "{:?}: {found:?}",
+            server.kind
+        );
+        assert!(
+            found.contains(&(UsageKind::Routine, "f_usage_total".to_owned())),
+            "{:?}: {found:?}",
+            server.kind
+        );
+        // A column of the table that the view does not read finds no view.
+        let sql = usage_sql(server.dialect(), &schema, "t_usage", Some("total")).unwrap();
+        let run = h.run_ok(&[&sql]);
+        let views = read_usages(&run.rows, &schema, "t_usage")
+            .into_iter()
+            .filter(|usage| usage.kind == UsageKind::View)
+            .count();
+        if server.kind == Kind::Postgres {
+            assert_eq!(views, 0, "the dependency of the view names only `id`");
+        }
+        h.run_ok(&[
+            "DROP VIEW v_usage",
+            "DROP FUNCTION f_usage_total",
+            "DROP TABLE t_usage",
+        ]);
+    }
 }

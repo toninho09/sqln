@@ -728,7 +728,7 @@ fn the_app_sidebar_groups_the_topics_at_the_minimum_size() {
         text::HELP_KEYS,
     ] {
         let heading = format!("│ {}", heading.to_uppercase());
-        assert!(shown.contains(&heading), "{heading}:\n{shown}");
+        assert_eq!(shown.matches(&heading).count(), 1, "{heading}:\n{shown}");
     }
     // Tab goes from the last topic of a group to the first topic of the next group.
     for _ in 0..4 {

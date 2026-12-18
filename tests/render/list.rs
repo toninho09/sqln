@@ -110,6 +110,7 @@ fn the_selected_row_stays_visible_in_a_long_list() {
                 foreign_keys: Vec::new(),
                 referencing: Vec::new(),
                 notes: Vec::new(),
+                comment: None,
             }],
             partial: false,
             objects: Vec::new(),

@@ -83,6 +83,7 @@ fn external_names_cannot_send_terminal_sequences() {
                 foreign_keys: Vec::new(),
                 referencing: Vec::new(),
                 notes: Vec::new(),
+                comment: None,
             }],
             partial: false,
             objects: Vec::new(),

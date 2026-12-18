@@ -336,6 +336,7 @@ fn relation(name: String, kind: Option<&str>) -> Relation {
         foreign_keys: Vec::new(),
         referencing: Vec::new(),
         notes: Vec::new(),
+        comment: None,
     }
 }
 

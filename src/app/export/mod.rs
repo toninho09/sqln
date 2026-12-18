@@ -32,6 +32,9 @@ enum Work {
         result: usize,
         rows: Range<usize>,
         columns: Range<usize>,
+        /// The model columns of a selection in a grid with a column layout, in view
+        /// order. `None` writes `columns`.
+        picked: Option<Vec<usize>>,
     },
     /// A question asks what to do with the file. See `runs::Owner`.
     Asking,
@@ -144,7 +147,7 @@ impl App {
         if !rows {
             return;
         }
-        let formats = CopyFormat::offered(dialect);
+        let formats = CopyFormat::offered(dialect, self.copy_statement().is_some());
         self.modals.picker = Some(Picker {
             items: formats
                 .iter()
@@ -162,8 +165,23 @@ impl App {
         let (Some(source), Some(result)) = (self.export_source(), self.active_result()) else {
             return;
         };
-        let effects = rules::copy_effects(result, &source, format);
+        let statement = self.copy_statement();
+        let effects = rules::copy_effects(result, &source, format, statement.as_deref());
         self.apply(effects);
+    }
+
+    /// Returns the statement of the active result for "Copy as": the read of a table
+    /// tab, or the statement of a console result. A comparison and a plan have none.
+    fn copy_statement(&self) -> Option<String> {
+        if self.compare().is_some() {
+            return None;
+        }
+        if let Some(tab) = self.table() {
+            let dialect = self.tab_connection()?.dialect;
+            return tab.read_sql(dialect);
+        }
+        let result = self.active_result()?;
+        self.console().statement_of(result).map(str::to_owned)
     }
 
     fn export_source(&self) -> Option<ExportSource> {
@@ -182,7 +200,7 @@ impl App {
         };
         let selection = result
             .view
-            .selection()
+            .selection(&result.table)
             .map(|range| (range.bottom - range.top + 1, range.right - range.left + 1));
         Some(ExportSource {
             name,
@@ -403,13 +421,24 @@ impl App {
         let table = &result.table;
         let selection = result
             .view
-            .selection()
+            .selection(table)
             .filter(|_| choice == RowChoice::Selection);
+        // A file of the whole result has all the columns in the order of the database.
+        // A selection has the columns of the view, in view order.
+        let picked = selection
+            .filter(|_| !table.layout.is_plain_order())
+            .map(|range| table.view_columns(range.left, range.right));
         let (rows, columns) = selection
             .map_or((0..table.rows.len(), 0..table.columns.len()), |range| {
                 (range.top..range.bottom + 1, range.left..range.right + 1)
             });
-        let names = table.columns[columns.clone()].to_vec();
+        let names = match &picked {
+            Some(picked) => picked
+                .iter()
+                .map(|column| table.columns[*column].clone())
+                .collect(),
+            None => table.columns[columns.clone()].to_vec(),
+        };
         let writer = match ExportWriter::create(&destination, options) {
             Ok(writer) => writer,
             Err(error) => {
@@ -431,6 +460,7 @@ impl App {
                 result: index,
                 rows,
                 columns,
+                picked,
             },
             failure: None,
         });
@@ -458,6 +488,7 @@ impl App {
             result,
             rows,
             columns,
+            picked,
         } = &mut run.work
         else {
             return false;
@@ -467,11 +498,21 @@ impl App {
             return true;
         };
         for row in rows.by_ref() {
-            let Some(cells) = source.table.cells_in(row, columns) else {
+            let written = match picked {
+                Some(picked) => source
+                    .table
+                    .cells_of(row, picked)
+                    .map(|cells| run.writer.write_row(cells.into_iter())),
+                None => source
+                    .table
+                    .cells_in(row, columns)
+                    .map(|cells| run.writer.write_row(cells)),
+            };
+            let Some(written) = written else {
                 run.failure = Some(text::EXPORT_RESULT_CLOSED.to_owned());
                 return true;
             };
-            if !run.writer.write_row(cells) {
+            if !written {
                 return true;
             }
             if Instant::now() >= deadline {

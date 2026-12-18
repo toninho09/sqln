@@ -124,6 +124,14 @@ pub const GUIDE: &[GuideText] = &[
                 "Open the table or object under the cursor",
             ),
             (
+                Action::PeekObject,
+                "Show the columns of the table under the cursor",
+            ),
+            (
+                Action::WhereUsed,
+                "Show what uses the table or the column under the cursor",
+            ),
+            (
                 Action::OpenStatementRuns,
                 "Open the recorded statement runs",
             ),
@@ -255,6 +263,10 @@ pub const GUIDE: &[GuideText] = &[
                 "In a compare tab, open the sync script in a new console",
             ),
             (Action::FollowKey, "In a table tab, follow a foreign key"),
+            (
+                Action::GridPeekKey,
+                "In a table tab, show the row of a foreign key",
+            ),
             (Action::NavigatorSessions, "Show the sessions of the server"),
             (
                 Action::NavigatorLocks,
@@ -367,7 +379,7 @@ pub const GUIDE: &[GuideText] = &[
         ],
     },
     GuideText {
-        group: GUIDE_START,
+        group: GUIDE_FEATURES,
         name: "Prometheus",
         title: "9. Query Prometheus",
         intro: "A Prometheus connection uses prometheus://host:9090. Write PromQL in the console. A request line, such as GET /api/v1/targets, sends a request of the HTTP API. A PromQL statement ends with OVER for a range, and STEP for the distance between its samples. A range result opens as a chart. The result of a PromQL statement has a range bar: change its texts and run the statement again from there. docs/PROMETHEUS.md has the full rules.",

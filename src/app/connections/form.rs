@@ -205,9 +205,15 @@ impl App {
             PickerKind::Follow {
                 connection,
                 mut choices,
+                peek,
             } => {
                 if cursor < choices.len() {
-                    self.go_follow(connection, choices.swap_remove(cursor));
+                    self.use_key(connection, choices.swap_remove(cursor), peek);
+                }
+            }
+            PickerKind::Usages { mut targets, .. } => {
+                if cursor < targets.len() {
+                    self.open_usage(targets.swap_remove(cursor));
                 }
             }
             PickerKind::Folder {

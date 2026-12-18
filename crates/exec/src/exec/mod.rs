@@ -138,6 +138,8 @@ pub enum ExecEvent {
         foreign_keys: Vec<ForeignKey>,
         /// The keys of other tables that reach the relation.
         referencing: Vec<ForeignKey>,
+        /// The comment of the relation in the database.
+        comment: Option<String>,
     },
     /// A session of the connection opened for `read_dialect`, or the reason why it did not.
     DialectRead {

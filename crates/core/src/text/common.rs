@@ -9,6 +9,7 @@ pub const SUMMARY_GAP: &str = " · ";
 pub const CLIPBOARD_UNAVAILABLE: &str = "Clipboard unavailable. Paste with the terminal.";
 pub const COPY_SENT_TO_TERMINAL: &str = "Copy request sent to the terminal. No confirmation.";
 pub const COPY_FAILED: &str = "Copy failed.";
+pub const COPY_NO_STATEMENT: &str = "The result has no statement to copy. Use \"Markdown table\".";
 
 pub const FIND_LABEL: &str = "Find:    ";
 pub const REPLACE_LABEL: &str = "Replace: ";

@@ -12,6 +12,7 @@ mod complete_syntax;
 mod connection_form;
 mod editor_conventional;
 mod editor_search;
+mod editor_snippet;
 mod editor_suggestions;
 mod editor_undo;
 mod editor_vim;

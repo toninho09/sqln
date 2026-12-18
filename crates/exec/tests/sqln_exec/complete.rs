@@ -1,5 +1,5 @@
 use sqln_core::catalog::{
-    Catalog, Columns, Object, ObjectKind, Relation, RelationKind, RelationRef, Schema,
+    Catalog, ColumnNote, Columns, Object, ObjectKind, Relation, RelationKind, RelationRef, Schema,
 };
 use sqln_exec::complete::{Completion, SuggestionKind, suggest};
 use sqln_sql::sql::Dialect;
@@ -12,6 +12,7 @@ fn relation(name: &str, kind: RelationKind, columns: &[&str]) -> Relation {
         foreign_keys: Vec::new(),
         referencing: Vec::new(),
         notes: Vec::new(),
+        comment: None,
     }
 }
 
@@ -799,4 +800,23 @@ fn an_overloaded_function_without_a_first_signature_has_no_leading_space() {
         .find(|item| item.label == "now_ts")
         .expect("the overloaded function");
     assert_eq!(item.detail.as_deref(), Some("(+1)"));
+}
+
+#[test]
+fn a_column_suggestion_shows_the_type_and_the_first_line_of_its_comment() {
+    let mut catalog = catalog();
+    let orders = &mut catalog.schemas[0].relations[1];
+    let note = |detail: &str, comment: &str| ColumnNote {
+        detail: detail.to_owned(),
+        comment: comment.to_owned(),
+        ..ColumnNote::default()
+    };
+    orders.notes = vec![
+        note("integer", ""),
+        note("integer", ""),
+        note("numeric", "Total with tax\nin cents"),
+    ];
+    let items = run_with("SELECT to| FROM orders", Dialect::Postgres, Some(&catalog)).items;
+    assert_eq!(items[0].label, "total");
+    assert_eq!(items[0].detail.as_deref(), Some("numeric · Total with tax"));
 }

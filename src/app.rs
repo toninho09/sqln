@@ -21,6 +21,7 @@ mod draw;
 mod effects;
 mod events;
 mod export;
+mod fk_peek;
 mod folders;
 mod guard;
 mod header_sort;
@@ -28,6 +29,7 @@ mod highlight;
 mod hints;
 mod history;
 mod import;
+mod json_expand;
 mod key_help;
 mod keys;
 mod main_loop;
@@ -54,6 +56,7 @@ mod state;
 mod table_form;
 mod tables;
 mod transfer;
+mod usages;
 use tables::{Screen, Tabs};
 
 use std::path::PathBuf;
@@ -360,6 +363,16 @@ struct Overlay {
     row: Option<usize>,
     /// The editable cell of a table tab that a value window shows. `F2` edits it.
     edit: Option<CellRef>,
+    /// The table that `Enter` opens: a referenced row, or the columns of a table.
+    open: Option<OverlayOpen>,
+}
+
+/// The table that `Enter` opens from a window.
+enum OverlayOpen {
+    /// The rows of a foreign key, with its filter.
+    Follow(ConnectionId, Follow),
+    /// A table or a view.
+    Relation(ConnectionId, RelationRef, bool),
 }
 
 impl Overlay {
@@ -427,6 +440,8 @@ enum PickerKind {
     Follow {
         connection: ConnectionId,
         choices: Vec<Follow>,
+        /// True to show the row of the key, not to open its table.
+        peek: bool,
     },
     /// The folders of the scope of a connection, with a new folder first.
     Folder {
@@ -442,6 +457,11 @@ enum PickerKind {
         keys: Vec<String>,
         /// The cell of the right click: the menu opens next to it.
         at: ratatui::layout::Position,
+    },
+    /// The rows of the window "Where used" of search `search`, with what each opens.
+    Usages {
+        search: u64,
+        targets: Vec<usages::UsageTarget>,
     },
     /// The templates of a relation, then the DDL entry of a relation or an object.
     Generate {
@@ -533,6 +553,7 @@ impl App {
                 import: None,
                 dialects: Vec::new(),
                 dialect_failures: Vec::new(),
+                peek: None,
                 open_object: None,
             },
             background: Background::default(),

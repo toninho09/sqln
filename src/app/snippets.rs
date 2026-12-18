@@ -28,8 +28,11 @@ impl App {
         }
         let console = self.console_mut();
         console.focus = Focus::Editor;
-        console.editor.on_paste(sql);
-        self.status = Some(text::snippet_inserted(name));
+        self.status = Some(if console.editor.insert_snippet(sql) {
+            text::snippet_fields(name)
+        } else {
+            text::snippet_inserted(name)
+        });
     }
 
     /// Asks the name of a new snippet with the selected text.

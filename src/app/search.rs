@@ -261,7 +261,8 @@ impl App {
                             return commands;
                         }
                         let note = relation.notes.get(index);
-                        let detail = note.map_or("", |note| note.detail.as_str());
+                        let label = note.map(|note| printable(&note.label()));
+                        let detail = label.as_deref().unwrap_or("");
                         let name = if detail.is_empty() {
                             format!("{}.{}.{column}", schema.name, relation.name)
                         } else {

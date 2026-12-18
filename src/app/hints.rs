@@ -335,7 +335,10 @@ impl App {
             (Action::GridNarrow, "narrow", true),
             (Action::GridWiden, "widen", true),
             (Action::GridAutoWidth, "auto width", true),
+            (Action::GridFreezeColumns, "freeze", true),
+            (Action::GridHideColumn, "hide", true),
             (Action::GridProfile, "profile", true),
+            (Action::GridExpandJson, "expand json", true),
             (Action::GridView, "chart view", true),
             (Action::ChartColumns, "chart columns", true),
             (Action::ChartKind, "chart type", true),
@@ -428,6 +431,7 @@ impl App {
             (Action::GridSortColumn, "sort", true),
             (Action::GridOpenRow, "row", true),
             (Action::GridFollowKey, "follow", true),
+            (Action::GridPeekKey, "peek", true),
             (Action::GridLoadMore, "more", true),
             (
                 Action::GridNextResult,
@@ -456,6 +460,8 @@ impl App {
             (Action::GridNarrow, "narrow", true),
             (Action::GridWiden, "widen", true),
             (Action::GridAutoWidth, "auto width", true),
+            (Action::GridFreezeColumns, "freeze", true),
+            (Action::GridHideColumn, "hide", true),
             (Action::GridCancelQuery, "cancel query", true),
             (Action::GridEndSession, "end session", true),
         ])

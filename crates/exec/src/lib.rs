@@ -19,6 +19,7 @@ pub mod navigator;
 pub mod plan;
 pub mod table_sql;
 pub mod transfer;
+pub mod usage;
 
 pub(crate) use sqln_agent as agent;
 pub(crate) use sqln_core::{

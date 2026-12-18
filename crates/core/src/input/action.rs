@@ -58,6 +58,11 @@ pub enum Action {
     OpenCompare,
     /// Follows a key of the row of the cursor of a table tab.
     FollowKey,
+    /// Lists the views, routines, keys, consoles, and snippets that use the table or
+    /// the column under the cursor.
+    WhereUsed,
+    /// Shows the columns of the table under the cursor in a window.
+    PeekObject,
     ExplorerCommands,
     ContextCommands,
     EditorSave,
@@ -168,6 +173,16 @@ pub enum Action {
     GridNarrow,
     GridWiden,
     GridAutoWidth,
+    /// Freezes the columns up to the cursor column. The same column again stops it.
+    GridFreezeColumns,
+    /// Hides the cursor column in the view.
+    GridHideColumn,
+    /// Shows all the hidden columns again in the order of the table.
+    GridShowColumns,
+    GridMoveColumnLeft,
+    GridMoveColumnRight,
+    /// Adds a column for each key of the JSON objects of the cursor column, in a new tab.
+    GridExpandJson,
     GridCloseResult,
     GridPreviousResult,
     GridNextResult,
@@ -196,6 +211,8 @@ pub enum Action {
     GridCancelQuery,
     GridEndSession,
     GridFollowKey,
+    /// Shows the row that a key of the row of the cursor reaches, in the row window.
+    GridPeekKey,
     GridFilterValue,
     GridExcludeValue,
     CompareScript,

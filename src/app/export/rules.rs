@@ -33,6 +33,7 @@ pub(super) fn copy_effects(
     result: &ResultTab,
     source: &ExportSource,
     format: CopyFormat,
+    statement: Option<&str>,
 ) -> Vec<Effect> {
     // Only a table tab has a target for `INSERT`.
     let placeholder = source.table.is_empty();
@@ -43,9 +44,10 @@ pub(super) fn copy_effects(
     };
     let copied = match copy_text(
         &result.table,
-        result.view.target(),
+        result.view.target(&result.table),
         format,
         table,
+        statement,
         source.dialect,
     ) {
         Ok(copied) => copied,
@@ -150,7 +152,7 @@ mod tests {
 
     #[test]
     fn copy_as_insert_without_a_table_notes_the_placeholder() {
-        let effects = copy_effects(&one_row(), &source(""), CopyFormat::SqlInsert);
+        let effects = copy_effects(&one_row(), &source(""), CopyFormat::SqlInsert, None);
         assert!(
             matches!(&effects[0], Effect::Copy(text) if text.contains(text::COPY_PLACEHOLDER_TABLE))
         );
@@ -158,7 +160,7 @@ mod tests {
             effects.get(1),
             Some(&Effect::Note(text::COPY_PLACEHOLDER_NOTICE.to_owned()))
         );
-        let effects = copy_effects(&one_row(), &source("orders"), CopyFormat::SqlInsert);
+        let effects = copy_effects(&one_row(), &source("orders"), CopyFormat::SqlInsert, None);
         assert_eq!(effects.len(), 1);
     }
 

@@ -121,6 +121,9 @@ pub fn action_text(action: Action) -> &'static str {
         Action::GridCancelQuery => "Cancel the query of the session",
         Action::GridEndSession => "End the session",
         Action::GridFollowKey | Action::FollowKey => "Follow a key of the row",
+        Action::GridPeekKey => "Show the row that the key of the cell reaches",
+        Action::WhereUsed => "Show what uses the table or the column",
+        Action::PeekObject => "Show the columns of the table in a window",
         Action::GridFilterValue => "Keep the rows with the value of the cell",
         Action::GridExcludeValue => "Remove the rows with the value of the cell",
         Action::ReloadConfig => "Load the configuration again",
@@ -156,6 +159,12 @@ pub fn action_text(action: Action) -> &'static str {
         Action::GridNarrow => "Make the column narrow",
         Action::GridWiden => "Make the column wide",
         Action::GridAutoWidth => "Use the automatic column width",
+        Action::GridFreezeColumns => "Freeze the columns up to the cursor column",
+        Action::GridHideColumn => "Hide the column in the view",
+        Action::GridShowColumns => "Show all columns",
+        Action::GridMoveColumnLeft => "Move the column to the left",
+        Action::GridMoveColumnRight => "Move the column to the right",
+        Action::GridExpandJson => "Show the keys of the JSON column as columns",
         Action::GridCloseResult => "Close the result",
         Action::GridPreviousResult => "Previous result",
         Action::GridNextResult => "Next result",
@@ -249,6 +258,12 @@ pub fn panel_command_text(action: Action) -> &'static str {
         GridNarrow => "Narrow column",
         GridWiden => "Widen column",
         GridAutoWidth => "Automatic width",
+        GridFreezeColumns => "Freeze columns",
+        GridHideColumn => "Hide column",
+        GridShowColumns => "Show columns",
+        GridMoveColumnLeft => "Move left",
+        GridMoveColumnRight => "Move right",
+        GridExpandJson => "Expand JSON",
         GridCloseResult => "Close result",
         GridPreviousResult => "Previous",
         GridNextResult => "Next",
@@ -271,6 +286,9 @@ pub fn panel_command_text(action: Action) -> &'static str {
         GridStructure => "Structure",
         GridReload | DiagramReload => "Reload",
         GridFollowKey => "Follow key",
+        GridPeekKey => "Peek key",
+        WhereUsed => "Where used",
+        PeekObject => "Peek columns",
         GridFilterValue => "Filter by value",
         GridExcludeValue => "Exclude value",
         GridCancelQuery => "Cancel query",
@@ -319,6 +337,19 @@ pub fn command_aliases(action: Action) -> &'static str {
         Action::ChartKind => "chart graph plot type kind line bar volume switch next",
         Action::ChartShowAll => "chart graph plot series hidden show all legend",
         Action::ChartServerCount => "loki volume count logs lines server count_over_time limit",
+        Action::GridFreezeColumns => "freeze pin lock fixed columns scroll sticky",
+        Action::GridHideColumn | Action::GridShowColumns => {
+            "hide show columns visible layout view unhide"
+        }
+        Action::GridMoveColumnLeft | Action::GridMoveColumnRight => {
+            "move reorder column order left right layout view"
+        }
+        Action::GridExpandJson => "json jsonb document keys flatten expand columns object",
+        Action::GridPeekKey => "foreign key fk peek preview referenced row parent lookup",
+        Action::WhereUsed => {
+            "where used usages references dependencies views routines functions find"
+        }
+        Action::PeekObject => "peek columns table definition go to quick look describe",
         Action::GridComparePrevious => "diff compare result tab execution snapshot",
         Action::GridCompareConnection => {
             "diff compare other connection server environment staging production"

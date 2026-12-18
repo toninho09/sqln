@@ -161,6 +161,9 @@ fn the_palette_offers_every_command_in_some_state() {
     });
     s.code(KeyCode::Esc);
     s.keep_offered(&mut missing);
+    // A hidden column: "Show all columns" is a command only then.
+    s.press('H');
+    s.keep_offered(&mut missing);
     s.control('p');
     s.paste("clear filters");
     s.code(KeyCode::Enter);

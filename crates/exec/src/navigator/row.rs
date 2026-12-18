@@ -164,6 +164,18 @@ impl Row {
         }
     }
 
+    /// Returns the first line of the comment of a table, a view, or a column row.
+    pub fn comment<'a>(&self, connections: &'a [Connection]) -> Option<&'a str> {
+        let schema = self.catalog_schema(connections)?;
+        let relation = schema.relations.get(self.relation)?;
+        let comment = match self.kind {
+            RowKind::Table | RowKind::View => relation.comment.as_deref()?,
+            RowKind::Column => relation.notes.get(self.column)?.comment.as_str(),
+            _ => return None,
+        };
+        comment.lines().next().filter(|line| !line.is_empty())
+    }
+
     pub fn relation_ref(&self, connections: &[Connection]) -> Option<RelationRef> {
         if self.group().is_some() || matches!(self.kind, RowKind::Prefix | RowKind::More(_)) {
             return None;

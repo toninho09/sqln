@@ -4,7 +4,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
 
 use super::ModalView;
-use crate::app::{App, Overlay};
+use crate::app::{App, Overlay, OverlayOpen};
 use crate::input::{Action, Chord, Region};
 use crate::ui::{draw_overlay, text};
 
@@ -23,6 +23,8 @@ pub(super) const VIEW: ModalView = ModalView {
         app.modals.overlay.as_ref().map(|overlay| {
             if overlay.contents.search().is_some() {
                 text::HINT_OVERLAY_SEARCH
+            } else if overlay.open.is_some() {
+                text::HINT_OVERLAY_OPEN
             } else if overlay.edit.is_some() && overlay.row.is_some() {
                 text::HINT_OVERLAY_ROW_EDIT
             } else if overlay.edit.is_some() {
@@ -136,6 +138,19 @@ fn on_key(app: &mut App, key: KeyEvent) {
         }
     }
     match key.code {
+        KeyCode::Enter if overlay.open.is_some() => {
+            let open = overlay.open.take();
+            app.modals.overlay = None;
+            match open {
+                Some(OverlayOpen::Follow(connection, follow)) => {
+                    app.go_follow(connection, follow);
+                }
+                Some(OverlayOpen::Relation(connection, relation, view)) => {
+                    app.open_relation(connection, relation, view, None);
+                }
+                None => {}
+            }
+        }
         KeyCode::Esc | KeyCode::Enter => {
             app.modals.overlay = None;
             app.background.analysis = None;

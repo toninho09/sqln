@@ -133,6 +133,8 @@ fn note(detail: &str) -> ColumnNote {
     ColumnNote {
         detail: detail.to_owned(),
         values: Vec::new(),
+        comment: String::new(),
+        primary: false,
     }
 }
 
@@ -212,6 +214,8 @@ fn avro_note(names: &NamesRef<'_>, schema: &AvroSchema) -> ColumnNote {
         AvroSchema::Enum(found) => ColumnNote {
             detail: "enum".to_owned(),
             values: texts(found.symbols.iter()),
+            comment: String::new(),
+            primary: false,
         },
         other => note(avro_word(other)),
     }
@@ -298,6 +302,8 @@ fn protobuf_note(field: &FieldDescriptor) -> ColumnNote {
         Kind::Enum(inner) => ColumnNote {
             detail: "enum".to_owned(),
             values: texts(inner.values().map(|value| value.name().to_owned())),
+            comment: String::new(),
+            primary: false,
         },
         Kind::Double => note("double"),
         Kind::Float => note("float"),
@@ -354,7 +360,12 @@ fn json_note(object: &Map<String, Json>) -> ColumnNote {
         })
         .take(VALUE_LIMIT)
         .collect();
-    ColumnNote { detail, values }
+    ColumnNote {
+        detail,
+        values,
+        comment: String::new(),
+        primary: false,
+    }
 }
 
 /// The documents of the references of a JSON Schema, by reference name.

@@ -187,6 +187,7 @@ pub fn copy_format_name(format: CopyFormat) -> &'static str {
         CopyFormat::Csv => "CSV",
         CopyFormat::Json => "JSON",
         CopyFormat::Markdown => "Markdown table",
+        CopyFormat::MarkdownWithQuery => "Markdown with the query",
         CopyFormat::SqlInsert => "SQL INSERT",
         CopyFormat::InList => "IN (...) list",
     }

@@ -274,6 +274,8 @@ impl CatalogRead for PrometheusSession {
                     ColumnNote {
                         detail: "label".to_owned(),
                         values: Vec::new(),
+                        comment: String::new(),
+                        primary: false,
                     };
                     columns.len()
                 ];
@@ -296,6 +298,8 @@ impl CatalogRead for PrometheusSession {
                         notes.push(ColumnNote {
                             detail: values.join("; "),
                             values: Vec::new(),
+                            comment: String::new(),
+                            primary: false,
                         });
                     }
                 }

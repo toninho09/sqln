@@ -20,6 +20,8 @@ pub enum Resolved {
         schema: String,
         relation: String,
         view: bool,
+        /// The column name as the text writes it.
+        column: String,
     },
     Object(Target),
 }
@@ -135,11 +137,12 @@ fn relation_result(schema: &Schema, relation: &Relation) -> Resolved {
     }
 }
 
-fn column_result(schema: &Schema, relation: &Relation) -> Resolved {
+fn column_result(schema: &Schema, relation: &Relation, column: &str) -> Resolved {
     Resolved::Column {
         schema: schema.name.clone(),
         relation: relation.name.clone(),
         view: relation.kind == RelationKind::View,
+        column: column.to_owned(),
     }
 }
 
@@ -204,7 +207,7 @@ fn qualified_column(
         if columns_hold(relation, name) == Some(false) {
             return Err(LookupError::NotFound);
         }
-        return Ok(column_result(schema, relation));
+        return Ok(column_result(schema, relation, name));
     }
     Err(LookupError::NotFound)
 }
@@ -257,7 +260,7 @@ pub fn resolve(
         if columns_hold(relation, &name) == Some(false) {
             return Err(LookupError::NotFound);
         }
-        return Ok(column_result(schema, relation));
+        return Ok(column_result(schema, relation, &name));
     }
     if qualifiers.len() == 1 {
         return qualified_column(catalog, &qualifiers[0], &name, &references);
@@ -286,11 +289,11 @@ pub fn resolve(
         return Err(LookupError::Ambiguous);
     }
     if let Some((schema, relation)) = holding.first() {
-        return Ok(column_result(schema, relation));
+        return Ok(column_result(schema, relation, &name));
     }
     if scope.len() == 1 && columns_hold(scope[0].1, &name).is_none() {
         let (schema, relation) = scope[0];
-        return Ok(column_result(schema, relation));
+        return Ok(column_result(schema, relation, &name));
     }
     Err(LookupError::NotFound)
 }

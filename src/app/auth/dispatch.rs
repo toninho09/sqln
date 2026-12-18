@@ -205,6 +205,9 @@ impl App {
                 if let Some(connection) = self.connection_mut(*id) {
                     connection.requested_columns.retain(|item| item != relation);
                 }
+                // No columns arrive, so the windows that wait for them stop.
+                self.stop_peek(*id, relation);
+                self.stop_usage_keys(*id, relation);
             }
             Use::Test { test, .. } => {
                 if let Some(form) = self

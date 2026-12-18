@@ -236,6 +236,16 @@ pub fn table_title(connection: &str, schema: &str, relation: &str, kind: &str) -
     format!("{connection} · {schema}.{relation} · {kind}")
 }
 
+/// Adds the comment of the relation to the title of its tab.
+pub fn titled_comment(title: &str, comment: &str) -> String {
+    format!("{title} · {comment}")
+}
+
+/// The comment of the column under the cursor, in the status bar.
+pub fn column_comment(comment: &str) -> String {
+    format!("comment: {comment}")
+}
+
 pub fn structure_title(connection: &str, name: &str) -> String {
     format!("{connection} · {name} · structure")
 }
@@ -415,3 +425,119 @@ pub const FORMAT_NOT_NUMBERS: &str =
 pub const FORMAT_NO_CELL: &str = "No cell to format. Run a query that returns rows.";
 
 pub const ANALYSIS_UNAVAILABLE: &str = "Analysis unavailable. Wait for the result. A comparison needs another complete result tab with the same columns.";
+
+/// The numbers of a selection on the status bar, such as `n 12 · Σ 1234.5 · avg 102.9 ·
+/// min 1 · max 900`. A selection without numbers shows only the count. `parts` keeps
+/// the first parts, so a narrow bar removes the last ones.
+/// The parts of the numbers of a selection on the status bar. The status bar removes the
+/// last parts first when the row is short.
+pub fn selection_stats(stats: &crate::grid::stats::SelectionStats) -> Vec<String> {
+    use crate::grid::stats::short_number;
+    let mut parts = vec![format!("n {}", count(stats.cells))];
+    if let Some(average) = stats.average() {
+        parts.push(format!("Σ {}", short_number(stats.sum)));
+        parts.push(format!("avg {}", short_number(average)));
+        parts.push(format!("min {}", short_number(stats.min)));
+        parts.push(format!("max {}", short_number(stats.max)));
+    }
+    parts
+}
+
+pub const TIME_NOW: &str = "just now";
+
+pub fn time_ago(count: u64, unit: &str) -> String {
+    format!("{count} {unit} ago")
+}
+
+pub fn time_in(count: u64, unit: &str) -> String {
+    format!("in {count} {unit}")
+}
+
+/// The parts of the time of a cell on the status bar: the distance to now, then the
+/// local time or the mark of a value without a zone.
+pub fn cell_time(relative: &str, local: Option<&str>) -> Vec<String> {
+    let second = match local {
+        Some(local) => format!("local {local}"),
+        None => "no zone".to_owned(),
+    };
+    vec![relative.to_owned(), second]
+}
+
+/// The line of the row window under a time value.
+pub fn row_local_time(local: Option<&str>, relative: &str) -> String {
+    match local {
+        Some(local) => format!("(local {local} · {relative})"),
+        None => format!("({relative} · no zone)"),
+    }
+}
+
+/// The columns that the layout of the grid does not show. The word differs from the
+/// hidden columns of a connection rule, whose values never show.
+pub fn columns_not_shown(columns: usize) -> String {
+    format!("{} not shown", plural(columns, "column"))
+}
+
+pub const HIDE_LAST_COLUMN: &str = "The last visible column stays. Use \"Show all columns\" first.";
+pub const FREEZE_LAST_COLUMN: &str =
+    "The last visible column does not freeze. Move to a column on its left.";
+pub const MOVE_COLUMN_EDGE: &str = "The column is at the edge of the grid.";
+pub const NO_HIDDEN_COLUMNS: &str = "No hidden columns.";
+
+pub fn column_hidden(column: &str) -> String {
+    format!(
+        "Hid {}. Use \"Show all columns\" to show it again.",
+        crate::grid::printable(column)
+    )
+}
+
+pub fn columns_frozen(columns: usize) -> String {
+    format!(
+        "Froze {}. Freeze the last one again to stop.",
+        plural(columns, "column")
+    )
+}
+
+pub const COLUMNS_UNFROZEN: &str = "The columns scroll again.";
+pub const COLUMNS_SHOWN: &str = "All the columns show again.";
+
+pub const JSON_NO_CELL: &str = "No column to expand. Run a query that returns rows.";
+pub const JSON_TABLE_TAB: &str =
+    "A table tab does not expand JSON. Run the query in a console to expand it.";
+pub const JSON_MASKED: &str =
+    "The column is hidden by a rule of the connection, so it does not expand.";
+pub const JSON_NO_OBJECT: &str =
+    "No loaded value of the column is a JSON object with a key that is not a column yet.";
+pub const JSON_BUDGET: &str = "The new columns exceed the memory limit. Close a result, or raise the memory limit in Settings.";
+/// The name of a result tab with the keys of a JSON column.
+pub const JSON_TAB: &str = "json";
+
+pub fn json_expanded(keys: usize, rows: usize, cut: bool) -> String {
+    let base = format!(
+        "Added {} from {} loaded rows. The tab does not run again.",
+        plural(keys, "column"),
+        count(rows)
+    );
+    if cut {
+        format!(
+            "{base} Only the first {} keys show.",
+            crate::grid::json_columns::MAX_KEYS
+        )
+    } else {
+        base
+    }
+}
+
+// The referenced row of a foreign key: key P.
+
+pub const FK_PEEK_STOPPED: &str = "The read of the referenced row stopped.";
+pub const FK_PEEK_NONE: &str = "No referenced row.";
+
+/// The title of the window of a referenced row.
+pub fn fk_peek_title(label: &str) -> String {
+    format!(" {label} ")
+}
+
+/// The footer of the window of a referenced row with more than one row.
+pub fn fk_peek_more(columns: usize) -> String {
+    format!(" {} · first of more rows ", plural(columns, "column"))
+}

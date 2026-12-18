@@ -134,6 +134,9 @@ Search the loaded rows, follow a foreign key, or keep the rows that share the va
 Click a column header to sort: ascending, descending, then the order of the read. **Header sort** in Settings orders the loaded rows (default) or runs the query again with `ORDER BY`.
 A grid with columns out of view shows a horizontal bar on its last row: click its track or drag its thumb to move the columns.
 `M` formats the column of the cursor for the session: a color scale with the step marks `▁▂▃▅▇`, negative values in bold, or the values equal to the current cell underlined. The marks show without colors.
+In a console result, `z` freezes the columns up to the cursor, `H` hides a column, and `{` and `}` move it; **Show all columns** in the palette shows them again. These change only the view, and the copy follows it. `J` expands the JSON objects of a column into new columns in a new result tab.
+In a table tab, `P` shows the row that a foreign key of the current row reaches, in a window, without a new tab.
+Select two or more cells to see their count, sum, average, minimum, and maximum in the status line. On a date and time cell, the status line shows the relative time ("3 h ago").
 
 ![The find bar of a results grid with its matches highlighted](docs/images/grid-find.png)
 
@@ -478,7 +481,7 @@ Uppercase keys matter: `Ctrl+W C` and `Ctrl+W c` are different actions.
 
 The command palette also lists each table of the loaded catalogs and each saved console. It opens no connection for that list. **Search every connection** (`Ctrl+W G`) also finds columns, objects, the text of saved consoles, and the history of all connections. `@table`, `@column`, `@object`, `@console`, `@history`, and `@snippet` narrow it.
 
-A snippet is a saved SQL text in `snippets/<name>.sql` of the project `.sqln` folder or of the global folder; a first line `-- text` is its description. **Insert a snippet at the cursor** in the palette lists them, and `Enter` puts the text at the cursor without a run. **Save the selection as a snippet** writes a new file with an empty description line and refuses a selection over 256 KiB; it never replaces a file.
+A snippet is a saved SQL text in `snippets/<name>.sql` of the project `.sqln` folder or of the global folder; a first line `-- text` is its description. **Insert a snippet at the cursor** in the palette lists them, and `Enter` puts the text at the cursor without a run. A snippet can have fields, `${1:name}` or `${1}`: the first field is selected, `Tab` goes to the next field, `Shift+Tab` goes back, and `Esc` stops. **Save the selection as a snippet** writes a new file with an empty description line and refuses a selection over 256 KiB; it never replaces a file.
 
 `Ctrl+Enter` also runs the current query when the terminal supports enhanced keyboard input.
 Use the prefix alternatives if the terminal does not deliver a shortcut.
@@ -530,12 +533,17 @@ See [AI completion](docs/AI_COMPLETION.md) for consent, context limits, and conf
 | Show server sessions | `S` |
 | Generate SQL templates or the DDL | `g` |
 | Copy object name | `y` |
+| Where the table or column is used | `Ctrl+W u` |
+| Columns of the table, in a window | `Ctrl+W K` |
 | Disconnect | `D` |
 | Remove saved password, with confirmation | `p` |
 
 ![The filter of the explorer with one matching table](docs/images/explorer-filter.png)
 
 The tree filter searches loaded catalogs only. It does not open a connection to find more objects.
+
+On PostgreSQL and MySQL, the explorer shows the comment of a table, a view, or a column after its name, when the width lets it. Autocomplete shows the type and the comment of a column, and the status line of a table tab shows the comment of the column of the cursor.
+`Ctrl+W u` lists where the table or the column is used: the views, routines, and triggers of the database (PostgreSQL, MySQL, and SQLite), the foreign keys of other tables, the saved consoles of the connection, and the snippets. A row marked `(text match)` comes from a search in the text of the object. `Enter` opens the DDL, the table, the console at its line, or the snippet. `Ctrl+W K` shows the columns of the table under the cursor with their type, key, and comment; `Enter` opens the table.
 
 Under each schema, the explorer shows a group for each kind of object after the tables and views: **Routines**, **Sequences**, **Triggers**, and **Types**. An empty group does not appear.
 The **DDL** entry of the `g` list, or `Enter` on an object, reads the DDL and opens it in a new console of the connection. Nothing runs.
@@ -636,7 +644,7 @@ In a results grid:
 - Press `f` in a value window to toggle JSON formatting. Row windows keep JSON compact.
 - Press `Ctrl+F` in conventional mode, or `/` in Vim mode, to search loaded rows.
 - Copy a selection as TSV with `Ctrl+C`, or `y` in Vim mode.
-- Press `C` to copy a selection as CSV, JSON, a Markdown table, SQL `INSERT`, or an `IN` list.
+- Press `C` to copy a selection as CSV, JSON, a Markdown table, SQL `INSERT`, or an `IN` list. In a console result, **Markdown with the query** puts the statement in a SQL block before the table.
 - Press `e` to open the export dialog.
 
 Without a selection, copy uses the current cell. Grid search never queries the database.

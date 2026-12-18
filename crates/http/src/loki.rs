@@ -364,6 +364,8 @@ impl CatalogRead for LokiSession {
                     ColumnNote {
                         detail: "label".to_owned(),
                         values: Vec::new(),
+                        comment: String::new(),
+                        primary: false,
                     };
                     columns.len()
                 ];
@@ -385,6 +387,8 @@ impl CatalogRead for LokiSession {
                     ColumnNote {
                         detail: "value".to_owned(),
                         values: Vec::new(),
+                        comment: String::new(),
+                        primary: false,
                     };
                     columns.len()
                 ];

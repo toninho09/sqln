@@ -47,11 +47,14 @@ impl Console {
                     let opens = chart.as_ref().is_some_and(ChartHint::opens_chart);
                     result.chart_hint = chart;
                     // A new run of the same statement keeps the formats of the columns
-                    // that stay, and the chart choices when the columns are the same.
+                    // that stay, and the chart choices and the column layout when the
+                    // columns are the same.
                     let kept = kept.and_then(|mut kept| {
                         result.refresh_print = kept.print.take();
                         kept.formats.keep_columns(&result.table.columns);
                         result.formats = std::mem::take(&mut kept.formats);
+                        result.table.layout =
+                            kept.layout.kept_for(&kept.columns, &result.table.columns);
                         (kept.columns == result.table.columns).then_some(kept)
                     });
                     let shown = match kept {

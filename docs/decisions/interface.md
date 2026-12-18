@@ -4,6 +4,20 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Where used and the column window — 2026-12-18
+
+The owner asked to see what uses a table or a column before a change, and to see the columns of a table without leaving the editor. The plan approved the sources, the keys, and the window.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Where used key | `whereUsed` (`Ctrl+W u`, global) acts on the name under the cursor of the editor, or on a table, view, or column row of the explorer. | A key of the explorer only | Both places name tables. |
+| Sources | The views, routines, and triggers of the database; the keys of other tables from the catalog; the saved consoles of the connection; the snippets. | The database only | A rename breaks the saved texts too. |
+| Database query | PostgreSQL: views through `pg_depend` and `pg_rewrite` (with the column number for a column), routines by a text match of `prosrc` (a trigger function is a routine). MySQL and MariaDB: a text match of `VIEW_DEFINITION`, `ROUTINE_DEFINITION`, and `ACTION_STATEMENT`. SQLite: a text match of `sqlite_schema.sql`. Other databases: keys and files only. A text match shows `(text match)`. | A text match of all | The PostgreSQL dependencies are exact for views. |
+| Files | A whole word, case ignored. A column counts only when the text names its table too. A console over 256 KiB is skipped. | A part of a word | `orders` must not find `orders_old`. |
+| Window | One list that fills while the sources answer, with rows such as `view public.v_orders`, `routine public.total_of (text match)`, `fk public.items(order_id) → orders(id)`, `console reports.sql:12`, and `snippet top-orders`. Without a row it closes with "No view, routine, key, console, or snippet uses {name}." | A wait for all the sources | The first rows show at once. |
+| Enter | A view, a routine, or a trigger opens its DDL; a key opens the table tab; a console opens at the line; a snippet opens in a new console. | Run the object | Nothing runs from the window. |
+| Column window | `peekObject` (`Ctrl+W K`) shows the columns of the table under the cursor in a read-only window: name, type, `PK`, `FK → target`, and the first line of the comment. A column puts the cursor on its line. Missing columns are read first. Arrows, `j`, and `k` scroll, `Enter` opens the table tab, and `Esc` closes. | A tab | A look at the columns must keep the editor. |
+
 ## Read-only key of auto-refresh — 2026-12-18
 
 A table on a read-only connection could not read its primary key, so the changed cells compared by position. The owner approved reading the key on a read-only table too.

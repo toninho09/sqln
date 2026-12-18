@@ -4,6 +4,26 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Selection statistics, column layout, cell time, JSON columns, and the key peek — 2026-12-18
+
+The owner asked for grid tools that make a result faster to read: numbers of a selection, a view order of the columns, a readable time, the keys of a JSON column, and the referenced row of a key without a new tab. The owner approved the keys and the rules below with the plan.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Selection statistics | A selection of 2 or more cells shows `n`, `Σ`, `avg`, `min`, and `max` on the right side of the status line, for example `n 12 · Σ 1234.5 · avg 102.9 · min 1 · max 900`. Without a number, only `n` shows. | A window with the statistics | The status line shows them without a key. |
+| Narrow status line | When the row is too narrow, the position, the data use, and the pool go first. The statistics and the other grid parts go after them, then the schema, the selected characters, and the agent. | The statistics go first | The owner approved it after the first delivery (2026-12-18): at 100 columns the statistics did not show. |
+| Masked columns | A column of **Hide columns** counts in `n` only. Its values stay out of the statistics. | Statistics of the masked values | The rule hides the values. A sum shows them indirectly. |
+| Copy with the query | **Copy as** has **Markdown with the query**: a ```` ```sql ```` block with the statement, an empty line, and the Markdown table. It is the last format, so the places of the other formats stay. It shows only when the result has a statement. The mask rules of **Copy as** apply. | A second copy key | One list keeps the formats together. |
+| Column layout keys | `z` freezes the columns up to the cursor column; `z` on the last frozen column frees them. `H` hides the cursor column. `{` and `}` move it left and right. **Show all columns** is in the palette only. The keys are the same in both modes. | `Alt+←/→` to move a column | `Alt+←/→` are the global **Back** and **Forward**. |
+| Layout scope | View only, for the session. A new run keeps the layout when the column names are the same; other names clear it. No file keeps it. The last visible column does not hide and does not freeze, and the refusal tells why. The status line shows `N columns not shown`. | Save the layout | The owner chose the session only. |
+| Copy and export of a layout | `Ctrl+C` and **Copy as** follow the view order and skip the hidden columns. **Export** writes all the columns in the database order. | Export of the view | An export file is the full result. |
+| Cell time | The grid keeps the text of the database. The status line shows the relative time of the cursor cell (`3 min ago`, `in 2 h`). The row window `r` adds `(local 2026-12-18 11:30:00 · 3 min ago)` after a time value with a zone. | Convert the grid text | The database text stays the truth. |
+| Time without a zone | No conversion. The relative time uses the zone of the machine, and the mark `no zone` shows: `(3 min ago · no zone)`. | Read it as UTC | The value has no zone; a conversion would be a guess. |
+| JSON columns | `J` on a column with JSON objects opens a new result tab in memory with the columns of the result and one `<column>.<key>` column for each first-level key, in the order of first arrival, at most 64. A string shows without quotes, a number keeps its digits, an object or array stays JSON, and a missing key or `null` is NULL. A cell over 1 MiB or with invalid JSON gives NULL keys. Nothing runs. | Change the current tab | The source result stays as the database gave it. |
+| Next level | `J` on an object column of a JSON tab adds the keys of that column as `<column>.<key>`, in a new tab. A key that is already a column stays out, so the source column of the first `J` refuses with "No loaded value of the column is a JSON object with a key that is not a column yet." | All levels at once | The owner approved it after the first delivery (2026-12-18). One level at a time keeps each tab small. |
+| JSON limits | Console results only: a table tab refuses with "A table tab does not expand JSON. Run the query in a console to expand it." A masked column refuses. The new columns use the memory limit of the results. | All levels at once | The first level keeps the tab small. |
+| Key peek | `P` in a table tab, where `F` can follow a key, reads the referenced row with `LIMIT 2` in a pool task and shows it in the row window. More than one key opens the choice of `F`. Zero rows shows "No referenced row." `Enter` opens the table tab of the row, as `F`. The run guard and the mask rules of the connection apply. | Open a tab, as `F` | A look at the row does not need a tab. |
+
 ## Conditional formats of a column — 2026-12-17
 
 The owner asked for formats that show the values to look at in a grid: a color scale, negative values, and values equal to a cell. The formats stay for the session only, and they must work without colors.

@@ -9,8 +9,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::exec::{ProgressSnapshot, ReadLimit, ReadMeter};
 use crate::grid::json::pretty;
+use crate::grid::stats::SelectionStats;
 use crate::grid::{
-    Budget, GridView, Reservation, ResultTable, Row, RowSearch, Value, printable, row_cost,
+    Budget, GridView, Range, Reservation, ResultTable, Row, RowSearch, Value, printable, row_cost,
 };
 use crate::input::Action;
 use crate::plan::PlanView;
@@ -20,12 +21,12 @@ use crate::ui::wrap::Content;
 use sqln_exec::analysis::sorted_rows;
 
 /// The longest name of a column in the row window.
-const ROW_NAME_WIDTH: usize = 32;
+pub(crate) const ROW_NAME_WIDTH: usize = 32;
 /// The longest value in the row window. `Enter` on the grid opens a whole value, and a
 /// limit here keeps a key fast with a very large value.
 const ROW_VALUE_WIDTH: usize = 4096;
 /// The text between a name and its value.
-const ROW_GAP: &str = " : ";
+pub(crate) const ROW_GAP: &str = " : ";
 
 /// The statement that made a result, so a later read, export, or plan uses the text of
 /// that run and not the current editor text.
@@ -86,6 +87,8 @@ pub struct ResultTab {
     /// True when the grid shows the differences of two results. The tab is a snapshot: a
     /// new run of its statement removes it.
     pub diff: bool,
+    /// True when the rows came from the keys of a JSON column of another tab.
+    pub json: bool,
     /// True when the rows come in pairs: each row of the source stays before its row in
     /// the target, as in a data compare. An order would separate the pairs.
     pub paired: bool,
@@ -136,7 +139,12 @@ pub struct ResultTab {
     /// The hashes of the rows of the earlier run, while an auto-refresh reads the new
     /// rows. The end of the read turns them into `refresh_marks`.
     pub refresh_print: Option<sqln_exec::analysis::RefreshPrint>,
+    /// The numbers of the last selection, so a frame does not read the cells again.
+    stats_cache: std::cell::RefCell<Option<(StatsKey, SelectionStats)>>,
 }
+
+/// The state that the numbers of a selection come from.
+type StatsKey = (u64, usize, Range, sqln_core::grid::layout::ColumnLayout);
 
 /// The fields of the range bar of a Prometheus or a Loki result. `Enter` runs the
 /// expression again with the selected range, step, and limit.
@@ -179,6 +187,8 @@ pub enum GridAction {
     /// The window of one row of the grid.
     OpenRow(usize),
     CloseResult,
+    /// A text for the status line, such as the reason that refuses a layout change.
+    Status(String),
 }
 
 /// The text of the value window. A binary value that is not text stays as bytes, so the
@@ -266,6 +276,7 @@ impl ResultTab {
             plan: false,
             plan_nodes: Vec::new(),
             diff: false,
+            json: false,
             paired: false,
             remote: None,
             live: None,
@@ -285,7 +296,31 @@ impl ResultTab {
             formats: Default::default(),
             refresh_marks: None,
             refresh_print: None,
+            stats_cache: std::cell::RefCell::new(None),
         }
+    }
+
+    /// Returns the numbers of a selection of two or more cells, or `None` for a smaller
+    /// selection.
+    pub fn selection_stats(&self) -> Option<SelectionStats> {
+        let range = self.view.selection(&self.table)?;
+        if range.top == range.bottom && range.left == range.right {
+            return None;
+        }
+        let key = (
+            self.table.generation,
+            self.table.rows.len(),
+            range,
+            self.table.layout.clone(),
+        );
+        if let Some((cached, stats)) = &*self.stats_cache.borrow()
+            && *cached == key
+        {
+            return Some(*stats);
+        }
+        let stats = sqln_core::grid::stats::selection_stats(&self.table, range);
+        *self.stats_cache.borrow_mut() = Some((key, stats));
+        Some(stats)
     }
 
     /// Returns the order of the next click on the header of `column`: ascending, then
@@ -623,6 +658,8 @@ impl ResultTab {
     pub fn label(&self) -> String {
         let prefix = if self.diff {
             Some(text::DIFF_TAB)
+        } else if self.json {
+            Some(text::JSON_TAB)
         } else if self.explained || self.plan {
             Some(text::PLAN_TAB)
         } else {
@@ -768,7 +805,18 @@ impl ResultTab {
             .zip(values)
             .map(|((name, used), value)| {
                 let free = width - used;
-                format!("{name}{:free$}{ROW_GAP}{}", "", row_value(value))
+                let line = format!("{name}{:free$}{ROW_GAP}{}", "", row_value(value));
+                // A time value shows its local time and its distance to now after it.
+                match value {
+                    Value::Text(value) => match sqln_core::time_text::time_info_now(value) {
+                        Some(info) => format!(
+                            "{line}{ROW_GAP}{}",
+                            text::row_local_time(info.local.as_deref(), &info.relative)
+                        ),
+                        None => line,
+                    },
+                    _ => line,
+                }
             })
             .collect();
         Some(RowWindow {
@@ -967,8 +1015,15 @@ impl ResultTab {
         let view = &mut self.view;
         let extend = extend || (vim && view.anchor.is_some());
         let last_row = table.rows.len().saturating_sub(1);
-        let last_col = table.columns.len().saturating_sub(1);
+        let last_position = table.view_len().saturating_sub(1);
         match action {
+            Action::GridFreezeColumns
+            | Action::GridHideColumn
+            | Action::GridShowColumns
+            | Action::GridMoveColumnLeft
+            | Action::GridMoveColumnRight => {
+                return GridAction::Status(change_layout(action, table, view));
+            }
             Action::GridFind => self.search = Some(RowSearch::new((view.row, view.col))),
             Action::GridNarrow => table.resize(view.col, -1),
             Action::GridWiden => table.resize(view.col, 1),
@@ -976,8 +1031,10 @@ impl ResultTab {
             Action::GridCloseResult => return GridAction::CloseResult,
             Action::GridFirstRow => view.move_to(0, view.col, table, extend),
             Action::GridLastRow => view.move_to(last_row, view.col, table, extend),
-            Action::GridFirstColumn => view.move_to(view.row, 0, table, extend),
-            Action::GridLastColumn => view.move_to(view.row, last_col, table, extend),
+            Action::GridFirstColumn => view.move_to_position(view.row, 0, table, extend),
+            Action::GridLastColumn => {
+                view.move_to_position(view.row, last_position, table, extend);
+            }
             Action::GridUp => view.move_by(-1, 0, table, extend),
             Action::GridDown => view.move_by(1, 0, table, extend),
             Action::GridLeft => view.move_by(0, -1, table, extend),
@@ -995,6 +1052,57 @@ impl ResultTab {
             _ => {}
         }
         GridAction::None
+    }
+}
+
+/// Changes the column layout of the view at the cursor column and returns the status
+/// text.
+fn change_layout(action: Action, table: &mut ResultTable, view: &mut GridView) -> String {
+    let columns = table.columns.len();
+    let Some(position) = table.position_of(view.col) else {
+        return String::new();
+    };
+    match action {
+        Action::GridFreezeColumns => {
+            if !table.layout.toggle_freeze(position, columns) {
+                return text::FREEZE_LAST_COLUMN.to_owned();
+            }
+            match table.layout.frozen() {
+                0 => text::COLUMNS_UNFROZEN.to_owned(),
+                frozen => text::columns_frozen(frozen),
+            }
+        }
+        Action::GridHideColumn => {
+            if !table.layout.hide(position, columns) {
+                return text::HIDE_LAST_COLUMN.to_owned();
+            }
+            let name = table.columns[view.col].clone();
+            // The cursor goes to the column that takes the place of the hidden column.
+            let next = position.min(table.view_len().saturating_sub(1));
+            view.anchor = None;
+            view.move_to_position(view.row, next, table, false);
+            text::column_hidden(&name)
+        }
+        Action::GridShowColumns => {
+            if table.layout.hidden(columns) == 0 {
+                return text::NO_HIDDEN_COLUMNS.to_owned();
+            }
+            table.layout.show_all();
+            text::COLUMNS_SHOWN.to_owned()
+        }
+        _ => {
+            let step = if action == Action::GridMoveColumnLeft {
+                -1
+            } else {
+                1
+            };
+            if table.layout.move_by(position, step, columns).is_none() {
+                return text::MOVE_COLUMN_EDGE.to_owned();
+            }
+            // The cursor stays on its column, so the anchor of a selection goes away.
+            view.anchor = None;
+            String::new()
+        }
     }
 }
 

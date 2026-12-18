@@ -36,6 +36,8 @@ See [Editor keys](../README.md#editor) for both modes.
 | Format the selection or the statement | `Ctrl+W f` |
 | Comment or uncomment lines | `Ctrl+W /` |
 | Find and replace | `Ctrl+F`, then `Tab` |
+| Show the columns of the table under the cursor | `Ctrl+W K` |
+| List where the table or column under the cursor is used | `Ctrl+W u` |
 
 ![Find and replace bar of the editor](images/editor-find.png)
 
@@ -43,7 +45,7 @@ Formatting changes only line breaks and spaces. One undo reverts it.
 
 ![Autocomplete list with the columns of the customers table](images/autocomplete.png)
 
-Suggestions use the catalog of the connection: schemas, tables, views, columns, aliases, keywords, types, and functions (the built-in ones and, on PostgreSQL and MySQL, yours). After `JOIN`, a table that a foreign key relates to the ones in the query comes with its alias and the condition.
+Suggestions use the catalog of the connection: schemas, tables, views, columns, aliases, keywords, types, and functions (the built-in ones and, on PostgreSQL and MySQL, yours). After `JOIN`, a table that a foreign key relates to the ones in the query comes with its alias and the condition. On PostgreSQL, MySQL, and MariaDB, a column shows its type and the first line of its comment. On SQLite and libSQL, it shows its declared type.
 
 ### Syntax warnings
 

@@ -166,4 +166,13 @@ impl CatalogSql for Sqlite {
     fn ai_comments_sql(&self, _: &str) -> Option<String> {
         None
     }
+
+    /// SQLite has no pattern function: the views and the triggers match the name with
+    /// `LIKE`, which ignores the case of ASCII letters.
+    fn usage_sql(&self, names: &crate::usage::UsageNames) -> Option<String> {
+        Some(format!(
+            "SELECT type AS kind, 'main' AS schema_name, name, 'text' AS found FROM sqlite_schema WHERE type IN ('view', 'trigger') AND name <> {} AND sql LIKE {} ORDER BY 1, 2, 3",
+            names.relation, names.relation_like
+        ))
+    }
 }

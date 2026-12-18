@@ -17,6 +17,7 @@ use crate::exec::{
     ConnectionId, ConsoleId, ExecEvent, ExecutionEnd, ExecutionId, ReadLimit, ReadMeter, SinkEvent,
     StatementStatus,
 };
+use crate::grid::layout::ColumnLayout;
 use crate::grid::{Budget, Row, row_cost};
 use crate::input::SuggestionKeys;
 use crate::line_input::{Edit, LineInput};
@@ -123,6 +124,9 @@ pub struct TableTab {
     /// The catalog grid of a structure tab. `None` means a tab of rows.
     pub structure: Option<Structure>,
     pub result: ResultTab,
+    /// The column names and the column layout of the rows that a new read removed. The
+    /// next rows keep the layout when their columns are the same.
+    kept_layout: (Vec<String>, ColumnLayout),
     pub edit_metadata: Option<crate::data_edit::Metadata>,
     /// The hashes of the rows before an auto-refresh. The end of the new read compares
     /// them with the new rows.
@@ -188,6 +192,7 @@ impl TableTab {
             kind_word: None,
             structure: None,
             result: ResultTab::new(0, Vec::new()),
+            kept_layout: (Vec::new(), ColumnLayout::default()),
             edit_metadata: None,
             refresh_print: None,
             edit_execution: None,
@@ -473,8 +478,19 @@ impl TableTab {
     pub fn clear_rows(&mut self, budget: &Budget) {
         budget.release(self.result.table.bytes);
         let formats = std::mem::take(&mut self.result.formats);
+        if !self.result.table.columns.is_empty() {
+            self.kept_layout = self.take_layout();
+        }
         self.result = ResultTab::new(0, Vec::new());
         self.result.formats = formats;
+    }
+
+    /// Takes the column names and the column layout of the grid.
+    fn take_layout(&mut self) -> (Vec<String>, ColumnLayout) {
+        (
+            std::mem::take(&mut self.result.table.columns),
+            std::mem::take(&mut self.result.table.layout),
+        )
     }
 
     /// Starts a query from the first page with the texts of the fields. A text that
@@ -701,8 +717,16 @@ impl TableTab {
                 && self.load.as_ref().is_some_and(|load| load.first) =>
             {
                 let formats = std::mem::take(&mut self.result.formats);
+                // A new read with the same columns keeps the column layout of the view.
+                let (names, layout) = if self.result.table.columns.is_empty() {
+                    std::mem::take(&mut self.kept_layout)
+                } else {
+                    self.take_layout()
+                };
+                let layout = layout.kept_for(&names, &columns);
                 self.result = ResultTab::new(0, columns);
                 self.result.formats = formats;
+                self.result.table.layout = layout;
                 self.result.column_types = types;
                 self.result.progress = progress.map(ReadMeter::new);
                 self.result.masked = masked;

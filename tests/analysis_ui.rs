@@ -164,7 +164,7 @@ fn palette_and_panel_menu_show_analysis_with_effective_shortcuts() {
         "keys",
         KeyboardMode::Conventional,
         Settings::default(),
-        &[("gridProfile", &["z"])],
+        &[("gridProfile", &["U"])],
     );
     s.run("SELECT 1 AS x, 2 AS y;");
     let commands = s.app.context_menu();
@@ -172,13 +172,13 @@ fn palette_and_panel_menu_show_analysis_with_effective_shortcuts() {
         commands
             .iter()
             .flat_map(|group| &group.keys)
-            .any(|(key, label)| key == "z" && *label == "Column profile")
+            .any(|(key, label)| key == "U" && *label == "Column profile")
     );
     s.prefix(' ');
     let screen = s.draw(80, 24);
     assert!(screen.contains("Column profile"), "{screen}");
     assert!(screen.contains("Text chart"), "{screen}");
-    s.press(KeyCode::Char('z'));
+    s.press(KeyCode::Char('U'));
     assert!(s.copy_report().contains("Column: x"));
     s.press(KeyCode::Esc);
     s.control('p');
@@ -728,7 +728,7 @@ fn the_mouse_moves_the_cursor_of_the_chart_and_leaves_the_hidden_grid() {
     let result = &s.app.console().results[0];
     assert_eq!(result.chart.as_ref().unwrap().cursor, Some(1), "{screen}");
     assert_eq!((result.view.row, result.view.col), (0, 0));
-    assert!(result.view.selection().is_none());
+    assert!(result.view.selection(&result.table).is_none());
     assert_eq!(width(&s), widths);
     // The wheel moves the cursor one bar at a time.
     s.mouse(MouseEventKind::ScrollUp, x, y);
@@ -827,7 +827,7 @@ fn the_chart_commands_show_their_shortcuts_and_custom_keys() {
         "chart-keys",
         KeyboardMode::Conventional,
         Settings::default(),
-        &[("gridView", &["z"])],
+        &[("gridView", &["U"])],
     );
     s.run("SELECT 1 AS x, 2 AS y;");
     let commands = s.app.context_menu();
@@ -835,7 +835,7 @@ fn the_chart_commands_show_their_shortcuts_and_custom_keys() {
         commands
             .iter()
             .flat_map(|group| &group.keys)
-            .any(|(key, label)| key == "z" && *label == "Grid or chart")
+            .any(|(key, label)| key == "U" && *label == "Grid or chart")
     );
     s.control('p');
     s.paste("prometheus time series");

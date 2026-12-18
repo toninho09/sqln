@@ -54,9 +54,15 @@ const OBJECTS_SQL: &str = concat!(
     WHERE ",
     sqln_sql::mysql_user_schemas!("TRIGGER_SCHEMA")
 );
+/// The name, the type, the comment of each column, and whether it is in the primary key.
 const COLUMNS_SQL: &str = "\
-    SELECT COLUMN_NAME FROM information_schema.COLUMNS \
+    SELECT COLUMN_NAME, COLUMN_TYPE, COLUMN_COMMENT, COLUMN_KEY = 'PRI' \
+    FROM information_schema.COLUMNS \
     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION";
+/// A view has the word `VIEW` as its comment, so a view gets no comment.
+const RELATION_COMMENT_SQL: &str = "\
+    SELECT CASE WHEN TABLE_TYPE = 'VIEW' THEN '' ELSE TABLE_COMMENT END \
+    FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?";
 const FOREIGN_KEYS_SQL: &str = "\
     SELECT CONSTRAINT_NAME, REFERENCED_TABLE_SCHEMA, REFERENCED_TABLE_NAME, COLUMN_NAME, \
     REFERENCED_COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE \

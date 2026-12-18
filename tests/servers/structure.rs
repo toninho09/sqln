@@ -43,7 +43,7 @@ fn the_structure_queries_read_the_catalog_of_each_server() {
         let columns = read(Scope::Relation, &child, Section::Columns);
         assert_eq!(
             columns.columns[0],
-            ["name", "type", "nullable", "default", "key"],
+            ["name", "type", "nullable", "default", "key", "comment"],
             "{:?}",
             server.kind
         );

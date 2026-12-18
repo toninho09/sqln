@@ -224,10 +224,16 @@ impl App {
         let name = self
             .connection(connection)
             .map_or_else(String::new, |item| item.name.clone());
+        let comment = self
+            .tab_relation(&self.tabs.tables[index])
+            .and_then(|relation| relation.comment.as_deref())
+            .and_then(|comment| comment.lines().next())
+            .map(str::to_owned);
         let bar = TableBar {
             connection: &name,
             blocked: self.tabs.tables[index].is_blocked(&self.runtime.budget),
             title: tall,
+            comment: comment.as_deref(),
         };
         let focused = !self.workspace.navigator_focused;
         self.view.layout.table = draw_table(
@@ -400,6 +406,7 @@ impl App {
                 production: item.is_some_and(Connection::is_production),
                 schema: Some(&target.schema),
                 selected_characters: 0,
+                grid: Vec::new(),
                 session: None,
                 transaction_age: None,
                 phase: tab.phase,
@@ -428,6 +435,7 @@ impl App {
                 production: item.is_some_and(Connection::is_production),
                 schema: Some(tab.focus.schema()),
                 selected_characters: 0,
+                grid: Vec::new(),
                 session: None,
                 transaction_age: None,
                 phase: tab.phase,
@@ -459,6 +467,7 @@ impl App {
                 production: item.is_some_and(Connection::is_production),
                 schema: Some(&tab.relation.schema),
                 selected_characters: 0,
+                grid: grid_status(&tab.result, self.column_comment(tab).as_deref()),
                 session: None,
                 transaction_age: None,
                 phase: tab.phase,
@@ -484,6 +493,7 @@ impl App {
                 panel,
                 connection: "",
                 selected_characters: 0,
+                grid: Vec::new(),
                 production: false,
                 schema: None,
                 session: None,
@@ -521,6 +531,9 @@ impl App {
         let status = StatusData {
             panel,
             connection: connection.map_or(text::NO_DATABASE_LABEL, |item| item.name.as_str()),
+            grid: result
+                .map(|result| grid_status(result, None))
+                .unwrap_or_default(),
             selected_characters: if console.focus == Focus::Editor
                 && !self.workspace.navigator_focused
             {
@@ -601,5 +614,52 @@ impl App {
             }
             self.draw_modal(frame, modal);
         }
+    }
+}
+
+/// Returns the parts about the grid for the status bar: the numbers of a selection, or
+/// the time of the cursor cell, after the count of the columns that the view does not
+/// show.
+fn grid_status(result: &crate::result::ResultTab, comment: Option<&str>) -> Vec<String> {
+    let table = &result.table;
+    let mut parts = if let Some(stats) = result.selection_stats() {
+        text::selection_stats(&stats)
+    } else {
+        match table
+            .rows
+            .get(result.view.row)
+            .and_then(|row| row.get(result.view.col))
+        {
+            Some(crate::grid::Value::Text(value)) => sqln_core::time_text::time_info_now(value)
+                .map(|info| text::cell_time(&info.relative, info.local.as_deref()))
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    };
+    if let Some(comment) = comment.filter(|_| parts.is_empty()) {
+        parts.push(text::column_comment(&printable(comment)));
+    }
+    let hidden = table.layout.hidden(table.columns.len());
+    if hidden > 0 {
+        parts.insert(0, text::columns_not_shown(hidden));
+    }
+    parts
+}
+
+impl App {
+    /// Returns the first line of the comment of the column under the cursor of a data
+    /// tab. A structure tab shows the comments in its grid.
+    fn column_comment(&self, tab: &crate::table::TableTab) -> Option<String> {
+        if tab.structure.is_some() {
+            return None;
+        }
+        let relation = self.tab_relation(tab)?;
+        let name = tab.result.table.columns.get(tab.result.view.col)?;
+        let crate::catalog::Columns::Loaded(columns) = &relation.columns else {
+            return None;
+        };
+        let index = columns.iter().position(|column| column == name)?;
+        let comment = relation.notes.get(index)?.comment.lines().next()?;
+        (!comment.is_empty()).then(|| comment.to_owned())
     }
 }

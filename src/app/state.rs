@@ -217,8 +217,9 @@ pub(super) struct Pending {
     pub(super) copy_file: super::copy_file::CopyFile,
     /// The file that waits for the answer of the copy-or-linked question.
     pub(super) sql_file: Option<sql_file::PendingSqlFile>,
-    /// A table tab whose key `F` waits for the keys of its table.
-    pub(super) follow: Option<ConsoleId>,
+    /// The table tab whose key `F` or `P` waits for the keys of its table, and true for
+    /// `P`, which shows the row of the key.
+    pub(super) follow: Option<(ConsoleId, bool)>,
     /// A table tab that opens the import dialog after its first page.
     pub(super) import: Option<ConsoleId>,
     /// The runs that wait for a session to read the dialect of the server.
@@ -226,8 +227,10 @@ pub(super) struct Pending {
     /// The reason of the last failed read of the server mode of each connection, until
     /// an agent request takes it.
     pub(super) dialect_failures: Vec<(ConnectionId, String)>,
+    /// The column window that waits for the columns of its relation.
+    pub(super) peek: Option<super::objects::Inspected>,
     /// A console that opens the object under its cursor when the catalog arrives.
-    pub(super) open_object: Option<(ConsoleId, String, usize)>,
+    pub(super) open_object: Option<(ConsoleId, String, usize, super::objects::ObjectIntent)>,
 }
 
 /// The reads, exports, imports, and writes in progress.
@@ -251,6 +254,8 @@ pub(super) struct Background {
     pub(super) installs: connections::Installs,
     /// The slices of rows that the global search reads from the files.
     pub(super) search: super::search::SearchChannel,
+    /// The search of the window "Where used".
+    pub(super) usages: Option<super::usages::UsageSearch>,
 }
 
 /// The first choices of the next export and import dialogs.

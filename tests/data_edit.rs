@@ -462,7 +462,7 @@ fn a_tsv_block_pastes_as_pending_cells_without_writing() {
     assert_eq!(tab.result.table.rows[1].text(1).as_deref(), Some("final"));
     assert_eq!(tab.result.table.rows[1].text(2).as_deref(), Some("7"));
     assert_eq!(
-        tab.result.view.selection(),
+        tab.result.view.selection(&tab.result.table),
         Some(sqln::grid::Range {
             top: 0,
             bottom: 1,

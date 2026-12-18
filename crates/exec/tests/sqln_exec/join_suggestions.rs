@@ -27,6 +27,7 @@ fn table(name: &str, columns: &[&str], foreign_keys: Vec<ForeignKey>) -> Relatio
         foreign_keys,
         referencing: Vec::new(),
         notes: Vec::new(),
+        comment: None,
     }
 }
 
@@ -72,6 +73,7 @@ fn catalog() -> Catalog {
                         foreign_keys: Vec::new(),
                         referencing: Vec::new(),
                         notes: Vec::new(),
+                        comment: None,
                     },
                 ],
                 partial: false,

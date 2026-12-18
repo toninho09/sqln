@@ -50,7 +50,7 @@ fn row_selection_replaces_the_previous_range_and_includes_every_column() {
     let mut view = GridView::default();
     view.select_all(&table);
     view.select_row(1, &table);
-    let range = view.selection().unwrap();
+    let range = view.selection(&table).unwrap();
     assert_eq!(
         (range.top, range.bottom, range.left, range.right),
         (1, 1, 0, 2)
@@ -66,7 +66,7 @@ fn row_selection_replaces_the_previous_range_and_includes_every_column() {
 
     let table = self::table(&[&["only"]]);
     view.select_row(0, &table);
-    assert!(view.selection().is_some());
+    assert!(view.selection(&table).is_some());
     assert_eq!(view.copy(&table).as_deref(), Some("only\n"));
 }
 

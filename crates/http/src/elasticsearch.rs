@@ -580,6 +580,7 @@ fn relation(name: String, kind: RelationKind) -> Relation {
         foreign_keys: Vec::new(),
         referencing: Vec::new(),
         notes: Vec::new(),
+        comment: None,
     }
 }
 

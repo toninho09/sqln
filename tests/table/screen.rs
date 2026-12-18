@@ -69,8 +69,12 @@ fn the_help_of_a_console_hides_the_keys_of_a_table() {
         f.code(KeyCode::Tab);
     }
     f.assert_sees("Help · Conventional · Results");
-    f.assert_sees("Close the result");
-    f.assert_not_sees("Load more rows");
+    let mut close = false;
+    f.down_through(|screen| {
+        close |= screen.contains("Close the result");
+        assert!(!screen.contains("Load more rows"), "{screen}");
+    });
+    assert!(close, "the help lists the close key of a result");
 }
 
 #[test]
@@ -186,7 +190,11 @@ fn clicking_a_table_row_number_selects_and_copies_the_whole_row() {
                 row as u16,
             ));
             let tab = f.app.table().unwrap();
-            let range = tab.result.view.selection().expect("the row is selected");
+            let range = tab
+                .result
+                .view
+                .selection(&tab.result.table)
+                .expect("the row is selected");
             assert_eq!(
                 (range.top, range.bottom, range.left, range.right),
                 (24, 24, 0, 1)
@@ -198,7 +206,10 @@ fn clicking_a_table_row_number_selects_and_copies_the_whole_row() {
             assert_eq!(f.clipboard.borrow().text, "24\tname24\n");
             assert_eq!(recorder.count(), before, "selection does not run SQL");
             f.code(KeyCode::Esc);
-            assert!(f.app.table().unwrap().result.view.selection().is_none());
+            assert!({
+                let tab = f.app.table().unwrap();
+                tab.result.view.selection(&tab.result.table).is_none()
+            });
         }
     }
 }
@@ -222,9 +233,11 @@ fn the_mouse_scrolls_selects_and_resizes_in_the_grid_of_a_table() {
         column + 2,
         row + 2,
     ));
-    let view = f.app.table().unwrap().result.view;
+    let result = &f.app.table().unwrap().result;
+    let view = result.view;
     assert_eq!(
-        view.selection().map(|range| (range.top, range.bottom)),
+        view.selection(&result.table)
+            .map(|range| (range.top, range.bottom)),
         Some((0, 2))
     );
     // A drag on the edge of a header changes the width of the column.

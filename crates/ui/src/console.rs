@@ -275,7 +275,8 @@ fn first_word(sql: &str) -> &str {
         .unwrap_or("")
 }
 
-/// The choices of a tab that a new run removed: the chart and the column formats.
+/// The choices of a tab that a new run removed: the chart, the column formats, and the
+/// column layout.
 struct KeptChart {
     place: (usize, bool, usize),
     columns: Vec<String>,
@@ -285,6 +286,8 @@ struct KeptChart {
     /// The names of the series that the chart hid.
     hidden: Vec<String>,
     formats: sqln_core::grid::highlight::ColumnFormats,
+    /// The hidden, moved, and frozen columns of the view.
+    layout: sqln_core::grid::layout::ColumnLayout,
     /// The hashes of the rows, when an auto-refresh removed the tab.
     print: Option<sqln_exec::analysis::RefreshPrint>,
 }
@@ -472,6 +475,7 @@ impl Console {
                 shown: result.chart.is_some(),
                 hidden,
                 formats: std::mem::take(&mut result.formats),
+                layout: std::mem::take(&mut result.table.layout),
                 print,
             });
         }
@@ -503,20 +507,44 @@ impl Console {
         bytes: usize,
         summary: String,
     ) {
-        let part = self
-            .results
-            .iter()
-            .filter(|result| result.number == number && !result.explained)
-            .map(|result| result.part)
-            .max()
-            .unwrap_or(0)
-            + 1;
+        let part = self.next_part(number);
         let mut result = ResultTab::new(number, columns);
         result.part = part;
         result.diff = true;
         result.table.append(rows, bytes);
         result.summary = summary;
         self.active = self.insert_result(result);
+    }
+
+    /// Shows the keys of a JSON column in a new tab after the grids of statement
+    /// `number`, and selects it. The rows hold `bytes` in the budget, and the tab owns
+    /// them. The tab has no statement, so it does not run again.
+    pub fn show_json(
+        &mut self,
+        number: usize,
+        columns: Vec<String>,
+        rows: Vec<Row>,
+        bytes: usize,
+        summary: String,
+    ) {
+        let part = self.next_part(number);
+        let mut result = ResultTab::new(number, columns);
+        result.part = part;
+        result.json = true;
+        result.table.append(rows, bytes);
+        result.summary = summary;
+        self.active = self.insert_result(result);
+    }
+
+    /// Returns the next free part of the grids of statement `number`.
+    fn next_part(&self, number: usize) -> usize {
+        self.results
+            .iter()
+            .filter(|result| result.number == number && !result.explained)
+            .map(|result| result.part)
+            .max()
+            .unwrap_or(0)
+            + 1
     }
 
     /// Adds the rows that another connection returned for the statement of grid `number`,
@@ -531,14 +559,7 @@ impl Console {
         bytes: usize,
         summary: String,
     ) -> u64 {
-        let part = self
-            .results
-            .iter()
-            .filter(|result| result.number == number && !result.explained)
-            .map(|result| result.part)
-            .max()
-            .unwrap_or(0)
-            + 1;
+        let part = self.next_part(number);
         let mut result = ResultTab::new(number, columns);
         result.part = part;
         result.remote = Some(connection.to_owned());
