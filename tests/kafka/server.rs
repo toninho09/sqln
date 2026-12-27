@@ -102,7 +102,7 @@ fn register(
     schema: &str,
     references: serde_json::Value,
 ) -> u32 {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    sqln::connector::tls::install_ring();
 
     let body = serde_json::json!({"schema": schema, "schemaType": kind, "references": references});
 

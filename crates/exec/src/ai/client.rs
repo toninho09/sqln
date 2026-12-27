@@ -12,7 +12,7 @@ fn client(provider: &Provider) -> Result<reqwest::Client, AiError> {
     let mut roots = rustls::RootCertStore::empty();
     roots.add_parsable_certificates(crate::connector::tls::system_roots().iter().cloned());
     let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-        rustls::crypto::ring::default_provider(),
+        crate::connector::tls::ring_provider(),
     ))
     .with_safe_default_protocol_versions()
     .map_err(|_| AiError::Tls)?
