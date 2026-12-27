@@ -11,8 +11,9 @@
 - `make audit`: checks the dependencies against the RustSec advisories with `cargo-deny`. The exceptions and their reasons are in `deny.toml`. The CI runs the same check.
 - `make bench`: runs performance and memory reports, then release-mode latency tests.
 - `make screenshots`: writes the images of `docs/images` again from the running application. Run it when a change makes an image stale, then read each image that it lists as changed. `S` selects scenarios, for example `S=settings`. See `scripts/screenshots/README.md`.
-- `make docs`: builds the documentation site into `book/book`.
-- `make docs-serve`: serves the documentation site locally.
+- `make tapes`: records the terminals of the landing page into `site/landing` from the running application. `S` selects tapes, for example `S="hero redis"`. See "Landing page" in `scripts/screenshots/README.md`.
+- `make docs`: builds the site into `book/book`: the documentation, and the landing page of `site/` at its root.
+- `make docs-serve`: builds the site and serves it at `http://localhost:3000/`.
 - `make check`: runs `make lint` and the full test suite.
 - `make coverage`: prints the test coverage into `target/coverage`. Needs `cargo-llvm-cov` and `llvm-tools-preview`.
 - `scripts/decisions-for.sh [--list] <text>...`: lists the decision sections of `docs/decisions/` (not `archive/`) that name a text, without case: the file, the heading, the count of lines, "partly replaced", and the first line. The sections whose heading names the text come first; a heading without a matching line shows "(heading only)". `--list` prints `<file><TAB><heading><TAB><text>` lines. Read one section with `scripts/doc-section.sh <file> '<heading>'`.

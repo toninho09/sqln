@@ -97,7 +97,8 @@ for file in $files; do
       add docs/CLI.md "the command line" "$file" ;;
     crates/ui/src/ui/*.rs)
       add "docs/ui/ (the sketch of the screen)" "the drawing" "$file"
-      add "docs/images/ (skill update-screenshots)" "the drawing" "$file" ;;
+      add "docs/images/ (skill update-screenshots)" "the drawing" "$file"
+      add "site/landing/ (make tapes)" "the drawing" "$file" ;;
     crates/lang/src/*/guide.md | crates/sql/src/sql/cql/guide.md) ;;
     crates/lang/src/*/*)
       lang=${file#crates/lang/src/}; lang=${lang%%/*}

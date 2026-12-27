@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQLN: a database client for the terminal</title>
+<meta name="description" content="Write SQL, see results and charts, and edit rows in one terminal window. PostgreSQL, MySQL, SQLite, Redis, Kafka, and eleven more. Free and open source.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="SQLN: query everything without leaving the terminal">
+<meta property="og:description" content="A database client with a real editor, a catalog that finishes your joins, and charts in the same window.">
+<meta property="og:url" content="https://toninho09.github.io/sqln/">
+<meta property="og:image" content="https://toninho09.github.io/sqln/landing/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<script>
+  // Before the first paint, so the page does not change its theme on load.
+  (() => {
+    let name = null;
+    try { name = localStorage.getItem("sqln-theme"); } catch {}
+    const light = matchMedia("(prefers-color-scheme: light)").matches;
+    document.documentElement.dataset.theme = name ?? (light ? "catppuccin-latte" : "astrodark");
+  })();
+</script>
+<link rel="preload" href="landing/mono-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="landing/mono-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="landing/themes.css">
+<link rel="stylesheet" href="landing/page.css">
+<link rel="icon" href="landing/icon.svg" type="image/svg+xml">
+<script src="landing/page.js" type="module"></script>
+<noscript><style>canvas, .player, .keys, .picks, [data-hint], .terminal:not([data-tape="hero"]) { display: none !important; }</style></noscript>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header>
+  <a class="brand" href="#top">SQLN</a>
+  <nav aria-label="Sections">
+    <a href="#write" data-also="see change understand">Features</a>
+    <a href="#production">Production</a>
+    <a href="#databases">Databases</a>
+    <a href="#agents">Agents</a>
+    <a href="#themes">Themes</a>
+    <a href="#pricing">Pricing</a>
+  </nav>
+  <div class="ways">
+    <a href="docs/GETTING_STARTED.html">Docs</a>
+    <a href="https://github.com/toninho09/sqln">GitHub</a>
+    <a class="solid" href="#install">Install</a>
+  </div>
+</header>
+
+<main id="main">
+
+<section id="top" data-mode="HOME">
+  <div class="opening">
+    <h1>Query everything without leaving the terminal.</h1>
+    <div>
+      <p>SQLN puts the editor, the catalog, the results, and the charts in one window. It opens PostgreSQL, MySQL, SQLite, Redis, Kafka, and eleven more.</p>
+      <p class="actions"><a class="solid" href="#install">Install SQLN</a> <a class="line" href="docs/GETTING_STARTED.html">Read the docs</a></p>
+    </div>
+  </div>
+  <figure class="terminal" data-tape="hero" data-view="full">
+    <canvas tabindex="0" role="application" aria-label="A recorded SQLN session that you can control. It writes a query of the revenue of the year by category, runs it, and opens a chart with one line for each category."></canvas>
+    <noscript><img src="docs/images/query-console.png" alt="SQLN with a highlighted query, the database explorer, and a results grid" width="1792" height="1052"></noscript>
+    <figcaption>
+      <span data-hint>These are real screens of SQLN, not a video. Click the terminal and press the keys.</span>
+      <span class="player"><kbd data-key hidden></kbd><button data-toggle>Pause</button></span>
+    </figcaption>
+  </figure>
+  <div class="keys" data-keys aria-label="Keys that work on this screen"></div>
+</section>
+
+<section id="write" data-mode="EDITOR" class="side">
+  <div class="words">
+    <h2>It finishes your joins.</h2>
+    <p>Type <code>JOIN</code>, and SQLN offers the related table, its alias, and the condition of the foreign key. The suggestions come from the catalog of your database, so the columns exist.</p>
+    <ul class="marks">
+      <li><button data-mark="join">Complete a join from the foreign key</button></li>
+      <li><button data-mark="columns">Pick a column of an alias</button></li>
+      <li><button data-mark="parameters">Fill a <code>:name</code> value outside of the SQL text</button></li>
+    </ul>
+    <p class="aside">Do your hands know Vim? Turn on Vim mode in Settings.</p>
+  </div>
+  <figure class="terminal" data-tape="write" data-view="follow">
+    <canvas role="img" aria-label="The editor completes a join from a foreign key, suggests the columns of an alias, and asks for the value of a parameter."></canvas>
+    <figcaption><span class="player"><kbd data-key hidden></kbd><button data-toggle>Pause</button></span></figcaption>
+  </figure>
+</section>
+
+<section id="see" data-mode="RESULTS">
+  <div class="split">
+    <h2>See the shape of the data, not only its rows.</h2>
+    <p>Press <kbd>p</kbd> on a column for its nulls, its distinct values, and a histogram. Put a color scale on a number. SQLN reads the rows that it already loaded, so the server does no extra work.</p>
+  </div>
+  <figure class="terminal" data-tape="see" data-view="full">
+    <canvas role="img" aria-label="A results grid of products. The revenue column gets a color scale, then a profile window shows its statistics and a histogram."></canvas>
+    <figcaption>
+      <span class="marks inline">
+        <button data-mark="grid">Grid</button>
+        <button data-mark="scale">Color scale</button>
+        <button data-mark="profile">Column profile</button>
+        <button data-mark="row">One row</button>
+      </span>
+      <span class="player"><kbd data-key hidden></kbd><button data-toggle>Pause</button></span>
+    </figcaption>
+  </figure>
+</section>
+
+<section id="change" data-mode="EDITS" class="side flip">
+  <div class="words">
+    <h2>Edit the cell. Read the SQL. Then apply.</h2>
+    <p>Your edits stay in SQLN until you press <kbd>Ctrl+S</kbd>. You see each statement first. Then SQLN runs all of them in one transaction.</p>
+    <ul class="marks">
+      <li><button data-mark="edit">Change two prices in the grid</button></li>
+      <li><button data-mark="review">Review the statements</button></li>
+      <li><button data-mark="apply">Apply them together</button></li>
+    </ul>
+    <p class="aside">For tables with a key in PostgreSQL, MySQL, SQLite, and libSQL.</p>
+  </div>
+  <figure class="terminal" data-tape="change" data-view="follow">
+    <canvas role="img" aria-label="Two prices change in the grid, a window shows the two UPDATE statements, and SQLN applies them."></canvas>
+    <figcaption><span class="player"><kbd data-key hidden></kbd><button data-toggle>Pause</button></span></figcaption>
+  </figure>
+</section>
+
+<section id="understand" data-mode="DIAGRAM">
+  <div class="split">
+    <h2>Understand a schema that you did not design.</h2>
+    <p>Press <kbd>d</kbd> in the explorer to draw the tables and their foreign keys. Save the diagram as SVG, or copy it as Mermaid. When a query is slow, open its plan as a tree.</p>
+  </div>
+  <figure class="terminal" data-tape="understand" data-view="full">
+    <canvas role="img" aria-label="A diagram of four related tables, then the plan of a query as a tree."></canvas>
+    <figcaption>
+      <span class="marks inline">
+        <button data-mark="diagram">Diagram</button>
+        <button data-mark="structure">Table structure</button>
+        <button data-mark="plan">Query plan</button>
+      </span>
+      <span class="player"><kbd data-key hidden></kbd><button data-toggle>Pause</button></span>
+    </figcaption>
+  </figure>
+</section>
+
+<section id="production" data-mode="PRODUCTION">
+  <div class="split">
+    <h2>Production looks different, on purpose.</h2>
+    <div>
+      <p>Mark a connection as production and give it its own theme. SQLN asks before a statement that can change data. If a write changes more than 1,000 rows, SQLN holds the transaction and asks again: commit or rollback.</p>
+      <p>You noticed that this page changed too. Scroll on, and your theme comes back.</p>
+    </div>
+  </div>
+  <figure class="terminal" data-tape="production" data-view="full">
+    <canvas role="img" aria-label="An UPDATE on a production connection. SQLN asks before the run, counts the changed rows, and offers commit or rollback."></canvas>
+    <figcaption>
+      <span class="marks inline">
+        <button data-mark="ask">It asks first</button>
+        <button data-mark="limit">It counts the rows</button>
+        <button data-mark="rollback">You roll back</button>
+      </span>
+      <span class="player"><kbd data-key hidden></kbd><button data-toggle>Pause</button></span>
+    </figcaption>
+  </figure>
+  <p class="aside">These checks help you. They do not replace database permissions and backups.</p>
+</section>
+
+<section id="databases" data-mode="EXPLORER">
+  <div class="split">
+    <h2>Sixteen databases. One set of keys.</h2>
+    <p>Each source keeps its own language: SQL, CQL, PromQL, LogQL, Redis commands, or the MongoDB shell. The editor, the grid, and the export stay the same. <a href="introduction.html#known-limitations">See what each one supports.</a></p>
+  </div>
+  <div class="sources">
+    <div class="grid" tabindex="0" role="region" aria-label="Databases and their connection texts">
+      <table>
+        <thead><tr><th scope="col">database</th><th scope="col">open it with</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">PostgreSQL</th><td>sqln postgres://alice@localhost/shop</td></tr>
+          <tr><th scope="row">MySQL</th><td>sqln mysql://alice@localhost/shop</td></tr>
+          <tr><th scope="row">SQLite</th><td>sqln ./shop.db</td></tr>
+          <tr><th scope="row">DuckDB</th><td>sqln duckdb:./analytics.duckdb</td></tr>
+          <tr><th scope="row"><button data-database="redis" aria-pressed="true">Redis</button></th><td>sqln redis://localhost/0</td></tr>
+          <tr><th scope="row">Valkey</th><td>sqln valkey://localhost/0</td></tr>
+          <tr><th scope="row"><button data-database="mongodb" aria-pressed="false">MongoDB</button></th><td>sqln mongodb://alice@localhost/shop</td></tr>
+          <tr><th scope="row"><button data-database="elasticsearch" aria-pressed="false">Elasticsearch, OpenSearch</button></th><td>sqln elasticsearch://localhost</td></tr>
+          <tr><th scope="row"><button data-database="prometheus" aria-pressed="false">Prometheus</button></th><td>sqln prometheus://localhost</td></tr>
+          <tr><th scope="row"><button data-database="loki" aria-pressed="false">Grafana Loki</button></th><td>sqln loki://localhost</td></tr>
+          <tr><th scope="row">Kafka</th><td>sqln kafka://localhost:9092</td></tr>
+          <tr><th scope="row">Cassandra, ScyllaDB</th><td>sqln cassandra://alice@localhost/shop</td></tr>
+          <tr><th scope="row">ClickHouse</th><td>sqln clickhouse://default@localhost/shop</td></tr>
+          <tr><th scope="row">Trino</th><td>sqln trino://alice@localhost/hive</td></tr>
+          <tr><th scope="row">Databricks SQL</th><td>sqln 'databricks://HOST/main?warehouse=ID'</td></tr>
+          <tr><th scope="row">libSQL, Turso</th><td>sqln libsql://my-db-my-org.turso.io</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <figure class="terminal" data-tape="redis" data-view="follow">
+      <canvas role="img" aria-label="SQLN on the selected database: its explorer, a query in its own language, and the result in the grid."></canvas>
+      <figcaption>
+        <span>Select an underlined name to see it.</span>
+        <span class="player"><kbd data-key hidden></kbd><button data-toggle>Pause</button></span>
+      </figcaption>
+    </figure>
+  </div>
+  <p class="aside">A file works too: <code>sqln sales.csv</code> opens it as a table that you can query. So do <code>.parquet</code> and <code>.json</code>.</p>
+</section>
+
+<section id="agents" data-mode="AGENT" class="side">
+  <div class="words">
+    <h2>Your agent asks. You decide.</h2>
+    <p>Claude Code and OpenCode connect to the SQLN window that you have open, through a local MCP server. Give read access, review each SQL edit, or give full access. You can revoke it at any time.</p>
+    <div class="command"><code>claude mcp add --transport stdio --scope user sqln -- sqln mcp</code><button data-copy>Copy</button></div>
+    <p class="aside">A run on a production connection still asks you. <a href="docs/MCP.html">Read the MCP guide.</a></p>
+  </div>
+  <figure class="terminal" data-tape="agents" data-view="follow">
+    <canvas role="img" aria-label="A card in SQLN shows that an MCP client asks for access."></canvas>
+    <figcaption><span class="player"><kbd data-key hidden></kbd><button data-toggle>Pause</button></span></figcaption>
+  </figure>
+</section>
+
+<section id="themes" data-mode="THEMES">
+  <div class="split">
+    <h2>Twenty-one themes. Try one on.</h2>
+    <p>Pick a theme, and this whole page wears it, with every terminal. In SQLN, each connection can have its own. You can also write a theme file.</p>
+  </div>
+  <div class="picks">
+    <button data-pick="astrodark" data-theme="astrodark">astrodark<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="tokyo-night" data-theme="tokyo-night">tokyo-night<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="catppuccin-mocha" data-theme="catppuccin-mocha">catppuccin-mocha<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="catppuccin-latte" data-theme="catppuccin-latte">catppuccin-latte<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="gruvbox" data-theme="gruvbox">gruvbox<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="nord" data-theme="nord">nord<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="dracula" data-theme="dracula">dracula<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="one-dark" data-theme="one-dark">one-dark<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="monokai" data-theme="monokai">monokai<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="solarized-dark" data-theme="solarized-dark">solarized-dark<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="solarized-light" data-theme="solarized-light">solarized-light<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="github-dark" data-theme="github-dark">github-dark<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="rose-pine" data-theme="rose-pine">rose-pine<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="high-contrast" data-theme="high-contrast">high-contrast<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="high-contrast-light" data-theme="high-contrast-light">high-contrast-light<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="everforest" data-theme="everforest">everforest<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="kanagawa" data-theme="kanagawa">kanagawa<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="night-owl" data-theme="night-owl">night-owl<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="rose-pine-dawn" data-theme="rose-pine-dawn">rose-pine-dawn<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="everforest-light" data-theme="everforest-light">everforest-light<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+    <button data-pick="ember" data-theme="ember">ember<span aria-hidden="true"><i class="word">WHERE</i> qty &gt; <i class="count">9</i></span></button>
+  </div>
+</section>
+
+<section id="script" data-mode="SHELL">
+  <div class="split">
+    <h2>It works in your scripts too.</h2>
+    <p>The same program runs without its interface. Export a query in CI, describe a schema, or watch a value and run a command when it changes.</p>
+  </div>
+  <div class="shells">
+    <pre tabindex="0"><code><b>$ sqln shop.db --output markdown --execute \
+    "SELECT category, count(*) AS products,
+            max(price) AS top_price
+     FROM products GROUP BY category"</b>
+
+| category | products | top_price |
+| --- | --- | --- |
+| Food | 3 | 12.5 |
+| Kitchen | 3 | 45.0 |
+| Office | 3 | 38.0 |
+| Travel | 3 | 79.0 |</code></pre>
+    <pre tabindex="0"><code><b>$ sqln describe shop.db orders --ddl</b>
+
+-- Table main.orders · shop.db
+CREATE TABLE orders (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    ordered_at TEXT NOT NULL,
+    status TEXT NOT NULL
+);
+
+CREATE INDEX orders_customer ON orders(customer_id);</code></pre>
+    <pre tabindex="0" class="wide"><code><b>$ sqln watch -c shop --when "n > 0" \
+    --execute "SELECT count(*) AS n FROM jobs WHERE state = 'failed'" \
+    --exec 'notify-send "failed jobs: $SQLN_WATCH_VALUE"'</b></code></pre>
+  </div>
+</section>
+
+<section id="pricing" data-mode="RESULTS">
+  <h2><code>SELECT * FROM pricing;</code></h2>
+  <div class="grid" tabindex="0" role="region" aria-label="Pricing">
+    <table>
+      <thead><tr><th scope="col">plan</th><th scope="col" class="number">price</th><th scope="col">seats</th><th scope="col" class="number">databases</th><th scope="col">telemetry</th><th scope="col">source_code</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Solo</th><td class="number">0.00</td><td class="null">no limit</td><td class="number">16</td><td>none</td><td>included</td></tr>
+        <tr><th scope="row">Team</th><td class="number">0.00</td><td class="null">no limit</td><td class="number">16</td><td>none</td><td>included</td></tr>
+        <tr><th scope="row">Enterprise</th><td class="number">0.00</td><td class="null">no limit</td><td class="number">16</td><td>none</td><td>included</td></tr>
+      </tbody>
+    </table>
+    <p>3 rows. There is no fourth row and no sales call.</p>
+  </div>
+  <p>SQLN is open source, under the MIT license or the Apache License 2.0. Take the one that your company likes.</p>
+</section>
+
+<section id="install" data-mode="INSTALL">
+  <h2>Install SQLN</h2>
+  <div class="installs">
+    <div>
+      <h3>macOS, Apple Silicon</h3>
+      <div class="command"><code>curl -L https://github.com/toninho09/sqln/releases/download/v@VERSION@/sqln-@VERSION@-aarch64-apple-darwin.tar.gz | tar xz</code><button data-copy>Copy</button></div>
+    </div>
+    <div>
+      <h3>Linux, x86-64</h3>
+      <div class="command"><code>curl -L https://github.com/toninho09/sqln/releases/download/v@VERSION@/sqln-@VERSION@-x86_64-unknown-linux-gnu.tar.gz | tar xz</code><button data-copy>Copy</button></div>
+    </div>
+    <div>
+      <h3>From source, with Rust 1.99 or later</h3>
+      <div class="command"><code>cargo install --locked --git https://github.com/toninho09/sqln sqln</code><button data-copy>Copy</button></div>
+    </div>
+    <div>
+      <h3>Then try the demo shop</h3>
+      <div class="command"><code>sqln --demo</code><button data-copy>Copy</button></div>
+    </div>
+  </div>
+  <p class="aside">SQLN is in development, and its binaries are not signed. Read the <a href="introduction.html#known-limitations">known limitations</a> before you use it with important data. A source build also needs <a href="introduction.html#requirements">a C compiler, cmake, and perl</a>.</p>
+</section>
+
+</main>
+
+<footer>
+  <nav aria-label="Documentation">
+    <div>
+      <h2>Start</h2>
+      <a href="introduction.html">Introduction</a>
+      <a href="docs/GETTING_STARTED.html">Getting started</a>
+      <a href="docs/CONNECTIONS.html">Connections</a>
+      <a href="docs/KEYMAP.html">Keyboard reference</a>
+    </div>
+    <div>
+      <h2>Use</h2>
+      <a href="docs/CONSOLES.html">Consoles and execution</a>
+      <a href="docs/DATA.html">Tables, export, and import</a>
+      <a href="docs/CLI.html">Command line</a>
+      <a href="docs/SETTINGS.html">Settings</a>
+      <a href="docs/SECURITY.html">Credentials and security</a>
+    </div>
+    <div>
+      <h2>Databases</h2>
+      <a href="docs/KAFKA.html">Kafka</a>
+      <a href="docs/MONGODB.html">MongoDB</a>
+      <a href="docs/REDIS.html">Redis and Valkey</a>
+      <a href="docs/ELASTICSEARCH.html">Elasticsearch</a>
+      <a href="docs/PROMETHEUS.html">Prometheus</a>
+      <a href="docs/LOKI.html">Grafana Loki</a>
+      <a href="docs/CASSANDRA.html">Cassandra and ScyllaDB</a>
+    </div>
+    <div>
+      <h2>Project</h2>
+      <a href="https://github.com/toninho09/sqln">Source code</a>
+      <a href="https://github.com/toninho09/sqln/releases">Releases</a>
+      <a href="https://github.com/toninho09/sqln/issues">Issues</a>
+      <a href="docs/ARCHITECTURE.html">Architecture</a>
+      <a href="docs/AI_COMPLETION.html">AI completion</a>
+      <a href="docs/MCP.html">MCP assistant</a>
+    </div>
+  </nav>
+</footer>
+
+<div class="status">
+  <span class="mode" data-mode-name>HOME</span>
+  <span class="moves"><kbd>j</kbd> next <kbd>k</kbd> back <kbd>t</kbd> theme <kbd>d</kbd> docs</span>
+  <button data-next-theme aria-label="Next theme"><span data-theme-name>astrodark</span></button>
+</div>
+</body>
+</html>

@@ -65,21 +65,23 @@ def write_json(path, value):
     path.write_text(json.dumps({"version": 1, **value}))
 
 
-def sample_project(connection, preferences=None):
+def sample_project(connection, preferences=None, seed=SOURCE / "seed.sql"):
     """Makes a new project and a new home folder, so one run does not see another one.
 
-    `preferences` adds settings of the global file. Returns the folder that holds both.
+    `preferences` adds settings of the global file. A SQLite connection gets the rows of
+    the file `seed`. Returns the folder that holds both.
     """
     work = Path(tempfile.mkdtemp(dir=WORK))
     project = work / "demo"
     project.mkdir()
     (work / "home").mkdir()
     if connection is None:
-        database = sqlite3.connect(project / "store.db")
-        database.executescript((SOURCE / "seed.sql").read_text())
-        database.close()
         shutil.copy(SOURCE / "new-products.csv", project)
         connection = {"name": "store", "kind": "sqlite", "file": "store.db"}
+    if connection["kind"] == "sqlite":
+        database = sqlite3.connect(project / connection["file"])
+        database.executescript(seed.read_text())
+        database.close()
     write_json(project / ".sqln/config.json", {"connections": [{
         "id": "7b0f3c3e-0000-4000-8000-000000000001", **connection,
     }]})
@@ -93,8 +95,9 @@ def sample_project(connection, preferences=None):
 
 
 @contextmanager
-def sqln(painter, rows=30, columns=110, connection=None, preferences=None, command=None):
-    work = sample_project(connection, preferences)
+def sqln(painter, rows=30, columns=110, connection=None, preferences=None, command=None,
+         seed=SOURCE / "seed.sql"):
+    work = sample_project(connection, preferences, seed)
     # Only these variables, so no setting of the user reaches an image.
     env = {
         "PATH": "/usr/bin:/bin", "SHELL": "/bin/sh", "LANG": "en_US.UTF-8",
@@ -774,13 +777,15 @@ def seed_kafka():
 class McpClient:
     """Speaks the stdio MCP of `sqln mcp` with newline-delimited JSON."""
 
-    def __init__(self):
-        # The terminal of a run has no `XDG_RUNTIME_DIR`, so SQLN and the bridge
-        # must look for the instances in the same temporary directory.
+    def __init__(self, name="screenshot"):
+        # The terminal of a run has none of these variables. Without them, SQLN and the
+        # bridge look for the instances in the same temporary folder of the system.
+        env = {name: value for name, value in os.environ.items()
+               if name not in ("XDG_RUNTIME_DIR", "TMPDIR")}
         self.proc = subprocess.Popen(
             [str(BINARY), "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, bufsize=1,
-            env={**os.environ, "XDG_RUNTIME_DIR": "/tmp"})
+            env=env)
         self.id = 0
         self.lock = threading.Lock()
         self.waiters = {1: []}
@@ -789,7 +794,7 @@ class McpClient:
         self.proc.stdin.write(json.dumps({
             "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
                 "protocolVersion": "2024-11-05", "capabilities": {},
-                "clientInfo": {"name": "screenshot", "version": "1"},
+                "clientInfo": {"name": name, "version": "1"},
             },
         }) + "\n")
         self.proc.stdin.flush()

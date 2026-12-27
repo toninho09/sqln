@@ -21,6 +21,10 @@ The full guide is `scripts/screenshots/README.md`. Read its table of scenarios f
 4. A new scenario goes in `SCENARIOS` and in the table of `scripts/screenshots/README.md`.
 5. Link the new image in a document. Remove an image that no scenario writes.
 
+## The landing page
+
+The terminals of the site are recorded screens, not images of `docs/images`. When a change makes one of them stale, run `make tapes S=<tape>`. The table of the tapes is in "Landing page" of `scripts/screenshots/README.md`.
+
 ## Known failures
 
 - A failing scenario keeps its images; the other scenarios update theirs. The message names the scenario and its last shot: the failure is in the keys after that shot.

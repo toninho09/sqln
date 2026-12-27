@@ -1,5 +1,6 @@
 """Runs SQLN in a pseudo-terminal and draws the screen of that terminal into a PNG file."""
 
+import copy
 import fcntl
 import hashlib
 import os
@@ -44,6 +45,11 @@ CLOCK = (
      lambda found: "2026-01-01T00:00:00.000Z"),
     # The port of a local fixture, such as the AI completion server.
     (re.compile(r"127\.0\.0\.1:\d+"), lambda found: "127.0.0.1:45583"),
+    # The age of a time cell, with the spaces before it, because its length changes.
+    (re.compile(r" *\d+ \w+ ago(?= · no zone)"), lambda found: "12 mo ago".rjust(len(found[0]))),
+    # The short identifier of an MCP session, and the age of its request.
+    (re.compile(r"\b[0-9a-f]{8}(?= · requested|\])"), lambda found: "4f2a9c1e"),
+    (re.compile(r"requested \d+s ago *"), lambda found: "requested 2s ago".ljust(len(found[0]))),
     # The working folder of a scenario, so no image shows a home path.
     (re.compile(r"/[\w.@~-]+(?:/[\w.@~-]+)*/target/screenshots/work/[^/\s]+/demo"),
      lambda found: "/path/to/project"),
@@ -181,6 +187,13 @@ def screen_of(path):
 
 
 def fix_clock(screen):
+    """Returns a copy of the screen with fixed texts in place of those of `CLOCK`.
+
+    The screen itself stays as it is: SQLN draws only the cells that it changes, so a
+    fixed text would stay on the next screens.
+    """
+    screen = copy.copy(screen)
+    screen.buffer = {row: copy.copy(screen.buffer[row]) for row in range(screen.lines)}
     for row in range(screen.lines):
         cells = screen.buffer[row]
         for pattern, fixed in CLOCK:
@@ -194,6 +207,7 @@ def fix_clock(screen):
                 # A fix that is shorter than the match leaves the old cells behind.
                 for column in range(found.start() + len(text), found.end()):
                     cells[column] = cells[column]._replace(data=" ")
+    return screen
 
 
 def color(value, default):
@@ -304,13 +318,13 @@ class Terminal:
     def shot(self, name, expect, *, quiet=True):
         """Writes `name`.png when the screen shows `expect`."""
         self.until(expect, quiet=quiet)
-        fix_clock(self.screen)
-        self.painter.draw(self.screen, Path(self.output) / f"{name}.png")
+        self.painter.draw(fix_clock(self.screen), Path(self.output) / f"{name}.png")
         Terminal.last_shot = name
         print(name, flush=True)
 
     def close(self):
         if not self.ended:
             os.kill(self.pid, signal.SIGKILL)
-        os.waitpid(self.pid, 0)
+        # First the terminal: on macOS, a process with output that nobody read cannot end.
         os.close(self.fd)
+        os.waitpid(self.pid, 0)
