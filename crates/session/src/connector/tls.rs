@@ -7,6 +7,7 @@ use std::sync::{Arc, OnceLock};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::{WantsClientCert, WebPkiServerVerifier};
+use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::{
@@ -86,8 +87,17 @@ fn roots(files: &TlsFiles) -> Result<RootCertStore, ConnectError> {
     Ok(store)
 }
 
+/// The TLS provider of SQLN.
+#[expect(
+    deprecated,
+    reason = "ring has no post-quantum key exchange, and it stays the approved provider"
+)]
+pub fn ring_provider() -> CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
 fn builder(store: RootCertStore) -> Result<ConfigBuilder, ConnectError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(ring_provider());
     Ok(ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|error| ConnectError::new(error.to_string()))?
@@ -100,7 +110,7 @@ fn builder(store: RootCertStore) -> Result<ConfigBuilder, ConnectError> {
 /// changes nothing.
 pub fn install_ring() {
     // An error tells that the process already has a provider.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = ring_provider().install_default();
 }
 
 /// Returns a configuration without roots. It accepts no server.
@@ -119,7 +129,7 @@ pub fn client_config(files: &TlsFiles) -> Result<ClientConfig, ConnectError> {
 /// for the address of the node or for `host`, the host of the connection. The chain and
 /// the dates always get a full check.
 pub fn node_client_config(files: &TlsFiles, host: &str) -> Result<ClientConfig, ConnectError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(ring_provider());
     let inner =
         WebPkiServerVerifier::builder_with_provider(Arc::new(roots(files)?), provider.clone())
             .build()

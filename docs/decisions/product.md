@@ -2,6 +2,20 @@
 
 Part of the [decision record](../DECISIONS.md). The rules at the top of that file apply here.
 
+## Landing page at the root of the site — 2026-12-27
+
+The root of the site showed the whole README, which explains SQLN but does not present it. The owner asked for a creative landing page that sells the project, with the documentation still in reach.
+
+| Point | Approved decision | Rejected | Reason |
+|---|---|---|---|
+| Place | The landing page is the root of the site. The README is the page `introduction.html`, and the pages in `docs/` keep their addresses. | A page in a folder of the site | A visitor reaches the root first. Only the old anchors of the root, such as `/sqln/#installation`, stop working. |
+| Terminals | The page draws recorded screens of SQLN, "tapes", on a canvas. `scripts/screenshots/tapes.py` records them with the tools of the screenshots. | Images; a video | The text stays sharp, the visitor can press the keys, and one tape takes the colors of each theme. |
+| Themes | The page wears each built-in theme. The tape file has one text and the colors of the 21 themes. The section about production always wears `ember`. | One fixed look | The page shows a feature by using it. |
+| Record of the tapes | The files of `site/landing` are in the repository, and the CI only copies them | Record in the CI | A record compiles SQLN and needs the font. |
+| Tools | HTML, CSS, and JavaScript without a framework, and no request to another site | A site generator | The page has no build step and no dependency to update. |
+| Language | English | Portuguese; both | The documents and the interface are in English. |
+| State of the project | One line in the install section says that SQLN is in development and that its binaries are not signed, with a link to the known limitations | A badge at the top; only the documents | The visitor reads it before the install, and the page keeps its focus. |
+
 ## Decision record by area — 2026-11-19
 
 The record had 107 sections in one file of 2,700 lines.

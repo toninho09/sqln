@@ -53,8 +53,9 @@ fn is_absent(cause: &(dyn std::error::Error + Send + Sync + 'static)) -> bool {
         Some(secret_service::Error::Zbus(zbus::Error::Connection(error, _))) => {
             error.kind() == std::io::ErrorKind::NotFound
         }
-        Some(secret_service::Error::Zbus(zbus::Error::MethodError(name, ..))) => {
-            name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown"
+        // The answer of a bus that has no vault service.
+        Some(secret_service::Error::Zbus(zbus::Error::FDO(error))) => {
+            matches!(**error, zbus::fdo::Error::ServiceUnknown(_))
         }
         _ => false,
     }
@@ -201,6 +202,15 @@ mod tests {
         assert_eq!(
             failure(secret_service::Error::Unavailable),
             VaultError::Absent
+        );
+        let bus = |error| secret_service::Error::Zbus(zbus::Error::FDO(Box::new(error)));
+        assert_eq!(
+            failure(bus(zbus::fdo::Error::ServiceUnknown("no vault".into()))),
+            VaultError::Absent
+        );
+        assert_eq!(
+            failure(bus(zbus::fdo::Error::AccessDenied("no access".into()))),
+            VaultError::Failed
         );
         assert_eq!(failure(secret_service::Error::Locked), VaultError::Failed);
         assert_eq!(failure(secret_service::Error::Prompt), VaultError::Failed);

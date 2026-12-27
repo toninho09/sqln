@@ -13,6 +13,7 @@ Keep detailed key maps and feature rules out of `AGENTS.md`.
 | A feature that the user sees | The matching section of `README.md`. The guide of the area: `docs/CONNECTIONS.md`, `docs/CONSOLES.md`, `docs/DATA.md`, `docs/SETTINGS.md`, `docs/CLI.md`, `docs/SECURITY.md`, `docs/KAFKA.md`, `docs/MONGODB.md`, `docs/ELASTICSEARCH.md`, `docs/AI_COMPLETION.md` or `docs/MCP.md`. |
 | A step or a key of a topic of the `F1` guide | The topic in `src/app/key_help.rs`. |
 | A function or a step that a skill names | The skill in `.agents/skills/`. Run `make lint-docs`. |
+| A new or removed database, theme, or main feature, or a changed limit | The text of the landing page in `site/index.html`. A new theme also needs its button there. Then run `make tapes`. |
 | A new skill | Remove the row of `docs/WHERE-TO-START.md` that the skill replaces. |
 | The rules or the routing for agents | `AGENTS.md`, `docs/AGENT-REFERENCE.md`, and the skills in `.agents/skills/`. |
 

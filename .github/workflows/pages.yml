@@ -3,7 +3,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ['README.md', 'docs/**', 'book/**', 'scripts/build-docs.sh', '.github/workflows/pages.yml']
+    paths: ['README.md', 'docs/**', 'book/**', 'site/**', 'Cargo.toml', 'scripts/build-docs.sh', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build the documentation site
+    name: Build the site
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -39,7 +39,7 @@ jobs:
         with:
           enablement: true
 
-      - name: Build the book
+      - name: Build the documentation and the landing page
         run: scripts/build-docs.sh
 
       - name: Upload the site artifact

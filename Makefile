@@ -2,7 +2,12 @@
 
 Q = --quiet
 
-.PHONY: fmt lint-docs doc-impact lint test repeat-test test-changed test-integration bench check audit coverage docs docs-serve screenshots
+# The debug binary and the Python packages that record the screens of SQLN.
+PYTHON_ENV = cargo build $(Q) && \
+	{ test -x target/screenshots/venv/bin/python || python3 -m venv target/screenshots/venv; } && \
+	target/screenshots/venv/bin/pip install --quiet --disable-pip-version-check -r scripts/screenshots/requirements.txt
+
+.PHONY: fmt lint-docs doc-impact lint test repeat-test test-changed test-integration bench check audit coverage docs docs-serve screenshots tapes
 
 # Format all source files.
 fmt:
@@ -85,10 +90,14 @@ check: lint
 # Write the images of the documentation into docs/images. Needs macOS or Linux, python3, and
 # the font in scripts/screenshots/README.md. S selects scenarios, for example S=settings.
 screenshots:
-	@cargo build $(Q)
-	@test -x target/screenshots/venv/bin/python || python3 -m venv target/screenshots/venv
-	@target/screenshots/venv/bin/pip install --quiet --disable-pip-version-check -r scripts/screenshots/requirements.txt
+	@$(PYTHON_ENV)
 	@target/screenshots/venv/bin/python -B scripts/screenshots/run.py $(S)
+
+# Record the terminals of the landing page into site/landing: make tapes, or some tapes
+# with make tapes S="hero redis".
+tapes:
+	@$(PYTHON_ENV)
+	@target/screenshots/venv/bin/python -B scripts/screenshots/tapes.py $(S)
 
 # Check the dependencies against the RustSec advisories. The exceptions are in
 # deny.toml. Needs cargo-deny and the network.
@@ -108,11 +117,12 @@ coverage:
 	@cargo llvm-cov --workspace --lcov --output-path target/coverage/lcov.info \
 		--html --output-dir target/coverage
 
-# Build the documentation site into book/book.
+# Build the site, the documentation and the landing page, into book/book.
 docs:
 	@scripts/build-docs.sh
 
-# Serve the documentation site and open it in the browser.
+# Serve the site, with the landing page, at http://localhost:3000/.
 docs-serve:
 	@scripts/build-docs.sh
-	@mdbook serve book --open
+	@echo "The site is at http://localhost:3000/. Stop it with Ctrl+C."
+	@python3 -m http.server 3000 --bind 127.0.0.1 --directory book/book

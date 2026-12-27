@@ -1184,7 +1184,7 @@ Report the OS, terminal, SQLN version, and reproduction steps for a defect. Remo
 
 ## Documentation
 
-The rendered documentation site lives at <https://toninho09.github.io/sqln/>.
+The site at <https://toninho09.github.io/sqln/> shows SQLN with recorded screens that you can control. Its [documentation](https://toninho09.github.io/sqln/introduction.html) is these documents with a menu and a search. `make docs-serve` builds the site and serves it on your computer.
 
 - [Getting started](docs/GETTING_STARTED.md): a first session with screenshots.
 - [Connections](docs/CONNECTIONS.md): the connection form, field by field.

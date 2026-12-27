@@ -95,6 +95,32 @@ No image shows a server session, a lock wait, the result of a data compare, or a
 The compare image shows its dialog on one SQLite project only.
 Kafka and Cassandra have no local fixture: their guides show the connection forms, and Kafka also the topic of the guide. The screens of their results need a server.
 
+## Landing page
+
+The terminals of the landing page `site/index.html` are not images. `make tapes` runs SQLN and records its screens into `site/landing`. Run it when a change makes a tape stale, and also after a new theme.
+
+```sh
+make tapes
+make tapes S="hero redis"
+```
+
+| Tape | Shows |
+|---|---|
+| `hero` | The query of the demo shop, its results, its chart, and the keys that the visitor can press |
+| `write` | The completion of a join and of a column, and a parameter |
+| `see` | A color scale on a column, the profile of a column, and the row window |
+| `change` | Two edits, their review, and the commit |
+| `understand` | The ER diagram, the structure of a table, and a query plan |
+| `production` | The questions of a production connection, only in the theme `ember` |
+| `redis`, `mongodb`, `elasticsearch`, `prometheus`, `loki` | A query on the server fixture of each database |
+| `agents` | The access request of an MCP client, and the user who allows it |
+
+Each tape runs one time for each built-in theme, because the page can wear all of them. The text of the screens must be the same in all the themes: a text that changes with the clock needs a line in `CLOCK`. The command also writes `themes.css` from the source of the themes, and the two fonts with only the characters that the page shows. Do not edit these files.
+
+To change a tape, edit its function in `tapes.py`. `take.press(key, text)` sends a key, waits for the text, and records the screen. `mark` names the button of the page that jumps to that screen, `hold` is its time, and `focus` is the part that a small screen shows.
+
+`make docs-serve` shows the result. The page takes the version of the binaries from `Cargo.toml`. The image `card.png` for shared links is a capture of the page, 1200×630, made by hand.
+
 ## MongoDB server
 
 `mongodb_server()` of `mongodb_fixture.py` answers the wire protocol of MongoDB without a server. Each server starts with a copy of the `shop` database of the file, with the collections `customers` and `orders`. A write changes that copy until the scenario closes the server.
