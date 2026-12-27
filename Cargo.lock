@@ -4654,7 +4654,7 @@ dependencies = [
 
 [[package]]
 name = "sqln"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4693,7 +4693,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-agent"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "bytes",
  "futures-util",
@@ -4713,7 +4713,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-cassandra"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4730,7 +4730,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-connector"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-trait",
  "sqln-cassandra",
@@ -4753,7 +4753,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-core"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "arboard",
  "base64 0.23.1",
@@ -4770,7 +4770,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-databricks"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "arrow-array",
  "arrow-cast",
@@ -4789,7 +4789,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-duckdb"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-trait",
  "duckdb",
@@ -4801,7 +4801,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-exec"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "chrono",
  "crossterm",
@@ -4826,7 +4826,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-export"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -4843,7 +4843,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-http"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4865,7 +4865,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-kafka"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "apache-avro",
  "async-trait",
@@ -4887,7 +4887,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-lang"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "chrono",
  "proptest",
@@ -4902,7 +4902,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-mongodb"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4919,7 +4919,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-mysql"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-trait",
  "mysql_async",
@@ -4933,7 +4933,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-postgres"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4951,7 +4951,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-redis"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4966,7 +4966,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-runtime"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "futures-util",
  "rusqlite",
@@ -4989,7 +4989,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-session"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -5012,7 +5012,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-sql"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "chrono",
  "proptest",
@@ -5025,7 +5025,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-sqlite"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-trait",
  "rusqlite",
@@ -5037,7 +5037,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-store"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "apple-native-keyring-store",
  "keyring-core",
@@ -5057,7 +5057,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-testkit"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "async-trait",
  "crossterm",
@@ -5074,7 +5074,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-ui"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "crossterm",
  "edtui",
@@ -5099,7 +5099,7 @@ dependencies = [
 
 [[package]]
 name = "sqln-vault"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "apple-native-keyring-store",
  "keyring-core",
